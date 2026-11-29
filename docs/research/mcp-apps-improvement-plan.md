@@ -1,11 +1,15 @@
 # MCP Apps improvement plan (after PR #192)
 
-**last changed:** 2026-11-26
+**last changed:** 2026-11-29
 **source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Implemented except the optional step 6 (updated 2026-11-26): 28 tasks done, 1 active
-(T1.6, optional), 1 not started (T2.4, optional), and 1 skipped. All seven app pages are built. Server-side contracts and foundation work are in place, and the
-Score Viewer is the only app page shipped. The other six app pages are not built. Input: Kannel
+> **Historical delivery record:** This plan is complete. It was retained to preserve the
+> gap analysis, owner decisions, and implementation chronology. All seven MCP App pages
+> are built and registered; browser-microphone capture (T1.6) is complete. The remaining optional
+> work is multi-page OMR review (T2.4) and host-specific/manual release checks.
+
+**Status:** Implemented (updated 2026-11-29): 29 tasks done, 1 deferred optional task
+(T2.4), and 1 skipped. Input: Kannel
 interactive mockups merged in
 [#192](https://github.com/raulkivi/sheet-music-mcp/pull/192) (`docs/design/interactive/`), the visual
 system in [docs/design/design-system.md](../design/design-system.md), and the gap review of the
@@ -15,31 +19,33 @@ server tools and apps. Owner decisions are recorded in [§6](#6-owner-decisions)
 
 ## 1. Summary
 
-- Only one app page is shipped: the Score Viewer. Practice Coach, Practice Player, Recognition
-  Review, ABC Workbench, Diff Viewer, and Setup Doctor still have no page under `ui/apps/`.
-- Server-side contracts exist for the six app areas. All six servers register Setup Doctor
-  resources, but the shared Setup Doctor page is not built.
-- The mockups are clickable, but they hard-code sample data and some behaviour the engines do not
-  yet provide. Building them as-is would ship fake issues, fake states and a fake meter.
-- Kannel tokens are in the kit and the Score Viewer uses theme-aware chrome. Its planned tricolor
-  bar, 40 px touch targets, PDF download, and part filter/highlight are still missing.
-- The interactive design boards still contain sample data and have not been rendered and checked in
-  a browser. The Score Viewer app itself has automated browser coverage.
+- Seven app pages are shipped: Score Viewer, Practice Coach, Practice Player, Recognition
+  Review, ABC Workbench, Diff Viewer, and Setup Doctor.
+- Server-side contracts and Setup Doctor resources exist for the six servers.
+- The original mockups were clickable sample-data prototypes. The delivery work replaced
+  their fake issues, states, and meter with tool-backed behavior.
+- Kannel tokens, 40 px touch targets, PDF download, and part filtering/highlighting are
+  implemented across the applicable pages.
+- The interactive design boards intentionally retain sample data; the actual apps use
+  server results and have automated browser coverage.
 - Implemented server-side work includes grading fixes and state reporting, OMR warnings and staff
-  estimates, ABC edits and the hunk helper, and the shared health report. Their app pages remain open.
+  estimates, ABC edits and the hunk helper, and the shared health report.
 
-**Order:** make the mockups honest and the tokens real (Phase 0), then build the practice pair
+**Original delivery order:** make the mockups honest and the tokens real (Phase 0), then build the practice pair
 (Phase 1, the P0 apps), then the review tools that depend on new server contracts (Phase 2), then the
 comparison and setup pages (Phase 3).
 
 ---
 
-## 2. Baseline
+## 2. Historical baseline
+
+This table records the gap review before the page implementation work. The `No` entries
+are historical and were resolved by the delivered tasks later in this document.
 
 | App | Server | Server side | Mockup (#192) | Page in `ui/apps/` | Blocking gaps |
 |---|---|---|---|---|---|
 | Score Viewer | render-mcp | `render_page_svg` app-only; `render_to_pdf` / `render_to_image` linked | Yes | **Shipped** | Theme-aware Kannel tokens, focus ring, paging, fullscreen and SVG download/fallback exist. Still missing the tricolor bar, 40 px controls, PDF download, and part filter/highlight |
-| Practice Coach | pitch-mcp | `get_score_for_session`, pushed-audio mode and `push_audio_chunk`, `list_sessions`, `start_practice`; grading fixes and `uncertain` / `no_signal` states | Yes | No | Page, adaptive polling, report/tips flow, and browser AudioWorklet capture are not built |
+| Practice Coach | pitch-mcp | `get_score_for_session`, pushed-audio mode and `push_audio_chunk`, `list_sessions`, `start_practice`; grading fixes and `uncertain` / `no_signal` states | Yes | Shipped | Complete: page, adaptive polling, report/tips flow, and browser AudioWorklet capture |
 | Practice Player | synth-mcp | `read_audio_chunk`, `get_score_xml`, `part_gains`, `starting_pitches` | Yes | No | Page and browser chunk-to-Blob loader are not built; server-side audio reads exist |
 | Recognition Review | omr-mcp | `structuredContent`, `warnings[]`, `staff_systems_estimate`, `get_recognized_score`, `get_source_preview` | Yes | No | Page is not built; mock issues remain sample data; staff estimate still needs real-sample integration evidence |
 | ABC Workbench | musicxml-abc-mcp | `get_abc`, `validate_abc`, `apply_abc_edit`; shared hunk model in the UI kit | Yes | No | Page and live validation/accept flow are not built |
@@ -236,7 +242,7 @@ gantt
     T4.3 Part filter and highlight      :done, t43, 2026-11-25, 1d
 
     section Optional
-    T1.6 Browser mic                    :active, t16, 2026-10-28, 4d
+    T1.6 Browser mic                    :done, t16, 2026-10-28, 2026-11-29
 ```
 
 ### 5.2 Progress tracker
@@ -257,7 +263,7 @@ Dates are YYYY-MM-DD. Update this table with the Gantt chart after every step.
 | T1.3 | Practice Coach page | Done | 2026-11-25 | 2026-11-25 | PR #220. DA7: server mic only. `stop_monitoring`, `start_monitoring` and `list_sessions` return JSON text, no `structuredContent`; the page parses either |
 | T1.4 | Adaptive polling | Done | 2026-11-25 | 2026-11-25 | PR #220: 10 Hz, 5 Hz when median RTT > 80 ms, paused while hidden; the rate e2e is timing-based |
 | T1.5 | Ask Claude for tips | Done | 2026-11-25 | 2026-11-25 | PR #222: written by local setup6 in one run, hidden tests passed; CodeQL flagged its one-pass tag strip, fixed to loop until stable |
-| T1.6 | Browser mic (optional) | Active | 2026-10-28 | | Server-side pushed sessions and app-only `push_audio_chunk` exist; browser AudioWorklet capture and page are not built |
+| T1.6 | Browser mic (optional) | Done | 2026-10-28 | 2026-11-29 | AudioWorklet capture sends 16 kHz mono PCM in ~100 ms chunks; push results drive the coach, and unsupported/denied/device failures fall back to server capture. Vitest and Playwright cover the flow |
 | T1.7 | Verify synth features | Done | 2026-11-11 | 2026-11-11 | Report only, §7. All features exist |
 | T1.8 | Audio delivery | Done | 2026-11-25 | 2026-11-25 | PR #215: kit `loadAudio`; written by local setup6 in one run, 11 hidden acceptance tests passed |
 | T1.9 | Practice Player page | Done | 2026-11-25 | 2026-11-25 | PR #221. Score needs WebAssembly (no server fallback); audio tries `blob:` then `data:` |
@@ -343,7 +349,8 @@ The decisions below were confirmed by the owner on 2026-11-11; they are no longe
   - `read_audio_chunk` and `get_score_xml` are app-only. Not verified that the page is served them.
 - Tests were not run for the read-only T1.7 feature audit; the T1.8 loader (`loadAudio`) is merged.
 - `start_practice` and `list_sessions` exist server-side; verify their use when the T1.3 page is built.
-- T1.6 still needs browser-side AudioWorklet capture and the permission-denied fallback.
+- T1.6 browser AudioWorklet capture is complete; a real host still needs its microphone-permission
+  grant exercised manually.
 - Host checks no mock can cover: `clipboardWrite` and `ui/open-link` (Setup Doctor), PDF download (Score Viewer), `blob:` vs `data:` media (Practice Player), WebAssembly under the host CSP (Practice Player, Recognition Review and Diff Viewer have no server render fallback).
 - `stop_monitoring`, `start_monitoring` and `list_sessions` return JSON text only; the Practice Coach parses it. Adding `structuredContent` would be cleaner.
 

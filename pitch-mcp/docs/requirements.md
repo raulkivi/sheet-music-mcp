@@ -61,6 +61,12 @@ shape). The server MUST refuse, with `INVALID_PARAMETER` and the limit in the `h
 MUST NOT be written anywhere, and MUST be dropped once analysed (only the ~93 ms analysis window is
 held, and it is cleared when the take stops). A push counts as session activity (FR-7).
 
+The Practice Coach MUST feature-detect AudioWorklet and `getUserMedia`, capture 16 kHz mono PCM
+in roughly 100 ms chunks, and use the snapshot returned by `push_audio_chunk` as live feedback.
+Stopping the take MUST stop all browser tracks and close the audio context. If the host denies
+permission, lacks an input device, or does not support the capture path, the page MUST show a
+notice, select the server microphone, and fall back to server-side capture.
+
 ### FR-4 — Real-time position polling
 
 While monitoring is active, the server MUST return the current score position and pitch accuracy in response to poll requests.
@@ -323,7 +329,7 @@ Output: structuredContent = the get_current_position snapshot (POSITION_OUTPUT_S
 
 A refused push feeds nothing. The Practice Coach resource declares
 `_meta.ui.permissions.microphone` (`resources/list` and `resources/read`), for the browser
-microphone. The page does not push audio yet (IR-5b).
+microphone capture implemented by IR-5b.
 
 ### IR-5 — Tool: `get_current_position`
 
@@ -408,8 +414,11 @@ with `npm run copy-assets`. It reads only tool results:
 - Opening: the session from `start_practice` (`structuredContent`: `session_id`, `part_name`,
   `measure_count`, `tempo_bpm`); `get_score_for_session` draws the score; `list_sessions` says
   whether the microphone is already on (`monitoring`) or not (`loaded`, the Start button opens it).
-- Live: `get_current_position` polled at 10 Hz, backing off to 5 Hz while the median round trip
-  exceeds 80 ms, no request while the document is hidden. The cursor sits at (`measure`, `beat`).
+- Live with the server microphone: `get_current_position` polled at 10 Hz, backing off to 5 Hz
+  while the median round trip exceeds 80 ms, no request while the document is hidden. Live with
+  the browser microphone: `push_audio_chunk` carries roughly 100 ms of 16 kHz mono PCM and its
+  returned position drives the UI, so no `get_current_position` polls are sent. The cursor sits
+  at (`measure`, `beat`).
 - States shown: `on_pitch`, `sharp`, `flat`, `uncertain` ("Not sure", neutral, no needle, never an
   error) and `no_signal` ("No sound"). An unknown state shows as "Unknown".
 - Stop: `stop_monitoring` is text-only JSON (no `structuredContent`), so the page parses the JSON
@@ -419,8 +428,9 @@ with `npm run copy-assets`. It reads only tool results:
   "Ask Claude for tips" sends a fixed-template message with `ui/message`; Stop also sends
   a `ui/update-model-context` line. Both hold only the page's own numbers (bar numbers, cents,
   status counts, a part name stripped of tags), never score text or lyrics.
-- Microphone: the server microphone only (decision DA7); the browser option is shown disabled
-  ("not available yet", T1.6) although `source: "pushed"` and `push_audio_chunk` exist on the server.
+- Microphone: server capture is the default; the browser option uses AudioWorklet capture behind
+  feature detection. It has an opening/recording indicator, and permission, device, unsupported,
+  and capture failures explicitly fall back to the server microphone.
 
 ### IR-6a — Tool: `list_sessions`
 

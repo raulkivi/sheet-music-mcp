@@ -18,12 +18,12 @@
       <fieldset id="mic" class="mic">
         <legend>Microphone</legend>
         <label class="choice">
-          <input type="radio" name="mic" value="server" checked aria-label="Server microphone" />
+          <input id="mic-server" type="radio" name="mic" value="server" checked aria-label="Server microphone" />
           <span>Server microphone</span>
         </label>
         <label class="choice">
-          <input type="radio" name="mic" value="browser" disabled aria-label="This device's browser (not available yet)" />
-          <span>This device's browser <span class="muted">(not available yet)</span></span>
+          <input id="mic-browser" type="radio" name="mic" value="browser" disabled aria-label="This device's browser" />
+          <span>This device's browser <span id="mic-browser-hint" class="muted">(checking support)</span></span>
         </label>
       </fieldset>
     </div>

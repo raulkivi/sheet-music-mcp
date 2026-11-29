@@ -28,7 +28,7 @@ Read in order:
 render-mcp/
 ├── pyproject.toml
 ├── .python-version          # "3.13"
-├── AGENTS.md                # agent instructions (CLAUDE.md imports it)
+├── AGENTS.md                # agent instructions
 ├── src/render_mcp/
 │   ├── server.py            # MCP tool definitions, async handlers, Score Viewer registry
 │   ├── presenter.py         # engine result -> content + structuredContent, output schemas

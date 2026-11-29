@@ -100,7 +100,8 @@ The project started as a choir assistant: help singers digitize, practice with, 
 | Phase | Description | Status |
 |-------|-------------|--------|
 | **Phase 1 — MCP servers** | Six independent MCP servers, each covering one capability | ✅ All six released on PyPI; see known limitation below |
-| **Phase 2 — Web PoC** | Web app orchestrating the MCP servers for full UX validation | Planned |
+| **Phase 1.5 — MCP Apps** | Seven host-rendered pages served by the six MCP servers | ✅ Shipped: Score Viewer, Setup Doctor, Diff Viewer, Practice Coach, ABC Workbench, Practice Player, Recognition Review |
+| **Phase 2 — Web PoC** | A separate web application orchestrating the MCP servers for full end-to-end UX validation | Planned; the MCP Apps pages are not this orchestrator |
 | **Phase 3 — Android app** | Native Kotlin app for rehearsal use on phones | Planned |
 
 Known limitation: `omr-mcp`'s default engine (oemer) flattens multi-staff SATB scores into one part. Pass `engine="audiveris"` for choir scores; it needs 300+ DPI images.
@@ -200,7 +201,7 @@ Releases: [publish.yml](.github/workflows/publish.yml) publishes each tag to PyP
 
 - [docs/conventions.md](docs/conventions.md) — coding and structural conventions shared across all servers
 - [docs/sources.md](docs/sources.md) — references and sources
-- [docs/SETUP_UX_PLAN.md](docs/SETUP_UX_PLAN.md) — end-user packaging plan (PyPI, installers, setup docs)
+- [docs/SETUP_UX_PLAN.md](docs/SETUP_UX_PLAN.md) — completed historical record of the packaging/setup initiative
 - Each server has its own `docs/` folder with `PLAN.md`, `HANDOVER.md` (both local, gitignored), `requirements.md` and `architecture.md`
 - [ui/README.md](ui/README.md) — the MCP Apps pages
 

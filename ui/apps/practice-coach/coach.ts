@@ -4,9 +4,11 @@
 // Flow: the opening tool (start_practice, usually) gives the session; the page fetches the score
 // (get_score_for_session, app-only), asks list_sessions whether the microphone is already on,
 // polls get_current_position while listening, and on Stop calls stop_monitoring for the report.
-// Microphone: the server's (decision DA7); the browser's microphone is a later step (T1.6).
+// Microphone: server capture polls position; browser capture pushes 16 kHz PCM and consumes
+// the position returned with each chunk (T1.6).
 
 import type { HostBridge, HostContext, ToolInput, ToolResult } from "@sheet-music-mcp/ui-kit/host/HostBridge";
+import { AudioCaptureError, type AudioChunk, type BrowserAudioCapture, type MicrophoneSource } from "./audioCapture.ts";
 import { HistoryBuffer, type BarSummary, type Sample } from "./history.ts";
 import { centsToNeedle } from "./meter.ts";
 import {
@@ -22,7 +24,7 @@ import {
 } from "./messages.ts";
 import { readingText, statusView, type StatusView } from "./status.ts";
 
-export type Mode = "empty" | "ready" | "listening" | "stopping" | "report";
+export type Mode = "empty" | "ready" | "starting" | "listening" | "stopping" | "report";
 
 /** What the meter and the status line show for one polled position. */
 export interface Reading {
@@ -56,6 +58,9 @@ export interface CoachUi {
   showReading(reading: Reading): void;
   showHistory(bars: BarSummary[]): void;
   showReport(view: ReportView): void;
+  microphoneSource(): MicrophoneSource;
+  setMicrophoneSource(source: MicrophoneSource): void;
+  setBrowserMicrophoneAvailable(available: boolean): void;
 }
 
 export interface CoachScore {
@@ -89,6 +94,7 @@ export interface TipsHandler {
 
 export interface CoachOptions {
   tips?: TipsHandler;
+  capture?: BrowserAudioCapture;
 }
 
 const LAST_BARS = 3;
@@ -107,6 +113,10 @@ export class PracticeCoach {
   private lastContext: TipsContext | undefined;
   private tipsInFlight = false;
   private work: Promise<void> = Promise.resolve();
+  private pushWork: Promise<void> = Promise.resolve();
+  private microphoneStarting = false;
+  private listeningSource: MicrophoneSource = "server";
+  private listening = false;
 
   constructor(
     private readonly bridge: HostBridge,
@@ -129,6 +139,7 @@ export class PracticeCoach {
     do {
       settled = this.work;
       await settled;
+      await this.pushWork;
     } while (settled !== this.work);
   }
 
@@ -138,23 +149,24 @@ export class PracticeCoach {
 
   async startListening(): Promise<void> {
     const session = this.session;
-    if (!session) return;
-    const result = await this.call("start_monitoring", { session_id: session.sessionId });
-    if (result.isError) {
-      const code = errorCode(result);
-      this.ui.showNotice(NOTICES.startFailed(code));
-      this.ui.showMode("ready");
-      return;
-    }
-    this.ui.showNotice(undefined);
-    this.beginListening();
+    if (!session || this.microphoneStarting) return;
+    await this.beginWithSource(this.ui.microphoneSource());
   }
 
-  async stop(): Promise<void> {
+  async selectMicrophone(source: MicrophoneSource): Promise<void> {
+    if (this.microphoneStarting) return;
+    this.ui.setMicrophoneSource(source);
+    if (this.uiIsListening()) await this.beginWithSource(source);
+  }
+
+  async stop(waitForPushes = true): Promise<void> {
     const session = this.session;
     if (!session || this.stopping) return;
     this.stopping = true;
     this.poller?.stop();
+    await this.options.capture?.stop();
+    if (waitForPushes) await this.pushWork;
+    this.listening = false;
     this.ui.showMode("stopping");
     this.score.hideCursor();
     try {
@@ -224,6 +236,9 @@ export class PracticeCoach {
       return;
     }
     this.poller?.stop();
+    this.listening = false;
+    await this.options.capture?.stop();
+    await this.pushWork;
     this.history.clear();
     this.failures = 0;
     this.lostNoticeShown = false;
@@ -235,7 +250,10 @@ export class PracticeCoach {
     this.ui.showHistory([]);
     const drawn = this.drawScore(read.session.sessionId);
     const listing = await this.call("list_sessions", {});
-    if (readSessionState(listing, read.session.sessionId) === "monitoring") this.beginListening();
+    if (readSessionState(listing, read.session.sessionId) === "monitoring") {
+      if (this.ui.microphoneSource() === "browser") await this.beginWithSource("browser");
+      else this.beginListening("server");
+    }
     else this.ui.showMode("ready");
     await drawn;
   }
@@ -250,10 +268,90 @@ export class PracticeCoach {
     }
   }
 
-  private beginListening(): void {
+  private async beginWithSource(source: MicrophoneSource): Promise<void> {
+    const session = this.session;
+    const capture = this.options.capture;
+    if (!session) return;
+    this.microphoneStarting = true;
+    this.ui.showMode("starting");
+    if (source === "browser") {
+      if (!capture?.supported()) return await this.fallbackToServer("unsupported");
+      const started = await this.call("start_monitoring", { session_id: session.sessionId, source: "pushed" });
+      if (started.isError) return await this.fallbackToServer(errorCode(started));
+      try {
+        await capture.start((chunk) => this.queueChunk(session.sessionId, chunk));
+      } catch (error) {
+        const reason = error instanceof AudioCaptureError ? error.code : "capture";
+        return await this.fallbackToServer(reason);
+      }
+      this.ui.showNotice(undefined);
+      this.beginListening("browser");
+      this.microphoneStarting = false;
+      return;
+    }
+    await capture?.stop();
+    await this.pushWork;
+    const started = await this.call("start_monitoring", { session_id: session.sessionId });
+    if (started.isError) {
+      this.ui.showNotice(NOTICES.startFailed(errorCode(started)));
+      this.ui.showMode("ready");
+      this.microphoneStarting = false;
+      return;
+    }
+    this.ui.showNotice(undefined);
+    this.beginListening("server");
+    this.microphoneStarting = false;
+  }
+
+  private beginListening(source: MicrophoneSource): void {
+    this.listeningSource = source;
+    this.listening = true;
     this.ui.showMode("listening");
-    this.poller ??= this.createPoller(() => this.poll());
-    this.poller.start();
+    this.poller?.stop();
+    if (source === "server") {
+      this.poller ??= this.createPoller(() => this.poll());
+      this.poller.start();
+    }
+  }
+
+  private async fallbackToServer(reason: string): Promise<void> {
+    await this.options.capture?.stop();
+    await this.pushWork;
+    this.ui.setMicrophoneSource("server");
+    this.listeningSource = "server";
+    const session = this.session;
+    if (!session) {
+      this.microphoneStarting = false;
+      return;
+    }
+    const started = await this.call("start_monitoring", { session_id: session.sessionId });
+    this.microphoneStarting = false;
+    if (started.isError) {
+      this.ui.showNotice(NOTICES.browserFallbackFailed(errorCode(started)));
+      this.ui.showMode("ready");
+      return;
+    }
+    this.beginListening("server");
+    this.ui.showNotice(NOTICES.browserFallback(reason));
+  }
+
+  private queueChunk(sessionId: string, chunk: AudioChunk): void {
+    this.pushWork = this.pushWork.then(async () => {
+      if (this.session?.sessionId !== sessionId || this.listeningSource !== "browser") return;
+      const read = readPosition(await this.call("push_audio_chunk", {
+        session_id: sessionId,
+        pcm_b64: chunk.pcmB64,
+        sample_rate: chunk.sampleRate,
+      }));
+      if (read.kind === "position") {
+        this.pollSucceeded();
+        this.show(read.position);
+      } else if (read.kind === "error" && read.code === "SESSION_NOT_FOUND") {
+        await this.handleClosedSession();
+      } else {
+        this.pollFailed();
+      }
+    }).catch(() => this.pollFailed());
   }
 
   /** One poll: a failure is counted, never thrown, so the scheduler keeps its rhythm. */
@@ -262,16 +360,20 @@ export class PracticeCoach {
     if (!session) return;
     const read = readPosition(await this.call("get_current_position", { session_id: session.sessionId }));
     if (read.kind === "error" && read.code === "SESSION_NOT_FOUND") {
-      this.poller?.stop();
-      this.enqueue(async () => {
-        await this.stop();
-        this.ui.showNotice(NOTICES.sessionClosed);
-      });
+      await this.handleClosedSession();
       return;
     }
     if (read.kind !== "position") return this.pollFailed();
     this.pollSucceeded();
     this.show(read.position);
+  }
+
+  private async handleClosedSession(): Promise<void> {
+    this.poller?.stop();
+    await this.options.capture?.stop();
+    this.listening = false;
+    await this.stop(false);
+    this.ui.showNotice(NOTICES.sessionClosed);
   }
 
   private pollFailed(): void {
@@ -318,6 +420,10 @@ export class PracticeCoach {
 
   private enqueue(task: () => Promise<void>): void {
     this.work = this.work.then(task).catch(() => {});
+  }
+
+  private uiIsListening(): boolean {
+    return this.listening;
   }
 }
 

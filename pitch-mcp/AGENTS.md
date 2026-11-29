@@ -12,13 +12,15 @@ status while a singer sings. This is the most complex server in the project: it 
 complete, plus:
 - UX Wave 2: score references (`musicxml_path`, `describe_score`).
 - UX Wave 3: `measures` ranges, `start_practice`, `highlights`.
-- MCP Apps Practice Coach (`ui://pitch/practice-coach`, server microphone; `structuredContent`,
-  app-only `get_score_for_session`; page in `ui/apps/practice-coach/`, see requirements IR-5b).
+- MCP Apps Practice Coach (`ui://pitch/practice-coach`, server or browser microphone;
+  `structuredContent`, app-only `get_score_for_session`; page in `ui/apps/practice-coach/`,
+  see requirements IR-5b).
 - Setup Doctor (`ui://pitch/setup-doctor`, `health_check`).
-- Server side of a browser-microphone mode (`start_monitoring` `source: "pushed"`, app-only
-  `push_audio_chunk`, the `AudioSource` refactor). No page uses it yet.
+- Browser-microphone mode (`start_monitoring` `source: "pushed"`, app-only
+  `push_audio_chunk`, the `AudioSource` refactor). The page captures 16 kHz mono PCM through an
+  AudioWorklet and pushes roughly 100 ms chunks; permission failure falls back to the server mic.
 
-Tests: 509 unit (+2 skipped); 16 integration (`-m integration`: 4 offline analysis, 12 synth-to-pitch
+Tests: 510 unit (+2 skipped); 16 integration (`-m integration`: 4 offline analysis, 12 synth-to-pitch
 round trip that need a soundfont and synth-mcp's venv); 2 manual mic tests (`-m manual`) need real
 hardware.
 
@@ -39,7 +41,7 @@ Project-wide rules are in [../AGENTS.md](../AGENTS.md).
 
 ```bash
 # From this directory
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # 509 unit tests (integration/manual skipped by default)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # 510 unit tests (integration/manual skipped by default)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration   # offline analysis + synth round trip (round trip needs SYNTH_SOUNDFONT_PATH)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m manual        # real mic tests; skip in CI
 ```
@@ -117,7 +119,7 @@ MXL test fixtures are in `../omr-mcp/test_samples/pdmx_satb_samples/mxl/` (10 SA
 | `load_score` | B | Load MusicXML (`musicxml` or `musicxml_path`, optional `measures`) into a session, return session_id |
 | `start_practice` | W3 | `load_score` + `start_monitoring` in one call (`part`, `tempo_bpm`, `measures`); no orphan session if the mic fails |
 | `describe_score` | W2 | Shared core tool: title, key, tempo, parts with IDs and ranges, without loading a session |
-| `start_monitoring` | B | Open mic stream for a session (JSON text only, no `structuredContent`); `source: "pushed"` takes browser audio instead (option B; the page does not use it yet) |
+| `start_monitoring` | B | Open mic stream for a session (JSON text only, no `structuredContent`); `source: "pushed"` takes Practice Coach browser audio instead (option B) |
 | `get_current_position` | B | Current measure/beat/pitch/accuracy from active session |
 | `stop_monitoring` | B | Stop stream, return summary (with `highlights`), clean up session (`timed_out: true` if the idle timeout closed it); JSON text only, no `structuredContent` |
 | `list_sessions` | B | Open sessions: part, state (`loaded`/`monitoring`), idle seconds; JSON text only, no `structuredContent` |

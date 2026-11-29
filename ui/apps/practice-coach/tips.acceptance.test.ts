@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { FakeBridge, type FakeScript } from "@sheet-music-mcp/ui-kit/host/FakeBridge";
 import type { ToolResult } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { PracticeCoach, type CoachScore, type CoachUi, type Poller, type ReportView } from "./coach.ts";
+import type { MicrophoneSource } from "./audioCapture.ts";
 import { BridgeTips, stopContext, tipsMessage } from "./tips.ts";
 import type { SummaryReport } from "./messages.ts";
 import type { BarSummary } from "./history.ts";
@@ -86,6 +87,9 @@ const SUMMARY = {
 const json = (data: unknown): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(data) }] });
 
 class Ui implements CoachUi {
+  microphoneSource(): MicrophoneSource { return "server"; }
+  setMicrophoneSource() {}
+  setBrowserMicrophoneAvailable() {}
   reports: ReportView[] = [];
   notices: (string | undefined)[] = [];
   applyHostContext() {}

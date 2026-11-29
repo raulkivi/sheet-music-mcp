@@ -1,7 +1,9 @@
 # MCP Apps Phase 0 findings: Score Viewer on render-mcp
 
-**Status:** Automated results final; real-host checks (§4b) pending. Recommendation in §6 is
-provisional until they are recorded.
+**Status:** Historical phase-0 record. The automated findings and recommendation were used
+to deliver all seven MCP App pages. The manual-host release evidence remains a separate
+concern tracked by `tools/release-evidence`; this document preserves the original
+measurements and decisions.
 **Date:** 2026-10-28
 **Last changed:** 2026-11-11
 **Source:** https://github.com/raulkivi/sheet-music-mcp
@@ -114,7 +116,7 @@ a 4×-throttled mid-range phone viewport. Verovio is ~8 MB of that, so apps shar
 build and add little else. `measure.mjs` enforces nothing yet; Phase 1 should fail CI above the
 budget.
 
-## 6. Recommendation (provisional)
+## 6. Recommendation
 
 **Go, with both render paths kept.** The WASM path is fast enough on desktop and acceptable on a
 throttled phone; the server path makes the viewer work in hosts that enforce the spec CSP.

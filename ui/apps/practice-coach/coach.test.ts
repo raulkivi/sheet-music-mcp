@@ -13,6 +13,8 @@ import {
   type TipsHandler,
 } from "./coach.ts";
 import type { BarSummary } from "./history.ts";
+import type { MicrophoneSource } from "./audioCapture.ts";
+import type { AudioChunk, BrowserAudioCapture } from "./audioCapture.ts";
 import { NOTICES, type SessionInfo, type SummaryReport } from "./messages.ts";
 
 const json = (data: unknown): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(data) }] });
@@ -36,6 +38,7 @@ class FakeUi implements CoachUi {
   sessions: (SessionInfo | undefined)[] = [];
   reports: ReportView[] = [];
   themes: unknown[] = [];
+  source: MicrophoneSource = "server";
   applyHostContext(context: unknown) { this.themes.push(context); }
   showMode(mode: Mode) { this.modes.push(mode); }
   showNotice(text: string | undefined) { this.notices.push(text); }
@@ -44,6 +47,9 @@ class FakeUi implements CoachUi {
   clearReading() { this.readings.push({ cleared: true } as unknown as Reading); }
   showHistory(bars: BarSummary[]) { this.histories.push(bars); }
   showReport(report: ReportView) { this.reports.push(report); }
+  microphoneSource() { return this.source; }
+  setMicrophoneSource(source: MicrophoneSource) { this.source = source; }
+  setBrowserMicrophoneAvailable() {}
   get mode() { return this.modes.at(-1); }
   get notice() { return this.notices.at(-1); }
 }
@@ -65,26 +71,46 @@ class FakePoller implements Poller {
   onVisibilityChange() {}
 }
 
+class FakeCapture implements BrowserAudioCapture {
+  available = true;
+  starts = 0;
+  stops = 0;
+  failure: Error | undefined;
+  onChunk: ((chunk: AudioChunk) => void) | undefined;
+  supported() { return this.available; }
+  async start(onChunk: (chunk: AudioChunk) => void) {
+    this.starts++;
+    if (this.failure) throw this.failure;
+    this.onChunk = onChunk;
+  }
+  async stop() { this.stops++; }
+  emit(chunk: AudioChunk = { pcmB64: "AgA=", sampleRate: 16_000 }) { this.onChunk?.(chunk); }
+}
+
 interface Harness {
   coach: PracticeCoach;
   bridge: FakeBridge;
   ui: FakeUi;
   score: FakeScore;
   poller: () => FakePoller;
+  capture?: FakeCapture;
 }
 
-async function open(script: FakeScript & { tips?: TipsHandler }, run = true): Promise<Harness> {
+async function open(script: FakeScript & { tips?: TipsHandler; capture?: FakeCapture }, run = true): Promise<Harness> {
   const bridge = new FakeBridge(script);
   const ui = new FakeUi();
   const score = new FakeScore();
   let poller: FakePoller | undefined;
-  const coach = new PracticeCoach(bridge, ui, score, (request) => (poller = new FakePoller(request)), script.tips ? { tips: script.tips } : {});
+  const coach = new PracticeCoach(bridge, ui, score, (request) => (poller = new FakePoller(request)), {
+    ...(script.tips ? { tips: script.tips } : {}),
+    ...(script.capture ? { capture: script.capture } : {}),
+  });
   if (run) {
     await coach.start();
     await bridge.settled();
     await coach.idle();
   }
-  return { coach, bridge, ui, score, poller: () => poller! };
+  return { coach, bridge, ui, score, poller: () => poller!, capture: script.capture };
 }
 
 const practiceScript = (overrides: Record<string, ToolResult | ((a: Record<string, unknown>) => ToolResult)> = {}): FakeScript => ({
@@ -250,6 +276,81 @@ describe("Start and Stop", () => {
     await h.coach.startListening();
     expect(h.ui.mode).toBe("ready");
     expect(h.ui.notice).toMatch(/PROCESSING_FAILED/);
+  });
+
+  it("uses pushed audio for a browser microphone and shows each push's position without polling", async () => {
+    const capture = new FakeCapture();
+    const h = await open({
+      ...practiceScript({
+        list_sessions: json({ sessions: [{ session_id: "s1", state: "loaded" }] }),
+        push_audio_chunk: position(2, 1, "flat", -18),
+      }),
+      capture,
+    });
+    h.ui.source = "browser";
+    await h.coach.startListening();
+    expect(h.bridge.calls.at(-1)?.params).toEqual({
+      name: "start_monitoring",
+      arguments: { session_id: "s1", source: "pushed" },
+    });
+    expect(capture.starts).toBe(1);
+    expect(h.ui.mode).toBe("listening");
+    expect(h.poller()).toBeUndefined();
+    capture.emit();
+    await h.coach.idle();
+    expect(h.ui.readings.at(-1)).toMatchObject({ statusCode: "flat", cents: -18, measure: 2 });
+    expect(h.bridge.calls.some((call) => (call.params as { name?: string }).name === "get_current_position")).toBe(false);
+    expect((h.bridge.calls.at(-1)?.params as { name: string }).name).toBe("push_audio_chunk");
+  });
+
+  it("falls back to the server microphone when browser permission fails", async () => {
+    const capture = new FakeCapture();
+    capture.failure = new Error("denied");
+    const h = await open({
+      ...practiceScript({ list_sessions: json({ sessions: [{ session_id: "s1", state: "loaded" }] }) }),
+      capture,
+    });
+
+    h.ui.source = "browser";
+    await h.coach.startListening();
+    expect(h.ui.source).toBe("server");
+    expect(h.ui.mode).toBe("listening");
+    expect(h.ui.notice).toMatch(/Using the server microphone/);
+    expect(h.bridge.calls.filter((call) => (call.params as { name?: string }).name === "start_monitoring").map((call) => call.params)).toEqual([
+      { name: "start_monitoring", arguments: { session_id: "s1", source: "pushed" } },
+      { name: "start_monitoring", arguments: { session_id: "s1" } },
+    ]);
+  });
+
+  it("ends a browser take when a push reports that the session closed", async () => {
+    const capture = new FakeCapture();
+    const h = await open({
+      ...practiceScript({
+        list_sessions: json({ sessions: [{ session_id: "s1", state: "loaded" }] }),
+        push_audio_chunk: failure("SESSION_NOT_FOUND"),
+      }),
+      capture,
+    });
+    h.ui.source = "browser";
+    await h.coach.startListening();
+    capture.emit();
+    await h.coach.idle();
+    expect(h.ui.mode).toBe("report");
+    expect(h.ui.notice).toBe("This practice session has closed. Showing the summary kept when it did.");
+  });
+
+  it("switches a listening session from the server to the browser", async () => {
+    const capture = new FakeCapture();
+    const h = await open({ ...practiceScript(), capture });
+    const serverPoller = h.poller();
+    await h.coach.selectMicrophone("browser");
+    expect(serverPoller.running).toBe(false);
+    expect(capture.starts).toBe(1);
+    expect(h.ui.mode).toBe("listening");
+    expect((h.bridge.calls.at(-1)?.params as { name: string; arguments: unknown }).arguments).toEqual({
+      session_id: "s1",
+      source: "pushed",
+    });
   });
 
   it("Practice again re-runs start_practice with the original arguments and opens the new session", async () => {
