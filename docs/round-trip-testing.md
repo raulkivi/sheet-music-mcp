@@ -1,9 +1,7 @@
 # Round-Trip Testing Across MCP Servers
 
-**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
-
 Analysis date: 2026-08-16
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 Note: comparer-mcp now has `compare_scores(detail="summary"|"changes"|"report"|"full")`. `compare_musicxml`, `compare_musicxml_files`, `quick_similarity`, `list_changes` and `generate_comparison_report` are deprecated aliases of it; the loops below work with either.
 
@@ -26,12 +24,12 @@ in the right direction, and what keeps it honest.
 
 | Priority | Pair | Why | Effort |
 |----------|------|-----|--------|
-| **1** | render-mcp ↔ omr-mcp (via comparer-mcp) | Targets an actual open, critical, root-caused bug (SATB voice loss) — omr-mcp is the only server not marked complete. No regression test exists for it today beyond eyeballing two CPDL fixtures. This loop turns "root-caused" into "measured," with a quantitative similarity score per voice count, and becomes the harness that verifies any future fix. | Medium–large |
-| **2** | synth-mcp → pitch-mcp | pitch-mcp is already complete (112 unit + 4 integration passing), so this hardens a working thing rather than catching a known defect. But it directly replaces a documented weak point — `tests/fixtures/soprano_phrase.wav` is a sine-tone proxy, not real audio — with realistic soundfont-rendered output, at low cost. | Small |
-| **3** | musicxml-abc-mcp self round-trip | Lowest priority: already complete, 74/74 passing, and already has a round-trip `health_check`. Upgrading it from parse-only to a semantic diff closes a blind spot, but there's no known bug behind it. | Small |
+| **1** | render-mcp ↔ omr-mcp (via comparer-mcp) | Targets the remaining OMR quality gap: quantify SATB voice retention across the render/recognize path. | Medium–large |
+| **2 — done** | synth-mcp → pitch-mcp | Implemented in `pitch-mcp/tests/test_round_trip.py`; all SATB parts render through synth-mcp and are analyzed by pitch-mcp in the integration job. | Done |
+| **3** | musicxml-abc-mcp self round-trip | Upgrade the existing parse-only `health_check` to a semantic comparison so lossy notation drift becomes visible. | Small |
 
-Recommended order: do #2 first as a quick win (cheap, self-contained), then invest in #1
-(the harness with real payoff), then #3 as polish once the pattern is proven.
+The synth-to-pitch round trip is complete. The remaining recommended order is #1
+for the OMR quality signal, followed by #3 as a semantic conversion check.
 
 ---
 
@@ -46,7 +44,7 @@ Recommended order: do #2 first as a quick win (cheap, self-contained), then inve
 | musicxml-abc-mcp | `musicxml_to_abc` | MusicXML | ABC |
 | musicxml-abc-mcp | `abc_to_musicxml` | ABC | MusicXML |
 | pitch-mcp | `analyze_recording` | WAV + reference MusicXML | per-note pitch accuracy + position |
-| comparer-mcp | `compare_musicxml` / `quick_similarity` | MusicXML × MusicXML | structured diff / similarity score |
+| comparer-mcp | `compare_scores` (older detail-specific tools remain as aliases) | MusicXML × MusicXML | structured diff / similarity score |
 
 ---
 
@@ -87,7 +85,7 @@ that kind of semantic drift, but a structured diff would.
 
 ---
 
-## 3. synth-mcp → pitch-mcp, replaces a known synthetic-fixture gap
+## 3. synth-mcp → pitch-mcp, completed integration coverage
 
 - [`synthesize`](../synth-mcp/src/synth_mcp/server.py) (synth-mcp/src/synth_mcp/server.py:37): MusicXML → WAV, via real fluidsynth soundfont rendering
 - [`analyze_recording`](../pitch-mcp/src/pitch_mcp/server.py) (pitch-mcp/src/pitch_mcp/server.py:31): WAV + reference score → per-note pitch accuracy
@@ -97,15 +95,11 @@ that kind of semantic drift, but a structured diff would.
 ~100% and note positions should track exactly; any deviation is a bug in pitch-mcp's
 pYIN/DTW pipeline, not singer error.
 
-**Value:** pitch-mcp's own test fixture
-(`pitch-mcp/tests/fixtures/soprano_phrase.wav`) is currently a synthesized sine-tone
-proxy, not a real recording or real synth-mcp output — a known open item in its
-HANDOVER.md. Swapping in actual `synthesize` output (real soundfont timbre/harmonics)
-would be a strictly more realistic regression fixture, since sine tones lack the
-harmonic complexity pYIN has to handle for real voices. This can also be extended into
-mutation testing: synthesize a score, then synthesize a deliberately-wrong-note
-variant, and confirm `analyze_recording` correctly flags the inaccuracy rather than
-scoring it as correct.
+**Implemented:** `pitch-mcp/tests/test_round_trip.py` renders all four parts through
+synth-mcp and checks pitches, onsets, and final note grading. This uses real FluidSynth
+timbre/harmonics instead of relying only on the sine-tone fixture. The committed sine
+recording remains useful for fast deterministic tests; a real human recording is
+still an optional evidence improvement.
 
 ---
 
@@ -125,17 +119,17 @@ scoring it as correct.
 ## Phased Implementation Plan
 
 Each server keeps its own venv (hard rule — see root `AGENTS.md`), so no phase below
-merges dependencies across servers at runtime. Phase 1 and 3 generate fixtures/compare
-offline or via each server's own `engine.py` (already required to be importable without
-the MCP stack); only Phase 2 needs a genuine multi-server harness, and that harness gets
-its **own** dedicated venv rather than reusing render-mcp's or omr-mcp's.
+merges dependencies across servers at runtime. Phase 1 is implemented as a pitch-mcp
+integration test that invokes synth-mcp through its own venv. Phase 3 can compare via
+the MCP-free engines; only Phase 2 needs a genuine multi-server harness, and that harness
+gets its **own** dedicated venv rather than reusing render-mcp's or omr-mcp's.
 
 ```mermaid
 graph TD
-    subgraph P1["Phase 1 · synth-mcp to pitch-mcp fixture"]
+    subgraph P1["Phase 1 · complete: synth-mcp to pitch-mcp"]
         A1[Generate WAV via synth-mcp synthesize]
-        A2[Add deliberately-wrong-note variant]
-        A3[Update analyze_recording tests]
+        A2[Analyze all four SATB parts]
+        A3[Assert pitch, onset, and grading]
     end
     subgraph P2["Phase 2 · render-mcp to omr-mcp harness"]
         B1[New tests/round_trip/ venv + MCP client SDK]
@@ -147,31 +141,21 @@ graph TD
         C1[Swap health_check parse-check for compare_musicxml]
         C2[Add lossy-case regression fixtures]
     end
-    P1 -.recommended sequence.-> P2 -.-> P3
+    P1 -.complete; remaining sequence.-> P2 -.-> P3
 ```
 
-### Phase 1 — synth-mcp → pitch-mcp fixture (quick win)
+### Phase 1 — synth-mcp → pitch-mcp fixture (complete)
 
-**Goal:** replace the sine-tone proxy fixture with real synthesized audio.
-
-1. Generate a WAV via synth-mcp's `synthesize` from `pitch-mcp`'s existing
-   `reference.musicxml`, commit it to `pitch-mcp/tests/fixtures/` alongside (or in
-   place of) `soprano_phrase.wav`. One-time offline generation — no runtime
-   cross-server dependency, so no venv changes needed.
-2. Generate a second fixture from a deliberately-mistuned/wrong-note variant of the
-   same score, for a mutation-style regression case.
-3. Update `analyze_recording` tests to assert: ~100% accuracy and correct note
-   positions on the clean fixture; correctly-flagged inaccuracy on the mutated one.
-
-**Acceptance criteria:** pitch-mcp's suite passes against the new fixture; the mutated
-fixture is reliably flagged as inaccurate (not a false pass).
+`pitch-mcp/tests/test_round_trip.py` renders each part of
+`tests/fixtures/satb_round_trip.musicxml` through synth-mcp's own virtual environment,
+then verifies detected pitches, onsets, and `analyze_recording` grading. The integration
+job requires the synth environment and soundfont so an unavailable dependency fails
+instead of silently weakening the result.
 
 **Real-world gap this phase does NOT close:** both the old sine-tone fixture and the
-new synth-mcp fixture are still synthetic — neither has real vocal timbre, vibrato, or
-room noise. See [Real-World Validation Data](#real-world-validation-data) below for
-the recorded-audio gap this phase leaves open.
-
-**Effort:** ~0.5–1 day.
+synth-mcp output are synthetic. Neither captures real vocal timbre, vibrato, or room
+noise. See [Real-World Validation Data](#real-world-validation-data) for the remaining
+recorded-audio gap.
 
 ### Phase 2 — render-mcp ↔ omr-mcp regression harness (main investment)
 

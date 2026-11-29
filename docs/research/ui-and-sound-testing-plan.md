@@ -1,6 +1,12 @@
 # UI and sound testing: improvement plan
 
-Analysis date: 2026-11-11 (last changed 2026-11-26, source https://github.com/raulkivi/sheet-music-mcp). Status: **P1 to P8 done** (U9 visual regression deferred by decision 5). Open: the two pitch-mcp grading defects (strict xfail, pitch-mcp/docs/todo.md), the perf budget is a CI warning until the runner's numbers are stable, and the release gate runs only on a pitch-mcp or render-mcp release tag.
+> **Historical delivery record:** P1–P8 are complete. U9 visual regression remains
+> optional/deferred. The “Today” tables in section 2 preserve the 2026-11-11 baseline;
+> they do not describe the final implementation. Current coverage is documented in
+> `ui/README.md`, `CLAUDE.md`, and each server's README.
+
+Analysis date: 2026-11-11 (last changed 2026-11-29, source https://github.com/raulkivi/sheet-music-mcp).
+Remaining work is limited to real-host/manual evidence and the optional visual-regression gate.
 
 Compared against the testing in `agent-cost-analyzer` (MIT, same owner):
 `packages/mcp-apps/e2e/` (Playwright fake MCP Apps host), `packages/mcp-apps/test/theme/` (contrast tests),
@@ -22,7 +28,7 @@ Compared against the testing in `agent-cost-analyzer` (MIT, same owner):
 
 ---
 
-## 2. Where sheet-music-mcp is today
+## 2. Where sheet-music-mcp was at the 2026-11-11 baseline
 
 ### UI (`ui/`)
 
@@ -134,8 +140,8 @@ configuration, which only a real run can test.
 | P2 ✅ | U2, U4, U5: real fallback path, 360 px, axe, keyboard | medium | P1 | Each AC id has a spec; CI job green |
 | P3 ✅ | U3: host theme sets and contrast (R3) | medium | P1 | Contrast tests green in each recorded set |
 | P4 | S1 + S2: audio feature module and synth content tests | medium | — | Module unit-tested; synth integration asserts content (done 2026-11-11: `synth-mcp/tests/audio_features.py` + `test_audio_content.py`; content tests unrun here, no soundfont; onset check deferred to P6) |
-| P5 ✅ | S4 + S7 (pitch part): simulated-singer grading, pitch integration job in CI | medium | — | Each fault case has a spec; integration job green (done 2026-11-11: 6 fault cases as unit tests in `pitch-mcp/tests/test_simulated_singer.py`, 2 defects (3 strict xfail tests) recorded in `pitch-mcp/docs/todo.md`; job `pitch-integration` added, not yet run on GitHub) |
-| P6 | S3 + S7 (synth part): pitch round-trip, soundfont in CI | medium-high | P4, P5, P0 | Round-trip green in CI (done 2026-11-11, not yet run on GitHub: `pitch-mcp/tests/test_round_trip.py` green locally for all 4 parts; job `synth-integration` installs `timgm6mb-soundfont` (GPL-2) by apt; the +-20 ms onset check found a 2.27 ms/s drift, which was the test's own window timing (fixed in `tests/audio_features.py`), and part gains found a 7.7 dB drop (CC7 mapping fixed); see `pitch-mcp/docs/todo.md`; first GitHub run on Ubuntu 26.04 / FluidSynth 2.4.8 lost the choir final note to 2.4's longer default reverb: synth-mcp now sets reverb and chorus explicitly (`EFFECT_SETTINGS`), the long-tail grading weakness is a strict xfail) |
+| P5 ✅ | S4 + S7 (pitch part): simulated-singer grading, pitch integration job in CI | medium | — | Complete: fault cases run as unit tests, the grading defects are fixed, and `pitch-integration` is in CI. |
+| P6 ✅ | S3 + S7 (synth part): pitch round-trip, soundfont in CI | medium-high | P4, P5, P0 | Complete: the four-part synth-to-pitch round trip and `synth-integration` run with a soundfont; timing, gain, and FluidSynth effect regressions are fixed. |
 | P7 ✅ | S5, S6, R7/R8 evidence record | medium | P4 | Manual runs write records; a check reads them (done 2026-11-11: `synth-mcp/tests/test_practice_timing.py`; `tools/release-evidence`; `publish.yml` job `evidence`) |
 | P8 | U7, U8 (per page, with each page), U9 optional | ongoing | P2 | Each new page ships its spec file (U7 and the U8 rule done 2026-11-11; U9 deferred, decision 5; U8 specs follow with each page) |
 

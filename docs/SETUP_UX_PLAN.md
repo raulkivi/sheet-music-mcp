@@ -1,5 +1,9 @@
 # Setup UX Improvement Plan
 
+> **Historical document (completed).** This records the 32-issue packaging and setup
+> initiative delivered on 2026-03-23. It is not an active implementation plan.
+> Use each server's `README.md`, `SETUP.md`, and `TROUBLESHOOTING.md` for current instructions.
+
 > **STATUS: COMPLETE** — All 32 issues (M1 + M2 + M3) resolved and merged as of 2026-03-23.
 
 Goal: make every MCP server easy to set up and use for non-technical people with their favourite LLM chat client.
@@ -222,11 +226,11 @@ Server-specific entries:
 
 | Priority | Item | Status |
 |----------|------|--------|
-| 1 | Publish all five servers to PyPI | ✅ Done (issues #1–#5) |
+| 1 | Publish the five original servers to PyPI | ✅ Done (issues #1–#5); comparer-mcp was added and published later |
 | 2 | GitHub Actions publish workflow | ✅ Done (issue #6) |
-| 3 | `<server>/install.sh` (all five) | ✅ Done (issues #7–#11) |
-| 4 | `<server>/SETUP.md` (all five) | ✅ Done (issues #12–#16) |
-| 5 | `<server>/examples/` client configs (all five) | ✅ Done (issues #17–#21) |
+| 3 | `<server>/install.sh` (original five) | ✅ Done (issues #7–#11); later extended to comparer-mcp |
+| 4 | `<server>/SETUP.md` (original five) | ✅ Done (issues #12–#16); later extended to comparer-mcp |
+| 5 | `<server>/examples/` client configs (original five) | ✅ Done (issues #17–#21); later extended to comparer-mcp |
 | 6 | First-run messages + `health_check` tool | ✅ Done (issues #22–#26) |
 | 7 | `synth-mcp/docs/soundfonts.md` + `<server>/TROUBLESHOOTING.md` | ✅ Done (issues #27–#32) |
 
