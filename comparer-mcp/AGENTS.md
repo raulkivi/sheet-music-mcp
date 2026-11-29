@@ -23,10 +23,9 @@ version/arrangement comparison, OMR quality evaluation, round-trip fidelity test
 ## Before You Write Any Code
 
 Read these documents in order:
-1. `docs/HANDOVER.md` — current status, remaining work, definition of done (local, gitignored)
-2. `docs/PLAN.md` — implementation plan and technology decisions (local, gitignored)
-3. `docs/requirements.md` — functional and non-functional requirements
-4. `docs/architecture.md` — full vision, 5-layer comparison pipeline, data model, similarity scoring
+1. `docs/requirements.md` — functional and non-functional requirements
+2. `docs/architecture.md` — full vision, 5-layer comparison pipeline, data model, similarity scoring
+3. `docs/HANDOVER.md` and `docs/PLAN.md`, when present — local status and rationale; both are gitignored
 
 ---
 
@@ -155,30 +154,3 @@ Remove the aliases in the release after 0.3.0.
 - **No system dependencies** required
 - **music21 import is slow** (~2s first time) — this is expected
 - **Python 3.11+**; `asyncio_mode = "auto"` in pytest config
-
----
-
-## Hard Rules
-
-- **Never `pip install`** — use `uv sync` or `uv add`
-- **`engine.py` must not import from `mcp`** — keeps it unit-testable
-- **All tool handlers must be `async def`**
-- **All errors** → `{"error": "human description", "error_code": "SCREAMING_SNAKE"}` (codes: `FILE_NOT_FOUND`, `FILE_TOO_LARGE`, `INVALID_INPUT`, `UNSUPPORTED_FORMAT`, `PROCESSING_FAILED`, `INVALID_PARAMETER`)
-- **Integration tests** must be `@pytest.mark.integration`
-
----
-
-## MCP Server Startup Pattern
-
-```python
-import asyncio
-import mcp.server.stdio
-
-async def _run():
-    async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
-        await app.run(read_stream, write_stream, app.create_initialization_options())
-
-asyncio.run(_run())
-```
-
-`run_server()` does not exist in the installed MCP SDK — use the context manager above.

@@ -521,6 +521,30 @@ code every server needs, so it is written and tested once.
 | Async | All MCP tool handlers must be `async def` |
 | Logging | Use Python `logging` module; logger name = package name |
 
+### MCP stdio startup and handler wiring
+
+MCP 2.x servers use the stdio context manager. Do not use `run_server()` or the removed
+`@app.list_tools()` and `@app.call_tool()` decorators.
+
+```python
+import asyncio
+import mcp.server.stdio
+
+from sheet_music_mcp_core.wiring import make_handlers
+
+_on_list_tools, _on_call_tool = make_handlers(list_tools, call_tool, logger=logger)
+app = Server(name, on_list_tools=_on_list_tools, on_call_tool=_on_call_tool)
+
+async def _run():
+    async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
+        await app.run(read_stream, write_stream, app.create_initialization_options())
+
+asyncio.run(_run())
+```
+
+Tools that need progress or other request context accept a `ctx` argument. Pass
+`pass_context=True` when creating their shared handlers; `app.request_context` does not exist.
+
 ### Common commands
 
 ```bash

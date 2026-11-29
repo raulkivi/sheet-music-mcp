@@ -15,11 +15,10 @@ Shared rules for all servers: [../AGENTS.md](../AGENTS.md).
 
 ## Before You Write Any Code
 
-Read in order (`docs/HANDOVER.md` and `docs/PLAN.md` are local and gitignored):
-1. `docs/HANDOVER.md` — status, remaining work, pre-flight checks, gotchas, definition of done
-2. `docs/PLAN.md` — architecture decisions and technology rationale
-3. `docs/requirements.md` — functional and non-functional requirements, error codes
-4. `docs/architecture.md` — component diagram, data flow, module responsibilities
+Read in order:
+1. `docs/requirements.md` — functional and non-functional requirements, error codes
+2. `docs/architecture.md` — component diagram, data flow, module responsibilities
+3. `docs/HANDOVER.md` and `docs/PLAN.md`, when present — local status and rationale; both are gitignored
 
 ---
 
@@ -86,18 +85,6 @@ MXL fixtures: `../omr-mcp/test_samples/pdmx_satb_samples/mxl/` (10 SATB files).
 
 ---
 
-## Hard Rules
-
-- **Never `pip install`** — use `uv sync --extra dev` (pytest is a `dev` extra) or `uv add`
-- **Never open a score path yourself** — use `references.load_score()`. Output paths go through `confine_output_path` (re-exported from `sheet_music_mcp_core.paths` in `utils.py`)
-- **`engine.py` must not import from `mcp`** — keeps it unit-testable
-- **All tool handlers must be `async def`**
-- **All errors** → `{"error": "human description", "error_code": "SCREAMING_SNAKE"}`. Codes: `INVALID_INPUT`, `PROCESSING_FAILED`, `INVALID_PARAMETER`, `FILE_NOT_FOUND`
-- **Integration tests** must be `@pytest.mark.integration` and skipped in the default run
-- **Python 3.11+**; `asyncio_mode = "auto"` in pytest config
-
----
-
 ## Running Tests
 
 ```bash
@@ -109,23 +96,6 @@ uv sync                                                 # install dependencies
 ```
 
 `tests/test_packaging.py` (integration) needs the UI built first: `cd ../ui && npm ci && npm run build && npm run copy-assets`.
-
----
-
-## MCP Server Startup Pattern
-
-```python
-import asyncio
-import mcp.server.stdio
-
-async def _run():
-    async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
-        await app.run(read_stream, write_stream, app.create_initialization_options())
-
-asyncio.run(_run())
-```
-
-`run_server()` does not exist in the installed MCP SDK — use the context manager above.
 
 ---
 
@@ -165,8 +135,8 @@ See also `examples/` for other client configs.
 ## When You Finish Work
 
 Update these so the next session starts accurate:
-1. `docs/HANDOVER.md` — check off done items, add new gotchas, update status
-2. `docs/PLAN.md` — check off phase items, note changed decisions
+1. `docs/HANDOVER.md`, when present — check off done items, add new gotchas, update status
+2. `docs/PLAN.md`, when present — check off phase items, note changed decisions
 3. `docs/requirements.md` — update if behavior or interfaces changed
 4. `docs/architecture.md` — update if implementation structure changed
 5. `AGENTS.md` (this file) — update status and counts

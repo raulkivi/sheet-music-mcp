@@ -18,11 +18,10 @@ also need the local omr-mcp MXL fixtures).
 
 ## Before You Write Any Code
 
-Read these documents in order (`docs/HANDOVER.md` and `docs/PLAN.md` are local and gitignored):
-1. **`docs/HANDOVER.md`** — current status, remaining work, pre-flight checks, known gotchas, definition of done
-2. **`docs/PLAN.md`** — architecture decisions and technology rationale
-3. **`docs/requirements.md`** — functional and non-functional requirements, error codes
-4. **`docs/architecture.md`** — component diagram, data-flow, module responsibilities
+Read these documents in order:
+1. **`docs/requirements.md`** — functional and non-functional requirements, error codes
+2. **`docs/architecture.md`** — component diagram, data-flow, module responsibilities
+3. **`docs/HANDOVER.md`** and **`docs/PLAN.md`**, when present — local status and rationale; both are gitignored
 
 Also read the repo-level [`../AGENTS.md`](../AGENTS.md).
 
@@ -118,33 +117,6 @@ Synthesis tests **skip automatically** when `SYNTH_SOUNDFONT_PATH` is unset.
 
 ---
 
-## Hard Rules
-
-- **Never `pip install`** — use `uv sync` or `uv add`
-- **`engine.py` must not import from `mcp`** — keeps it unit-testable
-- **All tool handlers must be `async def`**
-- **All errors** → `{"error": "human description", "error_code": "SCREAMING_SNAKE"}`; codes: `FILE_NOT_FOUND`, `INVALID_INPUT`, `PROCESSING_FAILED`, `INVALID_PARAMETER`
-- **Integration tests** must be `@pytest.mark.integration` and skipped in the default run
-
----
-
-## MCP Server Startup Pattern
-
-```python
-import asyncio
-import mcp.server.stdio
-
-async def _run():
-    async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
-        await app.run(read_stream, write_stream, app.create_initialization_options())
-
-asyncio.run(_run())
-```
-
-`run_server()` does not exist in the installed MCP SDK — use the context manager above.
-
----
-
 ## Known Gotchas
 
 - **Never select parts by music21's `part.id`.** music21 replaces it with the part name, repeats
@@ -232,8 +204,8 @@ asyncio.run(_run())
 ## When You Finish Work
 
 Update these documents so the next session starts with accurate information:
-- **`docs/HANDOVER.md`** — check off done items, add new gotchas, update status
-- **`docs/PLAN.md`** — check off phase items, note changed decisions
+- **`docs/HANDOVER.md`**, when present — check off done items, add new gotchas, update status
+- **`docs/PLAN.md`**, when present — check off phase items, note changed decisions
 - **`docs/requirements.md`** — update if behavior or interfaces changed
 - **`docs/architecture.md`** — update if implementation structure changed
 - **`AGENTS.md`** — update status markers here (and the status table in `../AGENTS.md`)
