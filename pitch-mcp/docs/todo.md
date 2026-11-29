@@ -16,7 +16,7 @@ implemented and covered by tests. Their history remains in git and in
 
 ## Optional follow-up
 
-- [ ] Add browser AudioWorklet capture for the pushed-audio path (T1.6).
+- [x] Add browser AudioWorklet capture for the pushed-audio path (T1.6).
   - Capture 16 kHz mono PCM in roughly 100 ms chunks.
   - Add feature detection, a recording indicator, and permission/error states.
   - The server-side `start_monitoring(source="pushed")` and `push_audio_chunk` contract already exists.
