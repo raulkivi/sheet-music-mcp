@@ -1,6 +1,6 @@
 # ui/ — MCP Apps pages
 
-**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 TypeScript workspace for the [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) UIs that the
 servers serve as `ui://` resources. Each app builds to one self-contained HTML file (JS, CSS and the
@@ -31,7 +31,9 @@ Node 20 or later. Dependency versions are exact and locked in `package-lock.json
 Visual identity and UX rules (Kannel): [docs/design/design-system.md](../docs/design/design-system.md).
 The tokens in `docs/design/tokens.css` are tested by `test/theme/brand-tokens.test.ts`.
 The Phase 1.5 detail mockups are in `docs/design/interactive/`; the unified Phase 2 web prototype
-is the workspace Canvas at `.github/extensions/kannel-rehearsal-studio/`.
+is the workspace Canvas at `.github/extensions/kannel-rehearsal-studio/`. The implementation
+sequence, capability map and acceptance criteria are in
+[docs/design/rehearsal-studio-implementation-plan.md](../docs/design/rehearsal-studio-implementation-plan.md).
 
 ## Scripts
 
