@@ -1,6 +1,6 @@
 # render-mcp
 
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 <!-- mcp-name: io.github.raulkivi/render-mcp -->
 
@@ -115,7 +115,7 @@ tempo and length without rendering it.
 # Unit tests (the default run)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v
 
-# Integration tests (Verovio runs in-process; test_packaging.py needs the UI built, see CLAUDE.md)
+# Integration tests (Verovio runs in-process; test_packaging.py needs the UI built, see AGENTS.md)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration
 ```
 

@@ -1,5 +1,5 @@
 """Engines may import the MCP-free modules without pulling in the MCP stack
-(CLAUDE.md: engine.py must not import from mcp)."""
+(AGENTS.md: engine.py must not import from mcp)."""
 
 import subprocess
 import sys

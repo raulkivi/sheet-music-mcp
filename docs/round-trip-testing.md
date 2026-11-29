@@ -1,5 +1,7 @@
 # Round-Trip Testing Across MCP Servers
 
+**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+
 Analysis date: 2026-08-16
 **Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
@@ -122,7 +124,7 @@ scoring it as correct.
 
 ## Phased Implementation Plan
 
-Each server keeps its own venv (hard rule — see root `CLAUDE.md`), so no phase below
+Each server keeps its own venv (hard rule — see root `AGENTS.md`), so no phase below
 merges dependencies across servers at runtime. Phase 1 and 3 generate fixtures/compare
 offline or via each server's own `engine.py` (already required to be importable without
 the MCP stack); only Phase 2 needs a genuine multi-server harness, and that harness gets

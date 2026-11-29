@@ -1,5 +1,7 @@
 # Contributing
 
+**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+
 Thanks for helping improve sheet-music-mcp. This is a personal project
 maintained on a best-effort basis, so replies may take a few days.
 
@@ -35,7 +37,7 @@ Rules of thumb:
 - Use `uv sync` and `uv add`, not `pip install`.
 - Integration tests (`-m integration`) need the real OMR or audio backends and
   are optional locally.
-- Each server has a `CLAUDE.md` and `.github/copilot-instructions.md` with
+- Each server has an `AGENTS.md` (agent instructions for any coding tool) with
   status, gotchas and its definition of done. Read them before changing code.
 
 ## Making a change

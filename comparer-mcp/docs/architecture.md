@@ -1,6 +1,6 @@
 # MusicXML Comparer — Vision & Architecture
 
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 Created: 2026-03-26
 Status: Implemented — Phases 1-4 complete (see `docs/HANDOVER.md`/`docs/PLAN.md` for current
@@ -375,8 +375,8 @@ comparer-mcp/
 ├── SETUP.md
 ├── TROUBLESHOOTING.md
 ├── install.sh
-├── .github/
-│   └── copilot-instructions.md
+├── AGENTS.md                    # agent instructions
+├── CLAUDE.md                    # @AGENTS.md import
 ├── src/
 │   └── comparer_mcp/
 │       ├── __init__.py
