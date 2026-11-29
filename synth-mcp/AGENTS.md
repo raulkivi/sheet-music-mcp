@@ -31,7 +31,7 @@ Also read the repo-level [`../AGENTS.md`](../AGENTS.md).
 
 ```
 synth-mcp/
-├── AGENTS.md                # agent instructions (CLAUDE.md imports it)
+├── AGENTS.md                # agent instructions
 ├── pyproject.toml
 ├── .python-version          # "llm311"
 ├── src/synth_mcp/

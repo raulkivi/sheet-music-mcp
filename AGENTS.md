@@ -12,7 +12,7 @@ Tool-specific files should be thin entry points:
 |------|-------------|
 | AGENTS-aware tools, including Codex, Cursor, Zed, Aider, opencode, pi, Jules and Amp | `AGENTS.md` |
 | GitHub Copilot | `AGENTS.md` |
-| Claude Code | `CLAUDE.md` imports this file |
+| Claude Code | `AGENTS.md` (root and nested) |
 | Gemini CLI | [.gemini/settings.json](.gemini/settings.json) selects `AGENTS.md` |
 
 Keep agent policy in `AGENTS.md`. Do not duplicate it in tool-specific entry points.

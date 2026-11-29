@@ -376,7 +376,6 @@ comparer-mcp/
 ├── TROUBLESHOOTING.md
 ├── install.sh
 ├── AGENTS.md                    # agent instructions
-├── CLAUDE.md                    # @AGENTS.md import
 ├── src/
 │   └── comparer_mcp/
 │       ├── __init__.py
