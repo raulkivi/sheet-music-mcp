@@ -27,11 +27,9 @@ hardware.
 ## Before You Write Any Code
 
 Read these documents in order:
-1. `docs/HANDOVER.md`: current status, remaining work, pre-flight checks, known gotchas, definition of done
-2. `docs/PLAN.md`: architecture decisions and technology rationale
-3. `docs/requirements.md`: functional and non-functional requirements, error codes
-4. `docs/architecture.md`: component diagram, data flow, module responsibilities
-5. `docs/todo.md`: open work
+1. `docs/requirements.md`: functional and non-functional requirements, error codes
+2. `docs/architecture.md`: component diagram, data flow, module responsibilities
+3. `docs/HANDOVER.md`, `docs/PLAN.md` and `docs/todo.md`, when present: local status, rationale and open work; these files are gitignored
 
 Project-wide rules are in [../AGENTS.md](../AGENTS.md).
 
@@ -142,31 +140,11 @@ MXL test fixtures are in `../omr-mcp/test_samples/pdmx_satb_samples/mxl/` (10 SA
 
 ---
 
-## Hard Rules
+## Additional Server Rules
 
-- **Never `pip install`.** Use `uv sync` or `uv add`.
-- **`engine.py` must not import from `mcp`**: keeps it unit-testable.
-- **All tool handlers must be `async def`.**
-- **All errors** → `{"error": "...", "error_code": "..."}` (codes: `FILE_NOT_FOUND`, `UNSUPPORTED_FORMAT`, `INVALID_INPUT`, `PROCESSING_FAILED`, `INVALID_PARAMETER`, `SESSION_NOT_FOUND`)
-- **Integration tests** must be `@pytest.mark.integration`; manual mic tests `@pytest.mark.manual`.
-- **Audio callback must never do I/O, locking or heavy computation.** Queue chunks to a `queue.Queue` only.
-
----
-
-## MCP Server Startup Pattern
-
-```python
-import asyncio
-import mcp.server.stdio
-
-async def _run():
-    async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
-        await app.run(read_stream, write_stream, app.create_initialization_options())
-
-asyncio.run(_run())
-```
-
-`run_server()` does not exist in the installed MCP SDK. Use the context manager above.
+- Manual microphone tests use `@pytest.mark.manual` and require real hardware.
+- The audio callback must never do I/O, locking or heavy computation; queue chunks to a
+  `queue.Queue` only.
 
 ---
 
@@ -260,8 +238,8 @@ asyncio.run(_run())
 ## When You Finish Work
 
 Update these documents so the next session starts with accurate information:
-1. `docs/HANDOVER.md`: check off done items, add new gotchas, update status
-2. `docs/PLAN.md`: check off phase items, note changed decisions
+1. `docs/HANDOVER.md`, when present: check off done items, add new gotchas, update status
+2. `docs/PLAN.md`, when present: check off phase items, note changed decisions
 3. `docs/requirements.md`: update if behavior or interfaces changed
 4. `docs/architecture.md`: update if implementation structure changed
 5. `AGENTS.md` (this file): update status markers

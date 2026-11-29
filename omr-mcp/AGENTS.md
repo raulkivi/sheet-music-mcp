@@ -24,10 +24,9 @@ Entry point of the choir pipeline: all other servers consume the MusicXML produc
 ## Before You Write Any Code
 
 Read in order:
-1. `docs/HANDOVER.md` — status, remaining work, pre-flight checks, known gotchas, definition of done
-2. `docs/PLAN.md` — architecture decisions and technology rationale
-3. `docs/requirements.md` — functional and non-functional requirements, error codes
-4. `docs/architecture.md` — component diagram, data flow, module responsibilities
+1. `docs/requirements.md` — functional and non-functional requirements, error codes
+2. `docs/architecture.md` — component diagram, data flow, module responsibilities
+3. `docs/HANDOVER.md` and `docs/PLAN.md`, when present — local status and rationale; both are gitignored
 
 Repo-wide rules: [../AGENTS.md](../AGENTS.md).
 
@@ -92,34 +91,6 @@ Install dependencies: `uv sync`
 
 ---
 
-## Hard Rules
-
-- **Never `pip install`** — use `uv sync` or `uv add`.
-- **`omr_engine.py` must not import from `mcp`** — keeps it unit-testable.
-- **All tool handlers must be `async def`.**
-- **All errors** → `{"error": "human description", "error_code": "SCREAMING_SNAKE"}`. Codes: `FILE_NOT_FOUND`, `UNSUPPORTED_FORMAT`, `FILE_TOO_LARGE`, `INVALID_INPUT`, `PROCESSING_FAILED`, `INVALID_PARAMETER`.
-- **Integration tests** must be `@pytest.mark.integration` and are skipped in the default run.
-- Python 3.11+; pytest runs with `asyncio_mode = "auto"`.
-
----
-
-## MCP Server Startup Pattern
-
-```python
-import asyncio
-import mcp.server.stdio
-
-async def _run():
-    async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
-        await app.run(read_stream, write_stream, app.create_initialization_options())
-
-asyncio.run(_run())
-```
-
-`run_server()` does not exist in the installed MCP SDK — use the context manager above.
-
----
-
 ## Known Gotchas
 
 - **oemer downloads ~100 MB on first run** and takes ~10 min. Later runs use the cache.
@@ -161,8 +132,8 @@ asyncio.run(_run())
 ## When You Finish Work
 
 Update, so the next session starts accurate:
-1. `docs/HANDOVER.md` — check off done items, add new gotchas, update status
-2. `docs/PLAN.md` — check off phase items, note changed decisions
+1. `docs/HANDOVER.md`, when present — check off done items, add new gotchas, update status
+2. `docs/PLAN.md`, when present — check off phase items, note changed decisions
 3. `docs/requirements.md` — update if behavior or interfaces changed
 4. `docs/architecture.md` — update if implementation structure changed
 5. `AGENTS.md` (this file) — update status and counts
