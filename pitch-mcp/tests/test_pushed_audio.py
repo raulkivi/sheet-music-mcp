@@ -271,6 +271,16 @@ class TestSessions:
         assert len(mic.instances) == 1
         stop_monitoring(sid)
 
+    def test_switching_to_pushed_audio_closes_the_previous_server_mic(self, pushed, mic):  # noqa: F811
+        sid = load_score(A3_FIRST, "Tenor")["session_id"]
+        start_monitoring(sid)
+        stream = mic.instances[0]
+
+        start_monitoring(sid, source="pushed")
+
+        assert stream.stopped and stream.closed
+        assert isinstance(engine._registry.get(sid).audio_source, PushedChunkSource)
+
     def test_an_unknown_source_is_refused(self, pushed):
         sid = load_score(A3_FIRST, "Tenor")["session_id"]
 

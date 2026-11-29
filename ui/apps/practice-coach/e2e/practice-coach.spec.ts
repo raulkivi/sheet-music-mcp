@@ -8,7 +8,7 @@ import { messages } from "../../../test/e2e/host-helpers.ts";
 // (test/mock-host/pitch-backend.ts), so each take is the same every run.
 
 test.describe("render, empty and error states", () => {
-  test("a started practice draws the score and listens: the server microphone is the only choice", async ({ page }) => {
+  test("a started practice draws the score and offers server and browser microphones", async ({ page }) => {
     const coach = await CoachFrame.open(page);
     await coach.ready();
     await expect(coach.content.locator("#score g.measure")).toHaveCount(4);
@@ -18,7 +18,7 @@ test.describe("render, empty and error states", () => {
     await expect(coach.button("Start listening")).toBeDisabled();
     await expect(coach.microphone()).toBeChecked();
     await expect(coach.microphone()).toBeEnabled();
-    await expect(coach.browserMicrophone()).toBeDisabled();
+    await expect(coach.browserMicrophone()).toBeEnabled();
   });
 
   test("a session without an open microphone is ready: Start opens it and polling begins", async ({ page }) => {
@@ -31,6 +31,40 @@ test.describe("render, empty and error states", () => {
     await expect(coach.badge()).toHaveText("Listening");
     await expect.poll(() => coach.callCount("get_current_position")).toBeGreaterThan(2);
     expect(await coach.callCount("start_monitoring")).toBe(1);
+  });
+
+  test("a browser microphone permission failure falls back to the server microphone", async ({ page }) => {
+    await page.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        throw new DOMException("denied", "NotAllowedError");
+      };
+    });
+    const coach = await CoachFrame.open(page, { scenario: "coach-loaded" });
+    await coach.ready();
+    await coach.browserMicrophone().check();
+    await coach.button("Start listening").click();
+    await expect(coach.notice()).toContainText("Using the server microphone");
+    await expect(coach.microphone()).toBeChecked();
+    await expect(coach.badge()).toHaveText("Listening");
+    const starts = (await coach.toolCalls()).filter((call) => call.name === "start_monitoring");
+    expect(starts.map((call) => call.arguments)).toEqual([
+      { session_id: "mock-session", source: "pushed" },
+      { session_id: "mock-session" },
+    ]);
+  });
+
+  test("browser AudioWorklet capture pushes 16 kHz mono chunks and uses their positions", async ({ page }) => {
+    const coach = await CoachFrame.open(page, { scenario: "coach-loaded" });
+    await coach.ready();
+    await coach.browserMicrophone().check();
+    await coach.button("Start listening").click();
+    await expect.poll(() => coach.callCount("push_audio_chunk")).toBeGreaterThan(2);
+    await expect(coach.badge()).toHaveText("Listening");
+    const pushes = (await coach.toolCalls()).filter((call) => call.name === "push_audio_chunk");
+    expect(pushes[0]?.arguments).toMatchObject({ session_id: "mock-session", sample_rate: 16_000 });
+    expect(String(pushes[0]?.arguments.pcm_b64).length).toBeGreaterThan(3000);
+    expect(await coach.callCount("get_current_position")).toBe(0);
+    await coach.button("Stop and see summary").click();
   });
 
   test("no session in the opening result: the empty state, no tool call, nothing to start", async ({ page }) => {

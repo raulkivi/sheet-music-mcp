@@ -1,10 +1,11 @@
 # pitch-mcp — Technical Architecture
 
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 > The Practice Coach page lives in `ui/apps/practice-coach/` (not in this package): `coach.ts`
-> (behavior over ports), `polling.ts` (adaptive scheduler), `status.ts` / `meter.ts` / `history.ts`
-> (pure), `scoreStage.ts` + `scoreMap.ts` (score and cursor), `dom.ts` / `scoreDom.ts` (markup).
+> (behavior over ports), `audioCapture.ts` (AudioWorklet PCM capture), `polling.ts` (adaptive
+> scheduler), `status.ts` / `meter.ts` / `history.ts` (pure), `scoreStage.ts` + `scoreMap.ts`
+> (score and cursor), `dom.ts` / `scoreDom.ts` (markup).
 > See requirements IR-5b. The Setup Doctor page (`ui://pitch/setup-doctor`) is the shared one from
 > `ui/apps/setup-doctor/`; `health_check` links it.
 

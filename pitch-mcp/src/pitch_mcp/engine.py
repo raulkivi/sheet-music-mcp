@@ -575,7 +575,11 @@ class ScoreSession:
         self._frames = PitchFrames()
         source.start(self._feed)
         with self._lock:
+            previous = self._stream
             self._stream = source
+        if previous is not None and previous is not source:
+            previous.stop()
+            previous.close()
 
     def _feed(self, chunk: np.ndarray) -> None:
         """The sink every source delivers to: analyse the chunk and update the position."""

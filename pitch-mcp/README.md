@@ -45,7 +45,8 @@ UI build the tools carry no `_meta.ui`):
 
 Two app-only tools are hidden from clients without MCP Apps: `get_score_for_session` (the session's
 MusicXML, so the page can draw it) and `push_audio_chunk` (browser microphone audio for a session
-started with `start_monitoring` `source: "pushed"`; no page uses it yet). Neither takes a path.
+started with `start_monitoring` `source: "pushed"` by the Practice Coach browser-microphone
+path). Neither takes a path.
 `start_monitoring`, `stop_monitoring` and `list_sessions` return JSON text without
 `structuredContent`; the Practice Coach reads that text.
 
@@ -135,7 +136,7 @@ VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m manual
 ```
 
-The default run is 509 unit tests (plus 2 skipped), run against mocks and synthetic (in-memory)
+The default run is 510 unit tests (plus 2 skipped), run against mocks and synthetic (in-memory)
 WAV data; none require real audio hardware or pre-recorded fixtures. The other 18 are marked
 `integration` (16) or `manual` (2) and are excluded from a plain `pytest tests/` run by
 `tests/conftest.py`; select them explicitly with `-m integration` / `-m manual`:

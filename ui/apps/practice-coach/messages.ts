@@ -36,6 +36,10 @@ export const NOTICES = {
   serverLost: "Lost contact with the server. Still trying.",
   stopFailed: (code: string) => `The summary could not be read (${code}).`,
   startFailed: (code: string) => `Listening could not start (${code}).`,
+  browserFallback: (reason: string) => reason === "unsupported"
+    ? "This browser microphone is not supported by the host. Using the server microphone."
+    : "The browser microphone was not allowed or could not open. Using the server microphone.",
+  browserFallbackFailed: (code: string) => `The browser microphone could not open, and the server microphone could not start (${code}).`,
   scoreFailed: "The score could not be shown. Pitch feedback still works.",
   scoreEngine: "The notation engine could not start in this host. Pitch feedback still works.",
   tipsSent: "Asked Claude for tips. Its answer will appear in the chat.",

@@ -3,6 +3,7 @@
 // with textContent, never innerHTML.
 
 import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
+import type { MicrophoneSource } from "./audioCapture.ts";
 import { applyTheme } from "@sheet-music-mcp/ui-kit/theme";
 import type { CoachUi, Mode, Reading, ReportView } from "./coach.ts";
 import type { BarSummary } from "./history.ts";
@@ -16,6 +17,7 @@ export interface Controls {
   practiceAgain(): Promise<void>;
   askForTips(): Promise<void>;
   onVisibilityChange(): void;
+  selectMicrophone(source: MicrophoneSource): Promise<void>;
 }
 
 /** The needle takes one poll interval to cover the gap between two samples. */
@@ -26,6 +28,7 @@ const MODE_BADGE: Record<Mode, { text: string; tone: Tone }> = {
   ready: { text: "Ready", tone: "neutral" },
   listening: { text: "Listening", tone: "ok" },
   stopping: { text: "Stopping", tone: "neutral" },
+  starting: { text: "Opening microphone", tone: "neutral" },
   report: { text: "Stopped", tone: "neutral" },
 };
 
@@ -48,6 +51,7 @@ export class DomUi implements CoachUi {
       "session-label", "listen-badge", "start", "stop", "notice", "empty", "live", "meter-panel",
       "status", "note", "hz", "cents-text", "meter", "needle", "last-bars", "where", "report", "report-title",
       "report-avg", "report-timeout", "heat", "histogram", "highlights", "again", "tips",
+      "mic-server", "mic-browser", "mic-browser-hint",
     ];
     this.el = {};
     for (const id of ids) {
@@ -79,6 +83,12 @@ export class DomUi implements CoachUi {
         button.removeAttribute("aria-disabled");
       }
     });
+    (this.el["mic-server"] as HTMLInputElement).addEventListener("change", () => {
+      if ((this.el["mic-server"] as HTMLInputElement).checked) void controls.selectMicrophone("server");
+    });
+    (this.el["mic-browser"] as HTMLInputElement).addEventListener("change", () => {
+      if ((this.el["mic-browser"] as HTMLInputElement).checked) void controls.selectMicrophone("browser");
+    });
     this.doc.addEventListener("visibilitychange", () => controls.onVisibilityChange());
   }
 
@@ -93,7 +103,7 @@ export class DomUi implements CoachUi {
     el.live!.hidden = mode === "empty";
     el["meter-panel"]!.hidden = mode === "report";
     el.report!.hidden = mode !== "report";
-    (el.start as HTMLButtonElement).disabled = mode !== "ready";
+    (el.start as HTMLButtonElement).disabled = mode !== "ready" && mode !== "starting";
     (el.stop as HTMLButtonElement).disabled = mode !== "ready" && mode !== "listening";
     const badge = MODE_BADGE[mode];
     el["listen-badge"]!.textContent = badge.text;
@@ -101,8 +111,22 @@ export class DomUi implements CoachUi {
     if (mode !== "listening") this.setNeedle(null);
     if (mode === "listening") this.resetReading();
     // A disabled button drops keyboard focus to the body; hand it on to where the user goes next.
-    if (mode === "listening" && focused === el.start) el.stop!.focus();
+    if ((mode === "starting" || mode === "listening") && focused === el.start) el.stop!.focus();
     if (mode === "report" && (focused === el.stop || focused === this.doc.body)) el["report-title"]!.focus();
+  }
+
+  microphoneSource(): MicrophoneSource {
+    return (this.el["mic-browser"] as HTMLInputElement).checked ? "browser" : "server";
+  }
+
+  setMicrophoneSource(source: MicrophoneSource): void {
+    (this.el[`mic-${source}`] as HTMLInputElement).checked = true;
+  }
+
+  setBrowserMicrophoneAvailable(available: boolean): void {
+    const input = this.el["mic-browser"] as HTMLInputElement;
+    input.disabled = !available;
+    this.el["mic-browser-hint"]!.textContent = available ? "" : "(not supported by this host)";
   }
 
   showNotice(text: string | undefined): void {

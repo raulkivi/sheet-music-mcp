@@ -132,6 +132,14 @@ export function pitchTools(options: PitchBackendOptions): ToolBackend {
       state = "monitoring";
       return json({ status: "started", session_id: SESSION_ID });
     },
+    push_audio_chunk: () => {
+      polls++;
+      const next = script[Math.min(index, script.length - 1)] as TakeStep;
+      if (index < script.length) consumed.push(next);
+      index++;
+      const position = { session_id: SESSION_ID, ...next };
+      return { content: [{ type: "text", text: JSON.stringify(position, null, 2) }], structuredContent: position };
+    },
     get_current_position: () => {
       polls++;
       if (timedOut()) return sessionGone();
