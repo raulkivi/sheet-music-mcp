@@ -40,6 +40,9 @@ ui/dist/
 ui/test-results/
 ui/playwright-report/
 
+# Exported design-canvas projects and their bundled runtimes
+docs/design/mockups/
+
 # Built MCP Apps pages, copied in by `npm run copy-assets` / CI (decision D1)
 render-mcp/src/render_mcp/ui/assets/*.html
 pitch-mcp/src/pitch_mcp/ui/assets/*.html

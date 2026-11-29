@@ -28,8 +28,10 @@ Verovio WASM inlined; no network references). See
 
 Node 20 or later. Dependency versions are exact and locked in `package-lock.json`.
 
-Visual identity (Kannel) for these pages: [docs/design/design-system.md](../docs/design/design-system.md).
-The tokens in `docs/design/tokens.css` are tested by `test/theme/brand-tokens.test.ts`; the mockups are in `docs/design/interactive/`.
+Visual identity and UX rules (Kannel): [docs/design/design-system.md](../docs/design/design-system.md).
+The tokens in `docs/design/tokens.css` are tested by `test/theme/brand-tokens.test.ts`.
+The Phase 1.5 detail mockups are in `docs/design/interactive/`; the unified Phase 2 web prototype
+is the workspace Canvas at `.github/extensions/kannel-rehearsal-studio/`.
 
 ## Scripts
 
