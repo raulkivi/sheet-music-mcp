@@ -1,17 +1,18 @@
-# Kannel: visual identity and design system for the MCP Apps
+# Kannel: visual identity and UX design system
 
-**Last changed:** 2026-11-26
+**Last changed:** 2026-11-29
 **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Proposal, with mockups and tokens. Kannel chrome is applied in the Score Viewer, Practice Coach, Practice Player and Setup Doctor stylesheets; ABC Workbench, Diff Viewer and Recognition Review do not use it yet.
-**Scope:** The seven MCP Apps in [docs/research/mcp-apps-ux-proposal.md](../research/mcp-apps-ux-proposal.md)
-(Score Viewer, Practice Player, Recognition Review, ABC Workbench, Practice Coach, Diff Viewer, Setup Doctor).
+**Status:** Active design system for the MCP Apps and the Phase 2 web PoC.
+**Scope:** The seven Phase 1.5 MCP Apps in [docs/research/mcp-apps-ux-proposal.md](../research/mcp-apps-ux-proposal.md)
+and the unified Phase 2 Rehearsal Studio.
 **Files:**
 
 | File | What it is |
 |---|---|
 | [tokens.css](tokens.css) | The design tokens. Source of truth for colour, type, radius. Tested by `ui/test/theme/brand-tokens.test.ts` |
-| [interactive/](interactive/README.md) | **Canonical** mockups: clickable Design canvas source, one artboard per app |
+| [interactive/](interactive/README.md) | Canonical detail mockups for each Phase 1.5 MCP App |
+| [.github/extensions/kannel-rehearsal-studio/](../../.github/extensions/kannel-rehearsal-studio/) | Canonical Phase 2 web PoC: interactive Copilot Canvas for the unified application |
 
 ---
 
@@ -32,6 +33,12 @@ Four principles follow from that:
    large illustrations.
 4. **Plain words, real text.** Every state has a word as well as a colour and a shape. Estonian
    diacritics (ä ö õ ü š ž) render in the system font, so Estonian labels work without a web font.
+5. **Direct controls before chat.** Play, page navigation, voice selection, looping and microphone
+   control work without an AI turn. Kratt explains and proposes; the UI confirms and applies.
+6. **Warmth, not austerity.** Quiet surfaces are not interchangeable. Use blue for active
+   navigation and primary action, cornflower tint for selected context, gold for the current
+   position, and green/yellow/red for outcomes. A readable, usable screen is preferred to a
+   colorless neutral mockup.
 
 ## 2. Inspirations and what we took from them
 
@@ -81,8 +88,13 @@ Contrast is WCAG 2.2, computed for the values in [tokens.css](tokens.css). The t
   `--kannel-accent-text` is the text colour for links.
 - **Gold is a mark, not text.** It reaches 3:1 for shapes and lines. Use `--kannel-warning-text` for
   gold-coloured words.
+- **Selected controls use text on a tinted surface.** Do not use the accent blue as ordinary text on
+  `--kannel-tint`; use `--color-text-primary`. Use blue as a fill only when white text has sufficient
+  contrast.
 - **Host colours win.** An MCP Apps host sends its own `--color-*` values. The Kannel values are the
   fallback for hosts that send none (see §8).
+- **No large dark notation blocks.** Score and part focus use a thin accent outline or selected
+  noteheads. Never place a dark filled rectangle behind the staff.
 
 ## 4. Typography
 
@@ -108,6 +120,11 @@ Specimen (Estonian diacritics must render): *Hääldus on õige. Šveits, Žanr,
 - **Motion:** the playhead and the meter needle move without easing (they track audio). Other
   transitions are 120 ms. Under `prefers-reduced-motion: reduce` every transition is off and the
   playhead jumps by measure instead of sliding.
+- **Responsive hierarchy:** never compress a labeled library or navigation rail into clipped text.
+  At constrained widths, remove the rail and preserve the active workspace plus an accessible
+  assistant entry point.
+- **Above-the-fold priority:** at a normal laptop/tablet viewport, the active score and its primary
+  action must remain visible together. Cap the score preview rather than shrinking controls.
 
 ## 6. Iconography
 
@@ -138,6 +155,9 @@ the part chips, not as decoration.
   once per app, on an empty state or the end of a practice session. Never behind the score.
 - **Playhead and needle:** gold (`--kannel-marker`), 2 px, the only saturated element on the page
   besides the primary button.
+- **Canvas override:** the Phase 2 product shell may use the accent blue for the active workflow and
+  primary actions. In the score itself, gold remains the current-position mark and notation stays
+  quiet.
 
 ## 8. How the tokens reach a host
 
@@ -149,18 +169,70 @@ the part chips, not as decoration.
    the kit's `theme.ts` should adopt (follow-up, see §11).
 4. Dark mode: `data-theme="dark"` on `<html>` (set by the kit from `hostContext.theme`), with the
    `prefers-color-scheme` block as the fallback. The two blocks are identical in `tokens.css`.
+5. Prototype shells must provide literal fallback values for `var()` references. Reopening an older
+   canvas or failing to load the stylesheet must not silently replace system text with serif or
+   expose unusable surfaces.
 
 ## 9. Accessibility
 
 - Text 4.5:1, marks and focus 3:1, in both themes (tested for every pair in §3.1).
 - Visible focus ring on every control (`--color-ring-primary`, 2 px, 1 px offset).
 - No sideways scroll at 360 px. Toolbars wrap; the score scrolls inside its own panel.
+- Simulated phone previews must have their own state-based CSS, not rely only on the browser
+  viewport. Hiding labels from a crowded score toolbar must preserve the control's accessible name.
 - Every icon-only button has an `aria-label`. Live values (page number, cents, status) use
   `aria-live="polite"`, and the meter's text (`+12 cents, sharp`) is what a screen reader reads.
 - Keyboard: Tab reaches every control; Space and Enter activate; arrow keys step the playhead and
   the page.
 
-## 10. Applying the system to each app
+## 10. Phase 2 web PoC
+
+The Copilot Canvas at
+[.github/extensions/kannel-rehearsal-studio/](../../.github/extensions/kannel-rehearsal-studio/)
+is the source of truth for the unified web product. It combines the seven MCP App capabilities with
+project navigation, import, export and Kratt assistance.
+
+Required product areas:
+
+| Area | UX requirement |
+|---|---|
+| Library | Resume recent work; import without leaving the project context |
+| Import | Preserve page order and explain the recommended recognition engine |
+| Recognition review | Keep source image and recognized score in context; never silently accept uncertain notes |
+| Score viewer | Page, zoom, focus part, save and fullscreen controls remain direct |
+| Practice player | Voice, tempo, count-in, restart and loop state are visible at a glance |
+| Practice coach | Expected note, sung note, position and pitch status stay legible together |
+| ABC editor | Preview original and proposed text; accept or reject at hunk level |
+| Diff viewer | Filters, selected measure and solid/dashed edition marks remain linked |
+| Export | Show the exact artifact and its state before download or share |
+| Setup doctor | Distinguish Ready, Check and Must fix; offer one focused repair path |
+| Kratt | Knows the active score and mode; suggests actions; never replaces direct controls |
+
+### Responsive shell
+
+- Full desktop: library, active workspace and optional Kratt panel.
+- Compact desktop/tablet: remove the library rail before compressing its labels; keep the active
+  workspace and optional Kratt panel.
+- Phone: score workspace is primary; Kratt opens as a bottom sheet; workflow navigation scrolls
+  without creating page-level horizontal overflow.
+- At 1024 × 768, the active score and primary practice action remain visible together.
+- At 390 px, every visible control has a 40 px minimum target and icon-only toolbar actions retain
+  their `aria-label`.
+
+### Prototype validation
+
+The Phase 2 canvas must be verified in a browser at desktop, compact tablet and 390 px phone widths.
+At minimum, check:
+
+1. no page-level horizontal overflow;
+2. readable system typography and successful token loading;
+3. visible active state and clear primary action;
+4. score/part highlights do not obscure notation;
+5. primary practice action stays above the fold at 1024 × 768;
+6. Kratt open/close, suggestion apply and mobile bottom-sheet behavior;
+7. keyboard focus, live status and accessible names.
+
+## 11. Applying the system to each app
 
 Each interactive artboard shows one app at phone width (360 px) and desktop width (1280 px), in both themes.
 
@@ -174,24 +246,30 @@ Each interactive artboard shows one app at phone width (360 px) and desktop widt
 | Diff Viewer (comparer-mcp) | [DiffViewer.dc.html](interactive/DiffViewer.dc.html) | Change list with solid and dashed marks |
 | Setup Doctor (all) | [SetupDoctor.dc.html](interactive/SetupDoctor.dc.html) | Swallow mark, fix-it steps |
 
-Interactive sources need the Design runtime and do not render on GitHub. The static mockups were removed on 2026-11-26; they remain in git history.
+These artboards document the individual MCP App behaviors. The Phase 2 Canvas documents their
+composition into one web app. Do not keep exported copies of either set.
 
-## 11. Decisions, open questions and follow-ups
+## 12. Decisions, open questions and follow-ups
 
 | # | Item | Status |
 |---|---|---|
 | D1 | Working name **Kannel** for the family | Proposed. Rename freely; the tokens and file names do not depend on it |
 | D2 | The wolf is not used as the national animal | Its status as national animal is unconfirmed (only one source, a travel guide). Excluded until checked against an official source |
-| D3 | Kit fallback (`packages/kit/src/theme.ts`) adopts these values | Follow-up. Changing it moves the Score Viewer's contrast tests, so do it in its own change |
+| D3 | Kit fallback (`packages/kit/src/theme.ts`) adopts these values | Done. Canonical fallback values and host overrides are implemented in the shared UI kit |
 | D4 | Estonian UI labels | Open. The mockups use English labels with Estonian specimen text. Ask whether the apps should ship Estonian strings |
 | D5 | Official use of the flag or arms | Excluded. Check Estonian law on state symbols first |
 | D6 | Visual regression screenshots of the mockups | Not in scope here; the axe and contrast checks are automated |
+| D7 | Phase 2 web source of truth | **Copilot Canvas** under `.github/extensions/kannel-rehearsal-studio/`; `interactive/` remains the detail reference for individual MCP Apps |
+| D8 | Narrow tablet shell | Remove the library rail instead of compressing labels; preserve workspace, primary action and optional Kratt |
 
-**Follow-ups, in order:** adopt the tokens in the kit (D3); add the Kannel tricolour and focus ring to
-the Score Viewer e2e chrome checks; then build the next app from the mockup, with its spec file
+**Follow-ups, in order:** add the Kannel tricolour and focus ring to the remaining Score Viewer
+e2e chrome checks; add Phase 2 visual regression checks at 1024 and 390 px; then build each web
+workflow from the Phase 2 Canvas while preserving the existing MCP Apps.
+
+For implementation details, follow the server's requirements and architecture plus its spec file
 (ui/README.md, U8).
 
-## 12. Sources
+## 13. Sources
 
 - Estonian national symbols (flag, arms, bird, flower):
   [Wikipedia: National symbols of Estonia](https://en.wikipedia.org/wiki/National_symbols_of_Estonia),

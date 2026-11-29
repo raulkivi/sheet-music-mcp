@@ -1,0 +1,1919 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Kannel Rehearsal Studio — Phase 2 mock-up</title>
+  <link rel="stylesheet" href="/design-tokens.css">
+  <style>
+    :root {
+      color-scheme: light;
+      --accent: var(--kannel-accent, #0072ce);
+      --accent-strong: var(--kannel-accent-text, #005fae);
+      --accent-soft: var(--kannel-tint, #eaf2fb);
+      --kannel-on-accent: #ffffff;
+      --kannel-accent-pressed: #00569e;
+      --color-ring-primary: #0072ce;
+      --border-radius-md: 8px;
+      --ink: var(--color-text-primary, #15171c);
+      --muted: var(--color-text-secondary, #4b5563);
+      --line: var(--color-border-primary, #d5dce6);
+      --surface: var(--color-background-primary, #fff);
+      --surface-2: var(--color-background-secondary, #f4f6fa);
+      --surface-3: color-mix(in srgb, var(--surface-2) 72%, var(--line));
+      --gold: var(--kannel-marker, #b7850f);
+      --success: var(--kannel-success-text, #1e6b3a);
+      --success-soft: var(--kannel-success-tint, #e4f2e8);
+      --warning: var(--kannel-warning-text, #7a5300);
+      --warning-soft: var(--kannel-warning-tint, #fbf0d2);
+      --danger: var(--kannel-danger-text, #a8322d);
+      --danger-soft: var(--kannel-danger-tint, #f9e3e1);
+      --shadow: 0 16px 42px rgba(31, 44, 69, .13);
+      --radius-sm: var(--border-radius-md);
+      --radius: 10px;
+      --radius-lg: 12px;
+      font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --ink: var(--color-text-primary, #f1f5f9);
+      --muted: var(--color-text-secondary, #94a3b8);
+      --line: var(--color-border-primary, #2c3545);
+      --surface: var(--color-background-primary, #151a23);
+      --surface-2: var(--color-background-secondary, #0f131b);
+      --accent-soft: var(--kannel-tint, #1b2b40);
+      --accent-strong: var(--kannel-accent-text, #60b0f4);
+      --gold: var(--kannel-marker, #f2c14e);
+      --success: var(--kannel-success-text, #6ee7a0);
+      --success-soft: var(--kannel-success-tint, #143222);
+      --warning: var(--kannel-warning-text, #f6c453);
+      --warning-soft: var(--kannel-warning-tint, #33270d);
+      --danger: var(--kannel-danger-text, #f88b86);
+      --danger-soft: var(--kannel-danger-tint, #3a1818);
+      --shadow: 0 18px 48px rgba(0, 0, 0, .35);
+    }
+    * { box-sizing: border-box; }
+    html, body { min-width: 320px; width: 100%; height: 100%; margin: 0; overflow-x: clip; }
+    body { background: var(--surface-2); color: var(--ink); overflow: hidden; font-size: 14px; line-height: 1.4; }
+    button, input, textarea { font: inherit; }
+    button { color: inherit; }
+    button, [role="button"] { -webkit-tap-highlight-color: transparent; }
+    button:focus-visible, input:focus-visible, textarea:focus-visible {
+      outline: 2px solid var(--color-ring-primary);
+      outline-offset: 1px;
+    }
+    .skip-link {
+      position: fixed; z-index: 100; left: 12px; top: -60px;
+      background: var(--ink); color: var(--surface); padding: 10px 14px;
+      border-radius: var(--radius-sm);
+    }
+    .skip-link:focus { top: 12px; }
+    .prototype {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+    }
+    .top-bar {
+      min-height: 58px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 16px;
+      border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, var(--accent));
+      background:
+        linear-gradient(to bottom, #0072ce 0 1px, #15171c 1px 2px, #fff 2px 3px) top / 100% 3px no-repeat,
+        linear-gradient(90deg, var(--accent-soft), var(--surface) 45%);
+      position: relative;
+      z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand-mark {
+      width: 36px; height: 36px; display: grid; place-items: center;
+      border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); border-radius: 50%; color: #0072ce;
+      background: var(--surface);
+      box-shadow: 0 3px 10px rgba(0, 81, 143, .1);
+      flex-shrink: 0;
+    }
+    .brand-mark svg { width: 28px; height: 24px; }
+    .brand-copy { min-width: 0; }
+    .brand-name { font-size: 15px; font-weight: 700; letter-spacing: -.02em; }
+    .brand-context { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .global-nav {
+      display: flex; align-items: center; gap: 4px; justify-self: start;
+      padding-left: 12px; border-left: 1px solid var(--line);
+    }
+    .global-nav-btn {
+      min-height: 32px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm);
+      background: transparent; color: var(--muted); font-size: 13px; font-weight: 600;
+      cursor: pointer; white-space: nowrap;
+    }
+    .global-nav-btn:hover { background: var(--surface-2); color: var(--ink); }
+    .global-nav-btn[aria-current="page"] { background: var(--accent-soft); color: var(--accent-strong); }
+    .library-toggle { display: none; }
+    .top-controls, .device-controls { display: flex; align-items: center; gap: 8px; }
+    .top-controls { justify-content: flex-end; }
+    .device-controls {
+      padding: 2px;
+      border: 1px dashed var(--line);
+      border-radius: 999px;
+      background: var(--surface-2);
+    }
+    .device-tag {
+      font-size: 11px; font-weight: 600; color: var(--muted); padding: 0 4px 0 8px;
+      text-transform: uppercase; letter-spacing: .04em;
+    }
+    .icon-button, .segmented button, .quiet-button {
+      min-height: 34px; border: 1px solid var(--line); background: var(--surface);
+      border-radius: var(--radius-sm); display: inline-flex; align-items: center;
+      justify-content: center; gap: 6px; cursor: pointer; position: relative;
+    }
+    .icon-button { width: 34px; padding: 0; }
+    .icon-button svg { width: 19px; height: 19px; }
+    .icon-button .notify-dot {
+      position: absolute; top: 5px; right: 5px; width: 7px; height: 7px;
+      border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface);
+    }
+    .segmented button { min-height: 28px; border: 0; padding: 4px 9px; background: transparent; color: var(--muted); border-radius: 999px; font-size: 12px; }
+    .segmented button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.1); font-weight: 600; }
+    .studio {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 236px minmax(520px, 1fr) 316px;
+      min-height: 0;
+      background: var(--surface-2);
+      position: relative;
+    }
+    .studio.chat-closed { grid-template-columns: 236px minmax(520px, 1fr) 0; }
+    .drawer-backdrop {
+      display: none; position: absolute; inset: 0; background: rgba(15, 19, 27, .35); z-index: 25;
+    }
+    .studio.library-open .drawer-backdrop { display: block; }
+    .library, .assistant {
+      background: var(--surface);
+      min-width: 0;
+      overflow: hidden;
+    }
+    .library {
+      padding: 20px 16px;
+      border-right: 1px solid var(--line);
+      overflow-y: auto;
+    }
+    .assistant { border-left: 1px solid var(--line); display: flex; flex-direction: column; }
+    .studio.chat-closed .assistant { visibility: hidden; }
+    .eyebrow { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+    .library-title { margin: 8px 8px 16px; font-size: 14px; }
+    .score-list, .activity-list { display: grid; gap: 6px; }
+    .score-item {
+      width: 100%; border: 0; background: transparent; border-radius: var(--radius);
+      padding: 10px; text-align: left; display: grid; grid-template-columns: 30px 1fr; gap: 10px;
+      cursor: pointer;
+    }
+    .score-item:hover { background: var(--surface-2); }
+    .score-item.active { background: var(--accent-soft); color: var(--ink); box-shadow: inset 3px 0 0 var(--accent); }
+    .score-glyph {
+      width: 30px; height: 36px; border: 1px solid var(--line); border-radius: 5px;
+      display: grid; place-items: center; font-size: 16px; background: var(--surface);
+    }
+    .score-name { font-size: 14px; font-weight: 600; line-height: 1.3; }
+    .score-meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+    .library-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 0 0 18px; }
+    .library-action {
+      min-height: 40px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2);
+      color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 600;
+    }
+    .library-action:hover { background: var(--accent-soft); color: var(--accent-strong); }
+    .section-rule { height: 1px; background: var(--line); margin: 20px 8px; }
+    .activity-item { display: grid; grid-template-columns: 9px 1fr; gap: 9px; padding: 4px 8px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+    .activity-dot { width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: var(--success); }
+    .workspace {
+      min-width: 0;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 16px clamp(18px, 2.5vw, 36px) 28px;
+      background:
+        radial-gradient(ellipse 65% 32% at 12% 0%, color-mix(in srgb, var(--accent-soft) 55%, transparent), transparent 72%),
+        var(--surface-2);
+    }
+    .workspace-inner { max-width: 1040px; margin: 0 auto; }
+    .workspace-heading {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; margin-bottom: 12px; flex-wrap: wrap;
+    }
+    .title-group { min-width: 0; }
+    .title-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    .title-group h1 { font-size: 24px; font-weight: 700; letter-spacing: -.03em; margin: 2px 0; line-height: 1.2; }
+    .title-group p { margin: 0; color: var(--muted); font-size: 13px; }
+    .heading-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .status-chip, .pill {
+      display: inline-flex; align-items: center; gap: 6px; min-height: 28px;
+      border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 600;
+    }
+    .status-chip { color: var(--success); background: var(--success-soft); white-space: nowrap; }
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .mode-tabs {
+      display: flex; gap: 4px; overflow-x: auto; padding: 4px; margin-bottom: 12px;
+      background: var(--surface);
+      border: 1px solid var(--line); border-radius: 10px;
+      scrollbar-width: thin;
+    }
+    .mode-tab {
+      min-height: 36px; padding: 6px 12px; border: 0; border-radius: var(--radius-sm);
+      background: transparent; color: var(--muted); cursor: pointer; white-space: nowrap;
+      font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .mode-tab:hover { background: var(--surface-2); color: var(--ink); }
+    .mode-tab[aria-selected="true"] { color: var(--kannel-on-accent); background: var(--accent); box-shadow: 0 2px 8px rgba(0,81,143,.18); font-weight: 700; }
+    .tab-badge {
+      display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px;
+      padding: 0 5px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      background: var(--warning-soft); color: var(--warning);
+    }
+    .mode-tab[aria-selected="true"] .tab-badge { background: rgba(255,255,255,.22); color: var(--kannel-on-accent); }
+    .score-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 6px 20px rgba(31,44,69,.08);
+      overflow: hidden;
+    }
+    .score-toolbar {
+      min-height: 46px; display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 6px 14px; border-bottom: 1px solid var(--line);
+      background: var(--surface-2);
+    }
+    .score-toolbar-group { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .quiet-button { min-height: 32px; padding: 5px 9px; border-color: transparent; background: transparent; color: var(--muted); font-size: 13px; }
+    .quiet-button:hover { background: var(--surface); color: var(--ink); border-color: var(--line); }
+    .page-label { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+    .score-stage { padding: 14px 28px 12px; min-height: 280px; background: var(--surface); position: relative; overflow: hidden; }
+    .score-card.fullscreen {
+      position: fixed; inset: 16px; z-index: 70; display: flex; flex-direction: column;
+      border-radius: 10px;
+    }
+    .score-card.fullscreen .score-stage { flex: 1; overflow: auto; }
+    .score-card.fullscreen .score-paper { max-width: none; }
+    .score-paper { width: 100%; max-width: 820px; min-height: 240px; margin: 0 auto; }
+    .score-paper svg { display: block; width: 100%; height: auto; color: var(--ink); }
+    .score-caption { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-family: var(--font-sans, sans-serif); font-size: 12px; margin-top: 6px; gap: 8px; }
+    .playhead { fill: var(--gold); opacity: .95; }
+    .control-deck { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 12px; margin-top: 12px; }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: 0 3px 10px rgba(31,44,69,.04); }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+    .panel h2 { font-size: 14px; margin: 0; }
+    .mix-presets { display: inline-flex; gap: 3px; background: var(--surface-2); padding: 2px; border-radius: 8px; border: 1px solid var(--line); }
+    .mix-preset {
+      min-height: 26px; padding: 3px 8px; border: 0; border-radius: 6px;
+      background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .mix-preset[aria-pressed="true"] { background: var(--surface); color: var(--accent-strong); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .voice-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .voice-chip {
+      min-height: 52px; border: 1px solid var(--line); border-radius: 10px;
+      background: var(--surface); padding: 8px 10px; cursor: pointer; text-align: left;
+    }
+    .voice-chip strong { display: block; font-size: 13px; }
+    .voice-chip span { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .voice-chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+    .voice-level { margin-top: 7px; height: 4px; background: var(--surface-3); border-radius: 99px; overflow: hidden; }
+    .voice-level > i { display: block; height: 100%; background: var(--accent); width: 55%; border-radius: 99px; }
+    .transport { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+    .play-button {
+      min-width: 102px; min-height: 40px; border: 0; border-radius: var(--radius-sm);
+      background: var(--accent); color: white; font-weight: 700; font-size: 14px; cursor: pointer;
+    }
+    .play-button:hover, .primary:hover { background: var(--kannel-accent-pressed); }
+    .timeline { min-width: 0; flex: 1; }
+    .timeline-wrap { position: relative; display: flex; align-items: center; height: 22px; }
+    .timeline-loop-band {
+      position: absolute; top: 7px; height: 8px; border-radius: 99px;
+      background: color-mix(in srgb, var(--gold) 35%, transparent); pointer-events: none;
+    }
+    .timeline-range {
+      width: 100%; margin: 0; accent-color: var(--accent); cursor: pointer; position: relative; z-index: 1;
+    }
+    .timeline-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .settings-grid { display: grid; gap: 10px; }
+    .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 13px; }
+    .setting-row strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+    .tempo-presets { display: flex; gap: 4px; }
+    .tempo-chip {
+      flex: 1; min-height: 28px; border: 1px solid var(--line); border-radius: 6px;
+      background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .tempo-chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
+    .range-control { width: 100%; accent-color: var(--accent); margin: 0; }
+    .passage-toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .loop-range-row {
+      display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
+    }
+    .loop-input {
+      width: 54px; min-height: 30px; padding: 2px 6px; border: 1px solid var(--line);
+      border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 13px;
+      font-variant-numeric: tabular-nums; text-align: center;
+    }
+    .loop-box { display: flex; align-items: center; gap: 8px; background: var(--surface-2); padding: 8px 12px; border-radius: var(--radius-sm); font-size: 12px; }
+    .loop-box strong { color: var(--warning); }
+    .workflow-panel { display: none; }
+    .workflow-panel.active { display: block; }
+    .context-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
+    .metric-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 15px; }
+    .metric-value { font-size: 32px; font-weight: 700; letter-spacing: -.04em; margin: 4px 0; }
+    .metric-label { color: var(--muted); font-size: 12px; }
+    .meter { height: 17px; border-radius: 99px; background: linear-gradient(90deg, var(--danger-soft), var(--success-soft), var(--warning-soft)); position: relative; margin: 17px 0 9px; }
+    .meter::before { content: ""; position: absolute; inset: 0 50% 0 auto; width: 2px; background: var(--ink); opacity: .45; }
+    .meter-needle { position: absolute; left: 58%; top: -5px; width: 10px; height: 27px; border-radius: 99px; background: var(--gold); }
+    .meter-labels { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+    .bar-chart { display: grid; grid-template-columns: repeat(8, 1fr); gap: 7px; align-items: end; height: 96px; margin-top: 12px; }
+    .bar { border-radius: 5px 5px 2px 2px; background: var(--accent-soft); min-height: 20px; display: flex; justify-content: center; align-items: flex-start; padding-top: 4px; font-size: 11px; font-weight: 600; color: var(--accent-strong); border: 1px solid var(--line); }
+    .bar.warn { background: var(--warning-soft); color: var(--warning); }
+    .issue-list { display: grid; gap: 10px; }
+    .issue {
+      display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start;
+      padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+    }
+    .issue-icon { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--warning-soft); color: var(--warning); font-weight: 700; }
+    .issue strong { font-size: 12px; }
+    .issue p { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+    .issue button { min-height: 32px; border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; }
+    .diff-row { display: grid; grid-template-columns: 1.2fr 1fr auto; gap: 10px; align-items: center; border-bottom: 1px solid var(--line); padding: 11px 0; font-size: 12px; }
+    .diff-row:last-child { border: 0; }
+    .change-mark { font-size: 12px; font-weight: 700; color: var(--accent-strong); }
+    .tool-toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 0;
+      padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+    }
+    .tool-toolbar .spacer { flex: 1; }
+    .toggle-button {
+      min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+      background: var(--surface-2); color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 600;
+    }
+    .toggle-button[aria-pressed="true"] { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); color: var(--accent-strong); }
+    .edition-badge {
+      display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 6px;
+      font-size: 11px; font-weight: 600; border: 1px solid var(--accent); color: var(--accent-strong); background: var(--accent-soft);
+    }
+    .edition-badge.edition-b { border-style: dashed; border-color: var(--warning); color: var(--warning); background: var(--warning-soft); }
+    .engine-note { color: var(--muted); font-size: 12px; }
+    .live-note { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 8px 0 12px; }
+    .live-note strong { font-size: 32px; line-height: 1.2; font-weight: 700; }
+    .live-note span { color: var(--muted); font-size: 12px; }
+    .coach-state { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .diff-legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+    .diff-key { display: inline-block; width: 24px; border-top: 2px solid var(--accent-strong); vertical-align: middle; margin-right: 4px; }
+    .diff-key.dashed { border-color: var(--warning); border-top-style: dashed; }
+    .change-row-button { border-left: 3px solid transparent; }
+    .change-row-button[aria-current="true"] { border-left-color: var(--accent); background: var(--accent-soft); }
+    .repair-panel { margin-top: 12px; padding: 12px; border: 1px solid var(--warning); border-radius: 10px; background: var(--warning-soft); }
+    .repair-panel ol { margin: 8px 0 12px; padding-left: 20px; color: var(--ink); font-size: 12px; line-height: 1.4; }
+    .health-card[data-state="check"] .health-icon { background: var(--warning-soft); color: var(--warning); }
+    .health-card[data-state="must-fix"] .health-icon { background: var(--danger-soft); color: var(--danger); }
+    .health-card[data-state="check"] small { color: var(--warning); }
+    .health-card[data-state="must-fix"] small { color: var(--danger); }
+    .prototype[data-mode="library"] .score-card,
+    .prototype[data-mode="library"] .mode-tabs,
+    .prototype[data-mode="import"] .score-card,
+    .prototype[data-mode="import"] .mode-tabs,
+    .prototype[data-mode="export"] .score-card,
+    .prototype[data-mode="export"] .mode-tabs,
+    .prototype[data-mode="setup"] .score-card,
+    .prototype[data-mode="setup"] .mode-tabs { display: none; }
+    .hero-card {
+      position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 24px;
+      color: var(--ink); background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+    .hero-card::after {
+      content: ""; position: absolute; width: 190px; height: 190px; right: -42px; top: -68px;
+      border: 32px solid var(--accent-soft); border-radius: 50%;
+    }
+    .hero-card h2 { font-size: clamp(24px, 3vw, 32px); font-weight: 600; letter-spacing: -.035em; margin: 8px 0; line-height: 1.2; }
+    .hero-card p { max-width: 520px; margin: 0 0 16px; line-height: 1.4; color: var(--muted); }
+    .hero-actions { display: flex; gap: 8px; flex-wrap: wrap; position: relative; z-index: 1; }
+    .hero-actions .primary { background: var(--kannel-accent); color: var(--kannel-on-accent); border-color: var(--kannel-accent); }
+    .hero-actions .secondary { background: var(--surface); color: var(--accent-strong); border-color: var(--line); }
+    .overview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+    .overview-card, .task-card, .drop-zone, .export-card, .health-card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px;
+    }
+    .overview-card h3, .task-card h3, .export-card h3, .health-card h3 { font-size: 14px; font-weight: 600; margin: 8px 0 4px; }
+    .overview-card p, .task-card p, .export-card p, .health-card p { color: var(--muted); font-size: 12px; line-height: 1.4; margin: 0; }
+    .overview-icon, .task-icon {
+      width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px;
+      color: var(--ink); background: var(--accent-soft); font-weight: 700;
+    }
+    .task-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+    .task-card { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; }
+    .task-card .secondary { justify-self: end; }
+    .continue-row { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+    .continue-progress { flex: 1; height: 7px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
+    .continue-progress span { display: block; width: 72%; height: 100%; background: var(--gold); }
+    .stepper { display: flex; gap: 6px; margin: 0 0 16px; overflow-x: auto; }
+    .step {
+      display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 999px;
+      color: var(--muted); background: var(--surface); border: 1px solid var(--line); white-space: nowrap; font-size: 12px;
+    }
+    .step.active { color: var(--accent-strong); background: var(--accent-soft); border-color: var(--accent); font-weight: 700; }
+    .step.done { color: var(--success); }
+    .import-layout { display: grid; grid-template-columns: 1fr 260px; gap: 14px; }
+    .drop-zone {
+      min-height: 232px; display: grid; place-items: center; text-align: center; border-style: dashed;
+      background: linear-gradient(var(--surface), var(--surface)), repeating-linear-gradient(45deg, transparent, transparent 8px, var(--surface-3) 8px, var(--surface-3) 9px);
+    }
+    .drop-zone-icon { width: 56px; height: 56px; margin: 0 auto 12px; border-radius: 50%; display: grid; place-items: center; color: var(--accent-strong); background: var(--accent-soft); font-size: 24px; }
+    .drop-zone h2 { font-size: 16px; margin: 0 0 6px; }
+    .drop-zone p { color: var(--muted); font-size: 12px; max-width: 360px; line-height: 1.5; margin: 0 auto 14px; }
+    .source-list { display: grid; gap: 8px; }
+    .source-button {
+      width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+      padding: 11px; text-align: left; cursor: pointer;
+    }
+    .source-button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+    .source-button strong { display: block; font-size: 12px; }
+    .source-button span { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
+    .file-list { display: grid; gap: 7px; margin-top: 14px; }
+    .file-row { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; padding: 8px; border-radius: var(--radius-sm); background: var(--surface-2); }
+    .file-row b { color: var(--ink); margin-right: auto; }
+    .review-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+    .source-preview { min-height: 210px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); position: relative; overflow: hidden; }
+    .photo-sheet { width: 72%; height: 170px; margin: 20px auto; background: var(--surface); border: 1px solid var(--line); transform: rotate(-1.5deg); box-shadow: 0 8px 18px rgba(0,0,0,.09); padding: 22px; }
+    .photo-line { height: 2px; background: var(--line); margin: 10px 0; box-shadow: 0 5px 0 var(--line), 0 10px 0 var(--line), 0 15px 0 var(--line); }
+    .review-marker { position: absolute; width: 82px; height: 33px; border: 2px solid var(--warning); background: color-mix(in srgb, var(--warning-soft) 55%, transparent); left: 48%; top: 45%; border-radius: 6px; }
+    .issue.resolved { opacity: .68; }
+    .issue.resolved .issue-icon { background: var(--success-soft); color: var(--success); }
+    .issue-actions { display: flex; gap: 6px; }
+    .editor-shell { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 14px; margin-top: 16px; }
+    .editor-panes { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+    .code-pane { min-width: 0; }
+    .code-pane + .code-pane { border-left: 1px solid var(--line); }
+    .code-title { padding: 8px 12px; color: var(--muted); font-size: 12px; font-weight: 700; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+    .abc-code { margin: 0; padding: 12px; min-height: 260px; overflow: auto; font: 11px/1.75 var(--font-mono, ui-monospace, monospace); color: var(--muted); white-space: pre; }
+    .changed-line { background: var(--warning-soft); color: var(--ink); }
+    .added-line { background: var(--success-soft); color: var(--ink); }
+    .hunk-list { display: grid; gap: 8px; }
+    .hunk {
+      display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: start;
+      border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--surface); font-size: 12px; line-height: 1.4;
+    }
+    .hunk input { margin-top: 2px; accent-color: var(--accent); }
+    .compare-summary { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); margin-bottom: 3px; }
+    .similarity { font-size: 32px; font-weight: 700; letter-spacing: -.04em; color: var(--success); }
+    .edition-pair { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; margin: 12px 0; }
+    .edition-card { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); font-size: 12px; }
+    .export-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .export-card { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; }
+    .export-card[aria-current="true"] { border-color: var(--accent); background: var(--accent-soft); }
+    .export-card button { grid-column: 1 / -1; justify-self: start; }
+    .export-meta { color: var(--accent-strong); font-size: 12px; margin-top: 8px; }
+    .health-grid { display: grid; gap: 9px; }
+    .health-card { display: grid; grid-template-columns: auto 1fr auto; gap: 11px; align-items: center; }
+    .health-icon { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--success-soft); color: var(--success); font-weight: 700; }
+    .health-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+    .health-card small { color: var(--success); font-weight: 700; }
+    .notice-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; margin-bottom: 12px; border-radius: 10px; background: var(--success-soft); color: var(--success); font-size: 12px; }
+    .muted-action { color: var(--muted); font-size: 12px; }
+    .assistant-header { min-height: 68px; padding: 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line)); background: linear-gradient(135deg, var(--accent-soft), var(--surface)); }
+    .assistant-identity { display: flex; align-items: center; gap: 10px; }
+    .kratt-avatar { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--ink); font-weight: 700; }
+    .assistant-name { font-size: 14px; font-weight: 700; }
+    .assistant-state { color: var(--success); font-size: 12px; margin-top: 4px; }
+    .assistant-thread { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: color-mix(in srgb, var(--accent-soft) 14%, var(--surface-2)); }
+    .message { max-width: 92%; flex-shrink: 0; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.45; white-space: pre-wrap; box-shadow: 0 2px 6px rgba(31,44,69,.05); }
+    .message.agent { align-self: flex-start; background: var(--surface); border: 1px solid var(--line); border-bottom-left-radius: 3px; }
+    .message.user { align-self: flex-end; background: var(--accent); color: var(--kannel-on-accent); border-bottom-right-radius: 3px; }
+    .suggestion-dock {
+      padding: 10px 14px; border-top: 1px solid var(--line); background: var(--surface);
+    }
+    .suggestion {
+      flex-shrink: 0; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); border-radius: var(--radius); padding: 12px;
+      background: color-mix(in srgb, var(--accent-soft) 35%, var(--surface));
+    }
+    .suggestion-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .suggestion-label { color: var(--accent-strong); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .suggestion h3 { font-size: 14px; font-weight: 600; margin: 6px 0 4px; line-height: 1.25; }
+    .suggestion p { color: var(--muted); font-size: 12px; line-height: 1.4; margin: 0; }
+    .suggestion-details { display: flex; gap: 5px; flex-wrap: wrap; margin: 8px 0 10px; }
+    .pill { min-height: 24px; padding: 4px 8px; background: var(--surface); border: 1px solid var(--line); font-size: 12px; }
+    .suggestion-actions { display: flex; gap: 7px; }
+    .primary, .secondary { min-height: 32px; border-radius: var(--radius-sm); padding: 8px 12px; cursor: pointer; font-size: 12px; font-weight: 600; }
+    .primary { border: 1px solid var(--accent); background: var(--accent); color: var(--kannel-on-accent); }
+    .secondary { border: 1px solid var(--line); background: var(--surface); }
+    .applied-notice { color: var(--success); background: var(--success-soft); border-radius: var(--radius-sm); padding: 8px 12px; font-size: 12px; margin-top: 8px; }
+    .assistant-composer { padding: 16px; border-top: 1px solid var(--line); background: var(--surface); box-shadow: 0 -6px 18px rgba(31,44,69,.05); }
+    .quick-prompts { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 8px; scrollbar-width: none; }
+    .quick-prompts button { white-space: nowrap; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); padding: 4px 8px; color: var(--muted); cursor: pointer; font-size: 12px; }
+    .compose-row { display: grid; grid-template-columns: 1fr 36px; gap: 7px; align-items: end; }
+    .compose-input { width: 100%; min-height: 44px; max-height: 90px; resize: vertical; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); padding: 10px 12px; font-size: 14px; }
+    .send-button { min-height: 40px; border-radius: var(--radius-sm); border: 0; background: var(--accent); color: var(--kannel-on-accent); cursor: pointer; }
+    .mobile-chat-button { display: none; }
+    .screen-reader-status { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .toast {
+      position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(90px);
+      background: var(--ink); color: var(--surface); padding: 12px 16px; border-radius: 10px;
+      font-size: 12px; box-shadow: var(--shadow); transition: transform 120ms ease; z-index: 80;
+    }
+    .toast.visible { transform: translateX(-50%) translateY(0); }
+    .prototype[data-viewport="mobile"] {
+      width: min(390px, calc(100vw - 28px));
+      height: calc(100% - 28px);
+      margin: 14px auto;
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .prototype[data-viewport="mobile"] .top-bar {
+      min-height: 58px; grid-template-columns: 1fr auto; padding: 8px 12px;
+    }
+    .prototype[data-viewport="mobile"] .brand-context,
+    .prototype[data-viewport="mobile"] .global-nav,
+    .prototype[data-viewport="mobile"] .device-tag,
+    .prototype[data-viewport="mobile"] .profile-button { display: none; }
+    .prototype[data-viewport="mobile"] .library-toggle { display: inline-flex; }
+    .prototype[data-viewport="mobile"] .top-controls { gap: 5px; }
+    .prototype[data-viewport="mobile"] .device-controls { padding: 3px; gap: 2px; }
+    .prototype[data-viewport="mobile"] .device-controls button { width: 40px; min-height: 40px; padding: 0; font-size: 0; }
+    .prototype[data-viewport="mobile"] .device-controls button::after { font-size: 14px; }
+    .prototype[data-viewport="mobile"] .device-controls button[data-value="desktop"]::after { content: "▣"; }
+    .prototype[data-viewport="mobile"] .device-controls button[data-value="mobile"]::after { content: "▯"; }
+    .prototype[data-viewport="mobile"] button { min-height: 40px; }
+    .prototype[data-viewport="mobile"] .tool-toolbar { padding: 8px; }
+    body:has(.prototype[data-viewport="mobile"]),
+    .prototype[data-viewport="mobile"] .message,
+    .prototype[data-viewport="mobile"] .compose-input { font-size: 16px; }
+    .prototype[data-viewport="mobile"] .studio,
+    .prototype[data-viewport="mobile"] .studio.chat-closed { display: block; position: relative; }
+    .prototype[data-viewport="mobile"] .library {
+      display: none; position: absolute; inset: 0 auto 0 0; width: 280px; max-width: 85%;
+      z-index: 35; box-shadow: var(--shadow);
+    }
+    .prototype[data-viewport="mobile"] .studio.library-open .library { display: block; }
+    .prototype[data-viewport="mobile"] .workspace { height: 100%; padding: 14px 12px 86px; }
+    .prototype[data-viewport="mobile"] .workspace-heading { margin-bottom: 10px; }
+    .prototype[data-viewport="mobile"] .title-group h1 { font-size: 22px; }
+    .prototype[data-viewport="mobile"] .status-chip { font-size: 12px; }
+    .prototype[data-viewport="mobile"] .mode-tabs { position: sticky; top: -14px; z-index: 4; background: var(--surface); padding-top: 5px; }
+    .prototype[data-viewport="mobile"] .score-card { border-radius: 12px; box-shadow: none; }
+    .prototype[data-viewport="mobile"] .score-toolbar { min-height: 43px; gap: 8px; flex-wrap: wrap; padding: 8px; }
+    .prototype[data-viewport="mobile"] .score-toolbar-group:last-child { margin-left: auto; }
+    .prototype[data-viewport="mobile"] .score-toolbar .quiet-button span { display: none; }
+    .prototype[data-viewport="mobile"] .score-toolbar .quiet-button { min-width: 40px; padding: 4px; }
+    .prototype[data-viewport="mobile"] .score-stage { padding: 12px; min-height: 220px; overflow-x: auto; }
+    .prototype[data-viewport="mobile"] .score-paper { width: 520px; min-width: 520px; }
+    .prototype[data-viewport="mobile"] .control-deck { grid-template-columns: 1fr; gap: 11px; }
+    .prototype[data-viewport="mobile"] .voice-row { gap: 5px; }
+    .prototype[data-viewport="mobile"] .voice-chip { min-height: 48px; padding: 6px; }
+    .prototype[data-viewport="mobile"] .voice-chip span { display: none; }
+    .prototype[data-viewport="mobile"] .transport { position: sticky; bottom: 0; margin: 12px -14px -12px; padding: 10px 14px; background: var(--surface); border-top: 1px solid var(--line); z-index: 5; }
+    .prototype[data-viewport="mobile"] .context-grid { grid-template-columns: 1fr; }
+    .prototype[data-viewport="mobile"] .overview-grid,
+    .prototype[data-viewport="mobile"] .task-grid,
+    .prototype[data-viewport="mobile"] .export-grid,
+    .prototype[data-viewport="mobile"] .review-layout,
+    .prototype[data-viewport="mobile"] .import-layout,
+    .prototype[data-viewport="mobile"] .editor-shell,
+    .prototype[data-viewport="mobile"] .editor-panes { grid-template-columns: 1fr; }
+    .prototype[data-viewport="mobile"] .task-card { grid-template-columns: auto 1fr; }
+    .prototype[data-viewport="mobile"] .task-card .secondary { grid-column: 2; justify-self: start; }
+    .prototype[data-viewport="mobile"] .code-pane + .code-pane { border-left: 0; border-top: 1px solid var(--line); }
+    .prototype[data-viewport="mobile"] .health-card { grid-template-columns: auto 1fr; }
+    .prototype[data-viewport="mobile"] .health-card small { grid-column: 2; }
+    .prototype[data-viewport="mobile"] .assistant {
+      position: absolute; inset: auto 0 0; height: min(78%, 610px); z-index: 40;
+      border: 1px solid var(--line); border-radius: 19px 19px 0 0; box-shadow: 0 -18px 50px rgba(0,0,0,.2);
+    }
+    .prototype[data-viewport="mobile"] .studio.chat-closed .assistant { visibility: hidden; }
+    .prototype[data-viewport="mobile"] .mobile-chat-button {
+      display: inline-flex; position: fixed; right: 22px; bottom: 22px; z-index: 30;
+      min-height: 49px; padding: 0 16px; align-items: center; gap: 8px;
+      border: 0; border-radius: 999px; background: var(--accent); color: var(--kannel-on-accent);
+      box-shadow: 0 8px 24px rgba(0,114,206,.35); cursor: pointer; font-weight: 700;
+    }
+    @media (max-width: 1280px) {
+      .library-toggle { display: inline-flex; }
+      .studio { grid-template-columns: minmax(0, 1fr) 310px; }
+      .studio.chat-closed { grid-template-columns: minmax(0, 1fr) 0; }
+      .library {
+        display: none; position: absolute; inset: 0 auto 0 0; width: 264px; z-index: 35;
+        box-shadow: var(--shadow);
+      }
+      .studio.library-open .library { display: block; }
+      .workspace { padding: 16px 24px 28px; }
+      .workspace-inner { max-width: 980px; }
+      .score-stage { min-height: 240px; padding: 14px 24px 10px; }
+      .score-paper { max-width: 740px; min-height: 200px; }
+    }
+    @media (max-width: 980px) {
+      body { overflow: auto; }
+      .top-bar { grid-template-columns: auto 1fr auto; }
+      .global-nav, .device-controls { display: none; }
+      .studio, .studio.chat-closed { display: block; height: calc(100vh - 58px); position: relative; }
+      .workspace { height: 100%; padding-bottom: 90px; }
+      .assistant {
+        position: absolute; inset: auto 0 0; height: min(76%, 620px); z-index: 40;
+        border: 1px solid var(--line); border-radius: 10px 10px 0 0; box-shadow: var(--shadow);
+      }
+      .studio.chat-closed .assistant { visibility: hidden; }
+      .mobile-chat-button {
+        display: inline-flex; position: fixed; right: 18px; bottom: 18px; z-index: 30;
+        min-height: 48px; padding: 0 15px; align-items: center; gap: 8px; border: 0;
+        border-radius: 999px; background: var(--accent); color: var(--kannel-on-accent); box-shadow: var(--shadow);
+      }
+    }
+    @media (max-width: 580px) {
+      .brand-context, .profile-button { display: none; }
+      .top-bar { padding-inline: 12px; }
+      .workspace { padding: 16px 12px 82px; }
+      .workspace-heading { align-items: flex-start; }
+      .status-chip { display: none; }
+      .score-toolbar .quiet-button span { display: none; }
+      .score-stage { padding: 18px 12px; overflow-x: auto; }
+      .score-paper { width: 520px; min-width: 520px; }
+      .control-deck, .context-grid, .overview-grid, .task-grid, .review-layout, .import-layout, .editor-shell, .editor-panes, .export-grid { grid-template-columns: 1fr; }
+      .voice-chip span { display: none; }
+      .transport { position: sticky; bottom: 0; margin: 14px -15px -15px; padding: 12px 15px; background: var(--surface); border-top: 1px solid var(--line); }
+      .message { max-width: 92%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
+    <symbol id="health-swallow" viewBox="0 0 24 24">
+      <path d="M3 12 8 8l4 3 6-7 3 2-6 7 4 5-7-2-4 4-1-6-4-2Z"/>
+    </symbol>
+    <symbol id="icon-status-ready" viewBox="0 0 24 24">
+      <path d="M5 12.5 9.5 17 19 7.5"/>
+    </symbol>
+    <symbol id="icon-status-check" viewBox="0 0 24 24">
+      <path d="M12 4 21 19H3L12 4Z"/><path d="M12 10v4M12 17h.01"/>
+    </symbol>
+    <symbol id="icon-status-must-fix" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>
+    </symbol>
+  </svg>
+  <a class="skip-link" href="#workspace">Skip to the score workspace</a>
+  <div class="prototype" id="prototype" data-viewport="desktop">
+    <header class="top-bar">
+      <div class="brand">
+        <button class="icon-button library-toggle" type="button" data-action="library-toggle" aria-label="Open score library" title="Score library">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 40 32" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2.5 23.2 8.3 9.8 32.6 2 38 7.7 29.1 19.4 11.5 29.4Z" fill="currentColor"/>
+            <path d="m8.4 15.2 20.7-8.9M10.2 18.2l22.4-10m-20.6 13 21.2-10.3M14 23.7l19.2-11" stroke="var(--surface)" stroke-width="1.45"/>
+            <path d="m29.1 6.2 3.4 2.3-3.5 5.1" stroke="var(--surface)" stroke-width="2.1"/>
+            <path d="M6.6 20.7 8.3 9.8" stroke="currentColor" stroke-width="3.2"/>
+          </svg>
+        </span>
+        <div class="brand-copy">
+          <div class="brand-name">Kannel</div>
+          <div class="brand-context">Rehearsal Studio</div>
+        </div>
+        <nav class="global-nav" aria-label="Studio navigation">
+          <button class="global-nav-btn" type="button" data-action="mode" data-value="library">Home</button>
+          <button class="global-nav-btn" type="button" data-action="mode" data-value="import">Import</button>
+          <button class="global-nav-btn" type="button" data-action="mode" data-value="setup">Setup</button>
+        </nav>
+      </div>
+      <div class="top-controls">
+        <div class="device-controls segmented" aria-label="Mock-up viewport">
+          <span class="device-tag">Preview</span>
+          <button type="button" data-action="viewport" data-value="desktop" aria-pressed="true" aria-label="Preview desktop layout"><span aria-hidden="true">▣</span> Desktop</button>
+          <button type="button" data-action="viewport" data-value="mobile" aria-pressed="false" aria-label="Preview phone layout"><span aria-hidden="true">▯</span> Phone</button>
+        </div>
+        <button class="icon-button" type="button" data-action="theme" aria-label="Switch color theme" title="Switch color theme">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z"/></svg>
+        </button>
+        <button class="icon-button" type="button" data-action="chat-toggle" aria-label="Toggle Kratt assistant" title="Toggle Kratt assistant">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v11H8l-4 4V5Z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></svg>
+          <span class="notify-dot" id="kratt-notify-dot" aria-hidden="true"></span>
+        </button>
+        <button class="icon-button profile-button" type="button" aria-label="Open profile" title="Profile">MK</button>
+      </div>
+    </header>
+
+    <main class="studio" id="studio">
+      <div class="drawer-backdrop" data-action="library-close" aria-hidden="true"></div>
+      <nav class="library" aria-label="Score library">
+        <div class="library-actions" aria-label="Project actions">
+          <button class="library-action" type="button" data-action="mode" data-value="library">Home</button>
+          <button class="library-action" type="button" data-action="mode" data-value="import">+ Import</button>
+          <button class="library-action" type="button" data-action="mode" data-value="export">Export</button>
+          <button class="library-action" type="button" data-action="mode" data-value="setup">Setup</button>
+        </div>
+        <div class="eyebrow">Your library</div>
+        <div class="library-title">Scores</div>
+        <div class="score-list">
+          <button class="score-item active" type="button" data-action="select-score" data-value="ave-verum" aria-current="page">
+            <span class="score-glyph" aria-hidden="true">♫</span>
+            <span class="score-item-copy"><span class="score-name">Ave verum corpus</span><span class="score-meta">Mozart · 4 parts</span></span>
+          </button>
+          <button class="score-item" type="button" data-action="select-score" data-value="koome-kokku">
+            <span class="score-glyph" aria-hidden="true">♪</span>
+            <span class="score-item-copy"><span class="score-name">Koome kokku</span><span class="score-meta">SATB · 3 pages</span></span>
+          </button>
+          <button class="score-item" type="button" data-action="select-score" data-value="mu-suda">
+            <span class="score-glyph" aria-hidden="true">♩</span>
+            <span class="score-item-copy"><span class="score-name">Mu süda, ärka üles</span><span class="score-meta">SATTBB · 5 pages</span></span>
+          </button>
+        </div>
+        <div class="section-rule"></div>
+        <div class="eyebrow">Recent activity</div>
+        <div class="activity-list" style="margin-top: 10px">
+          <div class="activity-item"><span class="activity-dot"></span><span>Learning track ready<br><small>Today, 20:14</small></span></div>
+          <div class="activity-item"><span class="activity-dot" style="background: var(--accent)"></span><span>Recognition reviewed<br><small>2 issues resolved</small></span></div>
+          <div class="activity-item"><span class="activity-dot" style="background: var(--gold)"></span><span>Take 3 analyzed<br><small>86% note accuracy</small></span></div>
+        </div>
+      </nav>
+
+      <section class="workspace" id="workspace" tabindex="-1" aria-label="Active score workspace">
+        <div class="workspace-inner">
+          <div class="workspace-heading">
+            <div class="title-group">
+              <div class="eyebrow" id="workspace-kicker">Active score</div>
+              <div class="title-row">
+                <h1 id="workspace-title">Ave verum corpus</h1>
+                <p id="workspace-subtitle">Wolfgang Amadeus Mozart · 46 bars · SATB</p>
+              </div>
+            </div>
+            <div class="heading-actions">
+              <span class="status-chip"><span class="status-dot"></span> Ready to practice</span>
+              <button class="secondary" type="button" data-action="mode" data-value="export" id="header-export-btn">Export…</button>
+            </div>
+          </div>
+
+          <div class="mode-tabs" role="tablist" aria-label="Score workflows">
+            <button class="mode-tab" role="tab" tabindex="0" data-action="mode" data-value="practice" aria-selected="true" aria-controls="workflow-panel">Practice</button>
+            <button class="mode-tab" role="tab" tabindex="-1" data-action="mode" data-value="coach" aria-selected="false" aria-controls="workflow-panel">Coach</button>
+            <button class="mode-tab" role="tab" tabindex="-1" data-action="mode" data-value="review" aria-selected="false" aria-controls="workflow-panel">Review <span class="tab-badge" id="review-badge">2</span></button>
+            <button class="mode-tab" role="tab" tabindex="-1" data-action="mode" data-value="edit" aria-selected="false" aria-controls="workflow-panel">Edit</button>
+            <button class="mode-tab" role="tab" tabindex="-1" data-action="mode" data-value="compare" aria-selected="false" aria-controls="workflow-panel">Compare</button>
+          </div>
+
+          <section class="score-card" aria-label="Score preview">
+            <div class="score-toolbar">
+              <div class="score-toolbar-group">
+                <button class="quiet-button" type="button" data-action="score-page" data-value="-1" aria-label="Previous score page">‹ <span>Previous</span></button>
+                <span class="page-label" id="score-page-label" aria-live="polite">Page 3 of 5</span>
+                <button class="quiet-button" type="button" data-action="score-page" data-value="1" aria-label="Next score page"><span>Next</span> ›</button>
+              </div>
+              <div class="score-toolbar-group">
+                <button class="quiet-button" type="button" data-action="zoom" data-value="-20" aria-label="Zoom out">−</button>
+                <span class="page-label" id="zoom-label" aria-live="polite">92%</span>
+                <button class="quiet-button" type="button" data-action="zoom" data-value="20" aria-label="Zoom in">+</button>
+                <button class="quiet-button" type="button" data-action="save-score" aria-label="Download score" id="save-score">↓ <span>Download</span></button>
+                <button class="quiet-button" type="button" data-action="fullscreen" aria-label="Toggle fullscreen score">□ <span id="fullscreen-label">Fullscreen</span></button>
+              </div>
+            </div>
+            <div class="score-stage">
+              <div class="score-paper">
+                <svg viewBox="0 0 720 264" role="img" aria-label="Four-part SATB score excerpt, bars 17 to 24, with the Alto line highlighted">
+                  <g stroke="currentColor" opacity=".36" stroke-width="1">
+                    <path d="M36 32H700M36 40H700M36 48H700M36 56H700M36 64H700"/>
+                    <path d="M36 92H700M36 100H700M36 108H700M36 116H700M36 124H700"/>
+                    <path d="M36 152H700M36 160H700M36 168H700M36 176H700M36 184H700"/>
+                    <path d="M36 212H700M36 220H700M36 228H700M36 236H700M36 244H700"/>
+                    <path d="M36 32V244M116 32V244M190 32V244M264 32V244M338 32V244M412 32V244M486 32V244M560 32V244M634 32V244M700 32V244"/>
+                  </g>
+                  <g font-size="23" fill="currentColor">
+                    <text x="42" y="57">𝄞</text><text x="42" y="117">𝄞</text><text x="42" y="177">𝄞</text><text x="42" y="236">𝄢</text>
+                  </g>
+                  <g font-size="10" fill="currentColor" opacity=".7" font-family="system-ui,sans-serif" font-weight="600">
+                    <text x="16" y="52">S.</text><text x="16" y="112">A.</text><text x="16" y="172">T.</text><text x="16" y="232">B.</text>
+                    <text x="118" y="22">17</text><text x="192" y="22">18</text><text x="266" y="22">19</text><text x="340" y="22">20</text><text x="414" y="22">21</text><text x="488" y="22">22</text><text x="562" y="22">23</text><text x="636" y="22">24</text>
+                  </g>
+                  <rect id="score-loop-box" x="116" y="84" width="584" height="48" rx="4" fill="var(--accent)" opacity=".08" stroke="var(--accent)" stroke-width="1.4" stroke-opacity=".35"/>
+                  <rect id="score-playhead" class="playhead" x="264" y="26" width="3" height="224" rx="2"/>
+                  <g fill="currentColor" stroke="currentColor" stroke-width="1.35">
+                    <g transform="translate(136 46)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(168 54)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(212 50)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(244 44)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(286 48)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(360 54)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(434 46)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(508 44)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(582 48)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(656 52)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                  </g>
+                  <g fill="var(--accent)" stroke="var(--accent)" stroke-width="1.45">
+                    <g transform="translate(136 108)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(170 104)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(212 112)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(286 108)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(320 100)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(360 104)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(434 112)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(508 104)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(582 100)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(656 108)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                  </g>
+                  <g fill="currentColor" stroke="currentColor" stroke-width="1.35" opacity=".78">
+                    <g transform="translate(136 168)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(212 164)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(286 172)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(360 168)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(434 164)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(508 172)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(582 168)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(656 164)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                  </g>
+                  <g fill="currentColor" stroke="currentColor" stroke-width="1.35" opacity=".82">
+                    <g transform="translate(136 226)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(212 218)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(286 226)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(360 222)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(434 218)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(508 226)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(582 222)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    <g transform="translate(656 226)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                  </g>
+                </svg>
+                <div class="score-caption">
+                  <span>Bars 17–24 · Active part: <strong id="score-voice">Alto</strong> (<span id="score-mix-label">Your part louder</span>)</span>
+                  <span>Space: Play/Pause · L: Loop</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <div id="workflow-panel">
+            <section class="workflow-panel" data-panel="library">
+              <div class="hero-card">
+                <div class="eyebrow">Welcome back, Mari</div>
+                <h2>Pick up where your voice left off.</h2>
+                <p>Your Alto passage, score review, and practice history are ready in one place. Continue the current session or bring in a new score.</p>
+                <div class="hero-actions">
+                  <button class="primary" type="button" data-action="mode" data-value="practice">Continue bars 17–24</button>
+                  <button class="secondary" type="button" data-action="mode" data-value="import">Import a score</button>
+                </div>
+              </div>
+              <div class="overview-grid">
+                <article class="overview-card"><span class="overview-icon">3</span><h3>Scores ready</h3><p>Five pages of Ave verum are available offline.</p></article>
+                <article class="overview-card"><span class="overview-icon">86%</span><h3>Last take accuracy</h3><p>Alto improved by 7 points in the current session.</p></article>
+                <article class="overview-card"><span class="overview-icon">2</span><h3>Items to review</h3><p>One staff line and one possible breath mark.</p></article>
+              </div>
+              <div class="task-grid">
+                <article class="task-card">
+                  <span class="task-icon" aria-hidden="true">♫</span>
+                  <div><h3>Ave verum corpus</h3><p>Practice · Alto · bars 17–24 at 75%</p></div>
+                  <button class="secondary" type="button" data-action="mode" data-value="practice">Resume</button>
+                </article>
+                <article class="task-card">
+                  <span class="task-icon" aria-hidden="true">⇄</span>
+                  <div><h3>Two editions to compare</h3><p>Reference and spring-concert versions</p></div>
+                  <button class="secondary" type="button" data-action="mode" data-value="compare">Open</button>
+                </article>
+              </div>
+              <div class="panel continue-row">
+                <div><div class="eyebrow">Current goal</div><strong style="font-size:12px">Hold the entrance in tune</strong></div>
+                <div class="continue-progress" aria-label="Goal progress, 72 percent"><span></span></div>
+                <span class="muted-action">3 of 4 takes</span>
+              </div>
+            </section>
+
+            <section class="workflow-panel" data-panel="import">
+              <div class="stepper" aria-label="Import progress">
+                <span class="step active"><strong>1</strong> Add files</span>
+                <span class="step"><strong>2</strong> Recognize</span>
+                <span class="step"><strong>3</strong> Review</span>
+                <span class="step"><strong>4</strong> Practice</span>
+              </div>
+              <div class="import-layout">
+                <div class="drop-zone">
+                  <div>
+                    <div class="drop-zone-icon" aria-hidden="true">↥</div>
+                    <h2>Drop score files here</h2>
+                    <p>Upload clear photos, a PDF, or MusicXML. Multi-page scores are kept in page order.</p>
+                    <button class="primary" type="button" data-action="browse-import">Choose files</button>
+                    <div class="file-list">
+                      <div class="file-row"><span>1</span><b>ave-verum-page-1.jpg</b><span>2.1 MB ✓</span></div>
+                      <div class="file-row"><span>2</span><b>ave-verum-page-2.jpg</b><span>2.4 MB ✓</span></div>
+                      <div class="file-row"><span>3</span><b>ave-verum-page-3.jpg</b><span>2.2 MB ✓</span></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="panel">
+                  <h2>Source type</h2>
+                  <div class="source-list" role="group" aria-label="Import source">
+                    <button class="source-button" type="button" data-action="import-source" data-value="photo" aria-pressed="false"><strong>Phone photos</strong><span>Best for a paper score; use bright, even light</span></button>
+                    <button class="source-button" type="button" data-action="import-source" data-value="pdf" aria-pressed="false"><strong>Scanned PDF</strong><span>Best for a digital or scanned score</span></button>
+                    <button class="source-button" type="button" data-action="import-source" data-value="musicxml" aria-pressed="false"><strong>MusicXML</strong><span>Skip recognition and open the score directly</span></button>
+                  </div>
+                  <div class="panel" style="margin-top:12px;background:var(--surface-2);padding:11px">
+                    <div class="eyebrow">Recommended engine</div>
+                    <strong style="display:block;font-size:12px;margin-top:5px">Audiveris</strong>
+                    <span class="score-meta">Best current choice for four-part choir scores.</span>
+                  </div>
+                  <button class="primary" type="button" data-action="run-import" style="width:100%;margin-top:12px">Recognize 3 pages</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="workflow-panel active" data-panel="practice">
+              <div class="control-deck">
+                <div class="panel">
+                  <div class="panel-head">
+                    <h2>Practice mix</h2>
+                    <div class="mix-presets" role="group" aria-label="Voice balance preset">
+                      <button class="mix-preset" type="button" data-action="mix-mode" data-value="lead" aria-pressed="true">Lead</button>
+                      <button class="mix-preset" type="button" data-action="mix-mode" data-value="solo" aria-pressed="false">Solo</button>
+                      <button class="mix-preset" type="button" data-action="mix-mode" data-value="mute" aria-pressed="false">Mute me</button>
+                      <button class="mix-preset" type="button" data-action="mix-mode" data-value="balanced" aria-pressed="false">Full choir</button>
+                    </div>
+                  </div>
+                  <div class="voice-row" role="group" aria-label="Focus voice">
+                    <button class="voice-chip" type="button" data-action="voice" data-value="Soprano" aria-pressed="false"><strong>Soprano</strong><span>Support</span><div class="voice-level"><i></i></div></button>
+                    <button class="voice-chip" type="button" data-action="voice" data-value="Alto" aria-pressed="true"><strong>Alto</strong><span>Your part</span><div class="voice-level"><i></i></div></button>
+                    <button class="voice-chip" type="button" data-action="voice" data-value="Tenor" aria-pressed="false"><strong>Tenor</strong><span>Support</span><div class="voice-level"><i></i></div></button>
+                    <button class="voice-chip" type="button" data-action="voice" data-value="Bass" aria-pressed="false"><strong>Bass</strong><span>Support</span><div class="voice-level"><i></i></div></button>
+                  </div>
+                  <div class="transport">
+                    <button class="play-button" type="button" data-action="play" aria-label="Play practice track">▶ Play</button>
+                    <button class="secondary" type="button" data-action="restart">Restart</button>
+                    <div class="timeline">
+                      <div class="timeline-wrap">
+                        <span class="timeline-loop-band" id="timeline-loop-band" style="left:35%;width:17%"></span>
+                        <input class="timeline-range" id="timeline-seek" type="range" min="0" max="100" step="1" value="28" data-action="seek" aria-label="Practice track position">
+                      </div>
+                      <div class="timeline-labels"><span id="time-current">00:50</span><span>02:58</span></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="panel settings-card">
+                  <div class="panel-head">
+                    <h2>Passage controls</h2>
+                  </div>
+                  <div class="settings-grid">
+                    <div class="setting-row"><span>Tempo</span><strong><span id="tempo-label">75</span>% · <span id="bpm-label">♩= 54</span></strong></div>
+                    <input class="range-control" id="tempo" type="range" min="40" max="140" step="5" value="75" aria-label="Practice tempo percentage">
+                    <div class="tempo-presets" role="group" aria-label="Quick tempo presets">
+                      <button class="tempo-chip" type="button" data-action="tempo-preset" data-value="60" aria-pressed="false">60%</button>
+                      <button class="tempo-chip" type="button" data-action="tempo-preset" data-value="75" aria-pressed="true">75%</button>
+                      <button class="tempo-chip" type="button" data-action="tempo-preset" data-value="100" aria-pressed="false">100%</button>
+                    </div>
+                    <div class="passage-toggles">
+                      <button class="toggle-button" type="button" data-action="toggle-count-in" aria-pressed="true">Count-in · 1 bar</button>
+                      <button class="toggle-button" type="button" data-action="toggle-loop" aria-pressed="true"><span aria-hidden="true">↻</span> Loop <span id="loop-label">17–24</span></button>
+                    </div>
+                    <div class="loop-range-row">
+                      <label for="loop-start">Bars</label>
+                      <input class="loop-input" id="loop-start" type="number" min="1" max="46" value="17" aria-label="Loop start bar">
+                      <span>–</span>
+                      <input class="loop-input" id="loop-end" type="number" min="1" max="46" value="24" aria-label="Loop end bar">
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="workflow-panel" data-panel="view">
+              <div class="context-grid">
+                <div class="metric-card">
+                  <div class="eyebrow">Score</div>
+                  <div class="metric-value">46</div>
+                  <div class="metric-label">bars across 5 pages</div>
+                </div>
+                <div class="metric-card">
+                  <div class="eyebrow">Parts</div>
+                  <div class="metric-value">4</div>
+                  <div class="metric-label">Soprano, Alto, Tenor, Bass</div>
+                </div>
+              </div>
+            </section>
+
+            <section class="workflow-panel" data-panel="coach">
+              <div class="context-grid">
+                <div class="metric-card">
+                  <div class="eyebrow">Live pitch</div>
+                  <div class="live-note"><strong>E♭4</strong><span>310.8 Hz · expected E♭4</span></div>
+                  <div class="metric-value">+8¢</div>
+                  <div class="metric-label" role="status" aria-live="polite">Slightly sharp · confidence high</div>
+                  <div class="coach-state">Bar <strong id="coach-bar">19</strong> · beat <strong id="coach-beat">2</strong> · held <strong>0.6 s</strong></div>
+                  <div class="meter" aria-label="Pitch meter, 8 cents sharp"><span class="meter-needle"></span></div>
+                  <div class="meter-labels"><span>Flat</span><span>On pitch</span><span>Sharp</span></div>
+                </div>
+                <div class="metric-card">
+                  <div class="eyebrow">Last take</div>
+                  <div class="metric-value">86%</div>
+                  <div class="metric-label">note accuracy · Alto · bars 17–24</div>
+                  <div class="bar-chart" aria-label="Accuracy by bar">
+                    <span class="bar" style="height: 58%">17</span><span class="bar" style="height: 72%">18</span><span class="bar warn" style="height: 45%">19</span><span class="bar" style="height: 82%">20</span><span class="bar" style="height: 76%">21</span><span class="bar warn" style="height: 52%">22</span><span class="bar" style="height: 88%">23</span><span class="bar" style="height: 80%">24</span>
+                  </div>
+                </div>
+              </div>
+              <div class="panel" style="margin-top:14px">
+                <div class="setting-row"><span>Microphone</span><strong>This browser · ready</strong></div>
+                <div class="transport">
+                  <button class="play-button" type="button" data-action="coach-start">● Start coaching</button>
+                  <span class="page-label">No audio leaves this device in the mock-up.</span>
+                </div>
+              </div>
+            </section>
+
+            <section class="workflow-panel" data-panel="review">
+              <div class="stepper" aria-label="Import progress" style="margin-top:16px">
+                <span class="step done">✓ Add files</span>
+                <span class="step done">✓ Recognize</span>
+                <span class="step active">3 Review</span>
+                <span class="step">4 Practice</span>
+              </div>
+              <div class="tool-toolbar" aria-label="Recognition engine controls">
+                <span class="engine-note">Recognition engine</span>
+                <button class="toggle-button" type="button" data-action="recognition-engine" data-value="oemer" aria-pressed="false">oemer · fast</button>
+                <button class="toggle-button" type="button" data-action="recognition-engine" data-value="Audiveris" aria-pressed="true">Audiveris · keeps SATB</button>
+                <span class="spacer"></span>
+                <button class="secondary" type="button" data-action="save-recognized">Save MusicXML</button>
+                <button class="primary" type="button" data-action="rerun">Re-run</button>
+              </div>
+              <div class="review-layout">
+                <div class="source-preview" aria-label="Original photo preview">
+                  <div class="photo-sheet"><div class="photo-line"></div><div class="photo-line"></div><div class="photo-line"></div></div>
+                  <span class="review-marker" aria-hidden="true"></span>
+                  <span class="pill" style="position:absolute;left:12px;top:12px">Source · page 1</span>
+                </div>
+                <div class="panel">
+                  <div class="setting-row"><strong>Recognition confidence</strong><strong style="color:var(--warning)">94%</strong></div>
+                  <div class="continue-progress" style="margin:10px 0 14px"><span style="width:94%;background:var(--warning)"></span></div>
+                  <div class="issue-list">
+                    <article class="issue" data-issue="staff-line">
+                      <span class="issue-icon" aria-hidden="true">1</span>
+                      <div><strong>Staff line is faint in bar 6</strong><p>Confirm the Alto C against the source image.</p><div class="issue-actions"><button type="button" data-action="locate" data-value="6">Show bar</button><button type="button" data-action="resolve-issue" data-value="staff-line">Mark resolved</button></div></div>
+                    </article>
+                    <article class="issue" data-issue="breath-mark">
+                      <span class="issue-icon" aria-hidden="true">2</span>
+                      <div><strong>Possible breath mark in bar 23</strong><p>Check the mark after the final Alto note.</p><div class="issue-actions"><button type="button" data-action="locate" data-value="23">Show bar</button><button type="button" data-action="resolve-issue" data-value="breath-mark">Mark resolved</button></div></div>
+                    </article>
+                  </div>
+                  <div class="suggestion-actions" style="justify-content:flex-end;margin-top:12px">
+                    <button class="primary" type="button" data-action="accept">Accept reviewed score</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="workflow-panel" data-panel="edit">
+              <div class="notice-strip">
+                <span>✓ ABC syntax is valid · 4 parts preserved · original score remains available</span>
+                <button class="secondary" type="button" data-action="validate-edit">Validate again</button>
+              </div>
+              <div class="tool-toolbar" role="group" aria-label="ABC review view">
+                <button class="toggle-button" type="button" data-action="editor-view" data-value="changes" aria-pressed="true">Changes only</button>
+                <button class="toggle-button" type="button" data-action="editor-view" data-value="full" aria-pressed="false">Full text</button>
+                <span class="engine-note">1 added · 1 removed · original retained</span>
+                <span class="spacer"></span>
+                <button class="secondary" type="button" data-action="reject-edit">Reject all</button>
+              </div>
+              <div class="editor-shell">
+                <div class="editor-panes" aria-label="ABC edit comparison">
+                  <div class="code-pane">
+                    <div class="code-title">Original ABC</div>
+                    <pre class="abc-code">X:1
+T:Ave verum corpus
+M:4/4
+L:1/4
+K:F
+V:1 name="Soprano"
+A B c d | c2 B2 |
+V:2 name="Alto"
+F G <span class="changed-line">A B</span> | A2 G2 |</pre>
+                  </div>
+                  <div class="code-pane">
+                    <div class="code-title">Kratt proposal</div>
+                    <pre class="abc-code">X:1
+T:Ave verum corpus
+M:4/4
+L:1/4
+K:F
+V:1 name="Soprano"
+A B c d | c2 B2 |
+V:2 name="Alto"
+F G <span class="added-line">A2</span> | B2 G2 |</pre>
+                  </div>
+                </div>
+                <div class="panel">
+                  <h2>Review 2 proposed changes</h2>
+                  <div class="hunk-list">
+                    <label class="hunk"><input type="checkbox" data-action="toggle-hunk" data-value="alto-passage" checked><span><strong>Simplify Alto rhythm</strong><br>Bars 17–18</span></label>
+                    <label class="hunk"><input type="checkbox" data-action="toggle-hunk" data-value="tenor-entrance" checked><span><strong>Correct Tenor entrance</strong><br>Bar 31</span></label>
+                  </div>
+                  <button class="primary" type="button" data-action="apply-edit" style="width:100%;margin-top:12px">Apply selected changes</button>
+                  <button class="secondary" type="button" data-action="ask-revise" style="width:100%;margin-top:7px">Ask Kratt to revise</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="workflow-panel" data-panel="compare">
+              <div class="panel" style="margin-top:16px">
+                <div class="compare-summary">
+                  <div class="similarity">96.8%</div>
+                  <div><strong style="font-size:12px">4 meaningful differences found</strong><div class="score-meta">No missing parts or bar-count changes</div></div>
+                  <span class="pill" style="margin-left:auto;color:var(--success)">Scores are compatible</span>
+                </div>
+                <div class="tool-toolbar" style="margin:12px 0" role="group" aria-label="Comparison filters">
+                  <button class="toggle-button" type="button" data-action="diff-filter" data-value="Pitch" aria-pressed="true">Pitch</button>
+                  <button class="toggle-button" type="button" data-action="diff-filter" data-value="Rhythm" aria-pressed="true">Rhythm</button>
+                  <button class="toggle-button" type="button" data-action="diff-filter" data-value="Lyrics" aria-pressed="true">Lyrics</button>
+                  <button class="toggle-button" type="button" data-action="diff-filter" data-value="Dynamics" aria-pressed="true">Dynamics</button>
+                </div>
+                <div class="edition-pair">
+                  <div class="edition-card"><strong>Spring concert edition</strong><br><span class="score-meta">Uploaded today · 46 bars</span></div>
+                  <strong aria-hidden="true">↔</strong>
+                  <div class="edition-card"><strong>Reference edition</strong><br><span class="score-meta">Mozart Urtext · 46 bars</span></div>
+                </div>
+                <div class="diff-legend"><span><i class="diff-key"></i>Only in edition A</span><span><i class="diff-key dashed"></i>Only in edition B</span></div>
+                <button class="diff-row change-row-button" type="button" data-action="select-diff" data-value="alto-18" data-kind="Pitch" aria-current="true" style="width:100%;text-align:left;background:transparent;border-top:0;border-right:0;border-bottom:1px solid var(--line);cursor:pointer"><span><strong>Bar 18, Alto</strong><br><small class="score-meta">Pitch and duration</small></span><span><span class="edition-badge">G4 · quarter</span> → <span class="edition-badge edition-b">A4 · half</span></span><span class="change-mark">Changed</span></button>
+                <button class="diff-row change-row-button" type="button" data-action="select-diff" data-value="alto-23" data-kind="Dynamics" aria-current="false" style="width:100%;text-align:left;background:transparent;border-top:0;border-right:0;border-bottom:1px solid var(--line);cursor:pointer"><span><strong>Bar 23, Alto</strong><br><small class="score-meta">Expression</small></span><span><span class="edition-badge edition-b">Breath mark removed</span></span><span class="change-mark">Removed</span></button>
+                <button class="diff-row change-row-button" type="button" data-action="select-diff" data-value="soprano-21" data-kind="Lyrics" aria-current="false" style="width:100%;text-align:left;background:transparent;border-top:0;border-right:0;border-bottom:1px solid var(--line);cursor:pointer"><span><strong>Bar 21, Soprano</strong><br><small class="score-meta">Lyrics</small></span><span><span class="edition-badge">“cor-pus”</span> → <span class="edition-badge edition-b">“cor-pus-”</span></span><span class="change-mark">Changed</span></button>
+                <button class="diff-row change-row-button" type="button" data-action="select-diff" data-value="soprano-31" data-kind="Rhythm" aria-current="false" style="width:100%;text-align:left;background:transparent;border-top:0;border-right:0;border-bottom:1px solid var(--line);cursor:pointer"><span><strong>Bars 31–32, Soprano</strong><br><small class="score-meta">Notation</small></span><span><span class="edition-badge">Slur extends to bar 32</span></span><span class="change-mark">Extended</span></button>
+                <div class="suggestion-actions" style="justify-content:flex-end;margin-top:13px">
+                  <button class="secondary" type="button" data-action="report">Open report</button>
+                  <button class="primary" type="button" data-action="prepare-export" data-value="annotated">Export annotated scores</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="workflow-panel" data-panel="export">
+              <div class="notice-strip">
+                <span id="export-notice">Choose an artifact. Files remain private to this project.</span>
+                <span class="muted-action">No silent overwrites</span>
+              </div>
+              <div class="export-grid">
+                <article class="export-card" data-export="pdf">
+                  <span class="overview-icon" aria-hidden="true">PDF</span>
+                  <div><h3>Printable score</h3><p>A4 PDF with current part and page layout.</p><div class="export-meta">5 pages · high-resolution notation</div></div>
+                  <button class="primary" type="button" data-action="prepare-export" data-value="pdf">Prepare PDF</button>
+                </article>
+                <article class="export-card" data-export="audio">
+                  <span class="overview-icon" aria-hidden="true">▶</span>
+                  <div><h3>Practice audio</h3><p>Current SATB mix, 75% tempo, one-bar count-in.</p><div class="export-meta">WAV · approximately 8 MB</div></div>
+                  <button class="primary" type="button" data-action="prepare-export" data-value="audio">Prepare audio</button>
+                </article>
+                <article class="export-card" data-export="musicxml">
+                  <span class="overview-icon" aria-hidden="true">XML</span>
+                  <div><h3>Editable MusicXML</h3><p>Share the accepted score with notation software.</p><div class="export-meta">All four parts · versioned</div></div>
+                  <button class="primary" type="button" data-action="prepare-export" data-value="musicxml">Prepare MusicXML</button>
+                </article>
+                <article class="export-card" data-export="annotated">
+                  <span class="overview-icon" aria-hidden="true">⇄</span>
+                  <div><h3>Annotated comparison</h3><p>Side-by-side scores with review marks for each change.</p><div class="export-meta">2 MusicXML files · 4 annotations</div></div>
+                  <button class="primary" type="button" data-action="prepare-export" data-value="annotated">Prepare pair</button>
+                </article>
+              </div>
+              <div class="panel" style="margin-top:14px">
+                <div class="setting-row"><div><strong id="artifact-name">PDF score</strong><span class="score-meta" style="display:block">Ready in the real application after server processing</span></div><button class="secondary" type="button" data-action="download-export">Download / share</button></div>
+              </div>
+            </section>
+
+            <section class="workflow-panel" data-panel="setup">
+              <div class="notice-strip" id="setup-notice">
+                <span>Check: four capabilities are ready; Audiveris needs installation for reliable SATB recognition</span>
+                <button class="secondary" type="button" data-action="run-setup">Check again</button>
+              </div>
+              <div class="tool-toolbar" role="group" aria-label="Setup state preview">
+                <span class="engine-note">Preview status</span>
+                <button class="toggle-button" type="button" data-action="setup-scenario" data-value="ready" aria-pressed="false">All ready</button>
+                <button class="toggle-button" type="button" data-action="setup-scenario" data-value="warning" aria-pressed="true">Check</button>
+                <button class="toggle-button" type="button" data-action="setup-scenario" data-value="failure" aria-pressed="false">Must fix</button>
+              </div>
+              <div class="health-grid">
+                <article class="health-card" data-check="render" data-state="ready"><span class="health-icon"><svg aria-hidden="true"><use href="#icon-status-ready"/></svg></span><div><h3>Score rendering</h3><p>Verovio, SVG pages, and PDF output are ready.</p></div><small>Ready</small></article>
+                <article class="health-card" data-check="synth" data-state="ready"><span class="health-icon"><svg aria-hidden="true"><use href="#icon-status-ready"/></svg></span><div><h3>Practice audio</h3><p>FluidSynth and the choir soundfont are available.</p></div><small>Ready</small></article>
+                <article class="health-card" data-check="omr" data-state="check"><span class="health-icon"><svg aria-hidden="true"><use href="#icon-status-check"/></svg></span><div><h3>Score recognition</h3><p id="omr-check-detail">Audiveris is not installed; oemer is available but flattens SATB.</p></div><small>Check</small></article>
+                <article class="health-card" data-check="pitch" data-state="ready"><span class="health-icon"><svg aria-hidden="true"><use href="#icon-status-ready"/></svg></span><div><h3>Live pitch coach</h3><p>Browser microphone support is available; permission is requested only when you start.</p></div><small>Ready</small></article>
+                <article class="health-card" data-check="compare" data-state="ready"><span class="health-icon"><svg aria-hidden="true"><use href="#icon-status-ready"/></svg></span><div><h3>Score comparison and ABC editing</h3><p>MusicXML conversion and diff services respond normally.</p></div><small>Ready</small></article>
+              </div>
+              <div class="repair-panel" id="repair-panel">
+                <strong style="font-size:14px">Install Audiveris for reliable SATB recognition</strong>
+                <ol><li>Download the Audiveris release for your system.</li><li>Set its executable path in Kannel settings.</li><li>Check again to confirm four-part recognition.</li></ol>
+                <div class="suggestion-actions"><button class="primary" type="button" data-action="fix-setup">I have installed it</button><button class="secondary" type="button" data-action="recognition-engine" data-value="oemer">Use oemer for now</button></div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <aside class="assistant" aria-label="Kratt assistant">
+        <div class="assistant-header">
+          <div class="assistant-identity">
+            <span class="kratt-avatar" aria-hidden="true">K</span>
+            <div><div class="assistant-name">Kratt</div><div class="assistant-state">● Knows this score and session</div></div>
+          </div>
+          <button class="icon-button" type="button" data-action="chat-close" aria-label="Close Kratt">×</button>
+        </div>
+        <div class="assistant-thread" id="thread" aria-live="polite"></div>
+        <div class="suggestion-dock" id="suggestion-dock">
+          <div class="suggestion" id="suggestion-card">
+            <div class="suggestion-head">
+              <div class="suggestion-label">Suggested next step</div>
+              <button class="quiet-button" type="button" data-action="toggle-suggestion" aria-label="Hide suggestion" style="min-height:24px;padding:2px 6px;font-size:11px">Hide</button>
+            </div>
+            <h3>Slow bars 19–22 to 65%</h3>
+            <p>Your last take drifted sharp on the bar 19 entrance. Narrowing the loop with Alto leading helps lock pitch.</p>
+            <div class="suggestion-details"><span class="pill">Alto</span><span class="pill">65% tempo</span><span class="pill">Loop 19–22</span></div>
+            <div class="suggestion-actions">
+              <button class="primary" type="button" data-action="apply">Apply setup</button>
+              <button class="secondary" type="button" data-action="explain">Why this?</button>
+            </div>
+            <div class="applied-notice" id="applied-notice" hidden>✓ Applied: Alto · 65% · bars 19–22</div>
+          </div>
+        </div>
+        <form class="assistant-composer" id="chat-form">
+          <div class="quick-prompts" aria-label="Suggested questions" id="quick-prompts">
+            <button type="button" data-prompt="Explain my difficult passage">Explain passage</button>
+            <button type="button" data-prompt="What changed since my last take?">Review take</button>
+            <button type="button" data-prompt="Compare the editions">Compare</button>
+          </div>
+          <div class="compose-row">
+            <label class="screen-reader-status" for="message">Message Kratt</label>
+            <textarea class="compose-input" id="message" rows="1" maxlength="500" placeholder="Ask about this score…"></textarea>
+            <button class="send-button" type="submit" aria-label="Send message">↑</button>
+          </div>
+        </form>
+      </aside>
+    </main>
+
+    <button class="mobile-chat-button" type="button" data-action="chat-open" aria-label="Open Kratt assistant"><span aria-hidden="true">✦</span> Kratt</button>
+  </div>
+  <div class="screen-reader-status" id="live-status" role="status" aria-live="polite"></div>
+  <div class="toast" id="toast" role="status"></div>
+
+  <script>
+    (() => {
+      "use strict";
+      const prototype = document.querySelector("#prototype");
+      const studio = document.querySelector("#studio");
+      const thread = document.querySelector("#thread");
+      const liveStatus = document.querySelector("#live-status");
+      const toast = document.querySelector("#toast");
+      const messageInput = document.querySelector("#message");
+      let state = null;
+      let toastTimer = null;
+      let standalone = false;
+      let suggestionHidden = false;
+
+      const scoreCatalog = {
+        "ave-verum": { title: "Ave verum corpus", subtitle: "Wolfgang Amadeus Mozart · 46 bars · SATB", bars: 46, baseBpm: 72, durationSec: 178 },
+        "koome-kokku": { title: "Koome kokku", subtitle: "Estonian folk arrangement · 32 bars · SATB", bars: 32, baseBpm: 88, durationSec: 124 },
+        "mu-suda": { title: "Mu süda, ärka üles", subtitle: "Cyrillus Kreek · 54 bars · SATTBB", bars: 54, baseBpm: 76, durationSec: 210 },
+      };
+
+      const mixLabels = {
+        lead: "Your part louder",
+        solo: "Solo your part",
+        mute: "Your part muted",
+        balanced: "Full choir balanced",
+      };
+
+      const fallbackInitialState = {
+        format: "kannel-rehearsal-studio",
+        version: 1,
+        activeScore: "ave-verum",
+        mode: "practice",
+        voice: "Alto",
+        playing: false,
+        tempo: 75,
+        loop: [17, 24],
+        progress: 0.28,
+        score: { page: 3, pageCount: 5, zoom: 92, fullscreen: false, saved: false },
+        practice: { count_in: true, loopEnabled: true, mixMode: "lead" },
+        viewport: "desktop",
+        theme: "light",
+        chatOpen: true,
+        applied: false,
+        messages: [
+          { role: "assistant", text: "Welcome back, Mari. Ready to work on Ave verum corpus?" },
+          { role: "user", text: "Where did I drift in my last Alto take?" },
+          { role: "assistant", text: "Bars 19–22 crept ~8–18¢ sharp on the Alto entrance. I can narrow the loop to bars 19–22 and slow it to 65% so you can lock the pitch." },
+        ],
+        import: { source: "score-photos", jobStatus: "complete", progress: 1, pageCount: 3 },
+        recognition: {
+          accepted: false,
+          engine: "Audiveris",
+          selectedIssue: "staff-line",
+          issues: [
+            { id: "staff-line", bar: 6, severity: "review", title: "Faint staff line", resolved: false },
+            { id: "breath-mark", bar: 23, severity: "review", title: "Possible breath mark", resolved: false },
+          ],
+        },
+        coach: { listening: false, accuracy: 86, deviation: 8 },
+        editor: {
+          applied: false,
+          valid: true,
+          view: "changes",
+          decision: "open",
+          hunks: [
+            { id: "alto-passage", label: "Simplify Alto rhythm in bars 17–18", selected: true },
+            { id: "tenor-entrance", label: "Correct Tenor entrance in bar 31", selected: true },
+          ],
+        },
+        export: { selected: "pdf", status: "idle" },
+        compare: { filters: { Pitch: true, Rhythm: true, Lyrics: true, Dynamics: true }, selected: "alto-18" },
+        setup: {
+          checked: "Just now",
+          scenario: "warning",
+          checks: [
+            { id: "render", label: "Score rendering", status: "ready", detail: "Verovio available" },
+            { id: "synth", label: "Practice audio", status: "ready", detail: "FluidSynth and soundfont available" },
+            { id: "omr", label: "Score recognition", status: "check", detail: "Audiveris is not installed; oemer is available but flattens SATB" },
+            { id: "pitch", label: "Live pitch coach", status: "ready", detail: "Browser microphone supported" },
+            { id: "compare", label: "Score comparison", status: "ready", detail: "MusicXML engine ready" },
+          ],
+        },
+        activity: [
+          { label: "Learning track ready", detail: "Today, 20:14", type: "success" },
+          { label: "Recognition reviewed", detail: "2 items to confirm", type: "info" },
+          { label: "Take 3 analyzed", detail: "86% note accuracy", type: "marker" },
+        ],
+      };
+
+      const screenCopy = {
+        library: {
+          kicker: "Your rehearsal home",
+          title: "Welcome to Kannel",
+          subtitle: "Continue a score, review recognition, or prepare for practice",
+        },
+        import: {
+          kicker: "New score",
+          title: "Import and recognize",
+          subtitle: "Add photos, a PDF, or MusicXML and preserve page order",
+        },
+        review: {
+          kicker: "Recognition review",
+          title: "Check before you accept",
+          subtitle: "Compare uncertain measures with the original page",
+        },
+        view: {
+          kicker: "Active score",
+          title: "Ave verum corpus",
+          subtitle: "Wolfgang Amadeus Mozart · 46 bars · SATB",
+        },
+        practice: {
+          kicker: "Active score",
+          title: "Ave verum corpus",
+          subtitle: "Wolfgang Amadeus Mozart · 46 bars · SATB",
+        },
+        coach: {
+          kicker: "Live practice coach",
+          title: "Sing with position and pitch feedback",
+          subtitle: "Alto · bars 17–24 · browser microphone",
+        },
+        edit: {
+          kicker: "ABC workbench",
+          title: "Review score changes",
+          subtitle: "Keep or reject each proposed hunk before applying it",
+        },
+        compare: {
+          kicker: "Score comparison",
+          title: "Compare two editions",
+          subtitle: "Differences remain linked to the score and measure",
+        },
+        export: {
+          kicker: "Export center",
+          title: "Take the work with you",
+          subtitle: "Download printable, editable, annotated, or practice artifacts",
+        },
+        setup: {
+          kicker: "Setup doctor",
+          title: "Capability health",
+          subtitle: "Check every service without interrupting usable workflows",
+        },
+      };
+      const suggestionCopy = {
+        library: ["Continue your Alto goal", "Resume bars 17–24, then review the one weak entrance in your last take."],
+        import: ["Choose the right recognition path", "Audiveris is the safer engine for this four-part score. Review its warning items before accepting."],
+        review: ["Resolve uncertainty in context", "Open the marked bar, compare it with the source image, then confirm or rerun recognition."],
+        view: ["What do you want to hear?", "I can build a learning track, focus a voice, or open the score at a measure you name."],
+        practice: ["Slow bars 19–22 to 65%", "Your last take drifted sharp on the bar 19 entrance. Narrowing the loop with Alto leading helps lock pitch."],
+        coach: ["Work on the entrance", "Bars 19 and 22 caused the largest pitch drift. Slow them down and practice with the meter visible."],
+        edit: ["Review, then commit", "Keep the two rhythm changes only if they still preserve the four-part structure. The original remains available."],
+        compare: ["Four meaningful differences", "The Alto pitch change in bar 18 is likely editorial; the removed breath mark in bar 23 is performance-related."],
+        export: ["Choose the smallest useful artifact", "For rehearsal, a PDF plus practice audio is usually more useful than sharing raw MusicXML."],
+        setup: ["One setup check remaining", "Install Audiveris for four-part recognition, or continue using oemer for quick single-line checks."],
+      };
+
+      function localReduce(current, name, input = {}) {
+        const next = structuredClone(current);
+        const addAct = (label, detail, type = "success") => {
+          next.activity = [{ label, detail, type }, ...next.activity].slice(0, 8);
+        };
+        switch (name) {
+          case "set_mode": next.mode = input.mode; next.playing = false; break;
+          case "select_score": next.activeScore = input.id; next.playing = false; next.progress = 0; next.score.page = 1; break;
+          case "select_voice": next.voice = input.voice; break;
+          case "set_mix_mode": next.practice.mixMode = input.mixMode; break;
+          case "set_progress": next.progress = Math.max(0, Math.min(1, Number(input.progress) || 0)); break;
+          case "set_playing": next.playing = Boolean(input.playing); break;
+          case "restart_playback": next.playing = false; next.progress = 0; break;
+          case "set_score_page": next.score.page = Math.max(1, Math.min(next.score.pageCount, next.score.page + input.delta)); break;
+          case "set_zoom": next.score.zoom = Math.max(60, Math.min(200, next.score.zoom + input.delta)); break;
+          case "toggle_fullscreen": next.score.fullscreen = !next.score.fullscreen; break;
+          case "toggle_count_in": next.practice.count_in = !next.practice.count_in; break;
+          case "toggle_loop": next.practice.loopEnabled = !next.practice.loopEnabled; break;
+          case "save_score": next.score.saved = true; addAct("Score page saved", `Page ${next.score.page} exported as SVG`); break;
+          case "set_tempo": next.tempo = Math.max(40, Math.min(140, Number(input.tempo))); break;
+          case "set_loop": next.loop = input.loop; break;
+          case "set_viewport": next.viewport = input.viewport; if (input.viewport === "mobile") next.chatOpen = false; break;
+          case "set_theme": next.theme = input.theme; break;
+          case "set_chat_open": next.chatOpen = Boolean(input.open); break;
+          case "set_import_source": next.import.source = input.source; break;
+          case "run_import": next.mode = "review"; addAct("Score recognized", "3 pages with 2 review items", "info"); break;
+          case "accept_recognition":
+            next.recognition.accepted = true;
+            next.recognition.issues = next.recognition.issues.map((i) => ({ ...i, resolved: true }));
+            next.mode = "practice";
+            addAct("Recognition accepted", "Score moved to Practice");
+            break;
+          case "rerun_recognition": next.recognition.engine = input.engine === "oemer" ? "oemer" : "Audiveris"; break;
+          case "resolve_issue":
+            next.recognition.issues = next.recognition.issues.map((i) => (i.id === input.id ? { ...i, resolved: !i.resolved } : i));
+            break;
+          case "toggle_coaching": next.coach.listening = !next.coach.listening; break;
+          case "toggle_hunk": {
+            const hunk = next.editor.hunks.find((h) => h.id === input.id);
+            if (hunk) hunk.selected = !hunk.selected;
+            break;
+          }
+          case "set_editor_view": next.editor.view = input.view; break;
+          case "reject_edit": next.editor.decision = "rejected"; next.editor.applied = false; next.mode = "practice"; break;
+          case "apply_edit": next.editor.decision = "accepted"; next.editor.applied = true; next.mode = "practice"; break;
+          case "validate_edit": next.editor.valid = true; break;
+          case "toggle_diff_filter": next.compare.filters[input.kind] = !next.compare.filters[input.kind]; break;
+          case "select_diff": next.compare.selected = input.id; break;
+          case "prepare_export": next.export.selected = input.format; next.export.status = "ready"; next.mode = "export"; break;
+          case "set_setup_scenario":
+            next.setup.scenario = input.scenario;
+            next.setup.checks = next.setup.checks.map((c) => {
+              if (c.id !== "omr") return { ...c, status: "ready" };
+              if (input.scenario === "ready") return { ...c, status: "ready", detail: "Audiveris ready; SATB structure is preserved" };
+              if (input.scenario === "failure") return { ...c, status: "must-fix", detail: "OMR is unavailable; install Audiveris or oemer" };
+              return { ...c, status: "check", detail: "Audiveris is not installed; oemer is available but flattens SATB" };
+            });
+            break;
+          case "fix_setup":
+            next.setup.scenario = "ready";
+            next.setup.checks = next.setup.checks.map((c) => ({ ...c, status: "ready", detail: c.id === "omr" ? "Audiveris installed; SATB structure is preserved" : c.detail }));
+            break;
+          case "apply_suggestion":
+            next.mode = "practice"; next.voice = "Alto"; next.tempo = 65; next.loop = [19, 22];
+            next.practice.mixMode = "lead"; next.practice.loopEnabled = true; next.applied = true;
+            addAct("Focused phrase applied", "Alto · 65% · bars 19–22");
+            break;
+          case "send_message":
+            next.messages = [
+              ...next.messages,
+              { role: "user", text: input.message },
+              { role: "assistant", text: "In standalone preview mode: I can still update your practice mix, tempo, loop range, and workflow tabs live." },
+            ].slice(-40);
+            next.chatOpen = true;
+            break;
+        }
+        return next;
+      }
+
+      async function apiAction(name, input = {}) {
+        if (standalone) {
+          state = localReduce(state, name, input);
+          render();
+          return state;
+        }
+        const response = await fetch("/action", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name, input }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "The action failed.");
+        state = result;
+        render();
+        return result;
+      }
+
+      function announce(message) {
+        liveStatus.textContent = "";
+        requestAnimationFrame(() => { liveStatus.textContent = message; });
+      }
+
+      function notify(message) {
+        toast.textContent = message;
+        toast.classList.add("visible");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove("visible"), 2600);
+        announce(message);
+      }
+
+      function formatTime(totalSec) {
+        const sec = Math.max(0, Math.round(totalSec));
+        const m = String(Math.floor(sec / 60)).padStart(2, "0");
+        const s = String(sec % 60).padStart(2, "0");
+        return `${m}:${s}`;
+      }
+
+      function renderMessages() {
+        thread.replaceChildren();
+        for (const item of state.messages) {
+          const bubble = document.createElement("div");
+          bubble.className = `message ${item.role === "assistant" ? "agent" : "user"}`;
+          bubble.textContent = item.text;
+          thread.appendChild(bubble);
+        }
+        thread.scrollTop = thread.scrollHeight;
+      }
+
+      function render() {
+        if (!state) return;
+        const activeMeta = scoreCatalog[state.activeScore] ?? scoreCatalog["ave-verum"];
+        prototype.dataset.viewport = state.viewport;
+        prototype.dataset.theme = state.theme;
+        prototype.dataset.mode = state.mode;
+        document.documentElement.dataset.theme = state.theme;
+        studio.classList.toggle("chat-closed", !state.chatOpen);
+
+        const copy = screenCopy[state.mode] ?? screenCopy.practice;
+        const isScoreScreen = ["practice", "view", "coach", "review", "edit", "compare"].includes(state.mode);
+        document.querySelector("#workspace-kicker").textContent = copy.kicker;
+        document.querySelector("#workspace-title").textContent =
+          state.mode === "practice" || state.mode === "view" ? activeMeta.title : copy.title;
+        document.querySelector("#workspace-subtitle").textContent =
+          state.mode === "practice" || state.mode === "view" ? activeMeta.subtitle : copy.subtitle;
+        document.querySelector("#header-export-btn").hidden = !isScoreScreen;
+
+        document.querySelectorAll(".global-nav-btn").forEach((button) => {
+          if (button.dataset.value === state.mode) button.setAttribute("aria-current", "page");
+          else button.removeAttribute("aria-current");
+        });
+        document.querySelectorAll("[data-action='select-score']").forEach((button) => {
+          const selected = button.dataset.value === state.activeScore;
+          button.classList.toggle("active", selected);
+          if (selected) button.setAttribute("aria-current", "page");
+          else button.removeAttribute("aria-current");
+        });
+
+        document.querySelectorAll("[data-action='viewport']").forEach((button) => {
+          button.setAttribute("aria-pressed", String(button.dataset.value === state.viewport));
+        });
+        const activeTabMode = state.mode === "view" ? "practice" : state.mode;
+        document.querySelectorAll(".mode-tab").forEach((button) => {
+          const isSelected = button.dataset.value === activeTabMode;
+          button.setAttribute("aria-selected", String(isSelected));
+          button.tabIndex = isSelected ? 0 : -1;
+        });
+        document.querySelectorAll("[data-panel]").forEach((panel) => {
+          panel.classList.toggle("active", panel.dataset.panel === state.mode);
+        });
+
+        const unresolvedCount = state.recognition.issues.filter((i) => !i.resolved).length;
+        const reviewBadge = document.querySelector("#review-badge");
+        reviewBadge.textContent = String(unresolvedCount);
+        reviewBadge.hidden = unresolvedCount === 0;
+
+        const mixMode = state.practice.mixMode || "lead";
+        document.querySelectorAll("[data-action='mix-mode']").forEach((button) => {
+          button.setAttribute("aria-pressed", String(button.dataset.value === mixMode));
+        });
+        document.querySelectorAll("[data-action='voice']").forEach((button) => {
+          const isMine = button.dataset.value === state.voice;
+          button.setAttribute("aria-pressed", String(isMine));
+          const sub = button.querySelector("span");
+          const bar = button.querySelector(".voice-level > i");
+          if (mixMode === "mute") {
+            sub.textContent = isMine ? "Muted (sing)" : "Support";
+            bar.style.width = isMine ? "0%" : "80%";
+          } else if (mixMode === "solo") {
+            sub.textContent = isMine ? "Solo" : "Muted";
+            bar.style.width = isMine ? "100%" : "0%";
+          } else if (mixMode === "balanced") {
+            sub.textContent = isMine ? "Your part" : "Choir";
+            bar.style.width = "80%";
+          } else {
+            sub.textContent = isMine ? "Your part" : "Support";
+            bar.style.width = isMine ? "100%" : "45%";
+          }
+        });
+        document.querySelector("#score-mix-label").textContent = mixLabels[mixMode] ?? mixLabels.lead;
+
+        document.querySelector(".score-card").classList.toggle("fullscreen", state.score.fullscreen);
+        document.querySelector("#score-page-label").textContent = `Page ${state.score.page} of ${state.score.pageCount}`;
+        document.querySelector("#zoom-label").textContent = `${state.score.zoom}%`;
+        document.querySelector(".score-paper").style.width = `${state.score.zoom}%`;
+        document.querySelector("#save-score span").textContent = state.score.saved ? "Saved" : "Download";
+        document.querySelector("#fullscreen-label").textContent = state.score.fullscreen ? "Exit" : "Fullscreen";
+        document.querySelector("[data-action='score-page'][data-value='-1']").disabled = state.score.page === 1;
+        document.querySelector("[data-action='score-page'][data-value='1']").disabled = state.score.page === state.score.pageCount;
+        document.querySelector("[data-action='zoom'][data-value='-20']").disabled = state.score.zoom <= 60;
+        document.querySelector("[data-action='zoom'][data-value='20']").disabled = state.score.zoom >= 200;
+        document.querySelector("#score-voice").textContent = state.voice;
+
+        const bpm = Math.round((activeMeta.baseBpm * state.tempo) / 100);
+        document.querySelector("#tempo").value = String(state.tempo);
+        document.querySelector("#tempo-label").textContent = String(state.tempo);
+        document.querySelector("#bpm-label").textContent = `♩= ${bpm}`;
+        document.querySelectorAll("[data-action='tempo-preset']").forEach((button) => {
+          button.setAttribute("aria-pressed", String(Number(button.dataset.value) === state.tempo));
+        });
+
+        document.querySelector("#loop-label").textContent = `${state.loop[0]}–${state.loop[1]}`;
+        document.querySelector("#loop-start").value = String(state.loop[0]);
+        document.querySelector("#loop-end").value = String(state.loop[1]);
+        document.querySelector("[data-action='toggle-count-in']").setAttribute("aria-pressed", String(state.practice.count_in));
+        document.querySelector("[data-action='toggle-count-in']").textContent = state.practice.count_in ? "Count-in · 1 bar" : "Count-in · off";
+        document.querySelector("[data-action='toggle-loop']").setAttribute("aria-pressed", String(state.practice.loopEnabled));
+
+        const loopStartPct = ((state.loop[0] - 1) / activeMeta.bars) * 100;
+        const loopWidthPct = Math.max(4, ((state.loop[1] - state.loop[0] + 1) / activeMeta.bars) * 100);
+        const loopBand = document.querySelector("#timeline-loop-band");
+        loopBand.style.left = `${loopStartPct}%`;
+        loopBand.style.width = `${loopWidthPct}%`;
+        loopBand.hidden = !state.practice.loopEnabled;
+
+        const playheadX = 116 + state.progress * (700 - 116);
+        document.querySelector("#score-playhead").setAttribute("x", String(Math.round(playheadX)));
+        const scoreLoopBox = document.querySelector("#score-loop-box");
+        const barW = (700 - 116) / 8;
+        const visStart = Math.max(17, Math.min(24, state.loop[0]));
+        const visEnd = Math.max(visStart, Math.min(24, state.loop[1]));
+        scoreLoopBox.setAttribute("x", String(Math.round(116 + (visStart - 17) * barW)));
+        scoreLoopBox.setAttribute("width", String(Math.round((visEnd - visStart + 1) * barW)));
+        scoreLoopBox.style.display = state.practice.loopEnabled ? "" : "none";
+
+        const playButton = document.querySelector("[data-action='play']");
+        playButton.textContent = state.playing ? "Ⅱ Pause" : "▶ Play";
+        playButton.setAttribute("aria-label", state.playing ? "Pause practice track" : "Play practice track");
+        document.querySelector("#timeline-seek").value = String(Math.round(state.progress * 100));
+        document.querySelector("#time-current").textContent = formatTime(state.progress * activeMeta.durationSec);
+
+        document.querySelector("#applied-notice").hidden = !state.applied;
+        document.querySelector("#kratt-notify-dot").hidden = state.applied || state.chatOpen;
+        document.querySelector("[data-action='apply']").disabled = state.applied;
+        document.querySelector("[data-action='apply']").textContent = state.applied ? "Applied" : "Apply setup";
+        document.querySelector("#suggestion-card h3").textContent = suggestionCopy[state.mode]?.[0] ?? suggestionCopy.practice[0];
+        document.querySelector("#suggestion-card p").textContent = suggestionCopy[state.mode]?.[1] ?? suggestionCopy.practice[1];
+        document.querySelector("#suggestion-dock").hidden = suggestionHidden;
+
+        document.querySelectorAll("[data-action='import-source']").forEach((button) => {
+          button.setAttribute("aria-pressed", String(button.dataset.value === state.import.source));
+        });
+        document.querySelectorAll("[data-issue]").forEach((article) => {
+          const issue = state.recognition.issues.find((candidate) => candidate.id === article.dataset.issue);
+          article.classList.toggle("resolved", Boolean(issue?.resolved));
+          const button = article.querySelector("[data-action='resolve-issue']");
+          button.textContent = issue?.resolved ? "Reopen" : "Mark resolved";
+        });
+        document.querySelectorAll("[data-action='recognition-engine']").forEach((button) => {
+          button.setAttribute("aria-pressed", String(button.dataset.value === state.recognition.engine));
+        });
+        document.querySelectorAll("[data-action='toggle-hunk']").forEach((input) => {
+          const hunk = state.editor.hunks.find((candidate) => candidate.id === input.dataset.value);
+          input.checked = Boolean(hunk?.selected);
+        });
+        document.querySelectorAll("[data-action='editor-view']").forEach((button) => {
+          button.setAttribute("aria-pressed", String(button.dataset.value === state.editor.view));
+        });
+        const [originalCode, proposedCode] = document.querySelectorAll("[data-panel='edit'] .abc-code");
+        originalCode.innerHTML = state.editor.view === "full"
+          ? `X:1\nT:Ave verum corpus\nM:4/4\nL:1/4\nK:F\nV:1 name="Soprano"\nA B c d | c2 B2 |\nV:2 name="Alto"\nF G <span class="changed-line">A B</span> | A2 G2 |`
+          : `V:2 name="Alto"\nF G <span class="changed-line">A B</span> | A2 G2 |`;
+        proposedCode.innerHTML = state.editor.view === "full"
+          ? `X:1\nT:Ave verum corpus\nM:4/4\nL:1/4\nK:F\nV:1 name="Soprano"\nA B c d | c2 B2 |\nV:2 name="Alto"\nF G <span class="added-line">A2</span> | B2 G2 |`
+          : `V:2 name="Alto"\nF G <span class="added-line">A2</span> | B2 G2 |`;
+        document.querySelectorAll("[data-action='diff-filter']").forEach((button) => {
+          button.setAttribute("aria-pressed", String(state.compare.filters[button.dataset.value]));
+        });
+        document.querySelectorAll("[data-action='select-diff']").forEach((button) => {
+          button.hidden = !state.compare.filters[button.dataset.kind];
+          button.setAttribute("aria-current", String(button.dataset.value === state.compare.selected));
+        });
+        const coachButton = document.querySelector("[data-action='coach-start']");
+        coachButton.textContent = state.coach.listening ? "■ Stop and summarize" : "● Start coaching";
+        coachButton.setAttribute("aria-label", state.coach.listening ? "Stop coaching and summarize the take" : "Start coaching");
+        document.querySelector(".live-note strong").textContent = state.coach.listening ? "E♭4" : "—";
+        document.querySelector(".live-note span").textContent = state.coach.listening ? "310.8 Hz · expected E♭4" : "Start coaching to hear your note";
+        document.querySelectorAll("[data-export]").forEach((card) => {
+          card.setAttribute("aria-current", String(card.dataset.export === state.export.selected));
+        });
+        document.querySelector("#export-notice").textContent =
+          state.export.status === "ready" ? "Your selected artifact is ready to download." : "Choose an artifact. Files remain private to this project.";
+        document.querySelector("#artifact-name").textContent = {
+          pdf: "PDF score",
+          musicxml: "Editable MusicXML",
+          annotated: "Annotated score pair",
+          audio: "Practice audio",
+        }[state.export.selected];
+        document.querySelectorAll("[data-action='setup-scenario']").forEach((button) => {
+          button.setAttribute("aria-pressed", String(button.dataset.value === state.setup.scenario));
+        });
+        const statusIconIds = { ready: "#icon-status-ready", check: "#icon-status-check", "must-fix": "#icon-status-must-fix" };
+        document.querySelectorAll("[data-check]").forEach((card) => {
+          const check = state.setup.checks.find((candidate) => candidate.id === card.dataset.check);
+          card.dataset.state = check.status;
+          card.querySelector("small").textContent = { ready: "Ready", check: "Check", "must-fix": "Must fix" }[check.status];
+          const iconUse = card.querySelector("use");
+          if (iconUse) iconUse.setAttribute("href", statusIconIds[check.status] ?? "#icon-status-ready");
+          const detail = card.querySelector("p");
+          if (check.id === "omr") detail.textContent = check.detail;
+        });
+        document.querySelector("#repair-panel").hidden = state.setup.scenario === "ready";
+        const setupNotice = document.querySelector("#setup-notice span");
+        setupNotice.textContent = {
+          ready: "✓ Kannel is ready: all five capabilities are available",
+          warning: "Check: four capabilities are ready; Audiveris needs installation for reliable SATB recognition",
+          failure: "Must fix: score recognition is unavailable; other capabilities remain usable",
+        }[state.setup.scenario];
+        const activityList = document.querySelector(".activity-list");
+        activityList.replaceChildren(...state.activity.slice(0, 3).map((entry) => {
+          const row = document.createElement("div");
+          row.className = "activity-item";
+          const dot = document.createElement("span");
+          dot.className = "activity-dot";
+          if (entry.type === "info") dot.style.background = "var(--accent)";
+          if (entry.type === "marker") dot.style.background = "var(--gold)";
+          const copyEl = document.createElement("span");
+          copyEl.textContent = entry.label;
+          const detail = document.createElement("small");
+          detail.textContent = entry.detail;
+          copyEl.append(document.createElement("br"), detail);
+          row.append(dot, copyEl);
+          return row;
+        }));
+        renderMessages();
+      }
+
+      async function run(name, input = {}, notice) {
+        try {
+          await apiAction(name, input);
+          if (notice) notify(notice);
+        } catch (error) {
+          notify(error.message);
+        }
+      }
+
+      document.addEventListener("click", (event) => {
+        const backdrop = event.target.closest("[data-action='library-close']");
+        if (backdrop) {
+          studio.classList.remove("library-open");
+          return;
+        }
+        const target = event.target.closest("button[data-action], button[data-prompt]");
+        if (!target) return;
+        if (target.dataset.prompt) {
+          messageInput.value = target.dataset.prompt;
+          messageInput.focus();
+          return;
+        }
+        const action = target.dataset.action;
+        if (action === "library-toggle") {
+          studio.classList.toggle("library-open");
+          return;
+        }
+        if (action === "toggle-suggestion") {
+          suggestionHidden = !suggestionHidden;
+          render();
+          return;
+        }
+        if (action === "select-score") {
+          studio.classList.remove("library-open");
+          const meta = scoreCatalog[target.dataset.value];
+          run("select_score", { id: target.dataset.value }, meta ? `Opened ${meta.title}` : undefined);
+          return;
+        }
+        if (action === "mode") {
+          studio.classList.remove("library-open");
+          run("set_mode", { mode: target.dataset.value });
+        }
+        if (action === "voice") run("select_voice", { voice: target.dataset.value }, `${target.dataset.value} selected`);
+        if (action === "mix-mode") run("set_mix_mode", { mixMode: target.dataset.value }, mixLabels[target.dataset.value]);
+        if (action === "tempo-preset") run("set_tempo", { tempo: Number(target.dataset.value) }, `Tempo set to ${target.dataset.value}%`);
+        if (action === "viewport") run("set_viewport", { viewport: target.dataset.value });
+        if (action === "play") run("set_playing", { playing: !state.playing });
+        if (action === "restart") run("restart_playback", {}, "Practice track returned to the start");
+        if (action === "score-page") run("set_score_page", { delta: Number(target.dataset.value) });
+        if (action === "zoom") run("set_zoom", { delta: Number(target.dataset.value) });
+        if (action === "fullscreen") run("toggle_fullscreen");
+        if (action === "save-score") run("save_score", {}, "Score page saved as SVG");
+        if (action === "toggle-count-in") run("toggle_count_in");
+        if (action === "toggle-loop") run("toggle_loop");
+        if (action === "chat-open" || action === "chat-toggle") run("set_chat_open", { open: !state.chatOpen });
+        if (action === "chat-close") run("set_chat_open", { open: false });
+        if (action === "theme") run("set_theme", { theme: state.theme === "light" ? "dark" : "light" });
+        if (action === "apply") run("apply_suggestion", {}, "Focused phrase applied: Alto, 65%, bars 19–22");
+        if (action === "explain") notify("Your last take drifted +8–18¢ sharp in bars 19–22. Slowing this phrase to 65% with Alto leading isolates the entrance.");
+        if (action === "import-source") run("set_import_source", { source: target.dataset.value });
+        if (action === "browse-import") notify("File picker opened in the real web app.");
+        if (action === "run-import") run("run_import", {}, "Recognition complete: 3 pages and 2 review items");
+        if (action === "locate") notify(`Focused bar ${target.dataset.value} in the score`);
+        if (action === "recognition-engine") run("rerun_recognition", { engine: target.dataset.value }, `${target.dataset.value} selected for recognition`);
+        if (action === "save-recognized") run("prepare_export", { format: "musicxml" }, "Recognized MusicXML prepared");
+        if (action === "resolve-issue") run("resolve_issue", { id: target.dataset.value });
+        if (action === "accept") run("accept_recognition", {}, "Recognition accepted. Score is ready for practice.");
+        if (action === "rerun") run("rerun_recognition", { engine: state.recognition.engine === "oemer" ? "Audiveris" : "oemer" }, "Recognition rerun queued with the alternative engine.");
+        if (action === "report") notify("The comparison report is ready to open.");
+        if (action === "prepare-export") run("prepare_export", { format: target.dataset.value }, "Artifact prepared for download");
+        if (action === "download-export") notify("Download starts in the real web app after the selected artifact is prepared.");
+        if (action === "coach-start") run("toggle_coaching", {}, state.coach.listening ? "Take summarized" : "Microphone permission requested in the real web app");
+        if (action === "validate-edit") run("validate_edit", {}, "ABC validated: no syntax or part-structure errors");
+        if (action === "editor-view") run("set_editor_view", { view: target.dataset.value });
+        if (action === "reject-edit") run("reject_edit", {}, "Proposal rejected. The original score remains unchanged.");
+        if (action === "apply-edit") run("apply_edit", {}, "Selected score changes applied as a new version");
+        if (action === "ask-revise") run("send_message", { message: "Revise the selected ABC changes and explain any musical risks." });
+        if (action === "diff-filter") run("toggle_diff_filter", { kind: target.dataset.value });
+        if (action === "select-diff") run("select_diff", { id: target.dataset.value }, "Selected change is linked to its score measure");
+        if (action === "setup-scenario") run("set_setup_scenario", { scenario: target.dataset.value });
+        if (action === "fix-setup") run("fix_setup", {}, "Audiveris installed. All five capabilities are ready.");
+        if (action === "run-setup") run("run_setup", {}, "Capability status refreshed");
+      });
+
+      document.querySelector(".mode-tabs").addEventListener("keydown", (event) => {
+        const tabs = [...document.querySelectorAll(".mode-tab")];
+        const index = tabs.indexOf(document.activeElement);
+        if (index === -1) return;
+        let nextIndex = null;
+        if (event.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+        if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
+        if (event.key === "Home") nextIndex = 0;
+        if (event.key === "End") nextIndex = tabs.length - 1;
+        if (nextIndex !== null) {
+          event.preventDefault();
+          tabs[nextIndex].focus();
+          run("set_mode", { mode: tabs[nextIndex].dataset.value });
+        }
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (!state) return;
+        const tag = event.target?.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        if (event.key === "Escape" && studio.classList.contains("library-open")) {
+          studio.classList.remove("library-open");
+          return;
+        }
+        if (state.mode === "practice" && event.code === "Space") {
+          event.preventDefault();
+          run("set_playing", { playing: !state.playing });
+        } else if (state.mode === "practice" && (event.key === "l" || event.key === "L")) {
+          run("toggle_loop");
+        }
+      });
+
+      document.addEventListener("change", (event) => {
+        const input = event.target.closest("input[data-action='toggle-hunk']");
+        if (input) {
+          run("toggle_hunk", { id: input.dataset.value });
+          return;
+        }
+        if (event.target.id === "loop-start" || event.target.id === "loop-end") {
+          const activeMeta = scoreCatalog[state.activeScore] ?? scoreCatalog["ave-verum"];
+          let start = Math.max(1, Math.min(activeMeta.bars, Number(document.querySelector("#loop-start").value) || 1));
+          let end = Math.max(start, Math.min(activeMeta.bars, Number(document.querySelector("#loop-end").value) || start));
+          run("set_loop", { loop: [start, end] }, `Loop set to bars ${start}–${end}`);
+        }
+      });
+
+      document.querySelector("#timeline-seek").addEventListener("input", (event) => {
+        run("set_progress", { progress: Number(event.target.value) / 100 });
+      });
+
+      document.querySelector("#tempo").addEventListener("change", (event) => {
+        run("set_tempo", { tempo: Number(event.target.value) }, `Tempo set to ${event.target.value}%`);
+      });
+
+      document.querySelector("#chat-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const message = messageInput.value.trim();
+        if (!message) return;
+        messageInput.value = "";
+        await run("send_message", { message });
+        messageInput.focus();
+      });
+
+      fetch("/state")
+        .then((response) => {
+          if (!response.ok) throw new Error("Standalone preview");
+          return response.json();
+        })
+        .then((next) => {
+          state = next;
+          render();
+          const events = new EventSource("/events");
+          events.addEventListener("state", (event) => {
+            try {
+              state = JSON.parse(event.data);
+              render();
+            } catch {
+              notify("The studio could not update its state.");
+            }
+          });
+        })
+        .catch(() => {
+          standalone = true;
+          state = structuredClone(fallbackInitialState);
+          render();
+        });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "kannel-rehearsal-studio",
+      "displayName": "Kannel Rehearsal Studio",
+      "description": "Explore the responsive Phase 2 choir practice web-app experience with score, practice, review, and assistant flows.",
+      "actions": [
+        {
+          "name": "set_mode",
+          "description": "Switch the studio to one of its primary workflows.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "library",
+                  "import",
+                  "review",
+                  "view",
+                  "practice",
+                  "coach",
+                  "edit",
+                  "compare",
+                  "export",
+                  "setup"
+                ]
+              }
+            },
+            "required": ["mode"]
+          }
+        },
+        {
+          "name": "select_voice",
+          "description": "Select the singer's active part.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "voice": {
+                "type": "string",
+                "enum": ["Soprano", "Alto", "Tenor", "Bass"]
+              }
+            },
+            "required": ["voice"]
+          }
+        },
+        {
+          "name": "set_playing",
+          "description": "Start or pause the practice transport.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "playing": {
+                "type": "boolean"
+              }
+            },
+            "required": ["playing"]
+          }
+        },
+        {
+          "name": "apply_suggestion",
+          "description": "Apply Kratt's suggested learning-track setup."
+        },
+        {
+          "name": "accept_recognition",
+          "description": "Accept the reviewed recognition result and continue to practice."
+        },
+        {
+          "name": "prepare_export",
+          "description": "Prepare one supported score, audio, or annotated export.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": ["pdf", "musicxml", "annotated", "audio"]
+              }
+            },
+            "required": ["format"]
+          }
+        },
+        {
+          "name": "send_message",
+          "description": "Add a singer question to the Kratt conversation and return the prototype response.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              }
+            },
+            "required": ["message"]
+          }
+        }
+      ]
+    }
+  ]
+}

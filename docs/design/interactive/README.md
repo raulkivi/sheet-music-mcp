@@ -1,9 +1,11 @@
-# Kannel interactive mockups (Design canvas source)
+# Kannel MCP App detail mockups
 
-**Last changed:** 2026-11-26
+**Last changed:** 2026-11-29
 **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-This is the canonical Kannel mockup set. The earlier static set (`docs/design/mockups/`) was removed on 2026-11-26; it remains in git history.
+This directory is the canonical detail reference for the seven Phase 1.5 MCP Apps.
+The unified Phase 2 web application is prototyped in the
+[Kannel Rehearsal Studio Copilot Canvas](../../../.github/extensions/kannel-rehearsal-studio/).
 
 Source of the clickable Kannel prototypes published as a Design canvas
 (one artboard per MCP App, plus a start page). The published canvas is the
@@ -24,7 +26,10 @@ live copy; these files are its source.
 The artboards load `./support.js`, which the Design runtime provides; it is
 not stored here. The colors follow [../tokens.css](../tokens.css) and
 [../design-system.md](../design-system.md).
-Nothing has been rendered in a browser yet.
+
+Keep these boards focused on one MCP App. Do not duplicate the Phase 2 library,
+project shell or Kratt orchestration here. Do not commit exported copies of the
+design canvas or downloaded runtime bundles.
 
 ## Sample data
 
