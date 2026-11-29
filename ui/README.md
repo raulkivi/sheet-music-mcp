@@ -1,6 +1,6 @@
 # ui/ — MCP Apps pages
 
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 TypeScript workspace for the [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) UIs that the
 servers serve as `ui://` resources. Each app builds to one self-contained HTML file (JS, CSS and the
@@ -176,7 +176,7 @@ ships with a spec file in `apps/<page>/e2e/`, following the Score Viewer's, cove
 - axe on the chrome, and Tab order with a visible focus ring;
 - its call log: the messages the page sends the host (`window.__host.messages(...)`) and the tool calls it makes.
 
-A page is not done, and does not move to done in CLAUDE.md's status table, until those specs pass.
+A page is not done, and does not move to done in the root AGENTS.md status table, until those specs pass.
 
 ## Not done (U9)
 

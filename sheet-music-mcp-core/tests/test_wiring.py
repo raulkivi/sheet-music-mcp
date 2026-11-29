@@ -1,5 +1,5 @@
 """Handler wiring shared by every server: input validation and error results that mcp 2.x
-low-level handlers no longer provide themselves (CLAUDE.md, MCP stdio pattern)."""
+low-level handlers no longer provide themselves (AGENTS.md, MCP stdio pattern)."""
 
 import asyncio
 import json

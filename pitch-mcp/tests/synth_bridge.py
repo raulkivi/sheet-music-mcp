@@ -1,6 +1,6 @@
 """Render one part of a score to a WAV with synth-mcp, in synth-mcp's own venv (test support).
 
-The servers never share a venv (root CLAUDE.md), so the round trip runs synth-mcp's interpreter on
+The servers never share a venv (root AGENTS.md), so the round trip runs synth-mcp's interpreter on
 ``synth-mcp/tests/render_part.py`` in a subprocess: an argument list, never a shell.
 """
 
