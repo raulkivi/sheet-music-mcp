@@ -20,6 +20,8 @@ const MODES = new Set([
   "setup",
 ]);
 const VOICES = new Set(["Soprano", "Alto", "Tenor", "Bass"]);
+const MIX_MODES = new Set(["lead", "solo", "mute", "balanced"]);
+const SCORES = new Set(["ave-verum", "koome-kokku", "mu-suda"]);
 const VIEWPORTS = new Set(["desktop", "mobile"]);
 const extensionDir = path.dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = path.resolve(extensionDir, "../../..");
@@ -31,6 +33,7 @@ const statePath = path.join(dataDir, `${workspaceKey}.json`);
 export const initialState = Object.freeze({
   format: FORMAT,
   version: VERSION,
+  activeScore: "ave-verum",
   mode: "practice",
   voice: "Alto",
   playing: false,
@@ -47,6 +50,7 @@ export const initialState = Object.freeze({
   practice: {
     count_in: true,
     loopEnabled: true,
+    mixMode: "lead",
   },
   viewport: "desktop",
   theme: "light",
@@ -59,11 +63,11 @@ export const initialState = Object.freeze({
     },
     {
       role: "user",
-      text: "Help me learn my alto entrance in bars 17–24.",
+      text: "Where did I drift in my last Alto take?",
     },
     {
       role: "assistant",
-      text: "I found the entrance. I can put Alto first in the mix, slow the passage to 75%, and loop bars 17–24.",
+      text: "Bars 19–22 crept ~8–18¢ sharp on the Alto entrance. I can narrow the loop to bars 19–22 and slow it to 65% so you can lock the pitch.",
     },
   ],
   import: {
@@ -145,6 +149,9 @@ export function validateState(value) {
   if (!MODES.has(value.mode) || !VOICES.has(value.voice)) {
     throw new Error("Stored prototype state has an unknown workflow or voice.");
   }
+  if (!SCORES.has(value.activeScore)) {
+    throw new Error("Stored prototype state has an unknown active score.");
+  }
   if (typeof value.playing !== "boolean" || typeof value.applied !== "boolean") {
     throw new Error("Stored prototype state has invalid flags.");
   }
@@ -183,7 +190,12 @@ export function validateState(value) {
   ) {
     throw new Error("Stored prototype state has invalid score navigation.");
   }
-  if (!value.practice || typeof value.practice.count_in !== "boolean" || typeof value.practice.loopEnabled !== "boolean") {
+  if (
+    !value.practice ||
+    typeof value.practice.count_in !== "boolean" ||
+    typeof value.practice.loopEnabled !== "boolean" ||
+    !MIX_MODES.has(value.practice.mixMode)
+  ) {
     throw new Error("Stored prototype state has invalid practice controls.");
   }
   if (
@@ -339,9 +351,26 @@ export function applyAction(state, name, input = {}) {
       next.mode = input.mode;
       next.playing = false;
       break;
+    case "select_score":
+      if (!SCORES.has(input.id)) throw new Error("Choose a valid score.");
+      next.activeScore = input.id;
+      next.playing = false;
+      next.progress = 0;
+      next.score.page = 1;
+      break;
     case "select_voice":
       if (!VOICES.has(input.voice)) throw new Error("Choose a valid voice.");
       next.voice = input.voice;
+      break;
+    case "set_mix_mode":
+      if (!MIX_MODES.has(input.mixMode)) throw new Error("Choose a valid practice mix mode.");
+      next.practice.mixMode = input.mixMode;
+      break;
+    case "set_progress":
+      if (typeof input.progress !== "number" || !Number.isFinite(input.progress) || input.progress < 0 || input.progress > 1) {
+        throw new Error("Progress must be between 0 and 1.");
+      }
+      next.progress = input.progress;
       break;
     case "set_playing":
       if (typeof input.playing !== "boolean") throw new Error("Playing must be true or false.");
@@ -541,9 +570,12 @@ export function applyAction(state, name, input = {}) {
     case "apply_suggestion":
       next.mode = "practice";
       next.voice = "Alto";
-      next.tempo = 75;
-      next.loop = [17, 24];
+      next.tempo = 65;
+      next.loop = [19, 22];
+      next.practice.mixMode = "lead";
+      next.practice.loopEnabled = true;
       next.applied = true;
+      addActivity(next, "Focused phrase applied", "Alto · 65% · bars 19–22", "success");
       break;
     case "send_message": {
       if (!isString(input.message, 500) || !input.message.trim()) {

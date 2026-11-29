@@ -27,3 +27,18 @@ test("canvas server serves the repository design tokens", async () => {
   assert.match(server, /\/design-tokens\.css/);
   assert.match(server, /docs.*design.*tokens\.css/);
 });
+
+test("canvas fixes key UX and accessibility regressions", async () => {
+  const html = await readFile(new URL("studio.html", root), "utf8");
+
+  // Four-part SATB SVG includes Tenor staff
+  assert.match(html, />T\.<\/text>/);
+  // No double-escaped literal newlines in ABC editor render
+  assert.doesNotMatch(html, /X:1\\\\nT:Ave verum corpus/);
+  // Distinct non-color status icons for Setup checks
+  assert.match(html, /id="icon-status-ready"/);
+  assert.match(html, /id="icon-status-check"/);
+  assert.match(html, /id="icon-status-must-fix"/);
+  // Accessible scrubbable timeline input
+  assert.match(html, /type="range"[^>]*data-action="seek"/);
+});

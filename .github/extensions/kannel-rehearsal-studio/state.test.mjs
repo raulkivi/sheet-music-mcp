@@ -80,3 +80,24 @@ test("score and transport controls keep measurable state", () => {
   assert.equal(state.practice.loopEnabled, false);
   assert.equal(state.progress, 0);
 });
+
+test("practice mix mode, timeline scrub, and score selection update state", () => {
+  let state = applyAction(structuredClone(initialState), "select_score", { id: "koome-kokku" });
+  assert.equal(state.activeScore, "koome-kokku");
+  assert.equal(state.progress, 0);
+
+  state = applyAction(state, "set_mix_mode", { mixMode: "mute" });
+  state = applyAction(state, "set_progress", { progress: 0.65 });
+
+  assert.equal(state.practice.mixMode, "mute");
+  assert.equal(state.progress, 0.65);
+});
+
+test("Kratt suggestion applies a meaningful delta from initial practice state", () => {
+  const before = structuredClone(initialState);
+  const after = applyAction(before, "apply_suggestion");
+
+  assert.equal(after.applied, true);
+  assert.notDeepEqual(after.loop, before.loop);
+  assert.notEqual(after.tempo, before.tempo);
+});
