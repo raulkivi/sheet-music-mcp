@@ -91,4 +91,73 @@ describe("Studio coach startup", () => {
     expect(targets.filter((target) => target === "pitch-mcp/stop_monitoring")).toHaveLength(1);
     expect(targets).not.toContain("pitch-mcp/start_monitoring");
   });
+
+  it("does not let stale startup cleanup clear a newer score context", async () => {
+    const drawing = deferred<NonNullable<ReturnType<typeof fixtureFor>>>();
+    const host = new FakeStudioHost({
+      answers: {
+        "pitch-mcp/get_score_for_session": () => drawing.promise,
+      },
+    });
+    const scoreA = host.seed("score", "Score A", { encoding: "text", text: XML });
+    const scoreB = host.seed("score", "Score B", { encoding: "text", text: XML });
+    let controls: { startListening(): Promise<void> } | undefined;
+    const modes: string[] = [];
+    const sessions: string[] = [];
+    const ui = {
+      bind(value: typeof controls) { controls = value ?? undefined; },
+      setBrowserMicrophoneAvailable: () => {},
+      applyHostContext: () => {},
+      showMode: (mode: string) => modes.push(mode),
+      showNotice: () => {},
+      showSession: (session: { sessionId: string } | undefined) =>
+        sessions.push(session?.sessionId ?? "none"),
+      showHistory: () => {},
+      showReading: () => {},
+      clearReading: () => {},
+      showReport: () => {},
+      microphoneSource: () => "server",
+      setMicrophoneSource: () => {},
+      showFindings: () => {},
+      showAssistantReply: () => {},
+    } as unknown as StudioCoachUi;
+    const scoreDom = {
+      onResize: () => {},
+      containerWidth: () => 800,
+      showPage: () => {},
+      placeCursor: () => {},
+      hideCursor: () => {},
+    } as unknown as ScoreDom;
+    const capture = {
+      supported: () => true,
+      start: vi.fn(),
+      stop: vi.fn(async () => {}),
+    } satisfies BrowserAudioCapture;
+    const practice = {
+      snapshot: () => undefined,
+      modelContext: () => "",
+    } as unknown as StudioPracticeAdapter;
+    const adapter = new StudioCoachAdapter(
+      host,
+      ui,
+      scoreDom,
+      [],
+      practice,
+      capture,
+    );
+    await adapter.start();
+    await adapter.setContext(scoreA, "P1");
+    const starting = controls!.startListening();
+    await vi.waitFor(() =>
+      expect(host.calls.some((call) => call.target === "pitch-mcp/get_score_for_session")).toBe(true)
+    );
+
+    await adapter.setContext(scoreB, "P1");
+    drawing.resolve(fixtureFor("pitch-mcp", "get_score_for_session")!);
+    await starting;
+
+    expect(modes.at(-1)).toBe("ready");
+    expect(sessions.at(-1)).toBe("");
+    expect(host.calls.filter((call) => call.target === "pitch-mcp/stop_monitoring")).toHaveLength(1);
+  });
 });

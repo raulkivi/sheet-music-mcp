@@ -30,6 +30,14 @@ const SUMMARY = {
   summary: { measures_covered: 2, avg_accuracy_cents: 12, accuracy_histogram: { on_pitch: 3, sharp: 1, flat: 0, uncertain: 1, no_signal: 0 }, highlights: [] },
 };
 
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((next) => {
+    resolve = next;
+  });
+  return { promise, resolve };
+}
+
 class FakeUi implements CoachUi {
   modes: Mode[] = [];
   notices: (string | undefined)[] = [];
@@ -118,7 +126,12 @@ async function open(script: FakeScript & { tips?: TipsHandler; capture?: FakeCap
   return { coach, bridge, ui, score, poller: () => poller!, capture: script.capture };
 }
 
-const practiceScript = (overrides: Record<string, ToolResult | ((a: Record<string, unknown>) => ToolResult)> = {}): FakeScript => ({
+const practiceScript = (
+  overrides: Record<
+    string,
+    ToolResult | ((a: Record<string, unknown>) => ToolResult | Promise<ToolResult>)
+  > = {},
+): FakeScript => ({
   toolInput: { arguments: { musicxml_path: "/s.mxl", part: "Alto" } },
   toolResult: { structuredContent: SESSION },
   toolAnswers: {
@@ -285,6 +298,59 @@ describe("Start and Stop", () => {
     await h.coach.stop();
     expect(h.ui.notice).toMatch(/SESSION_NOT_FOUND/);
     expect(h.ui.mode).toBe("empty");
+  });
+
+  it("suppresses a late stop report after a new generation adopts the same session id", async () => {
+    const stopping = deferred<ToolResult>();
+    const stopped = vi.fn(async () => {});
+    const h = await open({
+      ...practiceScript({ stop_monitoring: () => stopping.promise }),
+      tips: { ask: async () => {}, stopped },
+    });
+    await h.poller().request();
+
+    const stop = h.coach.stop();
+    await vi.waitFor(() =>
+      expect(h.bridge.calls.filter(
+        (call) => (call.params as { name?: string }).name === "stop_monitoring",
+      )).toHaveLength(1)
+    );
+    await h.coach.practiceAgain();
+    stopping.resolve(json(SUMMARY));
+    await stop;
+
+    expect(h.ui.reports).toEqual([]);
+    expect(stopped).not.toHaveBeenCalled();
+    expect(h.ui.mode).toBe("listening");
+    expect(h.ui.sessions.at(-1)?.sessionId).toBe("s1");
+  });
+
+  it("suppresses a late stop report after the session was discarded", async () => {
+    const stopping = deferred<ToolResult>();
+    let stops = 0;
+    const stopped = vi.fn(async () => {});
+    const h = await open({
+      ...practiceScript({
+        stop_monitoring: () => ++stops === 1 ? stopping.promise : json(SUMMARY),
+      }),
+      tips: { ask: async () => {}, stopped },
+    });
+    const stop = h.coach.stop();
+    await vi.waitFor(() =>
+      expect(h.bridge.calls.filter(
+        (call) => (call.params as { name?: string }).name === "stop_monitoring",
+      )).toHaveLength(1)
+    );
+
+    await h.coach.discard();
+    stopping.resolve(json(SUMMARY));
+    await stop;
+
+    expect(h.ui.reports).toEqual([]);
+    expect(stopped).not.toHaveBeenCalled();
+    expect(h.ui.mode).toBe("empty");
+    expect(h.ui.sessions.at(-1)).toBeUndefined();
+    expect(h.ui.histories.at(-1)).toEqual([]);
   });
 
   it("Start opens the microphone of a loaded session and begins polling", async () => {

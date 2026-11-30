@@ -433,4 +433,74 @@ describe("Studio shell host boundary", () => {
     expect(coachContext).toHaveBeenCalledTimes(1);
     expect(coachContext.mock.calls[0]?.[1]).toBe("P2");
   });
+
+  it.each(["score", "practice"] as const)(
+    "does not let a restored score overwrite a newer selection after %s opens",
+    async (blocked) => {
+      const restored = deferred<boolean>();
+      const host = new FakeStudioHost();
+      const scoreA = host.seed("score", "Score A");
+      const scoreB = host.seed("score", "Score B");
+      const preferences = new MemoryPreferences();
+      preferences.value = {
+        format: "kannel-rehearsal-studio-preferences",
+        schemaVersion: 3,
+        preferences: {
+          activeWorkflow: "practice",
+          assistantOpen: true,
+          activeScore: scoreA,
+          recentScores: [scoreA, scoreB],
+          selectedPart: "P1",
+        },
+      };
+      const ui = new MemoryUi();
+      const scoreOpen = vi.fn((reference: StudioReference) =>
+        blocked === "score" && reference.id === scoreA.id
+          ? restored.promise
+          : Promise.resolve(true)
+      );
+      const practiceOpen = vi.fn(
+        (reference: StudioReference, _part: string | null) =>
+          blocked === "practice" && reference.id === scoreA.id
+            ? restored.promise
+            : Promise.resolve(true),
+      );
+      const coachContext = vi.fn(
+        (_reference: StudioReference, _part: string | null) => Promise.resolve(),
+      );
+      const starting = new StudioShell(
+        host,
+        preferences,
+        ui,
+        {
+          open: scoreOpen,
+          setPartFilter: () => true,
+          next: () => {},
+          prev: () => {},
+          zoomIn: () => {},
+          zoomOut: () => {},
+          resize: () => {},
+          filteredMusicXml: () => undefined,
+        },
+        undefined,
+        { open: practiceOpen, audioOptions: () => undefined },
+        { setContext: coachContext },
+      ).start();
+      await vi.waitFor(() => {
+        const blockedOpen = blocked === "score" ? scoreOpen : practiceOpen;
+        expect(blockedOpen).toHaveBeenCalledWith(scoreA, "P1");
+      });
+
+      await ui.controls!.selectScore(scoreB.id);
+      restored.resolve(true);
+      await starting;
+
+      expect(practiceOpen.mock.calls.map((call) => call[0].id)).toEqual(
+        blocked === "score" ? [scoreB.id] : [scoreA.id, scoreB.id],
+      );
+      expect(coachContext).toHaveBeenCalledTimes(1);
+      expect(coachContext).toHaveBeenCalledWith(scoreB, null);
+      expect(ui.state?.preferences.activeScore).toEqual(scoreB);
+    },
+  );
 });

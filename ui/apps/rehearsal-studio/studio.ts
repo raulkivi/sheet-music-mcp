@@ -87,6 +87,7 @@ export class StudioShell {
   }
 
   async start(preferred: Partial<StudioPreferences> = {}): Promise<void> {
+    const request = this.contextRequest;
     this.ui.bind({
       selectWorkflow: (workflow) => this.change("workflow/selected", { workflow }),
       toggleAssistant: () => this.change("assistant/toggled", {}),
@@ -124,9 +125,13 @@ export class StudioShell {
         loaded.status === "loaded"
           ? migratePersistedPreferences(loaded.value)
           : undefined;
-      this.state = createInitialState({ ...migrated?.preferences, ...preferred });
+      if (request === this.contextRequest) {
+        this.state = createInitialState({ ...migrated?.preferences, ...preferred });
+      }
     } catch (error) {
-      this.state = createInitialState(preferred);
+      if (request === this.contextRequest) {
+        this.state = createInitialState(preferred);
+      }
       this.ui.showPreferenceError(error instanceof Error ? error.message : "Stored Studio preferences are invalid.");
     }
     this.ui.render(this.state);
@@ -141,11 +146,15 @@ export class StudioShell {
       });
     }
     this.ui.render(this.state);
+    if (request !== this.contextRequest) return;
     const active = this.state.preferences.activeScore;
     if (active !== null && this.score) {
-      await this.score.open(active, this.state.preferences.selectedPart);
-      await this.practice?.open(active, this.state.preferences.selectedPart);
-      await this.coach?.setContext(active, this.state.preferences.selectedPart);
+      await this.openContext(
+        request,
+        active,
+        this.state.preferences.selectedPart,
+        true,
+      );
     }
   }
 
@@ -189,14 +198,7 @@ export class StudioShell {
     const selectedPart = this.state.preferences.selectedPart;
     await this.savePreferences();
     if (request !== this.contextRequest) return;
-    if (this.score) {
-      await this.score.open(reference, selectedPart);
-      if (request !== this.contextRequest) return;
-    }
-    await this.practice?.open(reference, selectedPart);
-    if (request !== this.contextRequest) return;
-    await this.coach?.setContext(reference, selectedPart);
-    if (request !== this.contextRequest) return;
+    await this.openContext(request, reference, selectedPart, true);
   }
 
   private async selectCounterpart(id: string | null): Promise<void> {
@@ -242,9 +244,29 @@ export class StudioShell {
     if (request !== this.contextRequest) return;
     const score = this.state.preferences.activeScore;
     if (score !== null) {
-      await this.practice?.open(score, id);
+      await this.openContext(request, score, id, false);
+    }
+  }
+
+  private async openContext(
+    request: number,
+    reference: StudioReference,
+    selectedPart: string | null,
+    openScore: boolean,
+  ): Promise<void> {
+    if (request !== this.contextRequest) return;
+    if (openScore && this.score) {
+      await this.score.open(reference, selectedPart);
       if (request !== this.contextRequest) return;
-      await this.coach?.setContext(score, id);
+    }
+    if (request !== this.contextRequest) return;
+    if (this.practice) {
+      await this.practice.open(reference, selectedPart);
+      if (request !== this.contextRequest) return;
+    }
+    if (request !== this.contextRequest) return;
+    if (this.coach) {
+      await this.coach.setContext(reference, selectedPart);
       if (request !== this.contextRequest) return;
     }
   }

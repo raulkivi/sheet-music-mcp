@@ -181,18 +181,20 @@ export class StudioCoachAdapter {
           await this.rejectLateSession(args, result);
           return;
         }
-        this.bridge.open(args, result);
-        await this.coach.idle();
+        const session = await this.coach.open(args, result);
         if (!this.contextIsCurrent(request, score, part)) {
-          await this.coach.discard();
+          if (session) await this.coach.discard(session);
           return;
         }
         this.prepared = !result.isError && readSession(args, result).kind === "session";
         if (!this.prepared) return;
       }
       if (!this.contextIsCurrent(request, score, part)) return;
+      const session = this.coach.captureSession();
       await this.coach.startListening();
-      if (!this.contextIsCurrent(request, score, part)) await this.coach.discard();
+      if (!this.contextIsCurrent(request, score, part) && session) {
+        await this.coach.discard(session);
+      }
     } finally {
       this.starting = false;
     }
