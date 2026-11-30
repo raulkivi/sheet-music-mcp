@@ -435,6 +435,43 @@ test("Task 7 previews, rejects and applies Kratt changes with focus and live sta
   )).toBe(asks);
 });
 
+test("Kratt proposal confirmation stays reachable in a wide inline host", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const frame = await openStudio(page, {
+    scenario: "studio-seeded",
+    storage: "1",
+    width: "1100",
+  });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await frame.getByRole("tab", { name: "View", exact: true }).click();
+  await frame.locator("#score-part").selectOption("P2");
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await frame.locator("#practice-tempo").fill("65");
+  await frame.locator("#practice-loop").click();
+  await frame.locator("#practice-play").click();
+  await frame.getByRole("tab", { name: "Coach" }).click();
+  await frame.locator("#coach-start").click();
+  await expect(frame.locator("#coach-listen-badge")).toHaveText("Listening");
+  await frame.locator("#coach-stop").click();
+  await expect(frame.locator("#coach-report")).toBeVisible();
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await appFrame(frame, page).evaluate(() =>
+    window.__studioTestHost?.assistant("proposal"),
+  );
+  await frame.locator("#assistant-prompt").fill(
+    "Focus the difficult entrance in this score.",
+  );
+  await frame.getByRole("button", { name: "Ask Kratt" }).click();
+  await frame.getByRole("button", { name: "Review changes" }).click();
+
+  const confirm = frame.getByRole("button", { name: /Apply 2 proposed changes/ });
+  await expect(confirm).toBeInViewport();
+  await confirm.click();
+  await expect(frame.locator("#assistant-proposal-dialog")).toBeHidden();
+});
+
 test("Task 7 rejects malformed and host-failed assistant outcomes without success", async ({
   page,
 }) => {
@@ -942,3 +979,21 @@ for (const theme of ["light", "dark"] as const) {
     await expect(frame.getByRole("button", { name: "Fullscreen", exact: true })).toBeVisible();
   });
 }
+
+test("wide Studio shows the library sidebar beside the workspace and Kratt composer", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const frame = await openStudio(page, {
+    scenario: "studio-seeded",
+    storage: "1",
+    width: "1440",
+  });
+  const sidebar = frame.locator("#studio-library");
+  const main = frame.locator("#studio-main");
+  await expect(sidebar.getByRole("heading", { name: "Scores" })).toBeVisible();
+  const sidebarBox = await sidebar.boundingBox();
+  const mainBox = await main.boundingBox();
+  expect(sidebarBox!.x + sidebarBox!.width).toBeLessThanOrEqual(mainBox!.x + 1);
+  expect(Math.abs(sidebarBox!.y - mainBox!.y)).toBeLessThan(2);
+  await expect(frame.locator("#assistant-prompt")).toBeInViewport();
+  await expect(frame.locator("#assistant-send")).toBeInViewport();
+});

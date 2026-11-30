@@ -36,16 +36,27 @@
       </header>
 
       <div class="studio-body">
+        <aside id="studio-library" class="library-sidebar" aria-labelledby="library-title">
+          <span class="eyebrow">Your library</span>
+          <h2 id="library-title" class="library-title">Scores</h2>
+          <p id="library-empty" class="empty-state">No scores in this Studio library.</p>
+          <ul id="library-scores" class="score-list"></ul>
+          <div id="recent-block" class="recent-block" hidden>
+            <h3>Recently used</h3>
+            <ul id="recent-scores" class="score-list compact"></ul>
+          </div>
+        </aside>
+
         <main id="studio-main" class="workspace" tabindex="-1">
           <div class="workspace-heading">
-            <div>
+            <div class="title-group">
               <span class="eyebrow">Your rehearsal workspace</span>
-              <h2 id="studio-title">Practice</h2>
+              <div class="title-row">
+                <h2 id="studio-title">Practice</h2>
+                <p id="workspace-summary">Choose a workflow. Workflows connect to their hosts as they are integrated.</p>
+              </div>
             </div>
-            <div class="workspace-context">
-              <p id="workspace-summary">Choose a workflow. Workflows connect to their hosts as they are integrated.</p>
-              <p id="active-score">No score selected.</p>
-            </div>
+            <p id="active-score" class="status-chip">No score selected.</p>
           </div>
 
           <nav id="workflow-tabs" class="workflow-tabs" role="tablist" aria-label="Studio workflows">
@@ -65,15 +76,9 @@
             <section id="panel-library" class="workflow-panel" role="tabpanel" data-workflow="library" aria-labelledby="tab-library" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">▤</span>
               <h3>Score library</h3>
-              <p>Choose an opaque score reference held by the connected Studio host.</p>
+              <p>Choose an opaque score reference held by the connected Studio host. Scores appear in the library list beside this workspace.</p>
               <div class="library-actions">
                 <button id="add-scores" type="button">Add scores</button>
-              </div>
-              <p id="library-empty" class="empty-state">No scores in this Studio library.</p>
-              <ul id="library-scores" class="score-list"></ul>
-              <div id="recent-block" class="recent-block" hidden>
-                <h4>Recently used</h4>
-                <ul id="recent-scores" class="score-list compact"></ul>
               </div>
             </section>
             <section id="panel-import" class="workflow-panel" role="tabpanel" data-workflow="import" aria-labelledby="tab-import" tabindex="0" hidden>
@@ -382,10 +387,10 @@
           <div class="assistant-head">
             <span class="assistant-avatar" aria-hidden="true">K</span>
             <div>
-              <span class="eyebrow">Coach companion</span>
               <h2 id="assistant-title">Kratt</h2>
+              <span class="assistant-role">Coach companion</span>
             </div>
-            <button id="assistant-close" class="assistant-close" type="button" aria-label="Close Kratt">Close</button>
+            <button id="assistant-close" class="assistant-close" type="button" aria-label="Close Kratt"><span aria-hidden="true">×</span></button>
           </div>
           <div class="assistant-copy">
             <p>Kratt proposes typed changes from the current score, coach findings and edition comparison.</p>
@@ -395,8 +400,8 @@
           <section id="assistant-proposals" class="assistant-proposals" aria-label="Kratt proposals"></section>
           <p id="assistant-state" class="assistant-state" role="status" aria-live="polite" aria-atomic="true">No action is running.</p>
           <form id="assistant-form" class="assistant-form">
-            <label for="assistant-prompt">Ask Kratt</label>
-            <textarea id="assistant-prompt" rows="4" maxlength="4000" required placeholder="How should I rehearse this phrase?"></textarea>
+            <label for="assistant-prompt" class="sr-only">Ask Kratt</label>
+            <textarea id="assistant-prompt" rows="2" maxlength="4000" required placeholder="Ask about this score…"></textarea>
             <button id="assistant-send" type="button" class="primary">Ask Kratt</button>
           </form>
         </dialog>
