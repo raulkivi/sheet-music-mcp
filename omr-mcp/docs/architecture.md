@@ -4,7 +4,9 @@
 
 ## Overview
 
-omr-mcp is a stateless MCP server that converts sheet music images to MusicXML. Every tool call is independent; no state is retained between calls.
+omr-mcp converts sheet music images to MusicXML. Immediate recognition remains backward
+compatible, while the Studio job-control surface keeps bounded, thread-safe job state independent
+of the request that started it.
 
 Its MCP Apps registry independently serves Recognition Review, the shared Rehearsal Studio
 (`ui://omr/rehearsal-studio`) and Setup Doctor from packaged assets in this server.
@@ -32,11 +34,12 @@ Two selectable OMR backends are supported via an `engine` parameter (default `"o
 ┌──────────────────────────▼────────────────────────────────┐
 │                       server.py                           │
 │                                                           │
-│  list_tools()          → Tool definitions (6 tools)       │
+│  list_tools()          → Tool definitions (11 tools)      │
 │  call_tool(name, args) → dispatches to engine functions   │
 │  _detect_input_format  → "path" | "base64"                │
 │  _run_with_progress    → runs engine call off the event   │
 │                           loop, sends MCP progress pings   │
+│  start/get/cancel      → durable job-control handlers     │
 │  main()                → stdio_server() entry point       │
 └────────────┬──────────────────────────┬───────────────────┘
              │                          │
@@ -67,6 +70,22 @@ Two selectable OMR backends are supported via an `engine` parameter (default `"o
 └──────────────┘ └─────────────────────────┘
 ```
 
+`recognition_jobs.py` owns the bounded `ExpiringTable` of queued/running/terminal jobs. Each mutable
+record has its own lock and cancellation event. Separate bounded engine deques feed one oemer
+worker and a configurable Audiveris worker pool; the engine wrapper also locks oemer so immediate
+and job-based calls cannot overlap. A worker publishes through `ReviewJobs` under a cancellation
+gate; terminal transition and reference publication are checked as one race with cancellation.
+Eviction removes queued work, while canceled active work is publication-blocked. Canceled and
+expired identities discard review artifacts.
+
+`recognition_metadata.py` is the MCP-independent publication boundary for recognition summaries.
+It validates the explicit metadata allowlist and removes malformed values before presenter output
+or terminal job status can retain engine source paths.
+
+Audiveris jobs use a process group so cancellation can terminate the JVM. oemer is in-process and
+cannot be force-stopped safely; cancellation marks its event and blocks the returned result from
+being registered or read.
+
 ---
 
 ## Module Responsibilities
@@ -75,11 +94,14 @@ Two selectable OMR backends are supported via an `engine` parameter (default `"o
 
 Entry point and MCP protocol layer. Contains no business logic.
 
-- Registers six tools with their JSON schemas
+- Registers the immediate recognition, job-control, review and capability tools with their JSON
+  schemas
 - Dispatches `call_tool` to the appropriate engine function, threading the optional `engine`
   argument through unchanged (default `"oemer"` applied at the `omr_engine.py` layer, not here)
 - Handles format detection: determines whether an input is a file path or base64 string via `_detect_input_format`
-- Decodes base64 input to a temporary file before passing to the engine
+- Resolves strict raw base64 and explicit base64 data URLs to owned temporary files, tracks those
+  files separately from caller paths, and removes them after previews or publication no longer
+  need them (including cancellation, expiry and partial decode failure)
 - Runs the (blocking, multi-second-to-multi-minute) engine call via `_run_with_progress`, which
   offloads it to a worker thread (`asyncio.to_thread`) and — if the client supplied an MCP
   `progressToken` — sends periodic elapsed-time heartbeat notifications until it completes
@@ -93,10 +115,28 @@ Entry point and MCP protocol layer. Contains no business logic.
   core's `scores.read_score_file` + `score_summary` (`_written_score_summary`; `null` on failure)
 - Starts the server with `mcp.server.stdio.stdio_server()`
 
+### `recognition_jobs.py`
+
+MCP-independent lifecycle manager for `queued`, `running`, `succeeded`, `partial`, `failed` and
+`canceled` recognition. Job records retain the resolved page list and engine, report per-page
+progress and expire with a bounded one-hour lifetime. Bounded per-engine queues serialize oemer
+and allow the configured Audiveris concurrency without creating one waiting thread per request.
+Cancellation is atomic with status publication; late worker completion cannot create a readable
+score or preview reference. Owned decoded inputs are cleaned when queued work is canceled or
+evicted, and when active work finishes.
+
+### `recognition_metadata.py`
+
+MCP-independent allowlist validator for the metadata exposed by recognition results and job status.
+It accepts only the documented engine/count/timing fields with their expected types and ranges;
+unknown path-bearing diagnostics, including `source`, cannot cross the publication boundary.
+
 **Format detection heuristic in `_detect_input_format`:**
 - If the string starts with `data:` → `"base64"`
-- If the string is longer than 500 chars and contains no `/` or `\` path separators → `"base64"`
-- Otherwise → `"path"`
+- Otherwise, if an existing file resolves there → `"path"`
+- Otherwise, if strict standard-base64 decoding succeeds (with padding added when needed) →
+  `"base64"`
+- Otherwise → `"path"`, so the engine reports a missing file as before
 
 ### `omr_engine.py`
 
@@ -121,7 +161,7 @@ Input validation and helper utilities. No engine logic.
 | Function | Description |
 |----------|-------------|
 | `validate_image_path(path)` | Check file exists, extension is PNG/JPG/JPEG, size ≤ 50 MB |
-| `decode_base64_image(data, output_path)` | Decode base64 (strips `data:` prefix), write to temp file, verify with Pillow |
+| `decode_base64_image(data, output_path)` | Strictly decode raw base64 or a base64 data URL, write to an owned temp file (or the caller's explicit path), and verify with Pillow |
 | `get_image_info(path)` | Return width, height, format, mode, file size via Pillow |
 | `format_file_size(bytes)` | Human-readable string (KB / MB) |
 | `confine_output_path(path, suffixes)` | Re-export of `sheet_music_mcp_core.paths.confine_output_path` (UX Wave 2); the engine uses it for a caller-chosen `output_path` |

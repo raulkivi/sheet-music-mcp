@@ -2,11 +2,11 @@
 // server's structured result, plus the content each answer turns into references. Bump
 // FIXTURE_SET_VERSION when a fixture changes shape so recorded calls name the set they ran against.
 
-import type { AssistantProposal, ReferenceContent } from "./StudioHost.ts";
+import type { ProposedAction, ReferenceContent } from "./StudioHost.ts";
 import type { ReferenceKind } from "./references.ts";
 import type { ServerId } from "./serverInventory.ts";
 
-export const FIXTURE_SET_VERSION = 2;
+export const FIXTURE_SET_VERSION = 3;
 
 /** Content an answer hands back; the host turns each product into a reference. */
 export interface FixtureProduct {
@@ -30,9 +30,16 @@ export interface StudioFixture {
 }
 
 /** The assistant's reply to one kind of request. */
+export interface AssistantProposalFixture {
+  id: string;
+  title: string;
+  explanation: string;
+  actions: readonly ProposedAction[];
+}
+
 export interface AssistantFixture {
   reply: string;
-  proposals: readonly AssistantProposal[];
+  proposals: readonly AssistantProposalFixture[];
 }
 
 function deepFreeze<T>(value: T): T {
@@ -130,6 +137,50 @@ type Answer = Omit<StudioFixture, "id">;
 const ANSWERS: readonly Answer[] = [
   {
     server: "omr-mcp",
+    tool: "start_recognition",
+    data: { job_id: "job-1", state: "queued" },
+  },
+  {
+    server: "omr-mcp",
+    tool: "get_recognition_job",
+    state: "partial",
+    data: {
+      job_id: "job-1",
+      state: "partial",
+      progress: 3,
+      total: 3,
+      message: "Recognition completed with warnings.",
+      metadata: {
+        engine: "oemer",
+        staves_detected: 1,
+        measures: 46,
+        processing_time_ms: 41250,
+        page_count: 3,
+      },
+      pages: [
+        { index: 1, staves_detected: 1, measures: 16, has_preview: true },
+        { index: 2, staves_detected: 1, measures: 16, has_preview: true },
+        { index: 3, staves_detected: 1, measures: 14, has_preview: true },
+      ],
+      warnings: [
+        { code: "LOW_CONFIDENCE", severity: "warning", message: "The alto note in bar 21 is unclear.", measure: 21, part: "Alto" },
+        { code: "MISSING_LYRICS", severity: "info", message: "No lyrics were read on page 3." },
+      ],
+    },
+  },
+  {
+    server: "omr-mcp",
+    tool: "cancel_recognition",
+    data: {
+      job_id: "job-1",
+      state: "canceled",
+      progress: 0,
+      total: 3,
+      message: "Recognition canceled; its result cannot be published.",
+    },
+  },
+  {
+    server: "omr-mcp",
     tool: "recognize_sheets",
     data: {
       job_id: "job-1",
@@ -192,6 +243,16 @@ const ANSWERS: readonly Answer[] = [
   },
   { server: "synth-mcp", tool: "read_audio_chunk", data: chunk("audio-artifact-1", WAV_B64, 52) },
   {
+    server: "synth-mcp",
+    tool: "get_score_xml",
+    data: { audio_id: "audio-artifact-1", musicxml: MUSICXML },
+  },
+  {
+    server: "pitch-mcp",
+    tool: "load_score",
+    data: { duration_seconds: 92.5, measure_count: 46, part_id: "P2", part_name: "Alto", session_id: "session-1", tempo_bpm: 72 },
+  },
+  {
     server: "pitch-mcp",
     tool: "start_practice",
     data: { duration_seconds: 92.5, measure_count: 46, part_id: "P2", part_name: "Alto", session_id: "session-1", tempo_bpm: 72 },
@@ -199,7 +260,43 @@ const ANSWERS: readonly Answer[] = [
   { server: "pitch-mcp", tool: "start_monitoring", data: { text: "Monitoring session-1 at 72 BPM from pushed audio." } },
   { server: "pitch-mcp", tool: "push_audio_chunk", data: position },
   { server: "pitch-mcp", tool: "get_current_position", data: position },
-  { server: "pitch-mcp", tool: "stop_monitoring", data: { text: "Stopped session-1 after 38 notes: 31 on pitch, 5 sharp, 2 flat." } },
+  {
+    server: "pitch-mcp",
+    tool: "get_score_for_session",
+    data: { musicxml: MUSICXML, session_id: "session-1" },
+  },
+  {
+    server: "pitch-mcp",
+    tool: "list_sessions",
+    data: {
+      idle_timeout_minutes: 10,
+      sessions: [{ idle_seconds: 0, part: "Alto", session_id: "session-1", state: "loaded" }],
+    },
+  },
+  {
+    server: "pitch-mcp",
+    tool: "stop_monitoring",
+    data: {
+      session_id: "session-1",
+      summary: {
+        accuracy_histogram: { flat: 2, no_signal: 0, on_pitch: 31, sharp: 5, uncertain: 0 },
+        avg_accuracy_cents: 12,
+        highlights: [{ measure_start: 19, measure_end: 20, text: "sharp on F4 in m.19-20 (+32 cents avg)" }],
+        measures_covered: 46,
+      },
+      timed_out: false,
+    },
+  },
+  {
+    server: "musicxml-abc-mcp",
+    tool: "musicxml_to_abc",
+    data: {
+      abc: "X:1\nK:C\nL:1/4\nA B c d|\n",
+      abc_id: "abc-fixture-1",
+      parts_included: ["P2"],
+      warnings: [],
+    },
+  },
   { server: "musicxml-abc-mcp", tool: "validate_abc", data: { errors: [], valid: true, warnings: [] } },
   {
     server: "musicxml-abc-mcp",
@@ -256,12 +353,11 @@ export const ASSISTANT_FIXTURES: Readonly<Record<"chat" | "explain" | "revise", 
       {
         id: "focus-phrase",
         title: "Focus on bars 19–22",
-        explanation: "Alto leading the mix at 65% tempo, looping the phrase.",
+        explanation: "Select the alto part, slow the practice track and turn its loop on.",
         actions: [
-          { action: "select_voice", params: { voice: "Alto" } },
-          { action: "set_mix_mode", params: { mixMode: "lead" } },
-          { action: "set_tempo", params: { tempo: 65 } },
-          { action: "set_loop", params: { loop: [19, 22] } },
+          { action: "select_voice", params: { part: "P2" } },
+          { action: "set_tempo", params: { factor: 0.65 } },
+          { action: "set_loop", params: { enabled: true } },
         ],
       },
     ],
@@ -278,8 +374,7 @@ export const ASSISTANT_FIXTURES: Readonly<Record<"chat" | "explain" | "revise", 
         title: "Lower the alto in bars 3–4",
         explanation: "Validates the ABC first, then applies it as a new version of the score.",
         actions: [
-          { action: "validate_edit", params: { abc: "d2 f2|" } },
-          { action: "apply_edit", params: { part: "A", measures: "3-4", abc: "d2 f2|" } },
+          { action: "apply_edit", params: { part: "P2", measures: [3, 4], abc: "d2 f2|" } },
         ],
       },
     ],

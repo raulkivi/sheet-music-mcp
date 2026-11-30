@@ -49,12 +49,14 @@ from .presenter import (
     ANALYSIS_OUTPUT_SCHEMA,
     POSITION_OUTPUT_SCHEMA,
     SCORE_OUTPUT_SCHEMA,
+    STOP_OUTPUT_SCHEMA,
     SESSION_OUTPUT_SCHEMA,
     present_analysis,
     present_position,
     present_pushed_position,
     present_score,
     present_session,
+    present_stop,
 )
 from .utils import validate_audio_path, validate_musicxml, validate_session_id
 
@@ -300,6 +302,7 @@ async def list_tools():
                 },
                 "required": ["session_id"],
             },
+            output_schema=STOP_OUTPUT_SCHEMA,
         ),
         Tool(
             name="list_sessions",
@@ -565,7 +568,13 @@ async def _stop_monitoring(arguments: dict, ctx) -> CallToolResult:
     if not ok:
         return _error(error_content(err, "INVALID_INPUT"))
 
-    return _text_result("stop_monitoring", lambda: stop_monitoring(session_id))
+    try:
+        return _result(present_stop(stop_monitoring(session_id)))
+    except ProcessingError as e:
+        return _error(processing_error_content(e))
+    except Exception as e:
+        logger.error("stop_monitoring unexpected error: %s", e)
+        return _error(error_content(f"Unexpected error: {e}", "PROCESSING_FAILED"))
 
 
 async def _list_sessions(arguments: dict, ctx) -> CallToolResult:

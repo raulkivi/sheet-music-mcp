@@ -1,6 +1,6 @@
 # synth-mcp
 
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 <!-- mcp-name: io.github.raulkivi/synth-mcp -->
 
@@ -23,7 +23,7 @@ Takes a MusicXML score, optionally filters to one or more voice parts, and rende
 
 ### MCP Apps pages
 
-Hosts that support MCP Apps show two pages, built in `ui/` and packaged with the server (without a
+Hosts that support MCP Apps show three pages, built in `ui/` and packaged with the server (without a
 UI build the tools carry no `_meta.ui`):
 
 - **Practice Player** (`ui://synth/practice-player`, linked from `synthesize`): plays the track with a
@@ -32,8 +32,12 @@ UI build the tools carry no `_meta.ui`):
   track with one `synthesize` call.
 - **Setup Doctor** (`ui://synth/setup-doctor`, linked from `health_check`): shows the health report
   with a copyable fix for each problem.
+- **Rehearsal Studio** (`ui://synth/rehearsal-studio`): reuses the player controller without
+  nesting its page. The Studio uses `audio_id` plus `read_audio_chunk` for playback and completes
+  audio export through `synthesize` before offering an opaque WAV reference for download.
 
-Two app-only tools serve the Practice Player and are hidden from clients without MCP Apps:
+Two app-only tools serve the Practice Player and Studio adapters and are hidden from clients
+without MCP Apps:
 `read_audio_chunk` (a base64 slice of the synthesized WAV, by `audio_id`) and `get_score_xml` (the
 MusicXML the track was made from). Neither takes or returns a path. `synthesize` also returns the
 `audio_id` in `structuredContent`; ids last one hour and are lost on restart.

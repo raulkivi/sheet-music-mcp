@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HEALTH_REPORTS, openingCall, PDF_RESULT } from "./scenarios.ts";
+import { HEALTH_REPORTS, HEALTH_TOOL, openingCall, PDF_RESULT } from "./scenarios.ts";
 import { placeholderTools, type ToolBackend, type ToolCall } from "./tool-backends.ts";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -145,6 +145,16 @@ describe("health scenarios", () => {
     const report = mixed.result.structuredContent as { status: string; checks: { status: string }[] };
     expect(report.status).toBe("not_ready");
     expect(new Set(report.checks.map((c) => c.status))).toEqual(new Set(["ok", "warn", "fail"]));
+  });
+
+  describe("Rehearsal Studio scenarios", () => {
+    it("opens the seeded host without running a production workflow tool", async () => {
+      await expect(openingCall("studio-seeded")).resolves.toMatchObject({
+        tool: HEALTH_TOOL,
+        input: {},
+        result: { structuredContent: { status: "ready" } },
+      });
+    });
   });
 
   it("covers the ready, empty and error states", async () => {

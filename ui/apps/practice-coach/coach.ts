@@ -95,6 +95,13 @@ export interface TipsHandler {
 export interface CoachOptions {
   tips?: TipsHandler;
   capture?: BrowserAudioCapture;
+  /** Browser capture is retained but chunks are dropped while the host tab is hidden. */
+  isHidden?: () => boolean;
+}
+
+export interface CoachSessionToken {
+  readonly sessionId: string;
+  readonly generation: number;
 }
 
 const LAST_BARS = 3;
@@ -117,6 +124,7 @@ export class PracticeCoach {
   private microphoneStarting = false;
   private listeningSource: MicrophoneSource = "server";
   private listening = false;
+  private sessionGeneration = 0;
 
   constructor(
     private readonly bridge: HostBridge,
@@ -147,6 +155,23 @@ export class PracticeCoach {
     this.poller?.onVisibilityChange();
   }
 
+  captureSession(sessionId?: string): CoachSessionToken | undefined {
+    const session = this.session;
+    if (!session || (sessionId !== undefined && session.sessionId !== sessionId)) {
+      return undefined;
+    }
+    return { sessionId: session.sessionId, generation: this.sessionGeneration };
+  }
+
+  async open(
+    args: Record<string, unknown>,
+    result: ToolResult,
+  ): Promise<CoachSessionToken | undefined> {
+    await this.idle();
+    this.input = args;
+    return this.adopt(args, result);
+  }
+
   async startListening(): Promise<void> {
     const session = this.session;
     if (!session || this.microphoneStarting) return;
@@ -162,19 +187,27 @@ export class PracticeCoach {
   async stop(waitForPushes = true): Promise<void> {
     const session = this.session;
     if (!session || this.stopping) return;
+    const captured = this.captureSession();
+    if (!captured) return;
+    const context: TipsContext = {
+      partName: session.partName,
+      bars: this.history.byMeasure(),
+    };
     this.stopping = true;
+    this.listening = false;
     this.poller?.stop();
     await this.options.capture?.stop();
     if (waitForPushes) await this.pushWork;
-    this.listening = false;
-    this.ui.showMode("stopping");
-    this.score.hideCursor();
+    if (this.sessionIsCurrent(captured)) {
+      this.ui.showMode("stopping");
+      this.score.hideCursor();
+    }
     try {
       const summary = readSummary(await this.call("stop_monitoring", { session_id: session.sessionId }));
+      if (!this.sessionIsCurrent(captured)) return;
       if (summary.kind === "summary") {
-        // The part name comes from the session, which is dropped as soon as the take is over.
-        const context: TipsContext = { partName: session.partName, bars: this.history.byMeasure() };
         this.session = undefined;
+        this.sessionGeneration += 1;
         this.ui.showReport({
           report: summary.report,
           bars: context.bars,
@@ -205,6 +238,27 @@ export class PracticeCoach {
     await this.adopt(args, await this.call("start_practice", args));
   }
 
+  /** Closes a session superseded by a new Studio score or part without publishing a report. */
+  async discard(expected?: CoachSessionToken): Promise<void> {
+    if (expected !== undefined && !this.sessionIsCurrent(expected)) return;
+    const session = this.session;
+    this.poller?.stop();
+    this.listening = false;
+    this.session = undefined;
+    this.sessionGeneration += 1;
+    this.history.clear();
+    this.lastReport = undefined;
+    this.lastContext = undefined;
+    this.ui.showSession(undefined);
+    this.ui.showHistory([]);
+    this.ui.showNotice(undefined);
+    this.ui.showMode("empty");
+    this.score.hideCursor();
+    await this.options.capture?.stop();
+    await this.pushWork;
+    if (session) await this.call("stop_monitoring", { session_id: session.sessionId });
+  }
+
   async askForTips(): Promise<void> {
     const tips = this.options.tips;
     if (!tips || !this.lastReport || this.tipsInFlight) return;
@@ -228,34 +282,46 @@ export class PracticeCoach {
   }
 
   /** Takes the result of the tool that opens a session and brings the page to match it. */
-  private async adopt(args: Record<string, unknown>, result: ToolResult): Promise<void> {
+  private async adopt(
+    args: Record<string, unknown>,
+    result: ToolResult,
+  ): Promise<CoachSessionToken | undefined> {
     const read = readSession(args, result);
     if (read.kind !== "session") {
       this.ui.showMode("empty");
       this.ui.showNotice(read.kind === "error" ? read.message : NOTICES.noSession);
-      return;
+      return undefined;
     }
+    const generation = ++this.sessionGeneration;
+    this.session = undefined;
     this.poller?.stop();
     this.listening = false;
     await this.options.capture?.stop();
     await this.pushWork;
+    if (generation !== this.sessionGeneration) {
+      await this.call("stop_monitoring", { session_id: read.session.sessionId });
+      return undefined;
+    }
     this.history.clear();
     this.failures = 0;
     this.lostNoticeShown = false;
     this.lastReport = undefined;
     this.lastContext = undefined;
     this.session = read.session;
+    const captured = { sessionId: read.session.sessionId, generation };
     this.ui.showNotice(undefined);
     this.ui.showSession(read.session);
     this.ui.showHistory([]);
     const drawn = this.drawScore(read.session.sessionId);
     const listing = await this.call("list_sessions", {});
+    if (!this.sessionIsCurrent(captured)) return;
     if (readSessionState(listing, read.session.sessionId) === "monitoring") {
       if (this.ui.microphoneSource() === "browser") await this.beginWithSource("browser");
       else this.beginListening("server");
     }
     else this.ui.showMode("ready");
     await drawn;
+    return this.sessionIsCurrent(captured) ? captured : undefined;
   }
 
   private async drawScore(sessionId: string): Promise<void> {
@@ -272,35 +338,69 @@ export class PracticeCoach {
     const session = this.session;
     const capture = this.options.capture;
     if (!session) return;
+    const captured = this.captureSession();
+    if (!captured) return;
     this.microphoneStarting = true;
     this.ui.showMode("starting");
-    if (source === "browser") {
-      if (!capture?.supported()) return await this.fallbackToServer("unsupported");
-      const started = await this.call("start_monitoring", { session_id: session.sessionId, source: "pushed" });
-      if (started.isError) return await this.fallbackToServer(errorCode(started));
-      try {
-        await capture.start((chunk) => this.queueChunk(session.sessionId, chunk));
-      } catch (error) {
-        const reason = error instanceof AudioCaptureError ? error.code : "capture";
-        return await this.fallbackToServer(reason);
+    try {
+      if (source === "browser") {
+        if (!capture?.supported()) {
+          await this.fallbackToServer("unsupported");
+          return;
+        }
+        const started = await this.call("start_monitoring", { session_id: session.sessionId, source: "pushed" });
+        if (!this.sessionIsCurrent(captured)) {
+          if (!started.isError) await this.call("stop_monitoring", { session_id: session.sessionId });
+          return;
+        }
+        if (started.isError) {
+          await this.fallbackToServer(errorCode(started));
+          return;
+        }
+        try {
+          await capture.start(
+            (chunk) => this.queueChunk(session.sessionId, chunk),
+            () => this.enqueue(async () => {
+              if (this.session?.sessionId === session.sessionId &&
+                  this.listeningSource === "browser") {
+                await this.fallbackToServer("capture");
+              }
+            }),
+          );
+        } catch (error) {
+          await capture.stop();
+          if (!this.sessionIsCurrent(captured)) return;
+          const reason = error instanceof AudioCaptureError ? error.code : "capture";
+          await this.fallbackToServer(reason);
+          return;
+        }
+        if (!this.sessionIsCurrent(captured)) {
+          await capture.stop();
+          await this.call("stop_monitoring", { session_id: session.sessionId });
+          return;
+        }
+        this.ui.showNotice(undefined);
+        this.beginListening("browser");
+        return;
+      }
+      await capture?.stop();
+      await this.pushWork;
+      if (!this.sessionIsCurrent(captured)) return;
+      const started = await this.call("start_monitoring", { session_id: session.sessionId });
+      if (!this.sessionIsCurrent(captured)) {
+        if (!started.isError) await this.call("stop_monitoring", { session_id: session.sessionId });
+        return;
+      }
+      if (started.isError) {
+        this.ui.showNotice(NOTICES.startFailed(errorCode(started)));
+        this.ui.showMode("ready");
+        return;
       }
       this.ui.showNotice(undefined);
-      this.beginListening("browser");
+      this.beginListening("server");
+    } finally {
       this.microphoneStarting = false;
-      return;
     }
-    await capture?.stop();
-    await this.pushWork;
-    const started = await this.call("start_monitoring", { session_id: session.sessionId });
-    if (started.isError) {
-      this.ui.showNotice(NOTICES.startFailed(errorCode(started)));
-      this.ui.showMode("ready");
-      this.microphoneStarting = false;
-      return;
-    }
-    this.ui.showNotice(undefined);
-    this.beginListening("server");
-    this.microphoneStarting = false;
   }
 
   private beginListening(source: MicrophoneSource): void {
@@ -318,14 +418,15 @@ export class PracticeCoach {
     await this.options.capture?.stop();
     await this.pushWork;
     this.ui.setMicrophoneSource("server");
-    this.listeningSource = "server";
     const session = this.session;
-    if (!session) {
-      this.microphoneStarting = false;
+    if (!session) return;
+    const captured = this.captureSession();
+    if (!captured) return;
+    const started = await this.call("start_monitoring", { session_id: session.sessionId });
+    if (!this.sessionIsCurrent(captured)) {
+      if (!started.isError) await this.call("stop_monitoring", { session_id: session.sessionId });
       return;
     }
-    const started = await this.call("start_monitoring", { session_id: session.sessionId });
-    this.microphoneStarting = false;
     if (started.isError) {
       this.ui.showNotice(NOTICES.browserFallbackFailed(errorCode(started)));
       this.ui.showMode("ready");
@@ -336,13 +437,22 @@ export class PracticeCoach {
   }
 
   private queueChunk(sessionId: string, chunk: AudioChunk): void {
+    if (this.options.isHidden?.() === true) return;
+    const captured = this.captureSession(sessionId);
+    if (!captured) return;
     this.pushWork = this.pushWork.then(async () => {
-      if (this.session?.sessionId !== sessionId || this.listeningSource !== "browser") return;
+      if (
+        !this.sessionIsCurrent(captured) ||
+        this.listeningSource !== "browser" ||
+        !this.listening ||
+        this.options.isHidden?.() === true
+      ) return;
       const read = readPosition(await this.call("push_audio_chunk", {
         session_id: sessionId,
         pcm_b64: chunk.pcmB64,
         sample_rate: chunk.sampleRate,
       }));
+      if (!this.sessionIsCurrent(captured) || !this.listening) return;
       if (read.kind === "position") {
         this.pollSucceeded();
         this.show(read.position);
@@ -358,7 +468,10 @@ export class PracticeCoach {
   private async poll(): Promise<void> {
     const session = this.session;
     if (!session) return;
+    const captured = this.captureSession();
+    if (!captured) return;
     const read = readPosition(await this.call("get_current_position", { session_id: session.sessionId }));
+    if (!this.sessionIsCurrent(captured) || !this.listening) return;
     if (read.kind === "error" && read.code === "SESSION_NOT_FOUND") {
       await this.handleClosedSession();
       return;
@@ -424,6 +537,11 @@ export class PracticeCoach {
 
   private uiIsListening(): boolean {
     return this.listening;
+  }
+
+  private sessionIsCurrent(captured: CoachSessionToken): boolean {
+    return this.session?.sessionId === captured.sessionId
+      && this.sessionGeneration === captured.generation;
   }
 }
 

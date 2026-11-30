@@ -46,6 +46,7 @@ export class DomUi implements CoachUi {
     private readonly doc: Document,
     private readonly reducedMotion: () => boolean = () => matchMedia("(prefers-reduced-motion: reduce)").matches,
     private readonly now: () => number = () => performance.now(),
+    private readonly prefix = "",
   ) {
     const ids = [
       "session-label", "listen-badge", "start", "stop", "notice", "empty", "live", "meter-panel",
@@ -55,7 +56,7 @@ export class DomUi implements CoachUi {
     ];
     this.el = {};
     for (const id of ids) {
-      const found = doc.getElementById(id);
+      const found = doc.getElementById(`${this.prefix}${id}`);
       if (!found) throw new Error(`index.html is missing #${id}`);
       this.el[id] = found;
     }

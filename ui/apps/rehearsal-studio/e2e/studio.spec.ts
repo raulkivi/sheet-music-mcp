@@ -21,7 +21,10 @@ async function openStudio(
   page: Parameters<typeof openHost>[0],
   options: Record<string, string> = {},
 ): Promise<FrameLocator> {
-  return openHost(page, { app: "rehearsal-studio", ...options });
+  return openHost(page, {
+    app: "rehearsal-studio",
+    ...options,
+  });
 }
 
 function appFrame(frame: FrameLocator, page: Parameters<typeof openHost>[0]): Frame {
@@ -29,6 +32,18 @@ function appFrame(frame: FrameLocator, page: Parameters<typeof openHost>[0]): Fr
   if (!found) throw new Error("Studio app frame is missing");
   return found;
 }
+
+test("production Studio excludes the Playwright host and seeded fixtures", async ({ request }) => {
+  const response = await request.get("/app.html?app=rehearsal-studio");
+  expect(response.status()).toBe(200);
+  const html = await response.text();
+
+  expect(html).not.toContain("PlaywrightStudioHost");
+  expect(html).not.toContain("__studioTestHost");
+  expect(html).not.toContain("studio-ave-verum-old");
+  expect(html).not.toContain("Ave verum old");
+  expect(html).not.toContain("satb-4bars.musicxml?raw");
+});
 
 test("opens every workflow mode without simulating a successful backend result", async ({ page }) => {
   const frame = await openStudio(page);
@@ -47,6 +62,17 @@ test("opens every workflow mode without simulating a successful backend result",
   expect(await messages(page, "tools/call")).toEqual([]);
 });
 
+test("the production app ignores the old seeded-host query switch", async ({ page }) => {
+  const frame = await openStudio(page, { studio: "seeded" });
+
+  await expect(frame.locator("#connection-status")).toContainText(
+    "No workflow operation has run",
+  );
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await expect(frame.locator("#library-empty")).toBeVisible();
+  expect(await messages(page, "tools/call")).toEqual([]);
+});
+
 test("reports opaque-origin storage as unavailable while shell state remains in memory", async ({
   page,
 }) => {
@@ -61,6 +87,25 @@ test("reports opaque-origin storage as unavailable while shell state remains in 
   await expect(frame.locator("#studio-status")).toHaveText("Coach workflow selected.");
 });
 
+test("Task 3 exposes an empty library and explicit export prerequisites", async ({ page }) => {
+  const frame = await openStudio(page);
+  await frame.getByRole("tab", { name: "Library" }).click();
+
+  await expect(frame.locator("#library-empty")).toBeVisible();
+  await expect(frame.getByRole("button", { name: "Add scores" })).toBeDisabled();
+  await frame.getByRole("tab", { name: "View", exact: true }).click();
+  await expect(frame.locator("#score-notice")).toContainText(
+    "Choose a score from the Studio library",
+  );
+
+  await frame.getByRole("tab", { name: "Export" }).click();
+  await frame.locator("#export-format").selectOption("audio");
+  await frame.getByRole("button", { name: "Prepare export" }).click();
+  await expect(frame.locator("#export-status")).toContainText("Choose a score");
+  await expect(frame.getByRole("button", { name: "Download" })).toBeDisabled();
+  expect(await messages(page, "tools/call")).toEqual([]);
+});
+
 test("persists and restores preferences when browser storage is supported", async ({ page }) => {
   let frame = await openStudio(page, { storage: "1" });
   await expect(frame.locator("#persistence-status")).toBeHidden();
@@ -72,6 +117,494 @@ test("persists and restores preferences when browser storage is supported", asyn
 
   await expect(frame.getByRole("tab", { name: "Coach" })).toHaveAttribute("aria-selected", "true");
   await expect(frame.locator("#persistence-status")).toBeHidden();
+});
+
+test("seeded host covers score selection, render, PDF preparation and delivery", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+
+  await frame.getByRole("tab", { name: "View", exact: true }).click();
+  await expect(frame.locator("#score-page > svg")).toBeVisible();
+  await expect(frame.locator("#score-engine")).toContainText("Verovio");
+
+  await frame.getByRole("tab", { name: "Export" }).click();
+  await frame.locator("#export-format").selectOption("pdf");
+  await frame.getByRole("button", { name: "Prepare export" }).click();
+  await expect(frame.locator("#export-status")).toContainText("ready");
+  await expect(frame.getByRole("button", { name: "Download" })).toBeEnabled();
+
+  await frame.getByRole("button", { name: "Download" }).click();
+  await expect(frame.locator("#export-status")).toContainText("Download offered");
+  expect((await messages(page, "tools/call")).map((message) => (message.params as { name: string }).name))
+    .toEqual(["synthesize", "read_audio_chunk", "get_score_xml", "get_pdf"]);
+});
+
+test("seeded host rejects a stale score before PDF preparation becomes downloadable", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum old/ }).click();
+  await frame.getByRole("tab", { name: "Export" }).click();
+  await frame.locator("#export-format").selectOption("pdf");
+  await frame.getByRole("button", { name: "Prepare export" }).click();
+
+  await expect(frame.locator("#export-status")).toContainText("superseded");
+  await expect(frame.getByRole("button", { name: "Download" })).toBeDisabled();
+  expect(await messages(page, "tools/call")).toEqual([]);
+});
+
+test("Task 5 keeps practice state while coaching and delivers synthesized audio", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+
+  await frame.getByRole("tab", { name: "View", exact: true }).click();
+  await frame.locator("#score-part").selectOption("P2");
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-score > svg")).toBeVisible();
+  await expect(frame.locator("#practice-play")).toBeEnabled();
+  await frame.locator("#practice-loop").click();
+  await expect(frame.locator("#practice-loop")).toHaveAttribute("aria-pressed", "true");
+
+  await frame.getByRole("tab", { name: "Coach" }).click();
+  await expect(frame.locator("#coach-start")).toBeEnabled();
+  await frame.locator("#coach-start").click();
+  await expect(frame.locator("#coach-listen-badge")).toHaveText("Listening");
+  await expect(frame.locator("#coach-where")).toContainText("Bar 2");
+  await expect(frame.locator("#coach-score > svg")).toBeVisible();
+  await frame.locator("#coach-stop").click();
+  await expect(frame.locator("#coach-report")).toBeVisible();
+  await expect(frame.locator("#coach-findings li").first()).toBeVisible();
+  await frame.locator("#coach-tips").click();
+  await expect(frame.locator("#coach-notice")).toContainText("could not be sent");
+
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-loop")).toHaveAttribute("aria-pressed", "true");
+
+  await frame.getByRole("tab", { name: "Export" }).click();
+  await frame.locator("#export-format").selectOption("audio");
+  await frame.getByRole("button", { name: "Prepare export" }).click();
+  await expect(frame.locator("#export-status")).toContainText("ready");
+  await frame.getByRole("button", { name: "Download" }).click();
+  await expect(frame.locator("#export-status")).toContainText("Download offered");
+
+  const calls = (await messages(page, "tools/call"))
+    .map((message) => (message.params as { name: string }).name);
+  expect(calls).toEqual(expect.arrayContaining([
+    "synthesize",
+    "read_audio_chunk",
+    "get_score_xml",
+    "load_score",
+    "start_monitoring",
+    "get_current_position",
+    "stop_monitoring",
+  ]));
+});
+
+test("Task 7 invalidates prepared exports when practice context changes", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await frame.getByRole("tab", { name: "Export" }).click();
+  await frame.locator("#export-format").selectOption("musicxml");
+  await frame.getByRole("button", { name: "Prepare export" }).click();
+  await expect(frame.getByRole("button", { name: "Download" })).toBeEnabled();
+
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await frame.locator("#practice-tempo").fill("80");
+  await frame.getByRole("tab", { name: "Export" }).click();
+
+  await expect(frame.getByRole("button", { name: "Download" })).toBeDisabled();
+  await expect(frame.locator("#export-status")).not.toContainText("ready");
+});
+
+test("Task 7 keeps assistant preparation and the export UI on one artifact", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await appFrame(frame, page).evaluate(() =>
+    window.__studioTestHost?.assistant("export")
+  );
+  await frame.locator("#assistant-prompt").fill("Download the current MusicXML.");
+  await frame.getByRole("button", { name: "Ask Kratt" }).click();
+  await frame.getByRole("button", { name: "Review changes" }).click();
+  await frame.locator("#assistant-proposal-confirm").evaluate(
+    (button) => (button as HTMLButtonElement).click(),
+  );
+
+  await frame.getByRole("tab", { name: "Export" }).click();
+  await expect(frame.locator("#export-format")).toHaveValue("musicxml");
+  await expect(frame.getByRole("button", { name: "Download" })).toBeEnabled();
+  await expect(frame.locator("#export-status")).toContainText("Download offered");
+  await frame.getByRole("button", { name: "Download" }).click();
+
+  const deliveries = await appFrame(frame, page).evaluate(() =>
+    window.__studioTestHost?.calls.filter((call) => call.method === "deliver").length
+  );
+  expect(deliveries).toBe(2);
+});
+
+test("Task 7 previews, rejects and applies Kratt changes with focus and live status", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await appFrame(frame, page).evaluate(() =>
+    window.__studioTestHost?.assistant("proposal")
+  );
+  await frame.locator("#assistant-prompt").fill(
+    "Help me focus the phrase in the current score.",
+  );
+  await frame.getByRole("button", { name: "Ask Kratt" }).click();
+  await expect(frame.locator("#assistant-state")).toContainText("1 proposal ready");
+  const review = frame.locator("#assistant-proposals [data-proposal-id]").first();
+  await review.click();
+
+  const dialog = frame.locator("#assistant-proposal-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("#assistant-proposal-effects")).toContainText(
+    "65%",
+  );
+  await expect(dialog.locator("#assistant-proposal-effects")).toContainText(
+    "Turn the practice loop on",
+  );
+  expect(await axeViolations(appFrame(frame, page))).toEqual([]);
+  await expect(frame.locator("#assistant-proposal-close")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(review).toBeFocused();
+  await expect(frame.locator("#studio-status")).toContainText(
+    "No Studio settings were changed",
+  );
+
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-tempo")).toHaveValue("100");
+  await expect(frame.locator("#practice-loop")).toHaveAttribute("aria-pressed", "false");
+  await frame.locator("#assistant-prompt").fill(
+    "Propose the same focused practice settings again.",
+  );
+  await frame.getByRole("button", { name: "Ask Kratt" }).click();
+  await expect(frame.getByRole("button", { name: "Review changes" })).toBeVisible();
+  await frame.getByRole("button", { name: "Review changes" }).click();
+  await frame.getByRole("button", { name: /Apply 2 proposed changes/ }).click();
+
+  await expect(dialog).toBeHidden();
+  await expect(frame.locator("#practice-tempo")).toHaveValue("65");
+  await expect(frame.locator("#practice-loop")).toHaveAttribute("aria-pressed", "true");
+  await expect(frame.locator("#studio-status")).toContainText(
+    "successful outcomes",
+  );
+  const asks = await appFrame(frame, page).evaluate(() =>
+    window.__studioTestHost?.calls.filter((call) => call.method === "ask").length
+  );
+  expect(asks).toBe(2);
+  await frame.getByRole("button", { name: "Proposal settled" }).evaluate(
+    (button) => (button as HTMLButtonElement).click(),
+  );
+  await expect(dialog).toBeHidden();
+  expect(await appFrame(frame, page).evaluate(() =>
+    window.__studioTestHost?.calls.filter((call) => call.method === "ask").length
+  )).toBe(asks);
+});
+
+test("Task 7 rejects malformed and host-failed assistant outcomes without success", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  const app = appFrame(frame, page);
+
+  await app.evaluate(() => window.__studioTestHost?.assistant("malformed"));
+  await frame.locator("#assistant-prompt").fill("Make an unsafe change.");
+  await frame.getByRole("button", { name: "Ask Kratt" }).click();
+  await expect(frame.locator("#assistant-state")).toContainText(
+    "proposal was rejected",
+  );
+  await expect(frame.locator("#assistant-proposals article")).toHaveCount(0);
+
+  await app.evaluate(() => window.__studioTestHost?.assistant("failure"));
+  await frame.locator("#assistant-prompt").fill("Try the host again.");
+  await frame.getByRole("button", { name: "Ask Kratt" }).click();
+  await expect(frame.locator("#assistant-state")).toContainText(
+    "ASSISTANT_UNAVAILABLE",
+  );
+  await expect(frame.locator("#studio-status")).toContainText(
+    "does not provide an assistant",
+  );
+});
+
+test("Task 4 recognizes pages with explicit warning review before Practice", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Import" }).click();
+  await frame.getByRole("button", { name: "Choose page images" }).click();
+  await expect(frame.locator("#recognition-sources")).toContainText("Page 1.png, Page 2.png");
+  await frame.getByRole("button", { name: "Recognize pages" }).click();
+
+  await expect(frame.locator("#recognition-status")).toContainText(
+    "completed with warnings",
+  );
+  await frame.getByRole("tab", { name: "Review", exact: true }).click();
+  await expect(frame.locator("#recognition-photo")).toBeVisible();
+  await expect(frame.locator("#recognition-issues > li")).toHaveCount(2);
+  await expect(frame.getByRole("button", { name: "Accept and practice" })).toBeDisabled();
+
+  await frame.locator("#recognition-reviewed").check();
+  await frame.getByRole("button", { name: "Accept and practice" }).click();
+
+  await expect(frame.getByRole("tab", { name: "Practice" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(frame.locator("#active-score")).toContainText("Untitled (version 1)");
+  const calls = (await messages(page, "tools/call"))
+    .map((message) => (message.params as { name: string }).name);
+  expect(calls).toEqual(expect.arrayContaining([
+    "start_recognition",
+    "get_recognition_job",
+    "get_recognized_score",
+    "get_source_preview",
+  ]));
+  expect(JSON.stringify(calls)).not.toMatch(/musicxml_path|\/home\//);
+});
+
+test("Task 4 re-runs the original pages with the fallback engine", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Import" }).click();
+  await frame.getByRole("button", { name: "Choose page images" }).click();
+  await frame.getByRole("button", { name: "Recognize pages" }).click();
+  await expect(frame.locator("#recognition-status")).toContainText("completed with warnings");
+  await frame.getByRole("tab", { name: "Review", exact: true }).click();
+
+  await frame.getByRole("button", { name: "Recognize with Audiveris" }).click();
+  await expect(frame.locator("#recognition-issues > li")).toHaveCount(0);
+  await expect(frame.locator("#recognition-headline")).toContainText("Audiveris");
+
+  const starts = (await messages(page, "tools/call")).filter(
+    (message) => (message.params as { name: string }).name === "start_recognition",
+  );
+  expect(starts).toHaveLength(2);
+  for (const message of starts) {
+    const args = (message.params as { arguments: { images: unknown[] } }).arguments;
+    expect(args.images).toHaveLength(2);
+  }
+});
+
+test("Task 4 cancels a job and blocks stale late acceptance", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Import" }).click();
+  await frame.getByRole("button", { name: "Choose page images" }).click();
+  await frame.getByRole("button", { name: "Recognize pages" }).click();
+  await expect(frame.locator("#recognition-cancel")).toBeEnabled();
+  await frame.getByRole("button", { name: "Cancel recognition" }).click();
+
+  await expect(frame.locator("#recognition-status")).toContainText("canceled");
+  await frame.getByRole("tab", { name: "Review", exact: true }).click();
+  await expect(frame.getByRole("button", { name: "Accept and practice" })).toBeDisabled();
+  expect((await messages(page, "tools/call"))
+    .map((message) => (message.params as { name: string }).name))
+    .toContain("cancel_recognition");
+});
+
+test("Task 4 recovers the durable job after reload and rejects a no-parts result", async ({ page }) => {
+  let frame = await openStudio(page, {
+    scenario: "studio-seeded",
+    storage: "1",
+  });
+  await expect(frame.locator("#studio-shell")).toBeVisible();
+  await appFrame(frame, page).evaluate(() => {
+    window.__studioTestHost?.noPartsRecognition();
+  });
+  await frame.getByRole("tab", { name: "Import" }).click();
+  await frame.getByRole("button", { name: "Choose page images" }).click();
+  await frame.getByRole("button", { name: "Recognize pages" }).click();
+  await expect(frame.locator("#recognition-status")).toContainText("Recognizing page");
+
+  await page.reload();
+  frame = page.frameLocator("iframe");
+  await expect(frame.locator("#recognition-status")).toContainText("no recognized parts");
+  await frame.getByRole("tab", { name: "Review", exact: true }).click();
+  await expect(frame.getByRole("button", { name: "Accept and practice" })).toBeDisabled();
+  await expect(frame.locator("#recognition-headline")).toContainText("Recognized with");
+  expect((await messages(page, "tools/call"))
+    .map((message) => (message.params as { name: string }).name))
+    .toContain("get_recognition_job");
+});
+
+test("Task 6 reviews partial ABC hunks into an immutable score version", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await frame.getByRole("tab", { name: "Edit" }).click();
+  await frame.getByRole("button", { name: "Load ABC" }).click();
+  await frame.getByRole("button", { name: "Full text" }).click();
+  const abc = frame.locator("#edit-abc");
+  const original = await abc.inputValue();
+  await abc.fill(original.replace("B4", "G4").replace("d4", "e4"));
+  await expect(frame.locator("#edit-validation")).toHaveText("Valid ABC");
+  await frame.getByRole("button", { name: "Review hunks" }).click();
+  await frame.locator('input[aria-label="Keep change 1 of 2"]').uncheck();
+  await expect(frame.locator("#edit-validation")).toHaveText("Valid ABC");
+  await frame.getByRole("button", { name: "Accept selected hunks" }).click();
+
+  await expect(frame.locator("#edit-status")).toContainText("Accepted 1 of 2");
+  await expect(frame.locator("#active-score")).toContainText(
+    "Ave verum current (version 3)",
+  );
+  const calls = await messages(page, "tools/call");
+  expect(calls.map((message) => (message.params as { name: string }).name)).toContain(
+    "apply_abc_edit",
+  );
+  expect(JSON.stringify(calls)).not.toMatch(/musicxml_path|\/home\//);
+});
+
+test("Task 6 blocks invalid ABC and links filtered differences to both score panes", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+
+  await frame.getByRole("tab", { name: "Edit" }).click();
+  await frame.getByRole("button", { name: "Load ABC" }).click();
+  await frame.getByRole("button", { name: "Full text" }).click();
+  await frame.locator("#edit-abc").fill("X:1\nK:D\n?\n");
+  await expect(frame.locator("#edit-validation")).toContainText('unexpected "?"');
+  await expect(frame.getByRole("button", { name: "Accept selected hunks" })).toBeDisabled();
+
+  await frame.getByRole("tab", { name: "Compare" }).click();
+  await frame.locator("#compare-counterpart").selectOption("studio-salve-regina");
+  await frame.getByRole("button", { name: "Compare editions" }).click();
+  await expect(frame.locator("#compare-differences > li")).toHaveCount(2);
+  await frame.locator("#compare-filters button").filter({ hasText: "Pitch changed" }).click();
+  await expect(frame.locator("#compare-differences > li")).toHaveCount(1);
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("tab", { name: "Compare" }).click();
+  await expect(frame.locator("#compare-filters button").filter({ hasText: "Pitch changed" }))
+    .toHaveAttribute("aria-pressed", "true");
+  await frame.locator("#compare-differences button").click();
+  await expect(frame.locator("#compare-reference .measure-highlight")).toHaveCount(1);
+  await expect(frame.locator("#compare-target .measure-highlight")).toHaveCount(1);
+});
+
+test("Task 6 cancels a pending acceptance before a newer DOM edit can be replaced", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await frame.getByRole("tab", { name: "Edit" }).click();
+  await frame.getByRole("button", { name: "Load ABC" }).click();
+  await frame.getByRole("button", { name: "Full text" }).click();
+  const abc = frame.locator("#edit-abc");
+  const original = await abc.inputValue();
+  await abc.fill(original.replace("B4", "G4").replace("d4", "e4"));
+  await expect(frame.locator("#edit-validation")).toHaveText("Valid ABC");
+  const app = appFrame(frame, page);
+  await app.evaluate(() => window.__studioTestHost?.holdNextApply());
+
+  await frame.getByRole("button", { name: "Accept selected hunks" }).click();
+  await expect(frame.getByRole("button", { name: "Applying ABC edit…" })).toBeDisabled();
+  const newer = original.replace("B4", "C4").replace("d4", "e4");
+  await abc.fill(newer);
+
+  await expect(frame.locator("#edit-status")).toContainText(
+    "Review the selected hunks",
+  );
+  await expect(frame.locator("#edit-validation")).toHaveText("Valid ABC");
+  await app.evaluate(() => window.__studioTestHost?.releaseHeldApply());
+  await expect(abc).toHaveValue(newer);
+  await expect(frame.locator("#active-score")).toContainText(
+    "Ave verum current (version 2)",
+  );
+});
+
+test("Task 6 reconciles stale persisted filters before rendering a new comparison", async ({
+  page,
+}) => {
+  let frame = await openStudio(page, {
+    scenario: "studio-seeded",
+    storage: "1",
+  });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await frame.getByRole("tab", { name: "Compare" }).click();
+  await frame.locator("#compare-counterpart").selectOption("studio-salve-regina");
+  await frame.getByRole("button", { name: "Compare editions" }).click();
+  await expect(frame.locator("#compare-differences > li")).toHaveCount(2);
+  await frame.locator("#compare-filters button").filter({ hasText: "Pitch changed" }).click();
+  await expect(frame.locator("#compare-differences > li")).toHaveCount(1);
+  await expect.poll(() =>
+    appFrame(frame, page).evaluate(() => {
+      const stored = localStorage.getItem(
+        "kannel-rehearsal-studio.preferences",
+      );
+      return stored === null
+        ? []
+        : JSON.parse(stored).preferences.comparisonFilters;
+    }),
+  ).toEqual(["PITCH_CHANGE"]);
+  await appFrame(frame, page).evaluate(() => {
+    const key = "kannel-rehearsal-studio.preferences";
+    const stored = JSON.parse(localStorage.getItem(key)!);
+    stored.preferences.comparisonFilters = ["DELETION"];
+    localStorage.setItem(key, JSON.stringify(stored));
+  });
+
+  await page.reload();
+  frame = page.frameLocator("iframe");
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("tab", { name: "Compare" }).click();
+  await frame.locator("#compare-counterpart").selectOption("studio-salve-regina");
+  await frame.getByRole("button", { name: "Compare editions" }).click();
+
+  await expect(frame.locator("#compare-differences > li")).toHaveCount(2);
+  await expect(frame.locator("#compare-filters button[aria-pressed=\"true\"]"))
+    .toHaveCount(0);
+  await expect.poll(() =>
+    appFrame(frame, page).evaluate(() => {
+      const stored = localStorage.getItem(
+        "kannel-rehearsal-studio.preferences",
+      );
+      return stored === null
+        ? undefined
+        : JSON.parse(stored).preferences.comparisonFilters;
+    }),
+  ).toEqual([]);
+});
+
+test("Task 6 rejects a stale comparison counterpart with no server comparison call", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Salve Regina/ }).click();
+  await frame.getByRole("tab", { name: "Compare" }).click();
+  await frame.locator("#compare-counterpart").selectOption("studio-ave-verum-old");
+  await frame.getByRole("button", { name: "Compare editions" }).click();
+
+  await expect(frame.locator("#compare-status")).toContainText("superseded");
+  const calls = await messages(page, "tools/call");
+  expect(calls.map((message) => (message.params as { name: string }).name))
+    .not.toContain("compare_scores");
 });
 
 test("workflow tabs follow the arrow, Home and End keyboard contract", async ({ page }) => {

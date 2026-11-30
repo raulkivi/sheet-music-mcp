@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FakeBridge, type FakeScript } from "@sheet-music-mcp/ui-kit/host/FakeBridge";
 import type { ToolResult } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import {
@@ -29,6 +29,14 @@ const SUMMARY = {
   timed_out: false,
   summary: { measures_covered: 2, avg_accuracy_cents: 12, accuracy_histogram: { on_pitch: 3, sharp: 1, flat: 0, uncertain: 1, no_signal: 0 }, highlights: [] },
 };
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((next) => {
+    resolve = next;
+  });
+  return { promise, resolve };
+}
 
 class FakeUi implements CoachUi {
   modes: Mode[] = [];
@@ -76,15 +84,20 @@ class FakeCapture implements BrowserAudioCapture {
   starts = 0;
   stops = 0;
   failure: Error | undefined;
+  startGate: Promise<void> | undefined;
   onChunk: ((chunk: AudioChunk) => void) | undefined;
+  onInterrupted: (() => void) | undefined;
   supported() { return this.available; }
-  async start(onChunk: (chunk: AudioChunk) => void) {
+  async start(onChunk: (chunk: AudioChunk) => void, onInterrupted?: () => void) {
     this.starts++;
     if (this.failure) throw this.failure;
     this.onChunk = onChunk;
+    this.onInterrupted = onInterrupted;
+    await this.startGate;
   }
   async stop() { this.stops++; }
   emit(chunk: AudioChunk = { pcmB64: "AgA=", sampleRate: 16_000 }) { this.onChunk?.(chunk); }
+  interrupt() { this.onInterrupted?.(); }
 }
 
 interface Harness {
@@ -113,7 +126,12 @@ async function open(script: FakeScript & { tips?: TipsHandler; capture?: FakeCap
   return { coach, bridge, ui, score, poller: () => poller!, capture: script.capture };
 }
 
-const practiceScript = (overrides: Record<string, ToolResult | ((a: Record<string, unknown>) => ToolResult)> = {}): FakeScript => ({
+const practiceScript = (
+  overrides: Record<
+    string,
+    ToolResult | ((a: Record<string, unknown>) => ToolResult | Promise<ToolResult>)
+  > = {},
+): FakeScript => ({
   toolInput: { arguments: { musicxml_path: "/s.mxl", part: "Alto" } },
   toolResult: { structuredContent: SESSION },
   toolAnswers: {
@@ -238,6 +256,25 @@ describe("polling a take", () => {
     for (let n = 0; n < 3; n++) await h.poller().request();
     expect(h.ui.notice).toBe("Lost contact with the server. Still trying.");
   });
+
+  it("drops a position that arrives after the take was stopped", async () => {
+    let resolvePosition!: (value: ToolResult) => void;
+    const pending = new Promise<ToolResult>((resolve) => {
+      resolvePosition = resolve;
+    });
+    const h = await open(practiceScript());
+    const callTool = h.bridge.callTool.bind(h.bridge);
+    h.bridge.callTool = async (name, args) =>
+      name === "get_current_position" ? pending : callTool(name, args);
+    const polling = h.poller().request();
+    await h.coach.stop();
+    resolvePosition(position(2, 1, "sharp", 35));
+    await polling;
+    await h.coach.idle();
+
+    expect(h.ui.readings).toEqual([]);
+    expect(h.ui.mode).toBe("report");
+  });
 });
 
 describe("Start and Stop", () => {
@@ -261,6 +298,59 @@ describe("Start and Stop", () => {
     await h.coach.stop();
     expect(h.ui.notice).toMatch(/SESSION_NOT_FOUND/);
     expect(h.ui.mode).toBe("empty");
+  });
+
+  it("suppresses a late stop report after a new generation adopts the same session id", async () => {
+    const stopping = deferred<ToolResult>();
+    const stopped = vi.fn(async () => {});
+    const h = await open({
+      ...practiceScript({ stop_monitoring: () => stopping.promise }),
+      tips: { ask: async () => {}, stopped },
+    });
+    await h.poller().request();
+
+    const stop = h.coach.stop();
+    await vi.waitFor(() =>
+      expect(h.bridge.calls.filter(
+        (call) => (call.params as { name?: string }).name === "stop_monitoring",
+      )).toHaveLength(1)
+    );
+    await h.coach.practiceAgain();
+    stopping.resolve(json(SUMMARY));
+    await stop;
+
+    expect(h.ui.reports).toEqual([]);
+    expect(stopped).not.toHaveBeenCalled();
+    expect(h.ui.mode).toBe("listening");
+    expect(h.ui.sessions.at(-1)?.sessionId).toBe("s1");
+  });
+
+  it("suppresses a late stop report after the session was discarded", async () => {
+    const stopping = deferred<ToolResult>();
+    let stops = 0;
+    const stopped = vi.fn(async () => {});
+    const h = await open({
+      ...practiceScript({
+        stop_monitoring: () => ++stops === 1 ? stopping.promise : json(SUMMARY),
+      }),
+      tips: { ask: async () => {}, stopped },
+    });
+    const stop = h.coach.stop();
+    await vi.waitFor(() =>
+      expect(h.bridge.calls.filter(
+        (call) => (call.params as { name?: string }).name === "stop_monitoring",
+      )).toHaveLength(1)
+    );
+
+    await h.coach.discard();
+    stopping.resolve(json(SUMMARY));
+    await stop;
+
+    expect(h.ui.reports).toEqual([]);
+    expect(stopped).not.toHaveBeenCalled();
+    expect(h.ui.mode).toBe("empty");
+    expect(h.ui.sessions.at(-1)).toBeUndefined();
+    expect(h.ui.histories.at(-1)).toEqual([]);
   });
 
   it("Start opens the microphone of a loaded session and begins polling", async () => {
@@ -320,6 +410,77 @@ describe("Start and Stop", () => {
       { name: "start_monitoring", arguments: { session_id: "s1", source: "pushed" } },
       { name: "start_monitoring", arguments: { session_id: "s1" } },
     ]);
+  });
+
+  it("does not resume listening when a session is discarded during browser capture startup", async () => {
+    const capture = new FakeCapture();
+    let releaseGate = () => {};
+    capture.startGate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const h = await open({
+      ...practiceScript({
+        list_sessions: json({ sessions: [{ session_id: "s1", state: "loaded" }] }),
+      }),
+      capture,
+    });
+    h.ui.source = "browser";
+    const starting = h.coach.startListening();
+    await vi.waitFor(() => expect(capture.starts).toBe(1));
+    await h.coach.discard();
+    releaseGate();
+    await starting;
+
+    expect(capture.starts).toBe(1);
+    expect(capture.stops).toBeGreaterThan(0);
+    expect(h.ui.mode).toBe("empty");
+  });
+
+  it("falls back to server capture when the browser stream is interrupted", async () => {
+    const capture = new FakeCapture();
+    const h = await open({
+      ...practiceScript({
+        list_sessions: json({ sessions: [{ session_id: "s1", state: "loaded" }] }),
+      }),
+      capture,
+    });
+    h.ui.source = "browser";
+    await h.coach.startListening();
+
+    capture.interrupt();
+    await h.coach.idle();
+
+    expect(h.ui.source).toBe("server");
+    expect(h.ui.mode).toBe("listening");
+    expect(h.ui.notice).toMatch(/Using the server microphone/);
+    expect(h.poller().running).toBe(true);
+  });
+
+  it("does not send browser chunks while the tab is hidden", async () => {
+    const capture = new FakeCapture();
+    let hidden = false;
+    const bridge = new FakeBridge(practiceScript({
+      list_sessions: json({ sessions: [{ session_id: "s1", state: "loaded" }] }),
+    }));
+    const ui = new FakeUi();
+    const score = new FakeScore();
+    const coach = new PracticeCoach(
+      bridge,
+      ui,
+      score,
+      (request) => new FakePoller(request),
+      { capture, isHidden: () => hidden },
+    );
+    await coach.start();
+    await bridge.settled();
+    await coach.idle();
+    ui.source = "browser";
+    await coach.startListening();
+    hidden = true;
+    capture.emit();
+    await coach.idle();
+
+    expect(bridge.calls.filter((call) => (call.params as { name?: string }).name === "push_audio_chunk")).toEqual([]);
   });
 
   it("ends a browser take when a push reports that the session closed", async () => {

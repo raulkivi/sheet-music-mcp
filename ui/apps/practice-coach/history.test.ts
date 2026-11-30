@@ -28,8 +28,8 @@ describe("HistoryBuffer", () => {
       buffer.push(sample(3, "sharp", 40));
       buffer.push(sample(3, "sharp", 30));
       expect(buffer.byMeasure()).toEqual([
-        { measure: 2, status: "on_pitch", avgCents: 0, samples: 2 },
-        { measure: 3, status: "sharp", avgCents: 35, samples: 2 },
+        { measure: 2, status: "on_pitch", avgCents: 0, samples: 2, gradedSamples: 2 },
+        { measure: 3, status: "sharp", avgCents: 35, samples: 2, gradedSamples: 2 },
       ]);
     });
 
@@ -46,7 +46,12 @@ describe("HistoryBuffer", () => {
       buffer.push(sample(1, "uncertain", null));
       buffer.push(sample(1, "no_signal", null));
       buffer.push(sample(1, "on_pitch", 4));
-      expect(buffer.byMeasure()[0]).toMatchObject({ status: "on_pitch", avgCents: 4, samples: 3 });
+      expect(buffer.byMeasure()[0]).toMatchObject({
+        status: "on_pitch",
+        avgCents: 4,
+        samples: 3,
+        gradedSamples: 1,
+      });
     });
 
     it("marks a bar with nothing graded uncertain if any frame was, else no signal, with no cents", () => {
@@ -55,8 +60,20 @@ describe("HistoryBuffer", () => {
       buffer.push(sample(1, "no_signal", null));
       buffer.push(sample(2, "no_signal", null));
       expect(buffer.byMeasure()).toEqual([
-        { measure: 1, status: "uncertain", avgCents: null, samples: 2 },
-        { measure: 2, status: "no_signal", avgCents: null, samples: 1 },
+        {
+          measure: 1,
+          status: "uncertain",
+          avgCents: null,
+          samples: 2,
+          gradedSamples: 0,
+        },
+        {
+          measure: 2,
+          status: "no_signal",
+          avgCents: null,
+          samples: 1,
+          gradedSamples: 0,
+        },
       ]);
     });
 

@@ -45,6 +45,8 @@ describe("local path detection", () => {
     expect(leaksLocalPath({ images: [jpeg] })).toBe(false);
     expect(leaksLocalPath({ image: jpeg })).toBe(false);
     expect(leaksLocalPath({ image: "/home/singer/page-1.jpg" })).toBe(true);
+    expect(leaksLocalPath({ images: ["data:image/png;base64,/w=="] })).toBe(false);
+    expect(leaksLocalPath({ image: "/secret" })).toBe(true);
   });
 
   it("searches nested arrays and objects", () => {
@@ -62,11 +64,39 @@ describe("Studio references", () => {
     ["a path id", { ...score, id: "/home/singer/a.musicxml" }],
     ["a path-like base64 id", { ...score, id: "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAw==" }],
     ["an unknown kind", { ...score, kind: "video" }],
+    ["a path label", { ...score, label: "/home/singer/a.musicxml" }],
+    ["path provenance", { ...score, provenance: { origin: "/home/singer/source" } }],
     ["a version below one", { ...score, version: 0 }],
     ["a missing lineage", { ...score, lineage: "" }],
     ["no provenance", { ...score, provenance: undefined }],
+    ["a relative parent id", { ...score, id: "../ref-1" }],
+    ["a slash id", { ...score, id: "scores/ref-1" }],
+    ["a backslash id", { ...score, id: "scores\\ref-1" }],
+    ["a relative lineage", { ...score, lineage: "../ref-1" }],
+    ["a slash lineage", { ...score, lineage: "scores/ref-1" }],
+    ["a backslash lineage", { ...score, lineage: "scores\\ref-1" }],
+    ["path origin provenance", { ...score, provenance: { origin: "imports/host" } }],
+    ["relative tool provenance", { ...score, provenance: { origin: "host", tool: "../get_score" } }],
+    ["path parent provenance", { ...score, provenance: { origin: "host", parent: "scores\\ref-1" } }],
+    ["a relative label", { ...score, label: "../Ave verum.musicxml" }],
+    ["a slash label", { ...score, label: "scores/Ave verum.musicxml" }],
+    ["a backslash label", { ...score, label: "scores\\Ave verum.musicxml" }],
   ])("rejects %s", (_label, value) => {
     expect(isStudioReference(value)).toBe(false);
+  });
+
+  it.each([
+    "ref-1",
+    "lineage:ave-verum:v7",
+    "version_2026.11.30",
+    "opaque-3f2a9b",
+  ])("preserves the safe opaque token %s", (token) => {
+    expect(isStudioReference({
+      ...score,
+      id: token,
+      lineage: token,
+      provenance: { origin: token, tool: token, parent: token },
+    })).toBe(true);
   });
 
   it("names a delivered file from its label, version and kind, never from a path", () => {

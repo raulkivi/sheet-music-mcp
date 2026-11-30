@@ -41,7 +41,10 @@
               <span class="eyebrow">Your rehearsal workspace</span>
               <h2 id="studio-title">Practice</h2>
             </div>
-            <p id="workspace-summary">Choose a workflow. Workflows connect to their hosts as they are integrated.</p>
+            <div class="workspace-context">
+              <p id="workspace-summary">Choose a workflow. Workflows connect to their hosts as they are integrated.</p>
+              <p id="active-score">No score selected.</p>
+            </div>
           </div>
 
           <nav id="workflow-tabs" class="workflow-tabs" role="tablist" aria-label="Studio workflows">
@@ -61,47 +64,290 @@
             <section id="panel-library" class="workflow-panel" role="tabpanel" data-workflow="library" aria-labelledby="tab-library" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">▤</span>
               <h3>Score library</h3>
-              <p>Select and version scores here. No score is loaded by the shell boundary.</p>
+              <p>Choose an opaque score reference held by the connected Studio host.</p>
+              <div class="library-actions">
+                <button id="add-scores" type="button">Add scores</button>
+              </div>
+              <p id="library-empty" class="empty-state">No scores in this Studio library.</p>
+              <ul id="library-scores" class="score-list"></ul>
+              <div id="recent-block" class="recent-block" hidden>
+                <h4>Recently used</h4>
+                <ul id="recent-scores" class="score-list compact"></ul>
+              </div>
             </section>
             <section id="panel-import" class="workflow-panel" role="tabpanel" data-workflow="import" aria-labelledby="tab-import" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">＋</span>
               <h3>Import sheet music</h3>
-              <p>The import workflow will own file picking and durable recognition jobs.</p>
+              <p>Choose PNG or JPEG pages. The OMR server owns a durable job while the Studio keeps only opaque image references.</p>
+              <div class="recognition-actions">
+                <button id="recognition-browse" type="button">Choose page images</button>
+                <button id="recognition-start" type="button" class="primary" disabled>Recognize pages</button>
+                <button id="recognition-cancel" type="button" disabled>Cancel recognition</button>
+              </div>
+              <p id="recognition-sources" class="muted">No page images selected.</p>
+              <p id="recognition-status" class="operation-state" role="status" aria-live="polite">Choose page images to begin.</p>
             </section>
             <section id="panel-review" class="workflow-panel" role="tabpanel" data-workflow="review" aria-labelledby="tab-review" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">✓</span>
               <h3>Review recognition</h3>
               <p>Recognition warnings and acceptance remain explicit before a score enters Practice.</p>
+              <div class="recognition-review-heading">
+                <div>
+                  <h4 id="recognition-headline">No recognition result yet.</h4>
+                  <p id="recognition-advice" class="muted" hidden></p>
+                  <p id="recognition-note" class="muted" hidden></p>
+                </div>
+                <button id="recognition-rerun" type="button" disabled>Recognize with Audiveris</button>
+              </div>
+              <div class="recognition-review-layout">
+                <figure class="recognition-source">
+                  <img id="recognition-photo" alt="First selected sheet-music page" hidden>
+                  <figcaption>Source page 1</figcaption>
+                </figure>
+                <section id="recognition-score" class="recognition-score" aria-label="Recognized score" hidden></section>
+              </div>
+              <ol id="recognition-issues" class="recognition-issues" aria-label="Recognition warnings"></ol>
+              <label class="recognition-confirm">
+                <input id="recognition-reviewed" type="checkbox" disabled>
+                <span>I reviewed the unresolved recognition warnings.</span>
+              </label>
+              <button id="recognition-accept" type="button" class="primary" disabled>Accept and practice</button>
             </section>
             <section id="panel-view" class="workflow-panel" role="tabpanel" data-workflow="view" aria-labelledby="tab-view" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">♫</span>
               <h3>View the score</h3>
-              <p>The score viewer connects an opaque score reference without exposing a local path.</p>
+              <div id="score-toolbar" class="score-toolbar" aria-label="Score navigation">
+                <button id="score-previous" type="button" aria-label="Previous score page">Previous</button>
+                <span id="score-page-label">No page</span>
+                <button id="score-next" type="button" aria-label="Next score page">Next</button>
+                <button id="score-zoom-out" type="button" aria-label="Zoom out">−</button>
+                <span id="score-zoom-label">100%</span>
+                <button id="score-zoom-in" type="button" aria-label="Zoom in">+</button>
+                <label>
+                  <span>Part</span>
+                  <select id="score-part">
+                    <option value="">All parts</option>
+                  </select>
+                </label>
+              </div>
+              <p id="score-engine" class="score-engine" hidden></p>
+              <p id="score-notice" class="score-notice" role="status">Choose a score from the Studio library to view it.</p>
+              <div id="score-page" class="studio-score" aria-label="Rendered score page" hidden></div>
+              <p id="score-status" class="muted" role="status" aria-live="polite"></p>
             </section>
             <section id="panel-practice" class="workflow-panel" role="tabpanel" data-workflow="practice" aria-labelledby="tab-practice" tabindex="0">
               <span class="panel-icon" aria-hidden="true">▶</span>
               <h3>Practice the score</h3>
-              <p>The mixer, tempo, loop and playhead remain transient and are owned by the practice adapter.</p>
+              <p id="practice-state" class="studio-badge" data-state="loading">Loading</p>
+              <div class="practice-toolbar" role="toolbar" aria-label="Playback controls">
+                <button id="practice-play" type="button" class="primary" disabled>Play</button>
+                <button id="practice-restart" type="button" disabled>Restart</button>
+                <label for="practice-tempo">Speed</label>
+                <input id="practice-tempo" aria-label="Practice speed" type="range" min="25" max="400" step="5" value="100" disabled />
+                <output id="practice-tempo-label" for="practice-tempo">100 %</output>
+                <button id="practice-count-in" type="button" aria-pressed="false" disabled>Count-in</button>
+                <button id="practice-loop" type="button" aria-pressed="false" disabled>Loop</button>
+                <label for="practice-timbre">Sound</label>
+                <select id="practice-timbre" aria-label="Practice sound" disabled>
+                  <option value="score">Score instruments</option>
+                  <option value="piano">Piano</option>
+                  <option value="choir">Choir</option>
+                  <option value="organ">Organ</option>
+                </select>
+                <button id="practice-pitches" type="button" disabled>Starting pitches</button>
+              </div>
+              <p id="practice-notice" class="workflow-notice" role="alert" hidden></p>
+              <div class="practice-layout">
+                <section class="practice-score-pane" aria-label="Score with playhead">
+                  <div id="practice-score" data-bar="" data-notes=""></div>
+                  <div class="practice-seek">
+                    <label for="practice-seek">Position</label>
+                    <input id="practice-seek" aria-label="Practice position" type="range" min="0" max="0" step="0.05" value="0" disabled />
+                  </div>
+                  <p id="practice-position" class="muted">–</p>
+                </section>
+                <aside class="practice-mixer" id="practice-mixer" aria-label="Parts and presets">
+                  <h4>Parts</h4>
+                  <div class="practice-presets">
+                    <label for="practice-preset">Preset</label>
+                    <select id="practice-preset" aria-label="Practice preset" disabled>
+                      <option value="">Custom</option>
+                      <option value="equal">All equal</option>
+                      <option value="learning">Learning track</option>
+                      <option value="karaoke">Karaoke</option>
+                    </select>
+                    <label for="practice-focus">My part</label>
+                    <select id="practice-focus" aria-label="My part" disabled></select>
+                  </div>
+                  <ul id="practice-parts" class="practice-parts"></ul>
+                  <p id="practice-pitches-text" class="muted" hidden></p>
+                </aside>
+              </div>
+              <p id="practice-status" class="sr-only" role="status" aria-live="polite"></p>
+              <audio id="practice-audio" preload="auto" hidden></audio>
+              <audio id="practice-clip" hidden></audio>
             </section>
             <section id="panel-coach" class="workflow-panel" role="tabpanel" data-workflow="coach" aria-labelledby="tab-coach" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">●</span>
               <h3>Coach a take</h3>
-              <p>Microphone permission, audio chunks and analysis remain runtime-only data.</p>
+              <div class="coach-top">
+                <span id="coach-session-label" class="muted"></span>
+                <span id="coach-listen-badge" class="pill tone-neutral">Not listening</span>
+              </div>
+              <div class="coach-toolbar" role="toolbar" aria-label="Session controls">
+                <button id="coach-start" type="button" class="primary" disabled>Start listening</button>
+                <button id="coach-stop" type="button" disabled>Stop and see summary</button>
+                <fieldset class="coach-mic">
+                  <legend>Microphone</legend>
+                  <label>
+                    <input id="coach-mic-server" type="radio" name="coach-mic" value="server" checked aria-label="Server microphone" />
+                    <span>Server microphone</span>
+                  </label>
+                  <label>
+                    <input id="coach-mic-browser" type="radio" name="coach-mic" value="browser" disabled aria-label="This device's browser" />
+                    <span>This device's browser <span id="coach-mic-browser-hint" class="muted">(checking support)</span></span>
+                  </label>
+                </fieldset>
+              </div>
+              <p id="coach-notice" class="workflow-notice" role="status" hidden></p>
+              <section id="coach-empty" class="coach-empty">
+                <p>Choose a score and part, then start a coached take.</p>
+              </section>
+              <main id="coach-live" class="coach-live" hidden>
+                <section class="coach-score-panel" aria-label="Score with singing cursor">
+                  <div id="coach-score-wrap" class="coach-score-wrap">
+                    <div id="coach-score" role="img" aria-label="Score"></div>
+                    <div id="coach-cursor" class="coach-cursor" aria-hidden="true" hidden></div>
+                  </div>
+                  <p id="coach-where" class="muted">Bar – · beat –</p>
+                  <p id="coach-score-note" class="muted" hidden></p>
+                </section>
+                <aside id="coach-meter-panel" class="coach-meter-panel" aria-label="Pitch now">
+                  <div class="coach-row">
+                    <span class="muted">Right now</span>
+                    <span id="coach-status" class="pill tone-muted" aria-live="polite">No sound</span>
+                  </div>
+                  <p class="coach-note-line"><span id="coach-note">–</span> <span id="coach-hz" class="muted"></span></p>
+                  <p id="coach-cents-text" class="muted" aria-live="polite">Not listening</p>
+                  <div id="coach-meter" class="coach-meter" role="meter" aria-label="Pitch" aria-valuemin="-50" aria-valuemax="50" aria-valuenow="0" aria-valuetext="Not listening">
+                    <span class="coach-zone"></span>
+                    <span class="coach-center"></span>
+                    <span id="coach-needle" class="coach-needle" hidden></span>
+                  </div>
+                  <div class="coach-scale muted" aria-hidden="true"><span>−50</span><span>0</span><span>+50</span></div>
+                  <h4>Last 3 bars</h4>
+                  <ul id="coach-last-bars" class="coach-bars"></ul>
+                </aside>
+                <aside id="coach-report" class="coach-report" aria-label="Take summary" hidden>
+                  <h4 id="coach-report-title">Take summary</h4>
+                  <p id="coach-report-avg" class="muted"></p>
+                  <p id="coach-report-timeout" class="muted" hidden></p>
+                  <h5>Accuracy by bar</h5>
+                  <ol id="coach-heat" class="coach-heat"></ol>
+                  <h5>Notes by result</h5>
+                  <ul id="coach-histogram" class="coach-histogram"></ul>
+                  <h5>Where to work</h5>
+                  <ul id="coach-highlights" class="coach-highlights"></ul>
+                  <h5>Structured findings</h5>
+                  <p id="coach-findings-empty" class="muted">No graded pitch finding was produced.</p>
+                  <ul id="coach-findings" class="coach-findings"></ul>
+                  <div class="coach-actions">
+                    <button id="coach-again" type="button" class="primary">Practice again</button>
+                    <button id="coach-tips" type="button" hidden>Ask Claude for tips</button>
+                  </div>
+                </aside>
+              </main>
+              <p id="coach-assistant-reply" class="assistant-reply" role="status" hidden></p>
             </section>
             <section id="panel-edit" class="workflow-panel" role="tabpanel" data-workflow="edit" aria-labelledby="tab-edit" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">✎</span>
               <h3>Edit a new version</h3>
               <p>Accepted edits create a new score reference instead of mutating the source.</p>
+              <div class="edit-source" aria-label="ABC edit source">
+                <label>
+                  <span>Part</span>
+                  <select id="edit-part"></select>
+                </label>
+                <label>
+                  <span>First bar</span>
+                  <input id="edit-first-bar" type="number" min="0" value="1">
+                </label>
+                <label>
+                  <span>Last bar</span>
+                  <input id="edit-last-bar" type="number" min="0" value="4">
+                </label>
+                <button id="edit-load" type="button">Load ABC</button>
+              </div>
+              <div class="segmented" aria-label="ABC editor mode">
+                <button id="edit-mode-review" type="button" aria-pressed="true">Review hunks</button>
+                <button id="edit-mode-full" type="button" aria-pressed="false">Full text</button>
+              </div>
+              <div id="edit-layout" class="segmented" aria-label="Hunk layout">
+                <button id="edit-layout-changes" type="button" aria-pressed="true">Changes only</button>
+                <button id="edit-layout-full" type="button" aria-pressed="false">Full context</button>
+              </div>
+              <div id="edit-review" class="edit-review" aria-label="ABC changes"></div>
+              <div id="edit-full" class="edit-full" hidden>
+                <label for="edit-abc">ABC text</label>
+                <textarea id="edit-abc" rows="14" spellcheck="false"></textarea>
+              </div>
+              <p id="edit-validation" class="validation-state" data-status="idle" role="status">Nothing to check yet</p>
+              <p id="edit-status" class="operation-state" role="status" aria-live="polite">Load ABC from the active score to begin.</p>
+              <div class="edit-actions">
+                <button id="edit-accept" type="button" disabled>Accept selected hunks</button>
+              </div>
             </section>
             <section id="panel-compare" class="workflow-panel" role="tabpanel" data-workflow="compare" aria-labelledby="tab-compare" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">⇄</span>
               <h3>Compare editions</h3>
-              <p>Comparison jobs and linked selections are transient until the compare adapter is connected.</p>
+              <p>Filters live in Studio state. Selecting a difference marks its bar range in both scores.</p>
+              <div class="compare-source">
+                <label>
+                  <span>Comparison score</span>
+                  <select id="compare-counterpart"></select>
+                </label>
+                <button id="compare-run" type="button">Compare editions</button>
+              </div>
+              <p id="compare-status" class="operation-state" role="status" aria-live="polite">Choose a counterpart, then compare the editions.</p>
+              <div id="compare-filters" class="compare-filters" aria-label="Difference filters"></div>
+              <p id="compare-summary" class="compare-summary"></p>
+              <ol id="compare-differences" class="difference-list" aria-label="Score differences"></ol>
+              <p id="compare-selection" class="sr-only" role="status" aria-live="polite"></p>
+              <div class="compare-panes">
+                <section aria-labelledby="compare-reference-title">
+                  <h4 id="compare-reference-title">Reference edition</h4>
+                  <div id="compare-reference" class="compare-pane"></div>
+                </section>
+                <section aria-labelledby="compare-target-title">
+                  <h4 id="compare-target-title">Comparison edition</h4>
+                  <div id="compare-target" class="compare-pane"></div>
+                </section>
+              </div>
             </section>
             <section id="panel-export" class="workflow-panel" role="tabpanel" data-workflow="export" aria-labelledby="tab-export" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">↧</span>
               <h3>Export an artifact</h3>
               <p>Delivery reports a receipt only after a real StudioHost operation succeeds.</p>
+              <div class="export-form">
+                <label>
+                  <span>Format</span>
+                  <select id="export-format">
+                    <option value="pdf">Score PDF</option>
+                    <option value="musicxml">MusicXML</option>
+                    <option value="annotated">Annotated comparison</option>
+                    <option value="audio">Practice audio</option>
+                  </select>
+                </label>
+                <label id="export-counterpart-label" hidden>
+                  <span>Comparison score</span>
+                  <select id="export-counterpart"></select>
+                </label>
+                <div class="export-actions">
+                  <button id="prepare-export" type="button">Prepare export</button>
+                  <button id="deliver-export" type="button" disabled>Download</button>
+                </div>
+              </div>
+              <p id="export-status" class="export-status" role="status" aria-live="polite">No export prepared.</p>
             </section>
             <section id="panel-setup" class="workflow-panel" role="tabpanel" data-workflow="setup" aria-labelledby="tab-setup" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">⚙</span>
@@ -109,6 +355,7 @@
               <p>Setup distinguishes server availability, workflow support and job state.</p>
             </section>
           </div>
+          <p id="operation-status" class="preference-error" role="status" aria-live="polite" hidden></p>
           <p id="preference-error" class="preference-error" role="status" hidden></p>
           <p id="persistence-status" class="preference-error" role="status" aria-live="polite" hidden></p>
           <p id="studio-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true">Connecting to the Studio host.</p>
@@ -123,13 +370,17 @@
             </div>
           </div>
           <div class="assistant-copy">
-            <p>Kratt can propose a typed action after the workflow adapter supplies evidence.</p>
-            <p class="muted">The shell never treats a proposal as a completed server operation.</p>
+            <p>Kratt proposes typed changes from the current score, coach findings and edition comparison.</p>
+            <p class="muted">Nothing changes until you review the exact effects and confirm.</p>
           </div>
-          <div class="assistant-note">
-            <strong>No action is running</strong>
-            <span>Workflow integrations are added in Tasks 3–8.</span>
-          </div>
+          <ol id="assistant-messages" class="assistant-messages" aria-label="Kratt conversation"></ol>
+          <section id="assistant-proposals" class="assistant-proposals" aria-label="Kratt proposals"></section>
+          <p id="assistant-state" class="assistant-state" role="status" aria-live="polite">No action is running.</p>
+          <form id="assistant-form" class="assistant-form">
+            <label for="assistant-prompt">Ask Kratt</label>
+            <textarea id="assistant-prompt" rows="4" maxlength="4000" required placeholder="How should I rehearse this phrase?"></textarea>
+            <button id="assistant-send" type="button" class="primary">Ask Kratt</button>
+          </form>
         </aside>
       </div>
     </div>
@@ -144,6 +395,34 @@
       </div>
       <p id="capabilities-summary">Checking configured Studio capabilities…</p>
       <ul id="capabilities-list" class="capabilities-list"></ul>
+    </dialog>
+
+    <dialog id="assistant-proposal-dialog" aria-labelledby="assistant-proposal-title" aria-describedby="assistant-proposal-explanation">
+      <div class="dialog-heading">
+        <div>
+          <span class="eyebrow">Confirmation required</span>
+          <h2 id="assistant-proposal-title">Review proposed changes</h2>
+        </div>
+        <button id="assistant-proposal-close" type="button" aria-label="Reject proposal" autofocus>Reject</button>
+      </div>
+      <div class="proposal-dialog-body">
+        <p id="assistant-proposal-explanation"></p>
+        <p id="assistant-proposal-context" class="proposal-context"></p>
+        <section aria-labelledby="assistant-proposal-effects-title">
+          <h3 id="assistant-proposal-effects-title">Exact ordered effects</h3>
+          <ol id="assistant-proposal-effects" class="proposal-effects"></ol>
+        </section>
+        <section aria-labelledby="assistant-proposal-evidence-title">
+          <h3 id="assistant-proposal-evidence-title">Evidence references</h3>
+          <ul id="assistant-proposal-evidence" class="proposal-evidence"></ul>
+        </section>
+        <p id="assistant-proposal-expiry" class="muted"></p>
+        <p class="proposal-warning">Applying stops at the first failure. Earlier local settings are restored when possible; a partial host delivery is reported explicitly.</p>
+      </div>
+      <div class="proposal-dialog-actions">
+        <button id="assistant-proposal-reject" type="button">Reject proposal</button>
+        <button id="assistant-proposal-confirm" type="button" class="primary">Apply proposed changes</button>
+      </div>
     </dialog>
 
     <script type="module" src="./main.ts"></script>

@@ -7,7 +7,10 @@ export interface AudioChunk {
 
 export interface BrowserAudioCapture {
   supported(): boolean;
-  start(onChunk: (chunk: AudioChunk) => void): Promise<void>;
+  start(
+    onChunk: (chunk: AudioChunk) => void,
+    onInterrupted?: () => void,
+  ): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -19,6 +22,8 @@ export class AudioCaptureError extends Error {
     this.name = "AudioCaptureError";
   }
 }
+
+class AudioCaptureCanceled extends Error {}
 
 const OUTPUT_RATE = 16_000;
 const CHUNK_MS = 100;
@@ -75,6 +80,8 @@ export class AudioWorkletCapture implements BrowserAudioCapture {
   private source: MediaStreamAudioSourceNode | undefined;
   private muted: GainNode | undefined;
   private moduleUrl: string | undefined;
+  private onInterrupted: (() => void) | undefined;
+  private request = 0;
 
   supported(): boolean {
     return typeof AudioContext !== "undefined"
@@ -82,13 +89,23 @@ export class AudioWorkletCapture implements BrowserAudioCapture {
       && typeof navigator.mediaDevices?.getUserMedia === "function";
   }
 
-  async start(onChunk: (chunk: AudioChunk) => void): Promise<void> {
+  async start(
+    onChunk: (chunk: AudioChunk) => void,
+    onInterrupted?: () => void,
+  ): Promise<void> {
     if (!this.supported()) {
       throw new AudioCaptureError("unsupported", "This browser cannot capture microphone audio with an AudioWorklet.");
     }
-    await this.stop();
-    let stream: MediaStream;
+    const request = ++this.request;
+    await this.release();
+    let stream: MediaStream | undefined;
+    let context: AudioContext | undefined;
+    let worklet: AudioWorkletNode | undefined;
+    let source: MediaStreamAudioSourceNode | undefined;
+    let muted: GainNode | undefined;
+    let moduleUrl: string | undefined;
     try {
+      this.assertCurrent(request);
       stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
@@ -97,23 +114,23 @@ export class AudioWorkletCapture implements BrowserAudioCapture {
           autoGainControl: false,
         },
       });
-    } catch (error) {
-      throw captureFailure(error);
-    }
-
-    let context: AudioContext | undefined;
-    try {
+      this.stream = stream;
+      this.assertCurrent(request);
       context = new AudioContext({ latencyHint: "interactive" });
+      this.context = context;
       await context.resume();
-      this.moduleUrl = URL.createObjectURL(new Blob([PROCESSOR_SOURCE], { type: "text/javascript" }));
-      await context.audioWorklet.addModule(this.moduleUrl);
-      const worklet = new AudioWorkletNode(context, PROCESSOR_NAME, {
+      this.assertCurrent(request);
+      moduleUrl = URL.createObjectURL(new Blob([PROCESSOR_SOURCE], { type: "text/javascript" }));
+      this.moduleUrl = moduleUrl;
+      await context.audioWorklet.addModule(moduleUrl);
+      this.assertCurrent(request);
+      worklet = new AudioWorkletNode(context, PROCESSOR_NAME, {
         numberOfInputs: 1,
         numberOfOutputs: 1,
         outputChannelCount: [1],
       });
-      const source = context.createMediaStreamSource(stream);
-      const muted = context.createGain();
+      source = context.createMediaStreamSource(stream);
+      muted = context.createGain();
       muted.gain.value = 0;
       worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
         if (event.data instanceof Float32Array) {
@@ -123,38 +140,73 @@ export class AudioWorkletCapture implements BrowserAudioCapture {
       source.connect(worklet);
       worklet.connect(muted);
       muted.connect(context.destination);
-      this.context = context;
-      this.stream = stream;
+      this.onInterrupted = onInterrupted;
+      const interrupted = () => {
+        const callback = this.onInterrupted;
+        this.onInterrupted = undefined;
+        callback?.();
+      };
+      for (const track of stream.getTracks()) {
+        track.addEventListener("ended", interrupted, { once: true });
+      }
+      context.addEventListener("statechange", () => {
+        const state = context?.state as string | undefined;
+        if (state === "interrupted" || state === "closed") interrupted();
+      });
       this.worklet = worklet;
       this.source = source;
       this.muted = muted;
     } catch (error) {
-      stream.getTracks().forEach((track) => track.stop());
+      worklet?.port.close();
+      worklet?.disconnect();
+      source?.disconnect();
+      muted?.disconnect();
+      stream?.getTracks().forEach((track) => track.stop());
       await context?.close().catch(() => {});
-      this.revokeModule();
-      console.error("Practice Coach could not initialize browser microphone capture.", error);
+      if (moduleUrl !== undefined) URL.revokeObjectURL(moduleUrl);
+      if (this.context === context) this.context = undefined;
+      if (this.stream === stream) this.stream = undefined;
+      if (this.worklet === worklet) this.worklet = undefined;
+      if (this.source === source) this.source = undefined;
+      if (this.muted === muted) this.muted = undefined;
+      if (this.moduleUrl === moduleUrl) this.moduleUrl = undefined;
+      if (!(error instanceof AudioCaptureCanceled)) {
+        console.error("Practice Coach could not initialize browser microphone capture.", error);
+      }
       throw captureFailure(error);
     }
   }
 
   async stop(): Promise<void> {
-    this.worklet?.port.close();
-    this.worklet?.disconnect();
-    this.source?.disconnect();
-    this.muted?.disconnect();
-    this.stream?.getTracks().forEach((track) => track.stop());
-    await this.context?.close().catch(() => {});
+    this.request += 1;
+    await this.release();
+  }
+
+  private async release(): Promise<void> {
+    this.onInterrupted = undefined;
+    const worklet = this.worklet;
+    const source = this.source;
+    const muted = this.muted;
+    const stream = this.stream;
+    const context = this.context;
+    const moduleUrl = this.moduleUrl;
     this.context = undefined;
     this.stream = undefined;
     this.worklet = undefined;
     this.source = undefined;
     this.muted = undefined;
-    this.revokeModule();
+    this.moduleUrl = undefined;
+    worklet?.port.close();
+    worklet?.disconnect();
+    source?.disconnect();
+    muted?.disconnect();
+    stream?.getTracks().forEach((track) => track.stop());
+    await context?.close().catch(() => {});
+    if (moduleUrl !== undefined) URL.revokeObjectURL(moduleUrl);
   }
 
-  private revokeModule(): void {
-    if (this.moduleUrl !== undefined) URL.revokeObjectURL(this.moduleUrl);
-    this.moduleUrl = undefined;
+  private assertCurrent(request: number): void {
+    if (request !== this.request) throw new AudioCaptureCanceled();
   }
 }
 

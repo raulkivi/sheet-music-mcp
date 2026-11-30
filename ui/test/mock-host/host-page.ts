@@ -17,6 +17,7 @@ import { isAbcScenario, abcTools } from "./abc-tools.ts";
 import { diffTools } from "./diff-backend.ts";
 import { isOmrScenario, omrTools } from "./omr-tools.ts";
 import { pitchTools } from "./pitch-backend.ts";
+import { createStudioTools } from "./studio-tools.ts";
 import { openingCall } from "./scenarios.ts";
 import { composeTools, noTools, placeholderTools, relayedTools, type Relay, type ToolBackend } from "./tool-backends.ts";
 
@@ -41,6 +42,13 @@ const options = hostOptions(location.search);
 function viewTools(): ToolBackend {
   if (options.tools === "none") return noTools;
   if (options.tools === "placeholder") {
+    if (options.scenario === "studio-seeded") {
+      return composeTools(
+        createStudioTools(scoreXml),
+        pitchTools({ xml: scoreXml, take: options.take, state: "loaded", latencyMs: options.latencyMs }),
+        placeholderTools,
+      );
+    }
     if (isAbcScenario(options.scenario)) return abcTools(options.scenario);
     if (options.app === "diff-viewer") return diffTools;
     if (isOmrScenario(options.scenario)) return omrTools;
@@ -54,7 +62,10 @@ function viewTools(): ToolBackend {
 }
 
 // The score the coach's get_score_for_session returns (the scenario's own input for the coach).
-const scoreXml = options.scenario.startsWith("coach") ? await (await fetch("/fixtures/satb-4bars.musicxml")).text() : "";
+const scoreXml =
+  options.scenario.startsWith("coach") || options.scenario === "studio-seeded"
+    ? await (await fetch("/fixtures/satb-4bars.musicxml")).text()
+    : "";
 const tools = viewTools();
 // The Practice Player scenarios have the host run synthesize, so they always get a backend.
 const runsOnBackend = options.tools === "real" || options.scenario.startsWith("practice");
@@ -72,7 +83,12 @@ frame.setAttribute(
   `${sandbox}${options.scenario.startsWith("coach") || options.storage ? " allow-same-origin" : ""}`,
 );
 // A host grants the resource's `clipboardWrite` permission by delegating it to the frame.
-const permissions = [options.clipboard ? "clipboard-write" : "", options.scenario.startsWith("coach") ? "microphone" : ""].filter(Boolean);
+const permissions = [
+  options.clipboard ? "clipboard-write" : "",
+  options.scenario.startsWith("coach") || options.scenario === "studio-seeded"
+    ? "microphone"
+    : "",
+].filter(Boolean);
 if (permissions.length > 0) frame.setAttribute("allow", permissions.join("; "));
 
 let displayMode: McpUiDisplayMode = "inline";
@@ -136,4 +152,6 @@ box.append(frame);
 // Listen before the app loads, so its ui/initialize is never missed; the iframe's WindowProxy
 // stays the same across the navigation.
 await bridge.connect(new LoggingTransport(new PostMessageTransport(frame.contentWindow!, frame.contentWindow!), log));
-frame.src = `/app.html?app=${encodeURIComponent(options.app)}&csp=${encodeURIComponent(options.csp)}`;
+const studioTest =
+  options.scenario === "studio-seeded" ? "&studioTest=1" : "";
+frame.src = `/app.html?app=${encodeURIComponent(options.app)}&csp=${encodeURIComponent(options.csp)}${studioTest}`;

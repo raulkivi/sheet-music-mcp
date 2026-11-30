@@ -1,9 +1,29 @@
 import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
+import type { RendererEngine } from "@sheet-music-mcp/ui-kit/score/ScoreRenderer";
+import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import { applyTheme } from "@sheet-music-mcp/ui-kit/theme";
 import { DialogBoundary, focusWorkflowTabs, LiveRegion } from "./a11y.ts";
+import type {
+  DeliverExportOutcome,
+  PrepareExportOutcome,
+} from "./export.ts";
 import type { StudioState, StudioWorkflow } from "./model.ts";
 import { isStudioWorkflow, workflowLabel } from "./model.ts";
+import type { StudioScoreUi } from "./score.ts";
 import type { StudioUi } from "./studio.ts";
+import type {
+  StudioEditUi,
+  StudioEditView,
+} from "./edit.ts";
+import type {
+  ComparisonUi,
+  ComparisonView,
+} from "./comparison.ts";
+import type {
+  RecognitionUi,
+  RecognitionView,
+} from "./recognition.ts";
+import { describeAssistantAction } from "./assistant.ts";
 
 function required<T extends HTMLElement>(root: ParentNode, selector: string): T {
   const element = root.querySelector<T>(selector);
@@ -24,12 +44,28 @@ const WORKFLOW_SUMMARIES: Readonly<Record<StudioWorkflow, string>> = {
   setup: "Separate server availability from workflow capability.",
 };
 
-export class StudioDom implements StudioUi {
+export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, ComparisonUi, RecognitionUi {
   private readonly tablist: HTMLElement;
   private readonly tabs: readonly HTMLButtonElement[];
   private readonly panels: readonly HTMLElement[];
   private readonly assistant: HTMLElement;
   private readonly assistantToggle: HTMLButtonElement;
+  private readonly assistantForm: HTMLFormElement;
+  private readonly assistantPrompt: HTMLTextAreaElement;
+  private readonly assistantSend: HTMLButtonElement;
+  private readonly assistantMessages: HTMLOListElement;
+  private readonly assistantProposals: HTMLElement;
+  private readonly assistantState: HTMLElement;
+  private readonly assistantDialog: HTMLDialogElement;
+  private readonly assistantDialogBoundary: DialogBoundary;
+  private readonly proposalTitle: HTMLElement;
+  private readonly proposalExplanation: HTMLElement;
+  private readonly proposalContext: HTMLElement;
+  private readonly proposalEffects: HTMLOListElement;
+  private readonly proposalEvidence: HTMLUListElement;
+  private readonly proposalExpiry: HTMLElement;
+  private readonly proposalReject: HTMLButtonElement;
+  private readonly proposalConfirm: HTMLButtonElement;
   private readonly capabilitiesButton: HTMLButtonElement;
   private readonly capabilitiesDialog: HTMLDialogElement;
   private readonly dialogBoundary: DialogBoundary;
@@ -42,6 +78,66 @@ export class StudioDom implements StudioUi {
   private readonly preferenceError: HTMLElement;
   private readonly persistenceStatus: HTMLElement;
   private readonly persistenceLive: LiveRegion;
+  private readonly activeScore: HTMLElement;
+  private readonly addScores: HTMLButtonElement;
+  private readonly libraryEmpty: HTMLElement;
+  private readonly libraryScores: HTMLElement;
+  private readonly recentBlock: HTMLElement;
+  private readonly recentScores: HTMLElement;
+  private readonly scorePage: HTMLElement;
+  private readonly scoreNotice: HTMLElement;
+  private readonly scorePageLabel: HTMLElement;
+  private readonly scoreZoomLabel: HTMLElement;
+  private readonly scoreEngine: HTMLElement;
+  private readonly scorePart: HTMLSelectElement;
+  private readonly scoreStatus: HTMLElement;
+  private readonly previousScorePage: HTMLButtonElement;
+  private readonly nextScorePage: HTMLButtonElement;
+  private readonly exportFormat: HTMLSelectElement;
+  private readonly exportCounterpartLabel: HTMLElement;
+  private readonly exportCounterpart: HTMLSelectElement;
+  private readonly prepareExport: HTMLButtonElement;
+  private readonly deliverExport: HTMLButtonElement;
+  private readonly exportStatus: HTMLElement;
+  private readonly editPart: HTMLSelectElement;
+  private readonly editFirstBar: HTMLInputElement;
+  private readonly editLastBar: HTMLInputElement;
+  private readonly editLoad: HTMLButtonElement;
+  private readonly editModeReview: HTMLButtonElement;
+  private readonly editModeFull: HTMLButtonElement;
+  private readonly editLayout: HTMLElement;
+  private readonly editLayoutChanges: HTMLButtonElement;
+  private readonly editLayoutFull: HTMLButtonElement;
+  private readonly editReview: HTMLElement;
+  private readonly editFull: HTMLElement;
+  private readonly editText: HTMLTextAreaElement;
+  private readonly editValidation: HTMLElement;
+  private readonly editStatus: HTMLElement;
+  private readonly editAccept: HTMLButtonElement;
+  private readonly compareCounterpart: HTMLSelectElement;
+  private readonly compareRun: HTMLButtonElement;
+  private readonly compareStatus: HTMLElement;
+  private readonly compareFilters: HTMLElement;
+  private readonly compareSummary: HTMLElement;
+  private readonly compareDifferences: HTMLOListElement;
+  private readonly compareSelection: HTMLElement;
+  private readonly operationStatus: HTMLElement;
+  private readonly recognitionBrowse: HTMLButtonElement;
+  private readonly recognitionStart: HTMLButtonElement;
+  private readonly recognitionCancel: HTMLButtonElement;
+  private readonly recognitionRerun: HTMLButtonElement;
+  private readonly recognitionAccept: HTMLButtonElement;
+  private readonly recognitionReviewWarnings: HTMLInputElement;
+  private readonly recognitionSources: HTMLElement;
+  private readonly recognitionStatus: HTMLElement;
+  private readonly recognitionHeadline: HTMLElement;
+  private readonly recognitionAdvice: HTMLElement;
+  private readonly recognitionNote: HTMLElement;
+  private readonly recognitionIssues: HTMLOListElement;
+  private readonly recognitionPhoto: HTMLImageElement;
+  private readonly recognitionScore: HTMLElement;
+  private editRevision = -1;
+  private assistantContentKey = "";
   private controls:
     | Parameters<StudioUi["bind"]>[0]
     | undefined;
@@ -52,6 +148,22 @@ export class StudioDom implements StudioUi {
     this.panels = [...doc.querySelectorAll<HTMLElement>('[role="tabpanel"][data-workflow]')];
     this.assistant = required(doc, "#studio-assistant");
     this.assistantToggle = required(doc, "#assistant-toggle");
+    this.assistantForm = required(doc, "#assistant-form");
+    this.assistantPrompt = required(doc, "#assistant-prompt");
+    this.assistantSend = required(doc, "#assistant-send");
+    this.assistantMessages = required(doc, "#assistant-messages");
+    this.assistantProposals = required(doc, "#assistant-proposals");
+    this.assistantState = required(doc, "#assistant-state");
+    this.assistantDialog = required(doc, "#assistant-proposal-dialog");
+    this.assistantDialogBoundary = new DialogBoundary(this.assistantDialog);
+    this.proposalTitle = required(doc, "#assistant-proposal-title");
+    this.proposalExplanation = required(doc, "#assistant-proposal-explanation");
+    this.proposalContext = required(doc, "#assistant-proposal-context");
+    this.proposalEffects = required(doc, "#assistant-proposal-effects");
+    this.proposalEvidence = required(doc, "#assistant-proposal-evidence");
+    this.proposalExpiry = required(doc, "#assistant-proposal-expiry");
+    this.proposalReject = required(doc, "#assistant-proposal-reject");
+    this.proposalConfirm = required(doc, "#assistant-proposal-confirm");
     this.capabilitiesButton = required(doc, "#capabilities-button");
     this.capabilitiesDialog = required(doc, "#capabilities-dialog");
     this.dialogBoundary = new DialogBoundary(this.capabilitiesDialog);
@@ -64,6 +176,64 @@ export class StudioDom implements StudioUi {
     this.preferenceError = required(doc, "#preference-error");
     this.persistenceStatus = required(doc, "#persistence-status");
     this.persistenceLive = new LiveRegion(this.persistenceStatus);
+    this.activeScore = required(doc, "#active-score");
+    this.addScores = required(doc, "#add-scores");
+    this.libraryEmpty = required(doc, "#library-empty");
+    this.libraryScores = required(doc, "#library-scores");
+    this.recentBlock = required(doc, "#recent-block");
+    this.recentScores = required(doc, "#recent-scores");
+    this.scorePage = required(doc, "#score-page");
+    this.scoreNotice = required(doc, "#score-notice");
+    this.scorePageLabel = required(doc, "#score-page-label");
+    this.scoreZoomLabel = required(doc, "#score-zoom-label");
+    this.scoreEngine = required(doc, "#score-engine");
+    this.scorePart = required(doc, "#score-part");
+    this.scoreStatus = required(doc, "#score-status");
+    this.previousScorePage = required(doc, "#score-previous");
+    this.nextScorePage = required(doc, "#score-next");
+    this.exportFormat = required(doc, "#export-format");
+    this.exportCounterpartLabel = required(doc, "#export-counterpart-label");
+    this.exportCounterpart = required(doc, "#export-counterpart");
+    this.prepareExport = required(doc, "#prepare-export");
+    this.deliverExport = required(doc, "#deliver-export");
+    this.exportStatus = required(doc, "#export-status");
+    this.editPart = required(doc, "#edit-part");
+    this.editFirstBar = required(doc, "#edit-first-bar");
+    this.editLastBar = required(doc, "#edit-last-bar");
+    this.editLoad = required(doc, "#edit-load");
+    this.editModeReview = required(doc, "#edit-mode-review");
+    this.editModeFull = required(doc, "#edit-mode-full");
+    this.editLayout = required(doc, "#edit-layout");
+    this.editLayoutChanges = required(doc, "#edit-layout-changes");
+    this.editLayoutFull = required(doc, "#edit-layout-full");
+    this.editReview = required(doc, "#edit-review");
+    this.editFull = required(doc, "#edit-full");
+    this.editText = required(doc, "#edit-abc");
+    this.editValidation = required(doc, "#edit-validation");
+    this.editStatus = required(doc, "#edit-status");
+    this.editAccept = required(doc, "#edit-accept");
+    this.compareCounterpart = required(doc, "#compare-counterpart");
+    this.compareRun = required(doc, "#compare-run");
+    this.compareStatus = required(doc, "#compare-status");
+    this.compareFilters = required(doc, "#compare-filters");
+    this.compareSummary = required(doc, "#compare-summary");
+    this.compareDifferences = required(doc, "#compare-differences");
+    this.compareSelection = required(doc, "#compare-selection");
+    this.operationStatus = required(doc, "#operation-status");
+    this.recognitionBrowse = required(doc, "#recognition-browse");
+    this.recognitionStart = required(doc, "#recognition-start");
+    this.recognitionCancel = required(doc, "#recognition-cancel");
+    this.recognitionRerun = required(doc, "#recognition-rerun");
+    this.recognitionAccept = required(doc, "#recognition-accept");
+    this.recognitionReviewWarnings = required(doc, "#recognition-reviewed");
+    this.recognitionSources = required(doc, "#recognition-sources");
+    this.recognitionStatus = required(doc, "#recognition-status");
+    this.recognitionHeadline = required(doc, "#recognition-headline");
+    this.recognitionAdvice = required(doc, "#recognition-advice");
+    this.recognitionNote = required(doc, "#recognition-note");
+    this.recognitionIssues = required(doc, "#recognition-issues");
+    this.recognitionPhoto = required(doc, "#recognition-photo");
+    this.recognitionScore = required(doc, "#recognition-score");
   }
 
   bind(controls: Parameters<StudioUi["bind"]>[0]): void {
@@ -79,6 +249,41 @@ export class StudioDom implements StudioUi {
       if (isStudioWorkflow(workflow)) await controls.selectWorkflow(workflow);
     });
     this.assistantToggle.addEventListener("click", () => void controls.toggleAssistant());
+    const sendAssistant = () => {
+      const text = this.assistantPrompt.value.trim();
+      if (text === "") return;
+      this.assistantPrompt.value = "";
+      void controls.sendAssistantMessage(text);
+    };
+    this.assistantSend.addEventListener("click", sendAssistant);
+    this.assistantForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      sendAssistant();
+    });
+    this.assistantProposals.addEventListener("click", (event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>(
+        "[data-proposal-id]",
+      );
+      if (button?.dataset.proposalId) {
+        void controls.reviewAssistantProposal(button.dataset.proposalId);
+      }
+    });
+    this.proposalReject.addEventListener(
+      "click",
+      controls.rejectAssistantProposal,
+    );
+    required<HTMLButtonElement>(
+      this.doc,
+      "#assistant-proposal-close",
+    ).addEventListener("click", controls.rejectAssistantProposal);
+    this.proposalConfirm.addEventListener(
+      "click",
+      () => void controls.confirmAssistantProposal(),
+    );
+    this.assistantDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      controls.rejectAssistantProposal();
+    });
     this.capabilitiesButton.addEventListener("click", () => controls.openCapabilities());
     required<HTMLButtonElement>(this.doc, "#capabilities-close").addEventListener(
       "click",
@@ -88,6 +293,119 @@ export class StudioDom implements StudioUi {
       event.preventDefault();
       controls.closeCapabilities();
     });
+    this.addScores.addEventListener("click", () => void controls.importScores());
+    const selectFromList = (event: Event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>(
+        "[data-score-id]",
+      );
+      if (button?.dataset.scoreId) void controls.selectScore(button.dataset.scoreId);
+    };
+    this.libraryScores.addEventListener("click", selectFromList);
+    this.recentScores.addEventListener("click", selectFromList);
+    this.scorePart.addEventListener("change", () => {
+      void controls.selectPart(this.scorePart.value || null);
+    });
+    this.previousScorePage.addEventListener("click", controls.previousScorePage);
+    this.nextScorePage.addEventListener("click", controls.nextScorePage);
+    required<HTMLButtonElement>(this.doc, "#score-zoom-out").addEventListener(
+      "click",
+      controls.zoomOut,
+    );
+    required<HTMLButtonElement>(this.doc, "#score-zoom-in").addEventListener(
+      "click",
+      controls.zoomIn,
+    );
+    this.exportCounterpart.addEventListener("change", () => {
+      void controls.selectCounterpart(this.exportCounterpart.value || null);
+    });
+    this.exportFormat.addEventListener("change", () => {
+      this.exportCounterpartLabel.hidden = this.exportFormat.value !== "annotated";
+      controls.selectExportFormat(this.exportFormat.value);
+    });
+    this.prepareExport.addEventListener("click", () => {
+      this.deliverExport.disabled = true;
+      void controls.prepareExport(this.exportFormat.value);
+    });
+    this.deliverExport.addEventListener("click", () => {
+      void controls.deliverExport();
+    });
+    this.editLoad.addEventListener("click", () => {
+      void controls.loadEdit(
+        this.editPart.value,
+        Number(this.editFirstBar.value),
+        Number(this.editLastBar.value),
+      );
+    });
+    this.editModeReview.addEventListener("click", () => controls.setEditMode("review"));
+    this.editModeFull.addEventListener("click", () => controls.setEditMode("full"));
+    this.editLayoutChanges.addEventListener("click", () => controls.setEditLayout("changes"));
+    this.editLayoutFull.addEventListener("click", () => controls.setEditLayout("full"));
+    this.editText.addEventListener("input", () => controls.editText(this.editText.value));
+    this.editReview.addEventListener("change", (event) => {
+      const input = (event.target as HTMLElement).closest<HTMLInputElement>(
+        "input[data-hunk]",
+      );
+      if (input?.dataset.hunk !== undefined) {
+        controls.toggleEditHunk(Number(input.dataset.hunk));
+      }
+    });
+    this.editAccept.addEventListener("click", () => void controls.acceptEdit());
+    this.compareCounterpart.addEventListener("change", () => {
+      void controls.selectCounterpart(this.compareCounterpart.value || null);
+    });
+    this.compareRun.addEventListener("click", () => void controls.runComparison());
+    this.compareFilters.addEventListener("click", (event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>(
+        "button[data-category]",
+      );
+      if (button?.dataset.category) {
+        void controls.toggleComparisonFilter(button.dataset.category);
+      }
+    });
+    this.compareDifferences.addEventListener("click", (event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>(
+        "button[data-difference]",
+      );
+      if (button?.dataset.difference !== undefined) {
+        controls.selectComparison(Number(button.dataset.difference));
+      }
+    });
+    this.recognitionBrowse.addEventListener(
+      "click",
+      () => void controls.browseRecognition(),
+    );
+    this.recognitionStart.addEventListener(
+      "click",
+      () => void controls.startRecognition(),
+    );
+    this.recognitionCancel.addEventListener(
+      "click",
+      () => void controls.cancelRecognition(),
+    );
+    this.recognitionRerun.addEventListener(
+      "click",
+      () => void controls.rerunRecognition(),
+    );
+    this.recognitionAccept.addEventListener(
+      "click",
+      () => void controls.acceptRecognition(),
+    );
+    this.recognitionReviewWarnings.addEventListener("change", () => {
+      controls.confirmRecognitionWarnings(this.recognitionReviewWarnings.checked);
+    });
+    this.recognitionIssues.addEventListener("click", (event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>(
+        "button[data-recognition-issue]",
+      );
+      if (button?.dataset.recognitionIssue !== undefined) {
+        controls.selectRecognitionIssue(Number(button.dataset.recognitionIssue));
+      }
+    });
+    let frame = 0;
+    new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => controls.resizeScore(this.scoreContainerWidth()));
+    }).observe(this.scorePage);
   }
 
   render(state: StudioState): void {
@@ -107,11 +425,17 @@ export class StudioDom implements StudioUi {
       ? "Hide assistant"
       : "Show assistant";
     this.assistantToggle.setAttribute("aria-expanded", String(state.preferences.assistantOpen));
+    this.renderLibrary(state);
+    this.renderExportContext(state);
     this.renderConnection(state);
+    this.renderAssistant(state);
+    this.recognitionBrowse.disabled = state.transient.connection !== "ready";
     this.live.announce(state.transient.liveMessage);
 
     if (state.transient.dialog === "capabilities") this.dialogBoundary.open();
     else this.dialogBoundary.close();
+    if (state.transient.dialog === "assistant") this.assistantDialogBoundary.open();
+    else this.assistantDialogBoundary.close();
   }
 
   showPreferenceError(message: string): void {
@@ -132,8 +456,428 @@ export class StudioDom implements StudioUi {
     );
   }
 
+  showOperationStatus(message: string): void {
+    this.operationStatus.textContent = message;
+    this.operationStatus.hidden = false;
+    this.live.announce(message);
+  }
+
+  showRecognitionSources(sources: readonly StudioReference[]): void {
+    this.recognitionSources.textContent = sources.length === 0
+      ? "No page images selected."
+      : sources.map((source) => source.label ?? "Page image").join(", ");
+    this.recognitionStart.disabled = sources.length === 0;
+  }
+
+  showRecognitionStatus(status: string): void {
+    const active = /\b(queued|running|preparing|recognizing|processed page)\b/i.test(status);
+    this.recognitionStatus.textContent = status;
+    this.recognitionStatus.dataset.active = String(active);
+    this.recognitionCancel.disabled = !active;
+    this.recognitionStart.disabled = active || this.recognitionSources.textContent === "No page images selected.";
+    this.recognitionRerun.disabled = active;
+    if (active) {
+      this.recognitionAccept.disabled = true;
+      this.recognitionReviewWarnings.disabled = true;
+      this.recognitionReviewWarnings.checked = false;
+      this.recognitionIssues.replaceChildren();
+      this.recognitionScore.hidden = true;
+      this.recognitionHeadline.textContent = "Recognition in progress.";
+    }
+    this.live.announce(status);
+  }
+
+  showRecognitionResult(result: RecognitionView): void {
+    this.recognitionHeadline.textContent = result.headline;
+    this.recognitionAdvice.textContent = result.advice ?? "";
+    this.recognitionAdvice.hidden = !result.advice;
+    this.recognitionNote.textContent = result.note ?? "";
+    this.recognitionNote.hidden = !result.note;
+    this.recognitionIssues.replaceChildren(
+      ...result.issues.map((issue, index) => {
+        const item = this.doc.createElement("li");
+        const button = this.doc.createElement("button");
+        button.type = "button";
+        button.dataset.recognitionIssue = String(index);
+        button.textContent = `${issue.tag}: ${issue.message}${issue.where ? ` — ${issue.where}` : ""}`;
+        if (result.selected === index) button.setAttribute("aria-current", "true");
+        item.append(button);
+        return item;
+      }),
+    );
+    this.recognitionReviewWarnings.disabled =
+      result.issues.length === 0 || !result.canRerun;
+    this.recognitionReviewWarnings.checked = result.warningsReviewed;
+    this.recognitionAccept.disabled = !result.canAccept;
+    this.recognitionRerun.disabled = !result.canRerun;
+    this.recognitionRerun.textContent = `Recognize with ${result.otherEngine === "audiveris" ? "Audiveris" : "oemer"}`;
+    this.recognitionScore.hidden = !result.scoreReady;
+  }
+
+  showRecognitionPhoto(photo: string | undefined): void {
+    this.recognitionPhoto.hidden = photo === undefined;
+    if (photo !== undefined) this.recognitionPhoto.src = photo;
+    else this.recognitionPhoto.removeAttribute("src");
+  }
+
+  showRecognitionAccepted(): void {
+    this.recognitionAccept.disabled = true;
+    this.recognitionRerun.disabled = true;
+    this.recognitionReviewWarnings.disabled = true;
+  }
+
+  clearExportPreparation(): void {
+    this.deliverExport.disabled = true;
+    this.exportStatus.textContent = "No export prepared.";
+  }
+
+  showExportFormat(format: string): void {
+    this.exportFormat.value = format;
+    this.exportCounterpartLabel.hidden = format !== "annotated";
+  }
+
+  showExportPreparation(outcome: PrepareExportOutcome): void {
+    if (outcome.ok) {
+      this.showExportFormat(outcome.format);
+      this.deliverExport.disabled = false;
+      const count = outcome.references.length;
+      this.exportStatus.textContent =
+        `${workflowLabel("export")} ready: ${count} artifact${count === 1 ? "" : "s"}.`;
+      return;
+    }
+    this.deliverExport.disabled = true;
+    this.exportStatus.textContent = [
+      outcome.error.error,
+      outcome.error.hint,
+    ].filter(Boolean).join(" ");
+  }
+
+  showExportDelivery(outcome: DeliverExportOutcome): void {
+    if (outcome.ok) {
+      this.exportStatus.textContent =
+        `Download offered: ${outcome.receipts.map((receipt) => receipt.name).join(", ")}.`;
+      return;
+    }
+    this.exportStatus.textContent = [
+      outcome.error.error,
+      outcome.error.hint,
+    ].filter(Boolean).join(" ");
+  }
+
+  showScorePage(svg: string, page: number, pageCount: number): void {
+    this.scorePage.innerHTML = svg;
+    this.scorePage.hidden = false;
+    this.scoreNotice.hidden = true;
+    this.scorePageLabel.textContent = `Page ${page} / ${pageCount}`;
+    this.previousScorePage.disabled = page <= 1;
+    this.nextScorePage.disabled = page >= pageCount;
+  }
+
+  showScoreNotice(text: string): void {
+    this.scoreNotice.textContent = text;
+    this.scoreNotice.hidden = false;
+    this.scorePage.hidden = true;
+    this.scorePageLabel.textContent = "No page";
+    this.previousScorePage.disabled = true;
+    this.nextScorePage.disabled = true;
+  }
+
+  showScoreZoom(factor: number): void {
+    this.scoreZoomLabel.textContent = `${Math.round(factor * 100)}%`;
+  }
+
+  showScoreEngine(engine: RendererEngine): void {
+    this.scoreEngine.dataset.engine = engine;
+    this.scoreEngine.textContent = engine === "wasm"
+      ? "Notation rendered in this Studio pane (Verovio WebAssembly)."
+      : "Notation rendered by render-mcp.";
+    this.scoreEngine.hidden = false;
+  }
+
+  showScoreParts(
+    parts: { id: string; name: string }[],
+    selected: string | null,
+  ): void {
+    this.scorePart.replaceChildren(
+      new Option("All parts", ""),
+      ...parts.map((part) => new Option(part.name, part.id)),
+    );
+    this.scorePart.value = selected ?? "";
+    this.scorePart.disabled = parts.length === 0;
+    this.editPart.replaceChildren(
+      ...parts.map((part) => new Option(part.name, part.id)),
+    );
+    this.editPart.value = selected ?? parts[0]?.id ?? "";
+    this.editPart.disabled = parts.length === 0;
+  }
+
+  showScoreStatus(text: string): void {
+    this.scoreStatus.textContent = text;
+  }
+
+  scoreContainerWidth(): number {
+    return Math.max(0, this.scorePage.clientWidth);
+  }
+
   applyHostContext(context: HostContext): void {
     applyTheme(this.doc.documentElement, context);
+  }
+
+  renderEdit(view: StudioEditView): void {
+    this.pressed(this.editModeReview, view.mode === "review");
+    this.pressed(this.editModeFull, view.mode === "full");
+    this.pressed(this.editLayoutChanges, view.layout === "changes");
+    this.pressed(this.editLayoutFull, view.layout === "full");
+    this.editLayout.hidden = view.mode === "full";
+    this.editReview.hidden = view.mode === "full";
+    this.editFull.hidden = view.mode !== "full";
+    if (this.editRevision !== view.revision) {
+      this.editRevision = view.revision;
+      this.editText.value = view.text;
+    }
+    this.editValidation.dataset.status = view.validation.status;
+    this.editValidation.textContent = editValidationText(view);
+    this.editStatus.textContent = view.message;
+    this.editStatus.dataset.status = view.status;
+    this.editAccept.disabled = !view.canAccept;
+    this.editAccept.textContent = view.status === "working"
+      ? "Applying ABC edit…"
+      : "Accept selected hunks";
+    this.editReview.replaceChildren(
+      ...view.rows.map((row) => {
+        if (row.kind === "context") {
+          const context = this.doc.createElement("pre");
+          context.className = "edit-context";
+          context.textContent = `${row.line}  ${row.text}`;
+          return context;
+        }
+        const hunk = this.doc.createElement("article");
+        hunk.className = "edit-hunk";
+        const label = this.doc.createElement("label");
+        const input = this.doc.createElement("input");
+        input.type = "checkbox";
+        input.dataset.hunk = String(row.id);
+        input.checked = row.accepted;
+        input.setAttribute("aria-label", `Keep change ${row.number} of ${row.total}`);
+        label.append(
+          input,
+          this.doc.createTextNode(
+            `Change ${row.number} of ${row.total}, line ${row.firstLine}`,
+          ),
+        );
+        const before = this.doc.createElement("del");
+        before.textContent = row.originalLines.join("\n");
+        const after = this.doc.createElement("ins");
+        after.textContent = row.proposedLines.join("\n");
+        const columns = this.doc.createElement("div");
+        columns.className = "edit-columns";
+        columns.append(before, after);
+        hunk.append(label, columns);
+        return hunk;
+      }),
+    );
+  }
+
+  renderComparison(view: ComparisonView): void {
+    this.compareStatus.textContent = view.message;
+    this.compareStatus.dataset.status = view.status;
+    this.compareSummary.textContent =
+      view.similarity === undefined
+        ? ""
+        : view.identical
+          ? `${Math.round(view.similarity * 100)}% similar, identical editions`
+          : `${Math.round(view.similarity * 100)}% similar`;
+    const selected = new Set(view.filters);
+    this.compareFilters.replaceChildren(
+      ...view.kinds.map((kind) => {
+        const button = this.doc.createElement("button");
+        button.type = "button";
+        button.dataset.category = kind.kind;
+        button.textContent = `${kind.label} (${kind.count})`;
+        button.setAttribute("aria-pressed", String(selected.has(kind.kind)));
+        return button;
+      }),
+    );
+    this.compareDifferences.replaceChildren(
+      ...view.differences.map((difference) => {
+        const item = this.doc.createElement("li");
+        const button = this.doc.createElement("button");
+        button.type = "button";
+        button.dataset.difference = String(difference.index);
+        button.textContent =
+          `${difference.description}. Before: ${difference.before}; ` +
+          `after: ${difference.after}.`;
+        if (difference.index === view.selected) {
+          button.setAttribute("aria-current", "true");
+        }
+        item.append(button);
+        return item;
+      }),
+    );
+    const current = view.selected === undefined
+      ? undefined
+      : view.differences[view.selected];
+    this.compareSelection.textContent = current === undefined
+      ? "Select a change to mark its bar range in both editions."
+      : `${current.description}. Bars ${current.bar[0]} through ${current.bar[1]} are marked in both editions.`;
+  }
+
+  private renderLibrary(state: StudioState): void {
+    const { activeScore, recentScores } = state.preferences;
+    const scores = state.transient.library.scores;
+    this.activeScore.textContent = activeScore === null
+      ? "No score selected."
+      : `Active score: ${activeScore.label ?? "Untitled"} (version ${activeScore.version})`;
+    this.addScores.disabled = state.transient.connection !== "ready";
+    this.libraryEmpty.hidden = scores.length > 0;
+    this.libraryScores.replaceChildren(
+      ...scores.map((reference) => this.scoreItem(reference, reference.id === activeScore?.id)),
+    );
+    this.recentBlock.hidden = recentScores.length === 0;
+    this.recentScores.replaceChildren(
+      ...recentScores.map((reference) =>
+        this.scoreItem(reference, reference.id === activeScore?.id),
+      ),
+    );
+  }
+
+  private renderAssistant(state: StudioState): void {
+    const assistant = state.transient.assistant;
+    const key = JSON.stringify({
+      messages: assistant.messages.map((message) => message.id),
+      proposals: assistant.proposals.map((proposal) => proposal.id),
+    });
+    if (key !== this.assistantContentKey) {
+      this.assistantContentKey = key;
+      this.assistantMessages.replaceChildren(
+        ...assistant.messages.map((message) => {
+          const item = this.doc.createElement("li");
+          item.dataset.role = message.role;
+          const author = this.doc.createElement("strong");
+          author.textContent = message.role === "user" ? "You" : "Kratt";
+          const body = this.doc.createElement("p");
+          body.textContent = message.text;
+          item.append(author, body);
+          return item;
+        }),
+      );
+      this.assistantProposals.replaceChildren(
+        ...assistant.proposals.map((proposal) => {
+          const card = this.doc.createElement("article");
+          card.className = "assistant-proposal";
+          const title = this.doc.createElement("h3");
+          title.textContent = proposal.title;
+          const explanation = this.doc.createElement("p");
+          explanation.textContent = proposal.explanation;
+          const count = this.doc.createElement("span");
+          count.textContent =
+            `${proposal.actions.length} confirmed action${proposal.actions.length === 1 ? "" : "s"}`;
+          const review = this.doc.createElement("button");
+          review.type = "button";
+          review.dataset.proposalId = proposal.id;
+          review.textContent = "Review changes";
+          card.append(title, explanation, count, review);
+          return card;
+        }),
+      );
+    }
+    for (const button of this.assistantProposals.querySelectorAll<HTMLButtonElement>(
+      "[data-proposal-id]",
+    )) {
+      const settled = assistant.resolvedProposalIds.includes(button.dataset.proposalId ?? "");
+      button.setAttribute("aria-disabled", String(settled));
+      button.textContent = settled ? "Proposal settled" : "Review changes";
+    }
+    const busy = assistant.status === "asking" || assistant.status === "applying";
+    this.assistantSend.disabled = busy;
+    this.assistantPrompt.disabled = busy;
+    this.assistantState.textContent = assistant.message;
+    this.assistantState.dataset.status = assistant.status;
+
+    const proposal = assistant.proposals.find(
+      (candidate) => candidate.id === assistant.activeProposalId,
+    );
+    if (proposal !== undefined) {
+      this.proposalTitle.textContent = proposal.title;
+      this.proposalExplanation.textContent = proposal.explanation;
+      this.proposalContext.textContent =
+        `${proposal.score.label ?? "Score"} version ${proposal.score.version}; ` +
+        `assistant session ${proposal.sessionId}.`;
+      this.proposalEffects.replaceChildren(
+        ...proposal.actions.map((action) => {
+          const item = this.doc.createElement("li");
+          item.textContent = describeAssistantAction(action);
+          return item;
+        }),
+      );
+      this.proposalEvidence.replaceChildren(
+        ...proposal.evidence.map((reference) => {
+          const item = this.doc.createElement("li");
+          item.textContent =
+            `${reference.label ?? reference.id} — ${reference.kind}, ` +
+            `version ${reference.version}`;
+          return item;
+        }),
+      );
+      this.proposalExpiry.textContent =
+        `Expires ${new Date(proposal.expiresAt).toLocaleString()}. ` +
+        `Required capabilities: ${proposal.requiredCapabilities.map((requirement) =>
+          requirement.variant === undefined
+            ? requirement.action
+            : `${requirement.action}/${requirement.variant}`
+        ).join(", ")}.`;
+      const applying = assistant.status === "applying";
+      this.proposalReject.disabled = applying;
+      this.proposalConfirm.disabled = applying;
+      this.proposalConfirm.textContent = applying
+        ? "Applying confirmed changes…"
+        : `Apply ${proposal.actions.length} proposed ` +
+          `change${proposal.actions.length === 1 ? "" : "s"}`;
+    }
+  }
+
+  private scoreItem(reference: StudioReference, selected: boolean): HTMLLIElement {
+    const item = this.doc.createElement("li");
+    const button = this.doc.createElement("button");
+    button.type = "button";
+    button.dataset.scoreId = reference.id;
+    button.setAttribute("aria-pressed", String(selected));
+    const name = this.doc.createElement("strong");
+    name.textContent = reference.label ?? "Untitled score";
+    const version = this.doc.createElement("span");
+    version.textContent = `Version ${reference.version}`;
+    button.append(name, version);
+    item.append(button);
+    return item;
+  }
+
+  private renderExportContext(state: StudioState): void {
+    const { activeScore } = state.preferences;
+    const choices = state.transient.library.scores.filter(
+      (reference) => reference.id !== activeScore?.id,
+    );
+    const counterpartOptions = choices.map(
+      (reference) =>
+        new Option(reference.label ?? `Score ${reference.id}`, reference.id),
+    );
+    this.exportCounterpart.replaceChildren(
+      new Option("Choose a comparison score", ""),
+      ...counterpartOptions,
+    );
+    this.compareCounterpart.replaceChildren(
+      new Option("Choose a comparison score", ""),
+      ...counterpartOptions.map((option) => new Option(option.text, option.value)),
+    );
+    this.exportCounterpart.value =
+      state.transient.library.counterpart?.id ?? "";
+    this.compareCounterpart.value =
+      state.transient.library.counterpart?.id ?? "";
+    this.exportCounterpartLabel.hidden = this.exportFormat.value !== "annotated";
+    this.prepareExport.disabled = false;
+  }
+
+  private pressed(button: HTMLButtonElement, on: boolean): void {
+    button.setAttribute("aria-pressed", String(on));
   }
 
   private renderConnection(state: StudioState): void {
@@ -156,6 +900,7 @@ export class StudioDom implements StudioUi {
       );
       return;
     }
+
     if (connection === "unavailable") {
       this.connection.textContent = "Studio host unavailable. No workflow operation has run.";
       this.capabilitiesSummary.textContent =
@@ -164,5 +909,20 @@ export class StudioDom implements StudioUi {
       return;
     }
     this.connection.textContent = "Connecting to the Studio host…";
+  }
+}
+
+function editValidationText(view: StudioEditView): string {
+  switch (view.validation.status) {
+    case "idle":
+      return "Nothing to check yet";
+    case "pending":
+      return "Checking the ABC…";
+    case "unavailable":
+      return view.validation.message;
+    case "valid":
+      return "Valid ABC";
+    case "invalid":
+      return view.validation.errors[0] ?? "Invalid ABC";
   }
 }

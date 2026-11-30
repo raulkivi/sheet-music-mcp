@@ -232,6 +232,79 @@ describe("Studio reducer", () => {
       }),
     ).toThrow("late");
   });
+
+  it("clears a counterpart when it becomes the active score", () => {
+    const scoreA = {
+      id: "score-a",
+      kind: "score" as const,
+      lineage: "lineage-a",
+      version: 1,
+      mediaType: "application/vnd.recordare.musicxml+xml",
+      provenance: { origin: "host" },
+    };
+    const scoreB = { ...scoreA, id: "score-b", lineage: "lineage-b" };
+    let state = studioReducer(createInitialState(), {
+      type: "library/added",
+      references: [scoreA, scoreB],
+    });
+    state = studioReducer(state, { type: "score/selected", reference: scoreA });
+    state = studioReducer(state, { type: "counterpart/selected", reference: scoreB });
+
+    const next = studioReducer(state, { type: "score/selected", reference: scoreB });
+
+    expect(next.transient.library.counterpart).toBeNull();
+    expect(next.preferences.activeScore).toEqual(scoreB);
+  });
+
+  it("rejects the active score as a comparison counterpart", () => {
+    const score = {
+      id: "score-a",
+      kind: "score" as const,
+      lineage: "lineage-a",
+      version: 1,
+      mediaType: "application/vnd.recordare.musicxml+xml",
+      provenance: { origin: "host" },
+    };
+    const state = studioReducer(createInitialState(), {
+      type: "score/selected",
+      reference: score,
+    });
+
+    expect(() =>
+      studioReducer(state, { type: "counterpart/selected", reference: score }),
+    ).toThrow("active score");
+  });
+
+  it("bounds assistant messages by session and settles one proposal once", () => {
+    let state = createInitialState();
+    const sessionId = state.transient.assistant.sessionId;
+    for (let index = 0; index < 20; index += 1) {
+      state = studioReducer(state, {
+        type: "assistant/requested",
+        id: `${sessionId}-message-${index}`,
+        text: `Question ${index}`,
+      });
+    }
+
+    expect(state.transient.assistant.messages).toHaveLength(12);
+    expect(state.transient.assistant.messages.every((message) =>
+      message.sessionId === sessionId
+    )).toBe(true);
+
+    const resolved = studioReducer(state, {
+      type: "assistant/resolved",
+      id: "proposal-1",
+      outcome: "applied",
+      message: "Proposal applied.",
+    });
+    expect(resolved.transient.assistant.resolvedProposalIds).toEqual(["proposal-1"]);
+    expect(() => studioReducer(resolved, {
+      type: "assistant/resolved",
+      id: "proposal-1",
+      outcome: "applied",
+      message: "Proposal applied again.",
+    })).toThrow("already settled");
+  });
 });
 
 describe("Studio persisted preferences", () => {
@@ -278,10 +351,14 @@ describe("Studio persisted preferences", () => {
       }),
     ).toEqual({
       format: "kannel-rehearsal-studio-preferences",
-      schemaVersion: 2,
+      schemaVersion: 4,
       preferences: {
         activeWorkflow: "coach",
         assistantOpen: false,
+        activeScore: null,
+        recentScores: [],
+        selectedPart: null,
+        comparisonFilters: [],
       },
     });
   });
@@ -293,7 +370,7 @@ describe("Studio persisted preferences", () => {
     expect(() =>
       migratePersistedPreferences({
         format: "kannel-rehearsal-studio-preferences",
-        schemaVersion: 2,
+        schemaVersion: 3,
         preferences: { activeWorkflow: "not-a-workflow", assistantOpen: true },
       }),
     ).toThrow("Invalid Studio preferences");
@@ -335,8 +412,109 @@ describe("Studio persisted preferences", () => {
       expect(json).not.toContain(forbidden);
     }
     expect(Object.keys(JSON.parse(json).preferences).sort()).toEqual([
+      "activeScore",
       "activeWorkflow",
       "assistantOpen",
+      "comparisonFilters",
+      "recentScores",
+      "selectedPart",
     ]);
+  });
+
+  it("owns score-library recency and keeps the selected part across workflow switches", () => {
+    const score = {
+      id: "score-1",
+      kind: "score" as const,
+      lineage: "lineage-1",
+      version: 1,
+      mediaType: "application/vnd.recordare.musicxml+xml",
+      provenance: { origin: "host" },
+      label: "Ave verum",
+    };
+    let state = createInitialState();
+    state = studioReducer(state, { type: "library/added", references: [score] });
+    state = studioReducer(state, { type: "score/selected", reference: score });
+    state = studioReducer(state, { type: "score/part-selected", part: "P2" });
+    state = studioReducer(state, { type: "workflow/selected", workflow: "practice" });
+    state = studioReducer(state, { type: "workflow/selected", workflow: "export" });
+
+    expect(state.transient.library.scores).toEqual([score]);
+    expect(state.preferences.activeScore).toEqual(score);
+    expect(state.preferences.selectedPart).toBe("P2");
+    expect(state.preferences.recentScores).toEqual([score]);
+  });
+
+  it("keeps comparison filters across workflow changes and toggles them immutably", () => {
+    const state = studioReducer(
+      createInitialState({ comparisonFilters: ["PITCH_CHANGE"] }),
+      { type: "workflow/selected", workflow: "edit" },
+    );
+    const filtered = studioReducer(state, {
+      type: "comparison/filter-toggled",
+      category: "DURATION_CHANGE",
+    });
+
+    expect(state.preferences.comparisonFilters).toEqual(["PITCH_CHANGE"]);
+    expect(filtered.preferences.comparisonFilters).toEqual([
+      "PITCH_CHANGE",
+      "DURATION_CHANGE",
+    ]);
+    expect(
+      studioReducer(filtered, {
+        type: "comparison/filter-toggled",
+        category: "PITCH_CHANGE",
+      }).preferences.comparisonFilters,
+    ).toEqual(["DURATION_CHANGE"]);
+  });
+
+  it("rejects malformed and path-bearing references and bounds recent scores", () => {
+    const initial = createInitialState();
+    const references = Array.from({ length: 10 }, (_, index) => ({
+      id: `opaque-${index}`,
+      kind: "score" as const,
+      lineage: `lineage-${index}`,
+      version: 1,
+      mediaType: "application/vnd.recordare.musicxml+xml",
+      provenance: { origin: "host" },
+      label: `Score ${index}`,
+    }));
+    let state = initial;
+    for (const reference of references) {
+      state = studioReducer(state, { type: "score/selected", reference });
+    }
+    expect(state.preferences.recentScores).toHaveLength(6);
+    expect(state.preferences.recentScores[0]?.id).toBe("opaque-9");
+
+    expect(() =>
+      studioReducer(initial, {
+        type: "library/added",
+        references: [{ ...references[0]!, id: "/home/private.musicxml" }],
+      }),
+    ).toThrow("Invalid score library reference");
+    expect(() =>
+      studioReducer(initial, {
+        type: "score/selected",
+        reference: { ...references[0]!, kind: "pdf" },
+      } as never),
+    ).toThrow("Invalid Studio score reference");
+  });
+
+  it("migrates a v2 preference envelope without inventing a library", () => {
+    expect(
+      migratePersistedPreferences({
+        format: "kannel-rehearsal-studio-preferences",
+        schemaVersion: 2,
+        preferences: { activeWorkflow: "view", assistantOpen: true },
+      }),
+    ).toMatchObject({
+      schemaVersion: 4,
+      preferences: {
+        activeWorkflow: "view",
+        assistantOpen: true,
+        recentScores: [],
+        selectedPart: null,
+        comparisonFilters: [],
+      },
+    });
   });
 });

@@ -23,6 +23,14 @@ provides a structured, multi-level diff report that answers:
 - **What is the scale of difference?** (missing parts, measures, voices)
 - **Where exactly do they differ?** (per-note detail with measure/beat locations)
 
+The client-side Studio Compare adapter reuses Diff Viewer's parsed `Change` model, category
+derivation and `VerovioPanes` without embedding the Diff Viewer page. It maps each non-matching
+change to `{part, bar: [start, end], category, before, after}` and stores only filter choices in
+Studio preferences. `compare_scores(detail="full")` receives two host-owned score references,
+using the counterpart as the freshness parent. The opaque `diff_id` then reaches
+`get_diff_scores`; the adapter renders the returned annotated scores and links a selection to the
+same inclusive bar range in both panes. Local paths are never page state or delivery locations.
+
 ### Primary use cases
 
 | Use case | Description |

@@ -1,4 +1,6 @@
 import os
+import signal
+import threading
 import time
 import re
 import shutil
@@ -10,6 +12,7 @@ from defusedxml.ElementTree import fromstring as _fromstring  # type: ignore[imp
 from pathlib import Path
 import hashlib
 import logging
+from collections.abc import Callable
 from typing import Any, Optional
 
 from sheet_music_mcp_core.errors import error_payload
@@ -37,6 +40,23 @@ _AUDIVERIS_DEB_URL = (
 # _AUDIVERIS_VERSION (sha256sum of the .deb from the GitHub release).
 _AUDIVERIS_DEB_SHA256 = "f20113aaa33b3149ec8d6a09b2a7963360e65fafd92d69389987a85bbc3ec7a3"
 _AUDIVERIS_TIMEOUT_SECONDS = 300
+
+
+class RecognitionCanceled(Exception):
+    """The caller canceled recognition before its result could be published."""
+
+
+_cancel_context: threading.local = threading.local()
+
+
+def _current_cancel_event() -> threading.Event | None:
+    return getattr(_cancel_context, "event", None)
+
+
+def _check_canceled() -> None:
+    event = _current_cancel_event()
+    if event is not None and event.is_set():
+        raise RecognitionCanceled("Recognition canceled.")
 
 
 def _oemer_checkpoint_path() -> Optional[Path]:
@@ -172,12 +192,22 @@ def _ensure_oemer_checkpoints() -> None:
         download_file(title, url, str(save_path))
 
 
+_OEMER_LOCK = threading.Lock()
+_AUDIVERIS_INSTALL_LOCK = threading.Lock()
+
+
 def _run_oemer(image_path: str) -> str:
+    with _OEMER_LOCK:
+        return _run_oemer_serialized(image_path)
+
+
+def _run_oemer_serialized(image_path: str) -> str:
     """Run oemer on an image and return the output path."""
     import tempfile
     from argparse import Namespace
     from oemer.ete import clear_data, extract  # type: ignore[import-untyped]
 
+    _check_canceled()
     _ensure_oemer_checkpoints()
     # Runs every time, not only after a download: checkpoints cached by an
     # older omr-mcp are still unpatched. A no-op once the model is fixed.
@@ -195,8 +225,11 @@ def _run_oemer(image_path: str) -> str:
     )
     # oemer keeps prediction state in module-level layers between calls —
     # clear it first so consecutive recognitions don't see stale data.
+    _check_canceled()
     clear_data()
-    return extract(args)
+    result = extract(args)
+    _check_canceled()
+    return result
 
 
 def _ensure_audiveris_installed() -> Path:
@@ -211,39 +244,47 @@ def _ensure_audiveris_installed() -> Path:
     if binary.exists():
         return binary
 
-    home = _audiveris_home()
-    home.mkdir(parents=True, exist_ok=True)
-    deb_path = home / "audiveris.deb"
+    with _AUDIVERIS_INSTALL_LOCK:
+        binary = _audiveris_binary_path()
+        if binary.exists():
+            return binary
+        home = _audiveris_home()
+        home.mkdir(parents=True, exist_ok=True)
+        deb_path = home / "audiveris.deb"
 
-    logger.info(f"Downloading Audiveris OMR engine (first run only, ~80 MB): {_AUDIVERIS_DEB_URL}")
-    urllib.request.urlretrieve(_AUDIVERIS_DEB_URL, deb_path)
+        logger.info(
+            "Downloading Audiveris OMR engine "
+            f"(first run only, ~80 MB): {_AUDIVERIS_DEB_URL}"
+        )
+        urllib.request.urlretrieve(_AUDIVERIS_DEB_URL, deb_path)
 
-    try:
-        digest = hashlib.sha256(deb_path.read_bytes()).hexdigest()
-        if digest != _AUDIVERIS_DEB_SHA256:
-            raise RuntimeError(
-                f"Audiveris download failed the SHA-256 check (got {digest}); not extracting it."
+        try:
+            digest = hashlib.sha256(deb_path.read_bytes()).hexdigest()
+            if digest != _AUDIVERIS_DEB_SHA256:
+                raise RuntimeError(
+                    "Audiveris download failed the SHA-256 check "
+                    f"(got {digest}); not extracting it."
+                )
+            subprocess.run(
+                ["dpkg-deb", "-x", str(deb_path), str(home)],
+                check=True, capture_output=True, text=True,
             )
-        subprocess.run(
-            ["dpkg-deb", "-x", str(deb_path), str(home)],
-            check=True, capture_output=True, text=True,
-        )
-    except FileNotFoundError:
-        raise RuntimeError(
-            "'dpkg-deb' is required to install the Audiveris engine but was not found. "
-            "It ships with dpkg on Debian/Ubuntu; on other distributions, extract "
-            f"{deb_path} manually into {home}."
-        )
-    except subprocess.CalledProcessError as e:
-        raise RuntimeError(f"Failed to extract Audiveris package: {e.stderr}")
-    finally:
-        deb_path.unlink(missing_ok=True)
+        except FileNotFoundError:
+            raise RuntimeError(
+                "'dpkg-deb' is required to install the Audiveris engine but was not found. "
+                "It ships with dpkg on Debian/Ubuntu; on other distributions, extract "
+                f"{deb_path} manually into {home}."
+            )
+        except subprocess.CalledProcessError as e:
+            raise RuntimeError(f"Failed to extract Audiveris package: {e.stderr}")
+        finally:
+            deb_path.unlink(missing_ok=True)
 
-    if not binary.exists():
-        raise RuntimeError(
-            f"Audiveris extraction completed but expected binary not found at {binary}"
-        )
-    return binary
+        if not binary.exists():
+            raise RuntimeError(
+                f"Audiveris extraction completed but expected binary not found at {binary}"
+            )
+        return binary
 
 
 def _run_audiveris(image_path: str) -> str:
@@ -259,10 +300,44 @@ def _run_audiveris(image_path: str) -> str:
     binary = _ensure_audiveris_installed()
     output_dir = tempfile.mkdtemp(prefix="audiveris_")
 
-    result = subprocess.run(
-        [str(binary), "-batch", "-export", "-output", output_dir, image_path],
-        capture_output=True, text=True, timeout=_AUDIVERIS_TIMEOUT_SECONDS,
-    )
+    cancel = _current_cancel_event()
+    command = [str(binary), "-batch", "-export", "-output", output_dir, image_path]
+    if cancel is None:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=_AUDIVERIS_TIMEOUT_SECONDS,
+        )
+    else:
+        log_path = Path(output_dir) / "audiveris.log"
+        with log_path.open("w+", encoding="utf-8") as log:
+            process = subprocess.Popen(
+                command,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                text=True,
+                start_new_session=True,
+            )
+            deadline = time.monotonic() + _AUDIVERIS_TIMEOUT_SECONDS
+            while process.poll() is None:
+                if cancel.wait(0.05):
+                    os.killpg(process.pid, signal.SIGTERM)
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(process.pid, signal.SIGKILL)
+                        process.wait(timeout=5)
+                    raise RecognitionCanceled("Recognition canceled.")
+                if time.monotonic() >= deadline:
+                    os.killpg(process.pid, signal.SIGTERM)
+                    process.wait(timeout=5)
+                    raise subprocess.TimeoutExpired(command, _AUDIVERIS_TIMEOUT_SECONDS)
+            log.flush()
+            log.seek(0)
+            result = subprocess.CompletedProcess(
+                command, process.returncode, stdout=log.read()
+            )
 
     stem = Path(image_path).stem
     mxl_path = Path(output_dir) / f"{stem}.mxl"
@@ -321,7 +396,12 @@ def _with_warnings(result: dict[str, Any], warnings: list[str]) -> dict[str, Any
     return result
 
 
-def recognize_image(image_path: str, engine: str = "oemer") -> dict[str, Any]:
+def recognize_image(
+    image_path: str,
+    engine: str = "oemer",
+    *,
+    cancel_event: threading.Event | None = None,
+) -> dict[str, Any]:
     """Process sheet music image and return MusicXML.
 
     Args:
@@ -357,10 +437,14 @@ def recognize_image(image_path: str, engine: str = "oemer") -> dict[str, Any]:
         warnings.append(check.message)
 
     start_time = time.time()
+    previous_cancel = getattr(_cancel_context, "event", None)
+    _cancel_context.event = cancel_event
 
     try:
+        _check_canceled()
         logger.info(f"Starting OMR processing for: {path} (engine={engine})")
         result_path = run_fn(str(path))
+        _check_canceled()
 
         if not Path(result_path).exists():
             return {
@@ -387,6 +471,8 @@ def recognize_image(image_path: str, engine: str = "oemer") -> dict[str, Any]:
             }
         }, warnings)
 
+    except RecognitionCanceled:
+        raise
     except ImportError as e:
         hint = "Please install with: pip install oemer" if engine == "oemer" else str(e)
         return {
@@ -405,6 +491,11 @@ def recognize_image(image_path: str, engine: str = "oemer") -> dict[str, Any]:
                 "engine": engine,
             }
         }
+    finally:
+        if previous_cancel is None:
+            _cancel_context.__dict__.pop("event", None)
+        else:
+            _cancel_context.event = previous_cancel
 
 
 def _merge_musicxml_pages(musicxml_pages: list[str]) -> str:
@@ -437,7 +528,14 @@ def _merge_musicxml_pages(musicxml_pages: list[str]) -> str:
     return ET.tostring(base, encoding="unicode")
 
 
-def recognize_images(image_paths: list[str], engine: str = "oemer") -> dict[str, Any]:
+def recognize_images(
+    image_paths: list[str],
+    engine: str = "oemer",
+    *,
+    cancel_event: threading.Event | None = None,
+    on_progress: Callable[[int, int, str], None] | None = None,
+    allow_partial: bool = False,
+) -> dict[str, Any]:
     """Process multiple sheet music images in page order and return merged MusicXML.
 
     Args:
@@ -453,47 +551,115 @@ def recognize_images(image_paths: list[str], engine: str = "oemer") -> dict[str,
     # Fail fast: refuse the whole batch before any page runs if one page is too
     # small for Audiveris, rather than spending minutes on the pages before it.
     for i, path in enumerate(image_paths):
+        if cancel_event is not None and cancel_event.is_set():
+            raise RecognitionCanceled("Recognition canceled.")
         check = _audiveris_precheck(path, engine)
         if check is not None and check.verdict == "too_small":
-            return _too_small_error(check, f"Page {i + 1} ({path}): {check.message}")
+            return _too_small_error(
+                check,
+                f"Page {i + 1} is below Audiveris' minimum input resolution.",
+            )
 
     page_results = []
     errors = []
     warnings: list[str] = []
 
+    total = len(image_paths)
     for i, path in enumerate(image_paths):
-        result = recognize_image(path, engine=engine)
+        if cancel_event is not None and cancel_event.is_set():
+            raise RecognitionCanceled("Recognition canceled.")
+        try:
+            result = (
+                recognize_image(path, engine=engine)
+                if cancel_event is None
+                else recognize_image(path, engine=engine, cancel_event=cancel_event)
+            )
+        except RecognitionCanceled:
+            raise
         if "error" in result:
-            errors.append(f"Page {i + 1} ({path}): {result['error']}")
+            logger.warning(
+                "Recognition failed for page %s (%s, %s): %s",
+                i + 1,
+                engine,
+                path,
+                result["error"],
+            )
+            errors.append({
+                "index": i + 1,
+                "error": "Page could not be recognized.",
+                "error_code": result.get("error_code", "PROCESSING_FAILED"),
+            })
         else:
             warnings.extend(f"Page {i + 1}: {w}" for w in result.pop("warnings", []))
-            page_results.append(result)
+            page_results.append((i + 1, result))
+        if on_progress is not None:
+            on_progress(i + 1, total, f"Processed page {i + 1} of {total}.")
 
-    if errors:
+    if errors and not allow_partial:
+        details = "; ".join(
+            f"Page {error['index']}: {error['error']}"
+            for error in errors
+        )
         return {
-            "error": f"Failed to process {len(errors)} page(s): {'; '.join(errors)}",
+            "error": f"Failed to process {len(errors)} page(s): {details}",
+            "error_code": "PROCESSING_FAILED",
+        }
+    if not page_results:
+        return {
+            "error": "No page produced a recognized score",
             "error_code": "PROCESSING_FAILED",
         }
 
     pages = [
-        {"index": i, "staves_detected": r["metadata"]["staves_detected"], "measures": r["metadata"]["measures"]}
-        for i, r in enumerate(page_results, start=1)
+        {
+            "index": i,
+            "staves_detected": next(
+                (
+                    result["metadata"]["staves_detected"]
+                    for page_index, result in page_results
+                    if page_index == i
+                ),
+                None,
+            ),
+            "measures": next(
+                (
+                    result["metadata"]["measures"]
+                    for page_index, result in page_results
+                    if page_index == i
+                ),
+                None,
+            ),
+        }
+        for i in range(1, len(image_paths) + 1)
     ]
 
     if len(page_results) == 1:
-        result = page_results[0]
-        result["metadata"]["page_count"] = 1
+        result = page_results[0][1]
+        if allow_partial and result["metadata"].get("staves_detected", 0) < 1:
+            return {
+                "error": "No recognized parts",
+                "error_code": "PROCESSING_FAILED",
+            }
+        result["metadata"]["page_count"] = len(image_paths)
         result["_pages"] = pages
+        if errors:
+            result["_page_errors"] = errors
+            warnings.extend(
+                f"Page {error['index']}: {error['error']}" for error in errors
+            )
         return _with_warnings(result, warnings)
 
-    merged_xml = _merge_musicxml_pages([r["musicxml"] for r in page_results])
+    merged_xml = _merge_musicxml_pages([result["musicxml"] for _, result in page_results])
     xml_meta = _extract_musicxml_metadata(merged_xml)
-    total_time = sum(r["metadata"]["processing_time_ms"] for r in page_results)
+    total_time = sum(result["metadata"]["processing_time_ms"] for _, result in page_results)
 
-    return _with_warnings({
+    if allow_partial and xml_meta["staves_detected"] < 1:
+        return {"error": "No recognized parts", "error_code": "PROCESSING_FAILED"}
+
+    completed = {
         "musicxml": merged_xml,
         "metadata": {
-            "page_count": len(page_results),
+            "page_count": len(image_paths),
             "staves_detected": xml_meta["staves_detected"],
             "measures": xml_meta["measures"],
             "processing_time_ms": total_time,
@@ -501,7 +667,11 @@ def recognize_images(image_paths: list[str], engine: str = "oemer") -> dict[str,
         },
         # Internal: the server moves this into structuredContent and drops it from the text.
         "_pages": pages,
-    }, warnings)
+    }
+    if errors:
+        completed["_page_errors"] = errors
+        warnings.extend(f"Page {error['index']}: {error['error']}" for error in errors)
+    return _with_warnings(completed, warnings)
 
 
 def recognize_image_to_file(input_path: str, output_path: Optional[str] = None, engine: str = "oemer") -> dict[str, Any]:

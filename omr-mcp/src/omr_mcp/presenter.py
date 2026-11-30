@@ -10,6 +10,11 @@ from __future__ import annotations
 
 from mcp.types import TextContent
 
+from .recognition_metadata import (
+    public_recognition_metadata,
+    public_recognition_pages,
+    public_recognition_warnings,
+)
 from .recognition_warnings import WARNINGS_SCHEMA
 
 _PAGE = {
@@ -47,6 +52,7 @@ RECOGNITION_OUTPUT_SCHEMA = {
                     "description": "Staves in the largest system on the busiest page image, for clients that show the app; more than staves_detected hints at a flattened choir score",
                 },
             },
+            "additionalProperties": False,
         },
         "pages": {"type": "array", "items": _PAGE},
         "warnings": WARNINGS_SCHEMA,
@@ -78,6 +84,35 @@ PREVIEW_OUTPUT_SCHEMA = {
     "required": ["job_id", "page", "artifact_id", "offset", "length", "byte_length", "eof", "data_b64"],
 }
 
+JOB_START_OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "job_id": {"type": "string"},
+        "state": {"type": "string", "enum": ["queued", "running"]},
+    },
+    "required": ["job_id", "state"],
+}
+
+JOB_STATUS_OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "job_id": {"type": "string"},
+        "state": {
+            "type": "string",
+            "enum": ["queued", "running", "succeeded", "partial", "failed", "canceled"],
+        },
+        "progress": {"type": "integer", "minimum": 0},
+        "total": {"type": "integer", "minimum": 0},
+        "message": {"type": "string"},
+        "metadata": RECOGNITION_OUTPUT_SCHEMA["properties"]["metadata"],
+        "pages": {"type": "array", "items": _PAGE},
+        "warnings": WARNINGS_SCHEMA,
+        "error": {"type": "string"},
+        "error_code": {"type": "string"},
+    },
+    "required": ["job_id", "state", "progress", "total", "message"],
+}
+
 
 def present_recognition(
     result: dict,
@@ -96,11 +131,15 @@ def present_recognition(
     when ``job_id`` is None: the id, per-page ``has_preview`` (``previews``, per input page) and
     ``staff_systems_estimate`` (the busiest of ``staff_estimates``, None for an unreadable image).
     """
-    metadata = dict(result["metadata"])
+    metadata = public_recognition_metadata(result.get("metadata"))
     counted = [n for n in staff_estimates or [] if n is not None]
     if counted:
         metadata["staff_systems_estimate"] = max(counted)
-    structured = {"metadata": metadata, "pages": _pages(result, previews), "warnings": warnings or []}
+    structured = {
+        "metadata": metadata,
+        "pages": _pages(result, previews),
+        "warnings": public_recognition_warnings(warnings or []),
+    }
     if job_id is not None:
         structured["job_id"] = job_id
     return content, structured
@@ -143,5 +182,9 @@ def _pages(result: dict, previews: list[bool] | None) -> list[dict]:
             for i in range(1, count + 1)
         ]
     if previews is None:
-        return [dict(page) for page in reported]
-    return [{**page, "has_preview": has} for page, has in zip(reported, previews)]
+        return public_recognition_pages(reported)
+    pages = [
+        {**page, "has_preview": has}
+        for page, has in zip(reported, previews)
+    ]
+    return public_recognition_pages(pages)

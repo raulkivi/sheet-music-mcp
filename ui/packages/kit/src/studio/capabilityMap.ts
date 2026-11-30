@@ -64,7 +64,7 @@ export function isStudioActionId(value: string): value is StudioActionId {
 }
 
 /** The known gaps between the Phase 2 Studio and the existing servers. */
-export const GAP_IDS = ["omr-job-control", "pdf-import", "prototype-preview", "setup-repair", "accounts"] as const;
+export const GAP_IDS = ["pdf-import", "prototype-preview", "setup-repair", "accounts"] as const;
 export type GapId = (typeof GAP_IDS)[number];
 
 /**
@@ -89,26 +89,6 @@ export interface CapabilityGap {
 }
 
 export const CAPABILITY_GAPS: Readonly<Record<GapId, CapabilityGap>> = {
-  "omr-job-control": {
-    classification: "phase2-required",
-    reason: {
-      code: "JOB_CONTROL_MISSING",
-      message:
-        "recognize_sheets answers only when every page is done: no per-page progress and no way to stop a long " +
-        "Audiveris run. Until omr-mcp adds job tools, the Studio shows an indeterminate state and, on cancel, " +
-        "stops waiting and discards the late result.",
-    },
-    proposal: [
-      { server: "omr-mcp", name: "start_recognition", required: ["images"], optional: ["engine"], results: ["job_id", "state"] },
-      {
-        server: "omr-mcp",
-        name: "get_recognition_job",
-        required: ["job_id"],
-        results: ["job_id", "state", "progress", "total", "message", "metadata", "pages", "warnings"],
-      },
-      { server: "omr-mcp", name: "cancel_recognition", required: ["job_id"], results: ["job_id", "state"] },
-    ],
-  },
   "pdf-import": {
     classification: "degraded",
     reason: {
@@ -185,7 +165,12 @@ const tools = (server: ServerId, ...names: string[]): ToolStep[] => names.map((t
 
 /** A practice track: synthesize once per settings change, then read the audio in chunks. */
 const PRACTICE_TRACK: ActionOutcome = { kind: "tool", steps: tools("synth-mcp", "synthesize", "read_audio_chunk") };
-const RECOGNIZE: ToolStep[] = tools("omr-mcp", "recognize_sheets", "get_recognized_score");
+const RECOGNIZE: ToolStep[] = tools(
+  "omr-mcp",
+  "start_recognition",
+  "get_recognition_job",
+  "get_recognized_score",
+);
 
 export const PHASE2_ACTIONS: Readonly<Record<StudioActionId, ActionContract>> = {
   set_mode: HOST,
@@ -226,7 +211,7 @@ export const PHASE2_ACTIONS: Readonly<Record<StudioActionId, ActionContract>> = 
   browse_import: IMPORT_FILES,
   run_import: {
     variants: {
-      photo: { kind: "tool", steps: [...RECOGNIZE, ...tools("omr-mcp", "get_source_preview")], gaps: ["omr-job-control"] },
+      photo: { kind: "tool", steps: [...RECOGNIZE, ...tools("omr-mcp", "get_source_preview")] },
       pdf: unsupported("pdf-import"),
       musicxml: IMPORT_FILES,
     },
@@ -237,12 +222,11 @@ export const PHASE2_ACTIONS: Readonly<Record<StudioActionId, ActionContract>> = 
   accept_recognition: { kind: "tool", steps: tools("omr-mcp", "get_recognized_score") },
   rerun_recognition: {
     variants: {
-      oemer: { kind: "tool", steps: RECOGNIZE, gaps: ["omr-job-control"] },
+      oemer: { kind: "tool", steps: RECOGNIZE },
       audiveris: {
         kind: "tool",
         steps: RECOGNIZE,
         requires: [{ server: "omr-mcp", feature: "engine:audiveris" }],
-        gaps: ["omr-job-control"],
       },
     },
   },
@@ -269,7 +253,15 @@ export const PHASE2_ACTIONS: Readonly<Record<StudioActionId, ActionContract>> = 
   validate_edit: { kind: "tool", steps: tools("musicxml-abc-mcp", "validate_abc") },
   set_editor_view: HOST,
   reject_edit: HOST,
-  apply_edit: { kind: "tool", steps: tools("musicxml-abc-mcp", "apply_abc_edit") },
+  apply_edit: {
+    kind: "tool",
+    steps: tools(
+      "musicxml-abc-mcp",
+      "musicxml_to_abc",
+      "validate_abc",
+      "apply_abc_edit",
+    ),
+  },
   toggle_hunk: HOST,
   toggle_diff_filter: HOST,
   select_diff: HOST,

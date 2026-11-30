@@ -153,6 +153,13 @@ async function diffResult(name: ScenarioName): Promise<CallToolResult> {
 
 /** `model` runs the opening tool for real; without it the canned result stands in. */
 export async function openingCall(name: ScenarioName, model?: ToolBackend): Promise<OpeningCall> {
+  if (name === "studio-seeded") {
+    return {
+      tool: HEALTH_TOOL,
+      input: {},
+      result: healthResult({ status: "ready", checks: [] }),
+    };
+  }
   if (PRACTICE_SCENARIOS.includes(name)) return practiceCall(name, model);
   if (isAbcScenario(name)) {
     if (model) throw new Error("server=real runs render-mcp; the ABC scenarios use the placeholder tools");

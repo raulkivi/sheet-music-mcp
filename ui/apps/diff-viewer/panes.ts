@@ -16,13 +16,16 @@ class Pane {
 
   constructor(private readonly body: HTMLElement) {}
 
-  async load(xml: string): Promise<void> {
+  async load(xml: string, signal?: AbortSignal): Promise<boolean> {
+    const view = this.view ?? await ScoreView.create();
+    if (signal?.aborted) return false;
     this.xml = xml;
-    this.view ??= await ScoreView.create();
+    this.view = view;
     this.width = this.innerWidth();
     this.view.layout(this.width);
     this.view.load(xml);
     this.draw();
+    return true;
   }
 
   /** Re-flows when the pane's width changed; true if it redrew. */
@@ -36,20 +39,36 @@ class Pane {
   }
 
   showMeasure(measure: number): void {
-    this.body.querySelector(".measure-highlight")?.remove();
-    const index = measureIndex(this.xml, measure);
-    if (index === undefined) return;
-    const target = this.body.querySelectorAll<SVGGElement>("g.measure")[index];
-    if (!target?.parentNode) return;
-    const box = target.getBBox();
-    const mark = document.createElementNS(SVG_NS, "rect");
-    mark.setAttribute("class", "measure-highlight");
-    mark.setAttribute("x", String(box.x));
-    mark.setAttribute("y", String(box.y));
-    mark.setAttribute("width", String(box.width));
-    mark.setAttribute("height", String(box.height));
-    target.parentNode.insertBefore(mark, target);
-    this.scrollTo(mark);
+    this.showRange(measure, measure);
+  }
+
+  showRange(start: number, end: number): void {
+    this.clearSelection();
+    for (const measure of measureRange(start, end)) {
+      const index = measureIndex(this.xml, measure);
+      if (index === undefined) continue;
+      const target = this.body.querySelectorAll<SVGGElement>("g.measure")[index];
+      if (!target?.parentNode) continue;
+      const box = target.getBBox();
+      const mark = document.createElementNS(SVG_NS, "rect");
+      mark.setAttribute("class", "measure-highlight");
+      mark.setAttribute("x", String(box.x));
+      mark.setAttribute("y", String(box.y));
+      mark.setAttribute("width", String(box.width));
+      mark.setAttribute("height", String(box.height));
+      target.parentNode.insertBefore(mark, target);
+      if (measure === start) this.scrollTo(mark);
+    }
+  }
+
+  clearSelection(): void {
+    this.body.querySelectorAll(".measure-highlight").forEach((mark) => mark.remove());
+  }
+
+  clear(): void {
+    this.xml = "";
+    this.view = undefined;
+    this.body.replaceChildren();
   }
 
   private draw(): void {
@@ -78,7 +97,7 @@ class Pane {
 export class VerovioPanes implements ScorePanes {
   private readonly reference: Pane;
   private readonly target: Pane;
-  private measure: number | undefined;
+  private range: [number, number] | undefined;
 
   constructor(
     private readonly referenceBody: HTMLElement,
@@ -94,24 +113,50 @@ export class VerovioPanes implements ScorePanes {
     }).observe(referenceBody);
   }
 
-  async load(reference: string, target: string, legend: Record<string, string>): Promise<void> {
+  async load(
+    reference: string,
+    target: string,
+    legend: Record<string, string>,
+    signal?: AbortSignal,
+  ): Promise<void> {
     for (const [kind, color] of Object.entries(legend)) {
       if (/^[A-Z_]+$/.test(kind) && /^#[0-9a-fA-F]{6}$/.test(color)) this.root.style.setProperty(`--kind-${kind}`, color);
     }
-    await this.reference.load(reference);
-    await this.target.load(target);
+    if (!await this.reference.load(reference, signal)) return;
+    if (signal?.aborted || !await this.target.load(target, signal)) return;
     performance.mark("diff-first-scores");
-    if (this.measure !== undefined) this.showMeasure(this.measure);
+    if (this.range !== undefined) this.showRange(...this.range);
   }
 
   showMeasure(measure: number): void {
-    this.measure = measure;
-    this.reference.showMeasure(measure);
-    this.target.showMeasure(measure);
+    this.showRange(measure, measure);
+  }
+
+  showRange(start: number, end: number): void {
+    this.range = [start, end];
+    this.reference.showRange(start, end);
+    this.target.showRange(start, end);
+  }
+
+  clearSelection(): void {
+    this.range = undefined;
+    this.reference.clearSelection();
+    this.target.clearSelection();
+  }
+
+  clear(): void {
+    this.range = undefined;
+    this.reference.clear();
+    this.target.clear();
   }
 
   private relayout(): void {
     const redrew = [this.reference.relayout(), this.target.relayout()].some(Boolean);
-    if (redrew && this.measure !== undefined) this.showMeasure(this.measure);
+    if (redrew && this.range !== undefined) this.showRange(...this.range);
   }
+}
+
+function measureRange(start: number, end: number): number[] {
+  const last = Math.max(start, end);
+  return Array.from({ length: Math.max(0, last - start + 1) }, (_, index) => start + index);
 }

@@ -165,6 +165,11 @@ The page is `ui/apps/practice-player/` (see requirements IR-3d): `player.ts` (co
 `HostBridge` and small ports), `mixer.ts`, `tempo.ts`, `playhead.ts`, `track.ts` (pure),
 `follower.ts` (score and playhead), `audio.ts` and `dom.ts` (browser). Tempo and loop are local;
 a change of voices, volumes, count-in or timbre is one `synthesize` call.
+The shared Rehearsal Studio composes this same controller with a `StudioHostBridge`.
+Its score-bearing calls replace inline MusicXML with an opaque `StudioReference`; audio is
+still paged through `read_audio_chunk` and displayed by the Studio's own score pane. Audio
+export takes the controller's current tempo, gains, count-in and timbre snapshot and receives
+the same opaque audio artifact from `synthesize` for `StudioHost.deliver`.
 
 `server.py` registers `PRACTICE_PLAYER` (`ui://synth/practice-player`) and `SETUP_DOCTOR`
 (`ui://synth/setup-doctor`, core `setup_doctor_resource("synth")`) in a `UiRegistry` over

@@ -179,7 +179,21 @@ chains to render-mcp (an app cannot call another server).
 The server MUST serve the shared page as `ui://comparer/rehearsal-studio` from
 `comparer_mcp/ui/assets/rehearsal-studio.html`. `resources/list` and `resources/read`
 apply the standard packaged-asset and `UI_ASSET_MISSING` behavior; the server has no dependency
-on another MCP server.
+on another MCP server. The Studio annotated-comparison export MUST run `compare_scores` and
+`get_diff_scores`, retain the resulting opaque score references, and deliver those references
+through the host. The UI MUST NOT expose `diff_id`, generated paths or inline tool output as a
+download location.
+
+For the Studio Compare workflow, `compare_scores(detail="full")` MUST be called with opaque
+reference and target score references. The UI MUST reuse the Diff Viewer's change model and keep
+category filters in validated Studio state. Each displayed difference MUST identify its part,
+inclusive bar range, category, before value and after value. Selecting it MUST mark that range in
+both score panes.
+
+An identical result MUST be successful and show no differences. A superseded counterpart MUST
+fail with `STALE_REFERENCE`; a counterpart that exists but cannot yield both score panes MUST be
+reported as unavailable rather than showing a partial comparison. No generated path or inline
+server artifact is a Studio download location.
 
 ### Input formats
 

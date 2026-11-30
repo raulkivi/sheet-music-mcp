@@ -64,9 +64,13 @@ export class DomUi implements PlayerUi {
   };
   private partIds = "";
 
-  constructor(private readonly doc: Document) {
+  constructor(
+    private readonly doc: Document,
+    private readonly prefix = "",
+  ) {
     const byId = <T extends HTMLElement>(id: string) => {
-      const found = doc.getElementById(id);
+      const prefixed = `${this.prefix}${id}`;
+      const found = doc.getElementById(prefixed);
       if (!found) throw new Error(`index.html is missing #${id}`);
       return found as T;
     };

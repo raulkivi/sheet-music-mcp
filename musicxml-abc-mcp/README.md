@@ -1,6 +1,6 @@
 # musicxml-abc-mcp
 
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 <!-- mcp-name: io.github.raulkivi/musicxml-abc-mcp -->
 
@@ -28,6 +28,11 @@ In clients that support MCP Apps, `musicxml_to_abc` and `abc_to_musicxml` open t
 (`ui://abc/workbench`): the changes as hunks to keep or drop, live `validate_abc` on the text that would be
 written, and Accept via `abc_to_musicxml`. The page reads the original ABC through the app-only `get_abc`
 tool, which models do not see.
+
+The shared Rehearsal Studio reuses that hunk and validation behavior without nesting the
+Workbench. It exports the selected part and bars through `musicxml_to_abc`, validates the merged
+selection, and accepts it through `apply_abc_edit`. The Studio host creates an immutable successor
+score reference and rejects a superseded parent; no filesystem path is used by the Studio page.
 
 ## Installation
 

@@ -5,8 +5,11 @@ import asyncio
 import base64
 import io
 import json
+from pathlib import Path
 
 from types import SimpleNamespace
+import threading
+import time
 
 import jsonschema
 import pytest
@@ -93,6 +96,174 @@ def _stub_pages(monkeypatch, pages):
                 "_pages": [{"index": i, "staves_detected": s, "measures": m} for i, (s, m) in enumerate(pages, 1)]}
 
     monkeypatch.setattr(srv, "recognize_images", fake)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "eA==",
+        "eA",
+        "/w==",
+        "/w",
+        "data:image/png;base64,eA==",
+        "DATA:image/png;base64,eA==",
+    ],
+)
+def test_input_detection_accepts_short_and_separator_base64(value):
+    assert srv._detect_input_format(value, None) == "base64"
+
+
+def test_partial_job_input_resolution_cleans_decoded_paths(
+    tmp_path, monkeypatch, inline_png_base64
+):
+    import tempfile
+
+    import omr_mcp.utils as utils
+
+    real_named_temporary_file = tempfile.NamedTemporaryFile
+    monkeypatch.setattr(
+        utils.tempfile,
+        "NamedTemporaryFile",
+        lambda **kwargs: real_named_temporary_file(dir=tmp_path, **kwargs),
+    )
+
+    result = asyncio.run(
+        call_tool_result(
+            "start_recognition",
+            {"images": [inline_png_base64, "data:image/png;base64,bm90LWltYWdl"]},
+        )
+    )
+
+    assert result.is_error
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_inline_job_input_is_cleaned_after_publication(
+    tmp_path, monkeypatch, inline_png_base64
+):
+    import tempfile
+
+    import omr_mcp.utils as utils
+
+    real_named_temporary_file = tempfile.NamedTemporaryFile
+    monkeypatch.setattr(
+        utils.tempfile,
+        "NamedTemporaryFile",
+        lambda **kwargs: real_named_temporary_file(dir=tmp_path, **kwargs),
+    )
+    recognized_paths: list[str] = []
+
+    def recognize(paths, **kwargs):
+        recognized_paths.extend(paths)
+        return {
+            "musicxml": XML,
+            "metadata": {
+                "page_count": 1,
+                "staves_detected": 1,
+                "measures": 1,
+                "processing_time_ms": 1,
+                "engine": kwargs["engine"],
+            },
+        }
+
+    monkeypatch.setattr(srv, "recognize_images", recognize)
+    started = asyncio.run(
+        call_tool_result(
+            "start_recognition",
+            {"images": [inline_png_base64], "engine": "oemer"},
+        )
+    )
+    job_id = started.structured_content["job_id"]
+    deadline = time.monotonic() + 1
+    while time.monotonic() < deadline:
+        status = asyncio.run(
+            call_tool_result("get_recognition_job", {"job_id": job_id})
+        ).structured_content
+        if status["state"] in {"succeeded", "partial"}:
+            break
+        time.sleep(0.005)
+
+    assert status["state"] == "succeeded"
+    assert recognized_paths and not any(Path(path).exists() for path in recognized_paths)
+    assert list(tmp_path.glob("*.png")) == []
+
+
+def test_inline_input_is_cleaned_after_its_preview_is_stored(
+    tmp_path, monkeypatch, inline_png_base64
+):
+    import tempfile
+
+    import omr_mcp.utils as utils
+
+    real_named_temporary_file = tempfile.NamedTemporaryFile
+    monkeypatch.setattr(
+        utils.tempfile,
+        "NamedTemporaryFile",
+        lambda **kwargs: real_named_temporary_file(dir=tmp_path, **kwargs),
+    )
+    recognized_paths: list[str] = []
+
+    def recognize(path, engine="oemer"):
+        recognized_paths.append(path)
+        return _engine_result(engine=engine)
+
+    monkeypatch.setattr(srv, "recognize_image", recognize)
+    result = asyncio.run(
+        call_tool_result(
+            "recognize_sheet",
+            {"image": inline_png_base64, "engine": "oemer", "return": "inline"},
+        )
+    )
+
+    job_id = result.structured_content["job_id"]
+    preview = asyncio.run(
+        call_tool_result("get_source_preview", {"job_id": job_id, "page": 1})
+    )
+    assert not preview.is_error
+    assert recognized_paths and not Path(recognized_paths[0]).exists()
+
+
+def test_canceled_inline_job_cleans_its_input_after_worker_exit(
+    tmp_path, monkeypatch, inline_png_base64
+):
+    import tempfile
+
+    import omr_mcp.utils as utils
+
+    real_named_temporary_file = tempfile.NamedTemporaryFile
+    monkeypatch.setattr(
+        utils.tempfile,
+        "NamedTemporaryFile",
+        lambda **kwargs: real_named_temporary_file(dir=tmp_path, **kwargs),
+    )
+    started = threading.Event()
+    release = threading.Event()
+    recognized_paths: list[str] = []
+
+    def recognize(paths, **kwargs):
+        recognized_paths.extend(paths)
+        started.set()
+        assert release.wait(1)
+        return _engine_result(engine=kwargs["engine"])
+
+    monkeypatch.setattr(srv, "recognize_images", recognize)
+    started_result = asyncio.run(
+        call_tool_result(
+            "start_recognition",
+            {"images": [inline_png_base64], "engine": "oemer"},
+        )
+    )
+    job_id = started_result.structured_content["job_id"]
+    assert started.wait(1)
+
+    asyncio.run(call_tool_result("cancel_recognition", {"job_id": job_id}))
+    assert recognized_paths and Path(recognized_paths[0]).exists()
+    release.set()
+    deadline = time.monotonic() + 1
+    while time.monotonic() < deadline and Path(recognized_paths[0]).exists():
+        time.sleep(0.005)
+
+    assert not Path(recognized_paths[0]).exists()
 
 
 class TestToolLinking:
@@ -489,6 +660,173 @@ class TestClientsWithoutApps:
         assert "staff_systems_estimate" not in sc["metadata"]
         assert sc["pages"] == [{"index": 1, "staves_detected": 1, "measures": 8}]
         jsonschema.validate(sc, _tools()["recognize_sheet"].output_schema)
+
+
+class TestRecognitionJobTools:
+    def test_tools_freeze_the_backward_compatible_job_contract(self):
+        tools = _tools()
+        start = tools["start_recognition"]
+        get = tools["get_recognition_job"]
+        cancel = tools["cancel_recognition"]
+
+        assert start.input_schema["required"] == ["images"]
+        assert set(start.input_schema["properties"]) == {"images", "engine"}
+        assert set(get.input_schema["properties"]) == {"job_id"}
+        assert set(cancel.input_schema["properties"]) == {"job_id"}
+        assert set(start.output_schema["required"]) == {"job_id", "state"}
+        assert set(get.output_schema["required"]) == {
+            "job_id",
+            "state",
+            "progress",
+            "total",
+            "message",
+        }
+
+    def test_job_tools_round_trip_through_the_mcp_protocol(self, tmp_path, monkeypatch):
+        image = str(_page_image(tmp_path))
+
+        def recognize(paths, **kwargs):
+            return _engine_result(engine=kwargs["engine"])
+
+        monkeypatch.setattr(srv, "recognize_images", recognize)
+
+        async def call():
+            async with Client(app, **UI_CLIENT) as client:
+                started = await client.call_tool(
+                    "start_recognition", {"images": [image], "engine": "oemer"}
+                )
+                job_id = started.structured_content["job_id"]
+                deadline = time.monotonic() + 1
+                while True:
+                    status = await client.call_tool(
+                        "get_recognition_job", {"job_id": job_id}
+                    )
+                    if status.structured_content["state"] in {"succeeded", "partial"}:
+                        return started, status
+                    if time.monotonic() >= deadline:
+                        raise AssertionError("recognition job did not finish")
+                    await asyncio.sleep(0.005)
+
+        started, status = asyncio.run(call())
+
+        assert started.structured_content["state"] in {"queued", "running"}
+        assert status.structured_content["metadata"]["engine"] == "oemer"
+        assert "source" not in status.structured_content["metadata"]
+        assert set(status.structured_content["metadata"]) <= {
+            "engine",
+            "page_count",
+            "staves_detected",
+            "measures",
+            "processing_time_ms",
+            "staff_systems_estimate",
+        }
+
+    def test_status_exposes_partial_pages_and_blocks_acceptance_of_no_parts(
+        self, tmp_path, monkeypatch
+    ):
+        paths = [str(_page_image(tmp_path, f"p{i}.png")) for i in range(2)]
+
+        def recognize(paths, **kwargs):
+            kwargs["on_progress"](1, 2, "Page 1 complete.")
+            return {
+                "musicxml": XML,
+                "metadata": {
+                    "page_count": 2,
+                    "staves_detected": 1,
+                    "measures": 8,
+                    "processing_time_ms": 1,
+                    "engine": kwargs["engine"],
+                    "source": "/home/performer/private/page-1.png",
+                    "input_path": "/home/performer/private/page-2.png",
+                },
+                "_pages": [
+                    {"index": 1, "staves_detected": 1, "measures": 8},
+                    {"index": 2, "staves_detected": None, "measures": None},
+                ],
+                "_page_errors": [
+                    {
+                        "index": 2,
+                        "error": (
+                            "Audiveris failed for /home/performer/private/page-2.png; "
+                            "log /srv/audiveris/jobs/page-2.log"
+                        ),
+                        "error_code": "PROCESSING_FAILED",
+                    }
+                ],
+                "warnings": [
+                    "Page 2 (incoming/page-2.png): Audiveris found no score"
+                ],
+            }
+
+        monkeypatch.setattr(srv, "recognize_images", recognize)
+        started = asyncio.run(
+            call_tool_result("start_recognition", {"images": paths, "engine": "audiveris"})
+        )
+        job_id = started.structured_content["job_id"]
+
+        deadline = time.monotonic() + 1
+        status = None
+        while time.monotonic() < deadline:
+            status = asyncio.run(
+                call_tool_result("get_recognition_job", {"job_id": job_id})
+            ).structured_content
+            if status["state"] == "partial":
+                break
+            time.sleep(0.005)
+
+        assert status["state"] == "partial"
+        assert status["metadata"]["engine"] == "audiveris"
+        assert status["metadata"].keys() == {
+            "page_count",
+            "staves_detected",
+            "measures",
+            "processing_time_ms",
+            "engine",
+            "staff_systems_estimate",
+        }
+        assert status["pages"][1]["staves_detected"] is None
+        assert status["warnings"][-1]["code"] == "PAGE_RECOGNITION_FAILED"
+        assert status["warnings"][-1]["message"] == "Page 2 could not be recognized."
+        assert "/home/" not in str(status)
+        assert "/srv/" not in str(status)
+        assert "page-2.png" not in str(status)
+        jsonschema.validate(status, _tools()["get_recognition_job"].output_schema)
+
+    def test_cancel_prevents_a_late_score_or_preview_from_becoming_readable(
+        self, tmp_path, monkeypatch
+    ):
+        path = str(_page_image(tmp_path))
+        started = threading.Event()
+        release = threading.Event()
+
+        def recognize(paths, **kwargs):
+            started.set()
+            assert release.wait(1)
+            return _engine_result()
+
+        monkeypatch.setattr(srv, "recognize_images", recognize)
+        start = asyncio.run(call_tool_result("start_recognition", {"images": [path]}))
+        job_id = start.structured_content["job_id"]
+        assert started.wait(1)
+
+        canceled = asyncio.run(
+            call_tool_result("cancel_recognition", {"job_id": job_id})
+        )
+        assert canceled.structured_content["state"] == "canceled"
+        release.set()
+        time.sleep(0.02)
+
+        score = asyncio.run(
+            call_tool_result("get_recognized_score", {"job_id": job_id})
+        )
+        preview = asyncio.run(
+            call_tool_result("get_source_preview", {"job_id": job_id})
+        )
+        assert score.is_error
+        assert preview.is_error
+        assert asyncio.run(
+            call_tool_result("get_recognition_job", {"job_id": job_id})
+        ).structured_content["state"] == "canceled"
 
     def test_nothing_is_written_or_remembered(self, tmp_path, monkeypatch, output_root):
         _stub_single(monkeypatch)

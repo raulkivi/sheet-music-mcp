@@ -86,6 +86,24 @@ live here. No engine logic.
 safe, no MCP imports; a core `ExpiringTable` underneath, plus the latest id for `get_abc` without one). The app-only `get_abc` reads from it, so the workbench gets the "original"
 side by id and never needs a path. `server.py` holds the module-level instance, replaced in tests.
 
+### Rehearsal Studio Edit adapter
+
+The server stays stateless and supplies the existing conversion primitives. The client-side
+`ui/apps/rehearsal-studio/edit.ts` adapter composes ABC Workbench's pure `review.ts` hunk model
+and `LiveValidator` state machine directly; it does not embed the Workbench page.
+
+1. `musicxml_to_abc` receives the active `StudioReference` through the host's `refs.musicxml`,
+   plus one part and inclusive `measures`.
+2. Full-text edits are diffed into hunks. Every selection change is validated as merged ABC.
+3. `apply_abc_edit` receives `refs.musicxml` and the same reference as `parent`, always requesting
+   inline delivery.
+4. `StudioHost` mints a score reference in the parent's lineage on success. A superseded parent
+   returns `STALE_REFERENCE` before a second version is published.
+
+The adapter has no MCP SDK dependency and never accepts a server path. The resulting reference is
+then owned by the Studio reducer and library; the ABC server continues to own only conversion and
+bar-splicing behavior.
+
 ### `engine.py`
 
 All conversion and serialization logic. No MCP imports.

@@ -107,7 +107,11 @@ rules as FR-5) and link it from `health_check` (`_meta.ui.resourceUri`). The pag
 The server MUST serve the shared Rehearsal Studio page as
 `ui://render/rehearsal-studio` from `render_mcp/ui/assets/rehearsal-studio.html`.
 `resources/list` and `resources/read` use the same packaged-asset and `UI_ASSET_MISSING`
-behavior as FR-5; this server remains independently deployable.
+behavior as FR-5; this server remains independently deployable. The Studio page's score pane
+MUST reuse the Score Viewer renderer contract, paging, zoom, part filtering and server-rendered
+fallback without embedding the Score Viewer page. PDF export MUST use the app-only
+`get_pdf`/`read_pdf_chunk` capability chain and delivery MUST receive only an opaque Studio
+reference, never a server path.
 
 ---
 

@@ -250,8 +250,8 @@ def summarize(note_results: list[dict]) -> dict:
     for note in note_results:
         status = note.get("status", "no_signal")
         histogram[status] = histogram.get(status, 0) + 1
-        # Uncertain grades never count toward accuracy.
-        if status != "uncertain" and note.get("accuracy_cents") is not None:
+        # Only graded observations count toward accuracy.
+        if status in ("on_pitch", "sharp", "flat") and note.get("accuracy_cents") is not None:
             cents_values.append(abs(note["accuracy_cents"]))
         if note.get("measure") is not None:
             measures_seen.add(note["measure"])

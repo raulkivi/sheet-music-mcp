@@ -86,6 +86,7 @@ describe("server inventory", () => {
       "comparer-mcp/export_annotated_musicxml",
       "musicxml-abc-mcp/abc_to_musicxml",
       "musicxml-abc-mcp/apply_abc_edit",
+      "omr-mcp/get_recognized_score",
       "omr-mcp/recognize_sheet",
       "omr-mcp/recognize_sheets",
     ]);

@@ -79,7 +79,10 @@ describe("Studio fixtures", () => {
   it("propose only actions the capability map knows", () => {
     for (const reply of Object.values(ASSISTANT_FIXTURES)) {
       for (const proposal of reply.proposals) {
-        for (const step of proposal.actions) expect(outcomeOf(step.action, step.variant), `${proposal.id} → ${step.action}`).toBeDefined();
+        for (const step of proposal.actions) expect(
+          outcomeOf(step.action, "variant" in step ? step.variant : undefined),
+          `${proposal.id} → ${step.action}`,
+        ).toBeDefined();
       }
     }
   });

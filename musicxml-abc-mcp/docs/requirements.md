@@ -116,6 +116,16 @@ The server MUST serve the shared Rehearsal Studio page as
 `resources/list` and `resources/read` apply the standard packaged-asset and
 `UI_ASSET_MISSING` behavior without depending on another MCP server.
 
+The Studio Edit workflow MUST reuse the ABC Workbench's hunk selection, full-text editor and live
+`validate_abc` state. It MUST load the selected part and inclusive bar range with
+`musicxml_to_abc`, merge accepted hunks and call `apply_abc_edit` with the opaque source reference
+as the parent. The host MUST create an immutable successor reference; it MUST reject a stale
+parent and MUST NOT expose `musicxml_path` or any local path to the page.
+
+The acceptance control MUST be unavailable for invalid ABC or an empty hunk selection. Partial
+acceptance MUST send only the merged text of the kept hunks while leaving the original reference
+unchanged.
+
 ---
 
 ## Non-Functional Requirements
