@@ -127,6 +127,7 @@ export class StudioShell {
   private exportRequest = 0;
   private exportAbort: AbortController | undefined;
   private contextRequest = 0;
+  private workflowRequest = 0;
   private recognitionJobToken = 0;
   private recognitionRequest = 0;
   private readonly exports: StudioExportCoordinator;
@@ -464,10 +465,14 @@ export class StudioShell {
 
   private async acceptRecognition(): Promise<void> {
     const recognitionRequest = ++this.recognitionRequest;
+    const contextRequest = this.contextRequest;
+    const workflowRequest = this.workflowRequest;
     const reference = await this.recognition?.accept();
     if (
       reference === undefined ||
-      recognitionRequest !== this.recognitionRequest
+      recognitionRequest !== this.recognitionRequest ||
+      contextRequest !== this.contextRequest ||
+      workflowRequest !== this.workflowRequest
     ) return;
     const request = ++this.contextRequest;
     this.invalidateExportPreparation();
@@ -595,6 +600,7 @@ export class StudioShell {
     type: "workflow/selected" | "assistant/toggled",
     payload: Record<string, never> | { workflow: StudioPreferences["activeWorkflow"] },
   ): Promise<void> {
+    if (type === "workflow/selected") ++this.workflowRequest;
     this.state = studioReducer(
       this.state,
       { type, ...payload } as StudioAction,

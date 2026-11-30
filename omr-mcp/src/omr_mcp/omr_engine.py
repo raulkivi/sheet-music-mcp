@@ -193,6 +193,7 @@ def _ensure_oemer_checkpoints() -> None:
 
 
 _OEMER_LOCK = threading.Lock()
+_AUDIVERIS_INSTALL_LOCK = threading.Lock()
 
 
 def _run_oemer(image_path: str) -> str:
@@ -243,39 +244,47 @@ def _ensure_audiveris_installed() -> Path:
     if binary.exists():
         return binary
 
-    home = _audiveris_home()
-    home.mkdir(parents=True, exist_ok=True)
-    deb_path = home / "audiveris.deb"
+    with _AUDIVERIS_INSTALL_LOCK:
+        binary = _audiveris_binary_path()
+        if binary.exists():
+            return binary
+        home = _audiveris_home()
+        home.mkdir(parents=True, exist_ok=True)
+        deb_path = home / "audiveris.deb"
 
-    logger.info(f"Downloading Audiveris OMR engine (first run only, ~80 MB): {_AUDIVERIS_DEB_URL}")
-    urllib.request.urlretrieve(_AUDIVERIS_DEB_URL, deb_path)
+        logger.info(
+            "Downloading Audiveris OMR engine "
+            f"(first run only, ~80 MB): {_AUDIVERIS_DEB_URL}"
+        )
+        urllib.request.urlretrieve(_AUDIVERIS_DEB_URL, deb_path)
 
-    try:
-        digest = hashlib.sha256(deb_path.read_bytes()).hexdigest()
-        if digest != _AUDIVERIS_DEB_SHA256:
-            raise RuntimeError(
-                f"Audiveris download failed the SHA-256 check (got {digest}); not extracting it."
+        try:
+            digest = hashlib.sha256(deb_path.read_bytes()).hexdigest()
+            if digest != _AUDIVERIS_DEB_SHA256:
+                raise RuntimeError(
+                    "Audiveris download failed the SHA-256 check "
+                    f"(got {digest}); not extracting it."
+                )
+            subprocess.run(
+                ["dpkg-deb", "-x", str(deb_path), str(home)],
+                check=True, capture_output=True, text=True,
             )
-        subprocess.run(
-            ["dpkg-deb", "-x", str(deb_path), str(home)],
-            check=True, capture_output=True, text=True,
-        )
-    except FileNotFoundError:
-        raise RuntimeError(
-            "'dpkg-deb' is required to install the Audiveris engine but was not found. "
-            "It ships with dpkg on Debian/Ubuntu; on other distributions, extract "
-            f"{deb_path} manually into {home}."
-        )
-    except subprocess.CalledProcessError as e:
-        raise RuntimeError(f"Failed to extract Audiveris package: {e.stderr}")
-    finally:
-        deb_path.unlink(missing_ok=True)
+        except FileNotFoundError:
+            raise RuntimeError(
+                "'dpkg-deb' is required to install the Audiveris engine but was not found. "
+                "It ships with dpkg on Debian/Ubuntu; on other distributions, extract "
+                f"{deb_path} manually into {home}."
+            )
+        except subprocess.CalledProcessError as e:
+            raise RuntimeError(f"Failed to extract Audiveris package: {e.stderr}")
+        finally:
+            deb_path.unlink(missing_ok=True)
 
-    if not binary.exists():
-        raise RuntimeError(
-            f"Audiveris extraction completed but expected binary not found at {binary}"
-        )
-    return binary
+        if not binary.exists():
+            raise RuntimeError(
+                f"Audiveris extraction completed but expected binary not found at {binary}"
+            )
+        return binary
 
 
 def _run_audiveris(image_path: str) -> str:

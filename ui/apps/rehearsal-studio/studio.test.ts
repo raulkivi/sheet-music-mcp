@@ -378,6 +378,58 @@ describe("Studio shell host boundary", () => {
     expect(practiceOpen).not.toHaveBeenCalled();
   });
 
+  it.each(["score", "mode"] as const)(
+    "does not publish recognition after the %s changes",
+    async (change) => {
+      const host = new FakeStudioHost({
+        imports: [
+          { kind: "score", label: "Score A" },
+          { kind: "score", label: "Score B" },
+        ],
+      });
+      const recognized = host.seed("score", "Recognized score");
+      const recognition = new TrackingRecognition();
+      const accepted = deferred<StudioReference | undefined>();
+      recognition.accept = vi.fn(() => accepted.promise);
+      const ui = new MemoryUi();
+      const practiceOpen = vi.fn(async () => true);
+      await new StudioShell(
+        host,
+        new MemoryPreferences(),
+        ui,
+        undefined,
+        undefined,
+        { open: practiceOpen, audioOptions: () => undefined },
+        undefined,
+        undefined,
+        undefined,
+        recognition,
+      ).start();
+      await ui.controls!.importScores();
+      const [scoreA, scoreB] = ui.state!.transient.library.scores;
+      await ui.controls!.selectScore(scoreA!.id);
+      practiceOpen.mockClear();
+
+      const accepting = ui.controls!.acceptRecognition();
+      await Promise.resolve();
+      if (change === "score") {
+        await ui.controls!.selectScore(scoreB!.id);
+      } else {
+        await ui.controls!.selectWorkflow("view");
+      }
+      accepted.resolve(recognized);
+      await accepting;
+
+      expect(ui.state?.preferences.activeScore?.id).toBe(
+        change === "score" ? scoreB!.id : scoreA!.id,
+      );
+      expect(ui.state?.preferences.activeWorkflow).toBe(
+        change === "mode" ? "view" : "practice",
+      );
+      expect(practiceOpen).not.toHaveBeenCalledWith(recognized, null);
+    },
+  );
+
   it.each(["score", "part", "counterpart", "format"] as const)(
     "discards a late export completion after the %s changes",
     async (change) => {

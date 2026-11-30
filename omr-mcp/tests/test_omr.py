@@ -4,6 +4,7 @@ import subprocess
 import io
 import threading
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 import pytest
 from pathlib import Path
 from unittest.mock import patch
@@ -368,6 +369,76 @@ class TestAudiverisEngine:
         assert downloaded["url"] == eng._AUDIVERIS_DEB_URL
         # The downloaded .deb is cleaned up after extraction.
         assert not (home / "audiveris.deb").exists()
+
+    def test_ensure_installed_serializes_concurrent_installers(
+        self, tmp_path, monkeypatch
+    ):
+        import hashlib
+        import omr_mcp.omr_engine as eng
+
+        home = tmp_path / "audiveris_home"
+        fake_binary = home / "opt" / "audiveris" / "bin" / "Audiveris"
+        first_downloading = threading.Event()
+        release_download = threading.Event()
+        second_waiting = threading.Event()
+        attempts_lock = threading.Lock()
+        install_lock = threading.Lock()
+        lock_attempts = 0
+        downloads = 0
+        extractions = 0
+
+        class TrackingLock:
+            def __enter__(self):
+                nonlocal lock_attempts
+                with attempts_lock:
+                    lock_attempts += 1
+                    if lock_attempts == 2:
+                        second_waiting.set()
+                install_lock.acquire()
+                return self
+
+            def __exit__(self, exc_type, exc_value, traceback):
+                install_lock.release()
+
+        monkeypatch.setattr(eng, "_AUDIVERIS_INSTALL_LOCK", TrackingLock())
+        monkeypatch.setattr(eng, "_audiveris_home", lambda: home)
+        monkeypatch.setattr(eng, "_audiveris_binary_path", lambda: fake_binary)
+        monkeypatch.setattr(
+            eng,
+            "_AUDIVERIS_DEB_SHA256",
+            hashlib.sha256(b"fake deb").hexdigest(),
+        )
+
+        def _fake_urlretrieve(url, dest):
+            nonlocal downloads
+            downloads += 1
+            first_downloading.set()
+            assert release_download.wait(5)
+            Path(dest).write_bytes(b"fake deb")
+
+        def _fake_run(cmd, check, capture_output, text):
+            nonlocal extractions
+            extractions += 1
+            fake_binary.parent.mkdir(parents=True, exist_ok=True)
+            fake_binary.write_bytes(b"fake extracted binary")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        monkeypatch.setattr(eng.urllib.request, "urlretrieve", _fake_urlretrieve)
+        monkeypatch.setattr(eng.subprocess, "run", _fake_run)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first = executor.submit(eng._ensure_audiveris_installed)
+            assert first_downloading.wait(5)
+            second = executor.submit(eng._ensure_audiveris_installed)
+            assert second_waiting.wait(5)
+            assert not second.done()
+            release_download.set()
+            assert first.result(timeout=5) == fake_binary
+            assert second.result(timeout=5) == fake_binary
+
+        assert downloads == 1
+        assert extractions == 1
+        assert lock_attempts == 2
 
     def test_run_audiveris_extracts_musicxml_from_exported_mxl(self, tmp_path, monkeypatch):
         import omr_mcp.omr_engine as eng
