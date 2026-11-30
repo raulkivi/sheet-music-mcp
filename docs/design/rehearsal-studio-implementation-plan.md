@@ -24,7 +24,7 @@ Status is assessed against the repository on 2026-11-30.
 | Phase 2 visual mock-up | Implemented prototype | The Copilot extension demonstrates navigation, responsive layout and a local reducer. Its actions are simulated. |
 | Cross-server Studio host | Not started | Required for capability discovery, invocation, progress and reference hand-off. |
 | Production Studio shell and typed state | Implemented | `ui/apps/rehearsal-studio/` owns the responsive shell, accessible boundaries, strict runtime validation, safe preference migration and explicit persistence outcomes. Each configured server serves its own `ui://<server>/rehearsal-studio` copy. |
-| Tasks 1-10 below | In progress | Tasks 1-2 are merged in #240 and #241. Tasks 3-6 are implemented on the integration branch; Tasks 7-10 remain. No task is marked complete by the mock-up alone. |
+| Tasks 1-10 below | In progress | Tasks 1-2 are merged in #240 and #241. Tasks 3-7 are implemented on `feat/rehearsal-studio-workflows`; the combined PR for those branch tasks is still pending. Tasks 8-10 remain. No task is marked complete by the mock-up alone. |
 
 ## Critical assessment
 
@@ -356,7 +356,7 @@ for unavailable capabilities and a recoverable error for failed jobs.
 ### Task 1: Freeze the cross-server contracts
 
 **Complexity:** High · **Model:** MAI Code 2
-**Status:** Implemented
+**Status:** Implemented (merged in #240)
 
 Write contract tests before implementation.
 
@@ -383,7 +383,7 @@ state. No UI code imports server implementation modules or nests existing app pa
 ### Task 2: Create the Studio shell and typed state
 
 **Complexity:** Medium · **Model:** MAI Code 2
-**Status:** Implemented
+**Status:** Implemented (merged in #241)
 
 1. Create `ui/apps/rehearsal-studio/`.
 2. Register it in `apps.config.mjs`.
@@ -407,7 +407,7 @@ live-region semantics, Claude themes, 360 px layout and axe.
 ### Task 3: Integrate score library, viewer and export
 
 **Complexity:** Medium · **Model:** MAI Code 2
-**Status:** Implemented
+**Status:** Implemented (integration branch; combined PR pending)
 
 1. Add score library selection and recently used state.
 2. Reuse Score Viewer rendering, paging, zoom, part filtering and fallback behavior.
@@ -432,7 +432,7 @@ delivery and unsupported formats.
 ### Task 4: Integrate import and recognition review
 
 **Complexity:** Medium · **Model:** MAI Code 2
-**Status:** Implemented
+**Status:** Implemented (integration branch; combined PR pending)
 
 1. Replace simulated import progress with an actual OMR job state.
 2. Support queued, processing, partial-success, failed and canceled states.
@@ -466,7 +466,7 @@ passed AC-R1; focused Studio Playwright `24 passed`; the full Playwright suite `
 ### Task 5: Integrate practice playback and coaching
 
 **Complexity:** High · **Model:** MAI Code 2
-**Status:** Implemented
+**Status:** Implemented (integration branch; combined PR pending)
 
 1. Reuse the Practice Player mixer, tempo, playhead, count-in and loop logic.
 2. Synchronize playhead bar selection with the score view.
@@ -511,7 +511,7 @@ Validation evidence (2026-11-30):
 ### Task 6: Integrate editing and comparison
 
 **Complexity:** Medium · **Model:** MAI Code 2
-**Status:** Implemented
+**Status:** Implemented (integration branch; combined PR pending)
 
 1. Reuse ABC Workbench hunk selection, full-text mode and validation.
 2. Create a new score version when selected hunks are accepted.
@@ -538,7 +538,7 @@ tests `415 passed, 7 deselected`.
 ### Task 7: Implement Kratt proposals
 
 **Complexity:** High · **Model:** MAI Code 2
-**Status:** Not started
+**Status:** Implemented (integration branch; combined PR pending)
 
 1. Define a proposal schema containing:
    - title and explanation;
@@ -556,6 +556,27 @@ tests `415 passed, 7 deselected`.
 
 **Acceptance:** The assistant never invokes an unknown action, changes an unrelated score or
 claims a setup/playback change without a corresponding host result.
+
+**Evidence:** `StudioHost` now defines one strict, versioned proposal schema with bounded session
+and context identifiers, opaque evidence references, exact capability requirements and a closed
+typed-action union. The Studio rejects unknown fields and actions at runtime, revalidates the
+active score/version, evidence, part IDs, expiry, session, context and every `PHASE2_ACTIONS`
+outcome before opening its confirmation dialog. The dialog lists exact ordered playback, loop,
+part, edit and export effects. Rejection makes no workflow call; confirmation applies through
+existing Studio ports and the real `StudioHost.ask`/server methods, stops on the first failure,
+restores earlier local settings when possible and reports partial host delivery explicitly.
+Conversation history, proposal counts and settled IDs are bounded in transient state and never
+persisted.
+
+Coach and comparison adapters contribute score references plus their current finding/change
+summary to the assistant request. A repeated, expired, malformed, unavailable, stale-score or
+foreign-session proposal cannot run. Applied edit actions must be last because they mint a score
+version, and export actions must prepare through `StudioHost` before delivery.
+
+Validation on 2026-11-30: focused Studio and contract Vitest `329 passed`; full UI Vitest
+`1232 passed`; `npm run typecheck` passed; `npm run build` produced all eight self-contained pages
+and passed AC-R1; Task 7 Playwright `2 passed`; full Playwright `395 passed`. No Python contract
+changed.
 
 ### Task 8: Add Setup and capability degradation
 
@@ -650,19 +671,22 @@ gantt
   section Delivered foundation
   Task 1 - Cross-server contracts (#240)       :done, crit, t1, 2026-11-30, 1d
   Task 2 - Studio shell and state (#241)       :done, t2, 2026-11-30, 1d
-  Task 3 - Library, viewer and export          :done, t3, 2026-11-30, 1d
+  Task 3 - Library, viewer and export [branch] :done, t3, 2026-11-30, 1d
 
   section Domain workflows
-  Task 4 - Import and recognition review      :done, crit, t4, 2026-11-30, 1d
-  Task 5 - Practice playback and coaching     :done, crit, t5, 2026-11-30, 1d
-  Task 6 - Editing and comparison             :done, t6, 2026-11-30, 1d
-  Task 7 - Kratt proposals                    :crit, t7, after t5 t6, 8d
+  Task 4 - Import and recognition [branch]     :done, crit, t4, 2026-11-30, 1d
+  Task 5 - Playback and coaching [branch]      :done, crit, t5, 2026-11-30, 1d
+  Task 6 - Editing and comparison [branch]     :done, t6, 2026-11-30, 1d
+  Task 7 - Kratt proposals [branch]           :done, crit, t7, 2026-11-30, 1d
   Task 8 - Capability degradation            :t8, 2026-12-01, 6d
 
   section Release hardening
   Task 9 - Responsive and accessibility      :t9, after t7, 7d
   Task 10 - Documentation and validation      :t10, after t9, 5d
 ```
+
+Tasks 3-7 above are complete on `feat/rehearsal-studio-workflows` and await one combined PR.
+Tasks 1-2 are the only Tasks shown as merged.
 
 ## Test strategy
 

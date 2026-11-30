@@ -44,6 +44,23 @@ export type StudioEditOutcome =
   | { ok: true; reference: StudioReference; accepted: number; total: number }
   | { ok: false; code: string; message: string };
 
+interface AssistantEditRequest {
+  part: string;
+  measures: [number, number];
+  abc: string;
+}
+
+interface EditorSnapshot {
+  review: Review;
+  source: EditSource | undefined;
+  mode: StudioEditMode;
+  layout: Layout;
+  validation: ValidationState;
+  status: StudioEditView["status"];
+  message: string;
+  revision: number;
+}
+
 interface EditSource {
   parent: StudioReference;
   part: string;
@@ -242,6 +259,35 @@ export class StudioEditor {
     return { ok: true, reference, accepted, total };
   }
 
+  /**
+   * Applies one already-confirmed assistant edit. On every pre-apply failure the editor restores
+   * its previous text and hunk choices, so a rejected or malformed proposal is non-destructive.
+   */
+  async applyAssistantProposal(
+    active: StudioReference,
+    proposed: AssistantEditRequest,
+  ): Promise<StudioEditOutcome> {
+    const snapshot = this.snapshot();
+    if (!await this.load(active, proposed.part, proposed.measures)) {
+      this.restore(snapshot);
+      return { ok: false, code: "PROCESSING_FAILED", message: "The proposed ABC range could not be loaded." };
+    }
+    this.edit(proposed.abc);
+    const validation = await this.validate(proposed.abc);
+    const valid = validation.isError !== true &&
+      validation.structuredContent?.valid === true;
+    if (!valid) {
+      this.restore(snapshot);
+      const message = "The assistant's proposed ABC is not valid for the selected bars.";
+      return { ok: false, code: "INVALID_PARAMETER", message };
+    }
+    this.validation = { status: "valid", errors: [], warnings: [], problems: [] };
+    this.paint();
+    const outcome = await this.acceptSelected(active);
+    if (!outcome.ok) this.restore(snapshot);
+    return outcome;
+  }
+
   private async validate(abc: string): Promise<ToolResult> {
     const outcome = await this.host.invoke({
       server: "musicxml-abc-mcp",
@@ -308,6 +354,33 @@ export class StudioEditor {
       status: this.status,
       message: this.message,
     });
+  }
+
+  private snapshot(): EditorSnapshot {
+    return {
+      review: this.review,
+      source: this.source,
+      mode: this.mode,
+      layout: this.layout,
+      validation: this.validation,
+      status: this.status,
+      message: this.message,
+      revision: this.revision,
+    };
+  }
+
+  private restore(snapshot: EditorSnapshot): void {
+    this.beginRequest();
+    this.review = snapshot.review;
+    this.source = snapshot.source;
+    this.mode = snapshot.mode;
+    this.layout = snapshot.layout;
+    this.validation = snapshot.validation;
+    this.status = snapshot.status;
+    this.message = snapshot.message;
+    this.revision = snapshot.revision;
+    this.validator.input(snapshot.review.proposed);
+    this.paint();
   }
 }
 

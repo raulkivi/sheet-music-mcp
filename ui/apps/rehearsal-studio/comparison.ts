@@ -11,6 +11,7 @@ import {
   type Change,
   type KindOption,
 } from "../diff-viewer/model.ts";
+import type { StudioAssistantEvidence } from "./studio.ts";
 
 export interface StudioDifference {
   index: number;
@@ -68,6 +69,7 @@ export class StudioComparison {
   private message = "Choose a counterpart, then compare the editions.";
   private request = 0;
   private requestAbort: AbortController | undefined;
+  private references: readonly StudioReference[] = [];
 
   constructor(
     private readonly host: StudioHost,
@@ -90,6 +92,7 @@ export class StudioComparison {
     this.message = "Comparing the selected score editions…";
     this.panes.clear?.();
     this.paint();
+    this.references = [reference, target];
     const outcome = await this.host.invoke({
       server: "comparer-mcp",
       tool: "compare_scores",
@@ -162,8 +165,25 @@ export class StudioComparison {
     this.selected = undefined;
     this.status = "idle";
     this.message = "Choose a counterpart, then compare the editions.";
+    this.references = [];
     this.panes.clear?.();
     this.paint();
+  }
+
+  assistantEvidence(): StudioAssistantEvidence {
+    const differences = this.differences();
+    return {
+      references: this.references,
+      summary: differences.length === 0
+        ? this.status === "ready"
+          ? "The compared editions are identical."
+          : ""
+        : differences.map((difference) =>
+            `${difference.part}, bar ${difference.bar[0]}` +
+            `${difference.bar[1] === difference.bar[0] ? "" : `–${difference.bar[1]}`}: ` +
+            `${difference.description}`
+          ).join("; "),
+    };
   }
 
   private async loadScores(

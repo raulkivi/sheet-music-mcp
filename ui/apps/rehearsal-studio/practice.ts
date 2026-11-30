@@ -1,5 +1,6 @@
 import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import type { StudioHost } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import type { ProposedAction } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import type { Controls as PlayerControls } from "../practice-player/dom.ts";
 import { effectiveGains } from "../practice-player/mixer.ts";
@@ -16,6 +17,7 @@ import { StudioHostBridge } from "./hostBridge.ts";
 
 export interface StudioPracticeSnapshot extends PlayerState {
   timbre: Timbre;
+  playing: boolean;
 }
 
 export interface StudioAudioOptions {
@@ -113,6 +115,28 @@ export class StudioPracticeAdapter {
 
   snapshot(): StudioPracticeSnapshot | undefined {
     return this.player.stateSnapshot();
+  }
+
+  async applyAssistantAction(
+    action: Extract<ProposedAction, {
+      action: "set_playing" | "set_tempo" | "set_loop"
+    }>,
+  ): Promise<boolean> {
+    switch (action.action) {
+      case "set_playing":
+        return this.player.setPlaying(action.params.playing);
+      case "set_tempo":
+        this.player.setTempo(action.params.factor);
+        this.player.commitTempo();
+        return true;
+      case "set_loop":
+        this.player.setLoop(action.params.enabled);
+        return true;
+    }
+  }
+
+  async restoreAssistantSnapshot(snapshot: StudioPracticeSnapshot): Promise<void> {
+    await this.player.restoreAssistantSnapshot(snapshot);
   }
 
   modelContext(): string {

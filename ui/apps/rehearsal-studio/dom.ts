@@ -23,6 +23,7 @@ import type {
   RecognitionUi,
   RecognitionView,
 } from "./recognition.ts";
+import { describeAssistantAction } from "./assistant.ts";
 
 function required<T extends HTMLElement>(root: ParentNode, selector: string): T {
   const element = root.querySelector<T>(selector);
@@ -49,6 +50,22 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly panels: readonly HTMLElement[];
   private readonly assistant: HTMLElement;
   private readonly assistantToggle: HTMLButtonElement;
+  private readonly assistantForm: HTMLFormElement;
+  private readonly assistantPrompt: HTMLTextAreaElement;
+  private readonly assistantSend: HTMLButtonElement;
+  private readonly assistantMessages: HTMLOListElement;
+  private readonly assistantProposals: HTMLElement;
+  private readonly assistantState: HTMLElement;
+  private readonly assistantDialog: HTMLDialogElement;
+  private readonly assistantDialogBoundary: DialogBoundary;
+  private readonly proposalTitle: HTMLElement;
+  private readonly proposalExplanation: HTMLElement;
+  private readonly proposalContext: HTMLElement;
+  private readonly proposalEffects: HTMLOListElement;
+  private readonly proposalEvidence: HTMLUListElement;
+  private readonly proposalExpiry: HTMLElement;
+  private readonly proposalReject: HTMLButtonElement;
+  private readonly proposalConfirm: HTMLButtonElement;
   private readonly capabilitiesButton: HTMLButtonElement;
   private readonly capabilitiesDialog: HTMLDialogElement;
   private readonly dialogBoundary: DialogBoundary;
@@ -120,6 +137,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly recognitionPhoto: HTMLImageElement;
   private readonly recognitionScore: HTMLElement;
   private editRevision = -1;
+  private assistantContentKey = "";
   private controls:
     | Parameters<StudioUi["bind"]>[0]
     | undefined;
@@ -130,6 +148,22 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.panels = [...doc.querySelectorAll<HTMLElement>('[role="tabpanel"][data-workflow]')];
     this.assistant = required(doc, "#studio-assistant");
     this.assistantToggle = required(doc, "#assistant-toggle");
+    this.assistantForm = required(doc, "#assistant-form");
+    this.assistantPrompt = required(doc, "#assistant-prompt");
+    this.assistantSend = required(doc, "#assistant-send");
+    this.assistantMessages = required(doc, "#assistant-messages");
+    this.assistantProposals = required(doc, "#assistant-proposals");
+    this.assistantState = required(doc, "#assistant-state");
+    this.assistantDialog = required(doc, "#assistant-proposal-dialog");
+    this.assistantDialogBoundary = new DialogBoundary(this.assistantDialog);
+    this.proposalTitle = required(doc, "#assistant-proposal-title");
+    this.proposalExplanation = required(doc, "#assistant-proposal-explanation");
+    this.proposalContext = required(doc, "#assistant-proposal-context");
+    this.proposalEffects = required(doc, "#assistant-proposal-effects");
+    this.proposalEvidence = required(doc, "#assistant-proposal-evidence");
+    this.proposalExpiry = required(doc, "#assistant-proposal-expiry");
+    this.proposalReject = required(doc, "#assistant-proposal-reject");
+    this.proposalConfirm = required(doc, "#assistant-proposal-confirm");
     this.capabilitiesButton = required(doc, "#capabilities-button");
     this.capabilitiesDialog = required(doc, "#capabilities-dialog");
     this.dialogBoundary = new DialogBoundary(this.capabilitiesDialog);
@@ -215,6 +249,41 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       if (isStudioWorkflow(workflow)) await controls.selectWorkflow(workflow);
     });
     this.assistantToggle.addEventListener("click", () => void controls.toggleAssistant());
+    const sendAssistant = () => {
+      const text = this.assistantPrompt.value.trim();
+      if (text === "") return;
+      this.assistantPrompt.value = "";
+      void controls.sendAssistantMessage(text);
+    };
+    this.assistantSend.addEventListener("click", sendAssistant);
+    this.assistantForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      sendAssistant();
+    });
+    this.assistantProposals.addEventListener("click", (event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>(
+        "[data-proposal-id]",
+      );
+      if (button?.dataset.proposalId) {
+        void controls.reviewAssistantProposal(button.dataset.proposalId);
+      }
+    });
+    this.proposalReject.addEventListener(
+      "click",
+      controls.rejectAssistantProposal,
+    );
+    required<HTMLButtonElement>(
+      this.doc,
+      "#assistant-proposal-close",
+    ).addEventListener("click", controls.rejectAssistantProposal);
+    this.proposalConfirm.addEventListener(
+      "click",
+      () => void controls.confirmAssistantProposal(),
+    );
+    this.assistantDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      controls.rejectAssistantProposal();
+    });
     this.capabilitiesButton.addEventListener("click", () => controls.openCapabilities());
     required<HTMLButtonElement>(this.doc, "#capabilities-close").addEventListener(
       "click",
@@ -359,11 +428,14 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.renderLibrary(state);
     this.renderExportContext(state);
     this.renderConnection(state);
+    this.renderAssistant(state);
     this.recognitionBrowse.disabled = state.transient.connection !== "ready";
     this.live.announce(state.transient.liveMessage);
 
     if (state.transient.dialog === "capabilities") this.dialogBoundary.open();
     else this.dialogBoundary.close();
+    if (state.transient.dialog === "assistant") this.assistantDialogBoundary.open();
+    else this.assistantDialogBoundary.close();
   }
 
   showPreferenceError(message: string): void {
@@ -661,6 +733,101 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
         this.scoreItem(reference, reference.id === activeScore?.id),
       ),
     );
+  }
+
+  private renderAssistant(state: StudioState): void {
+    const assistant = state.transient.assistant;
+    const key = JSON.stringify({
+      messages: assistant.messages.map((message) => message.id),
+      proposals: assistant.proposals.map((proposal) => proposal.id),
+    });
+    if (key !== this.assistantContentKey) {
+      this.assistantContentKey = key;
+      this.assistantMessages.replaceChildren(
+        ...assistant.messages.map((message) => {
+          const item = this.doc.createElement("li");
+          item.dataset.role = message.role;
+          const author = this.doc.createElement("strong");
+          author.textContent = message.role === "user" ? "You" : "Kratt";
+          const body = this.doc.createElement("p");
+          body.textContent = message.text;
+          item.append(author, body);
+          return item;
+        }),
+      );
+      this.assistantProposals.replaceChildren(
+        ...assistant.proposals.map((proposal) => {
+          const card = this.doc.createElement("article");
+          card.className = "assistant-proposal";
+          const title = this.doc.createElement("h3");
+          title.textContent = proposal.title;
+          const explanation = this.doc.createElement("p");
+          explanation.textContent = proposal.explanation;
+          const count = this.doc.createElement("span");
+          count.textContent =
+            `${proposal.actions.length} confirmed action${proposal.actions.length === 1 ? "" : "s"}`;
+          const review = this.doc.createElement("button");
+          review.type = "button";
+          review.dataset.proposalId = proposal.id;
+          review.textContent = "Review changes";
+          card.append(title, explanation, count, review);
+          return card;
+        }),
+      );
+    }
+    for (const button of this.assistantProposals.querySelectorAll<HTMLButtonElement>(
+      "[data-proposal-id]",
+    )) {
+      const settled = assistant.resolvedProposalIds.includes(button.dataset.proposalId ?? "");
+      button.setAttribute("aria-disabled", String(settled));
+      button.textContent = settled ? "Proposal settled" : "Review changes";
+    }
+    const busy = assistant.status === "asking" || assistant.status === "applying";
+    this.assistantSend.disabled = busy;
+    this.assistantPrompt.disabled = busy;
+    this.assistantState.textContent = assistant.message;
+    this.assistantState.dataset.status = assistant.status;
+
+    const proposal = assistant.proposals.find(
+      (candidate) => candidate.id === assistant.activeProposalId,
+    );
+    if (proposal !== undefined) {
+      this.proposalTitle.textContent = proposal.title;
+      this.proposalExplanation.textContent = proposal.explanation;
+      this.proposalContext.textContent =
+        `${proposal.score.label ?? "Score"} version ${proposal.score.version}; ` +
+        `assistant session ${proposal.sessionId}.`;
+      this.proposalEffects.replaceChildren(
+        ...proposal.actions.map((action) => {
+          const item = this.doc.createElement("li");
+          item.textContent = describeAssistantAction(action);
+          return item;
+        }),
+      );
+      this.proposalEvidence.replaceChildren(
+        ...proposal.evidence.map((reference) => {
+          const item = this.doc.createElement("li");
+          item.textContent =
+            `${reference.label ?? reference.id} — ${reference.kind}, ` +
+            `version ${reference.version}`;
+          return item;
+        }),
+      );
+      this.proposalExpiry.textContent =
+        `Expires ${new Date(proposal.expiresAt).toLocaleString()}. ` +
+        `Required capabilities: ${proposal.requiredCapabilities.map((requirement) =>
+          requirement.variant === undefined
+            ? requirement.action
+            : `${requirement.action}/${requirement.variant}`
+        ).join(", ")}.`;
+      const applying = assistant.status === "applying";
+      this.proposalReject.disabled = applying;
+      this.proposalConfirm.disabled = applying;
+      this.proposalConfirm.textContent = applying
+        ? "Applying confirmed changes…"
+        : `Apply ${proposal.actions.length} proposed ` +
+          `change${proposal.actions.length === 1 ? "" : "s"}`;
+    }
   }
 
   private scoreItem(reference: StudioReference, selected: boolean): HTMLLIElement {

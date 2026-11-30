@@ -2,11 +2,11 @@
 // server's structured result, plus the content each answer turns into references. Bump
 // FIXTURE_SET_VERSION when a fixture changes shape so recorded calls name the set they ran against.
 
-import type { AssistantProposal, ReferenceContent } from "./StudioHost.ts";
+import type { ProposedAction, ReferenceContent } from "./StudioHost.ts";
 import type { ReferenceKind } from "./references.ts";
 import type { ServerId } from "./serverInventory.ts";
 
-export const FIXTURE_SET_VERSION = 2;
+export const FIXTURE_SET_VERSION = 3;
 
 /** Content an answer hands back; the host turns each product into a reference. */
 export interface FixtureProduct {
@@ -30,9 +30,16 @@ export interface StudioFixture {
 }
 
 /** The assistant's reply to one kind of request. */
+export interface AssistantProposalFixture {
+  id: string;
+  title: string;
+  explanation: string;
+  actions: readonly ProposedAction[];
+}
+
 export interface AssistantFixture {
   reply: string;
-  proposals: readonly AssistantProposal[];
+  proposals: readonly AssistantProposalFixture[];
 }
 
 function deepFreeze<T>(value: T): T {
@@ -336,12 +343,11 @@ export const ASSISTANT_FIXTURES: Readonly<Record<"chat" | "explain" | "revise", 
       {
         id: "focus-phrase",
         title: "Focus on bars 19–22",
-        explanation: "Alto leading the mix at 65% tempo, looping the phrase.",
+        explanation: "Select the alto part, slow the practice track and turn its loop on.",
         actions: [
-          { action: "select_voice", params: { voice: "Alto" } },
-          { action: "set_mix_mode", params: { mixMode: "lead" } },
-          { action: "set_tempo", params: { tempo: 65 } },
-          { action: "set_loop", params: { loop: [19, 22] } },
+          { action: "select_voice", params: { part: "P2" } },
+          { action: "set_tempo", params: { factor: 0.65 } },
+          { action: "set_loop", params: { enabled: true } },
         ],
       },
     ],
@@ -358,8 +364,7 @@ export const ASSISTANT_FIXTURES: Readonly<Record<"chat" | "explain" | "revise", 
         title: "Lower the alto in bars 3–4",
         explanation: "Validates the ABC first, then applies it as a new version of the score.",
         actions: [
-          { action: "validate_edit", params: { abc: "d2 f2|" } },
-          { action: "apply_edit", params: { part: "A", measures: "3-4", abc: "d2 f2|" } },
+          { action: "apply_edit", params: { part: "P2", measures: [3, 4], abc: "d2 f2|" } },
         ],
       },
     ],

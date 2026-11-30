@@ -208,6 +208,99 @@ test("Task 5 keeps practice state while coaching and delivers synthesized audio"
   ]));
 });
 
+test("Task 7 previews, rejects and applies Kratt changes with focus and live status", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await appFrame(frame, page).evaluate(() =>
+    window.__studioTestHost?.assistant("proposal")
+  );
+  await frame.locator("#assistant-prompt").fill(
+    "Help me focus the phrase in the current score.",
+  );
+  await frame.getByRole("button", { name: "Ask Kratt" }).click();
+  await expect(frame.locator("#assistant-state")).toContainText("1 proposal ready");
+  const review = frame.locator("#assistant-proposals [data-proposal-id]").first();
+  await review.click();
+
+  const dialog = frame.locator("#assistant-proposal-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("#assistant-proposal-effects")).toContainText(
+    "65%",
+  );
+  await expect(dialog.locator("#assistant-proposal-effects")).toContainText(
+    "Turn the practice loop on",
+  );
+  expect(await axeViolations(appFrame(frame, page))).toEqual([]);
+  await expect(frame.locator("#assistant-proposal-close")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(review).toBeFocused();
+  await expect(frame.locator("#studio-status")).toContainText(
+    "No Studio settings were changed",
+  );
+
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-tempo")).toHaveValue("100");
+  await expect(frame.locator("#practice-loop")).toHaveAttribute("aria-pressed", "false");
+  await frame.locator("#assistant-prompt").fill(
+    "Propose the same focused practice settings again.",
+  );
+  await frame.getByRole("button", { name: "Ask Kratt" }).click();
+  await expect(frame.getByRole("button", { name: "Review changes" })).toBeVisible();
+  await frame.getByRole("button", { name: "Review changes" }).click();
+  await frame.getByRole("button", { name: /Apply 2 proposed changes/ }).click();
+
+  await expect(dialog).toBeHidden();
+  await expect(frame.locator("#practice-tempo")).toHaveValue("65");
+  await expect(frame.locator("#practice-loop")).toHaveAttribute("aria-pressed", "true");
+  await expect(frame.locator("#studio-status")).toContainText(
+    "successful outcomes",
+  );
+  const asks = await appFrame(frame, page).evaluate(() =>
+    window.__studioTestHost?.calls.filter((call) => call.method === "ask").length
+  );
+  expect(asks).toBe(2);
+  await frame.getByRole("button", { name: "Proposal settled" }).evaluate(
+    (button) => (button as HTMLButtonElement).click(),
+  );
+  await expect(dialog).toBeHidden();
+  expect(await appFrame(frame, page).evaluate(() =>
+    window.__studioTestHost?.calls.filter((call) => call.method === "ask").length
+  )).toBe(asks);
+});
+
+test("Task 7 rejects malformed and host-failed assistant outcomes without success", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  const app = appFrame(frame, page);
+
+  await app.evaluate(() => window.__studioTestHost?.assistant("malformed"));
+  await frame.locator("#assistant-prompt").fill("Make an unsafe change.");
+  await frame.getByRole("button", { name: "Ask Kratt" }).click();
+  await expect(frame.locator("#assistant-state")).toContainText(
+    "proposal was rejected",
+  );
+  await expect(frame.locator("#assistant-proposals article")).toHaveCount(0);
+
+  await app.evaluate(() => window.__studioTestHost?.assistant("failure"));
+  await frame.locator("#assistant-prompt").fill("Try the host again.");
+  await frame.getByRole("button", { name: "Ask Kratt" }).click();
+  await expect(frame.locator("#assistant-state")).toContainText(
+    "ASSISTANT_UNAVAILABLE",
+  );
+  await expect(frame.locator("#studio-status")).toContainText(
+    "does not provide an assistant",
+  );
+});
+
 test("Task 4 recognizes pages with explicit warning review before Practice", async ({ page }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Import" }).click();

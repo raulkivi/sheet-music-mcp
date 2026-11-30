@@ -96,6 +96,7 @@ const DEFAULT_FEATURES: Partial<Record<ServerId, readonly string[]>> = { "omr-mc
 const PATH_INPUT = /(^|_)path$/;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const BASE64_DATA_URL = /^data:[^,]*;base64,/i;
+const ASSISTANT_SESSION = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,95}$/;
 
 const DEFAULT_CONTENT: Readonly<Record<ReferenceKind, ReferenceContent>> = {
   score: { encoding: "text", text: '<score-partwise version="4.0"/>' },
@@ -300,6 +301,16 @@ export class FakeStudioHost implements StudioHost {
         ? studioError("ASSISTANT_UNAVAILABLE", `The assistant is ${availability.replace("_", " ")}.`)
         : request.text.trim() === ""
           ? studioError("INVALID_PARAMETER", "The request is empty.")
+          : !ASSISTANT_SESSION.test(request.sessionId) ||
+              request.contextVersion.length === 0 ||
+              request.contextVersion.length > 1024 ||
+              request.history.length > 12 ||
+              request.history.some((message) =>
+                message.sessionId !== request.sessionId ||
+                !["user", "assistant"].includes(message.role) ||
+                message.text.length > 4000
+              )
+            ? studioError("INVALID_PARAMETER", "The assistant session context is invalid or too long.")
           : leaksLocalPath(request.text)
             ? studioError("PATH_REJECTED", "The request names a local file; attach the file instead.")
             : context.some((reference) => this.#known(reference) === undefined)
@@ -310,7 +321,34 @@ export class FakeStudioHost implements StudioHost {
     const reply = this.#script.replies?.[request.kind] ?? ASSISTANT_FIXTURES[request.kind];
     if (isFailure(reply)) return this.#settle(call, studioError(reply.failure.code, reply.failure.error, reply.failure.hint));
     call.outcome = "succeeded";
-    return { ok: true, reply: reply.reply, proposals: structuredClone(reply.proposals) };
+    const score = request.context.score;
+    const evidence = [...new Map(
+      [score, ...(request.context.evidence ?? [])]
+        .filter((reference): reference is StudioReference => reference !== undefined)
+        .map((reference) => [reference.id, reference]),
+    ).values()];
+    return {
+      ok: true,
+      reply: reply.reply,
+      proposals: score === undefined
+        ? []
+        : reply.proposals.map((proposal) => ({
+            schemaVersion: 1 as const,
+            id: proposal.id,
+            sessionId: request.sessionId,
+            contextVersion: request.contextVersion,
+            score,
+            title: proposal.title,
+            explanation: proposal.explanation,
+            evidence,
+            actions: structuredClone(proposal.actions),
+            requiredCapabilities: proposal.actions.map((action) => ({
+              action: action.action,
+              ...("variant" in action ? { variant: action.variant } : {}),
+            })),
+            expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+          })),
+    };
   }
 
   #record(method: FakeCall["method"], target: string, args?: Readonly<Record<string, unknown>>, refs?: Record<string, string>): FakeCall {

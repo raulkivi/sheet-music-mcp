@@ -136,6 +136,46 @@ describe("Studio score editor", () => {
     expect(host.calls.some((item) => item.target.endsWith("/apply_abc_edit"))).toBe(false);
   });
 
+  it("validates an exact assistant ABC proposal before creating a version", async () => {
+    const { editor, host, parent, ui } = setup();
+
+    const outcome = await editor.applyAssistantProposal(parent, {
+      part: "P2",
+      measures: [1, 4],
+      abc: PROPOSED,
+    });
+
+    expect(outcome.ok).toBe(true);
+    expect(ui.view).toMatchObject({ status: "accepted" });
+    expect(host.calls.find((call) =>
+      call.target.endsWith("/apply_abc_edit")
+    )).toMatchObject({
+      refs: { musicxml: parent.id },
+      args: { part: "P2", measures: [1, 4], abc: PROPOSED, return: "inline" },
+    });
+  });
+
+  it("restores the previous editor when an assistant edit is invalid", async () => {
+    vi.useFakeTimers();
+    const { editor, host, parent, ui } = setup(false);
+    await editor.load(parent, "P2", [1, 4]);
+    editor.edit(ORIGINAL);
+    await vi.runAllTimersAsync();
+    const before = ui.view;
+
+    const outcome = await editor.applyAssistantProposal(parent, {
+      part: "P2",
+      measures: [1, 4],
+      abc: `${PROPOSED}\n?`,
+    });
+
+    expect(outcome).toMatchObject({ ok: false, code: "INVALID_PARAMETER" });
+    expect(ui.view).toEqual(before);
+    expect(host.calls.some((call) =>
+      call.target.endsWith("/apply_abc_edit")
+    )).toBe(false);
+  });
+
   it("rejects a stale parent without publishing a second version", async () => {
     vi.useFakeTimers();
     const { editor, host, parent } = setup();

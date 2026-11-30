@@ -13,6 +13,7 @@ import type {
   InvokeOutcome,
   StudioHost,
 } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import { createAssistantSessionId } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import type { ServerId } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 
 const SCORE_TOOLS = new Set([
@@ -48,6 +49,7 @@ export class StudioHostBridge implements HostBridge {
   private readonly contextListeners = new Set<(context: HostContext) => void>();
   private context: HostContext = {};
   private latestContext = "";
+  private readonly assistantSession = createAssistantSessionId("adapter");
 
   constructor(
     private readonly host: StudioHost,
@@ -132,6 +134,11 @@ export class StudioHostBridge implements HostBridge {
     const outcome = await this.host.ask({
       kind: "chat",
       text,
+      sessionId: this.assistantSession,
+      contextVersion: this.score === undefined
+        ? "no-score"
+        : `${this.score.id}:${this.score.version}`,
+      history: [],
       context: this.score === undefined ? {} : { score: this.score },
     });
     if (!outcome.ok) throw new Error(outcome.error.error);

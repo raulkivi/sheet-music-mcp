@@ -274,6 +274,37 @@ describe("Studio reducer", () => {
       studioReducer(state, { type: "counterpart/selected", reference: score }),
     ).toThrow("active score");
   });
+
+  it("bounds assistant messages by session and settles one proposal once", () => {
+    let state = createInitialState();
+    const sessionId = state.transient.assistant.sessionId;
+    for (let index = 0; index < 20; index += 1) {
+      state = studioReducer(state, {
+        type: "assistant/requested",
+        id: `${sessionId}-message-${index}`,
+        text: `Question ${index}`,
+      });
+    }
+
+    expect(state.transient.assistant.messages).toHaveLength(12);
+    expect(state.transient.assistant.messages.every((message) =>
+      message.sessionId === sessionId
+    )).toBe(true);
+
+    const resolved = studioReducer(state, {
+      type: "assistant/resolved",
+      id: "proposal-1",
+      outcome: "applied",
+      message: "Proposal applied.",
+    });
+    expect(resolved.transient.assistant.resolvedProposalIds).toEqual(["proposal-1"]);
+    expect(() => studioReducer(resolved, {
+      type: "assistant/resolved",
+      id: "proposal-1",
+      outcome: "applied",
+      message: "Proposal applied again.",
+    })).toThrow("already settled");
+  });
 });
 
 describe("Studio persisted preferences", () => {

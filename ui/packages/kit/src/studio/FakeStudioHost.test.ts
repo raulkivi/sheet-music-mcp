@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FakeStudioHost } from "./FakeStudioHost.ts";
-import { fixtureFor, type StudioFixture } from "./fixtures.ts";
+import { fixtureFor, FIXTURE_SET_VERSION, type StudioFixture } from "./fixtures.ts";
 import type { InvokeOutcome, ProgressEvent } from "./StudioHost.ts";
 
 function deferred<T>() {
@@ -53,7 +53,7 @@ describe("FakeStudioHost invocation", () => {
       args: svgPage,
       refs: { musicxml: score.id },
       outcome: "succeeded",
-      fixture: `render-mcp/render_page_svg@2`,
+      fixture: `render-mcp/render_page_svg@${FIXTURE_SET_VERSION}`,
     });
   });
 
@@ -413,7 +413,7 @@ describe("FakeStudioHost content and delivery", () => {
 describe("FakeStudioHost assistant", () => {
   it("answers with the versioned assistant fixture", async () => {
     const host = new FakeStudioHost();
-    const reply = await host.ask({ kind: "revise", text: "Make the alto line easier in bars 3-4", context: { score: host.seed("score") } });
+    const reply = await host.ask({ kind: "revise", text: "Make the alto line easier in bars 3-4", sessionId: "test-session", contextVersion: "test-context", history: [], context: { score: host.seed("score") } });
     expect(reply.ok && reply.proposals.length).toBeGreaterThan(0);
     expect(host.calls.at(-1)).toMatchObject({ method: "ask", target: "assistant/revise", outcome: "succeeded" });
   });
@@ -423,14 +423,14 @@ describe("FakeStudioHost assistant", () => {
     ["an empty request", {}, "   ", "INVALID_PARAMETER"],
     ["a local path in the request", {}, "Read /home/singer/notes.txt", "PATH_REJECTED"],
   ])("rejects %s", async (_label, script, text, code) => {
-    const reply = await new FakeStudioHost(script).ask({ kind: "chat", text, context: {} });
+    const reply = await new FakeStudioHost(script).ask({ kind: "chat", text, sessionId: "test-session", contextVersion: "test-context", history: [], context: {} });
     expect(reply).toMatchObject({ ok: false, error: { code } });
   });
 
   it("can be canceled", async () => {
     const controller = new AbortController();
     controller.abort();
-    const reply = await new FakeStudioHost().ask({ kind: "explain", text: "Why is bar 6 flagged?", context: {} }, { signal: controller.signal });
+    const reply = await new FakeStudioHost().ask({ kind: "explain", text: "Why is bar 6 flagged?", sessionId: "test-session", contextVersion: "test-context", history: [], context: {} }, { signal: controller.signal });
     expect(reply).toMatchObject({ ok: false, error: { code: "CANCELED" } });
   });
 });

@@ -98,7 +98,7 @@ export class PracticePlayer {
   }
 
   /** A copy of the local controls for Studio export and assistant context. */
-  stateSnapshot(): PlayerState & { timbre: Timbre } | undefined {
+  stateSnapshot(): PlayerState & { timbre: Timbre; playing: boolean } | undefined {
     if (!this.track) return undefined;
     return {
       mixer: {
@@ -110,6 +110,7 @@ export class PracticePlayer {
       measures: this.request.measures === undefined ? undefined : [...this.request.measures],
       countInBars: this.countInBars,
       timbre: this.timbre,
+      playing: this.playing,
     };
   }
 
@@ -146,6 +147,13 @@ export class PracticePlayer {
     this.updatePosition(true);
   }
 
+  async setPlaying(wanted: boolean): Promise<boolean> {
+    if (!this.track) return false;
+    if (this.playing === wanted) return true;
+    await this.togglePlay();
+    return this.playing === wanted;
+  }
+
   restart(): void {
     this.seek(0);
   }
@@ -158,7 +166,11 @@ export class PracticePlayer {
   }
 
   toggleLoop(): void {
-    this.loop = !this.loop;
+    this.setLoop(!this.loop);
+  }
+
+  setLoop(enabled: boolean): void {
+    this.loop = enabled;
     this.deps.ui.announce(this.loop ? "Loop on" : "Loop off");
     this.show();
     this.tellModel();
@@ -170,6 +182,14 @@ export class PracticePlayer {
     this.tempo = clampTempo(factor);
     if (this.track) this.deps.audio.setRate(playbackRate(this.tempo, this.track.tempoFactor));
     this.show();
+  }
+
+  async restoreAssistantSnapshot(
+    snapshot: Pick<PlayerState, "tempo" | "loop"> & { playing: boolean },
+  ): Promise<void> {
+    this.setTempo(snapshot.tempo);
+    this.setLoop(snapshot.loop);
+    await this.setPlaying(snapshot.playing);
   }
 
   /** The user let go of the slider: announce it and tell the model. */

@@ -1,13 +1,16 @@
 import type {
+  AssistantProposal,
   Availability,
   CapabilitySnapshot,
 } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import { createAssistantSessionId } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import {
   isStudioReference,
   leaksLocalPath,
   type StudioReference,
 } from "@sheet-music-mcp/ui-kit/studio/references";
 import { SERVER_IDS } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
+import { readAssistantReply } from "./assistant.ts";
 
 export const STUDIO_WORKFLOWS = [
   "library",
@@ -41,6 +44,23 @@ export interface StudioJob {
   status: JobStatus;
 }
 
+export interface AssistantMessage {
+  id: string;
+  sessionId: string;
+  role: "user" | "assistant";
+  text: string;
+}
+
+export interface StudioAssistantState {
+  sessionId: string;
+  status: "idle" | "asking" | "ready" | "review" | "applying" | "applied" | "rejected" | "failed";
+  messages: readonly AssistantMessage[];
+  proposals: readonly AssistantProposal[];
+  activeProposalId: string | null;
+  resolvedProposalIds: readonly string[];
+  message: string;
+}
+
 export interface StudioTransientState {
   connection: "connecting" | "ready" | "unavailable";
   capabilities: CapabilitySnapshot | undefined;
@@ -49,8 +69,9 @@ export interface StudioTransientState {
     scores: readonly StudioReference[];
     counterpart: StudioReference | null;
   };
-  dialog: "none" | "capabilities";
+  dialog: "none" | "capabilities" | "assistant";
   liveMessage: string;
+  assistant: StudioAssistantState;
 }
 
 export interface StudioState {
@@ -61,7 +82,18 @@ export interface StudioState {
 export type StudioAction =
   | { type: "workflow/selected"; workflow: StudioWorkflow }
   | { type: "assistant/toggled" }
-  | { type: "dialog/opened"; dialog: "capabilities" }
+  | { type: "assistant/requested"; id: string; text: string }
+  | { type: "assistant/replied"; id: string; reply: string; proposals: readonly AssistantProposal[] }
+  | { type: "assistant/failed"; message: string }
+  | { type: "assistant/previewed"; id: string }
+  | { type: "assistant/applying"; id: string }
+  | {
+      type: "assistant/resolved";
+      id: string;
+      outcome: "applied" | "rejected" | "failed";
+      message: string;
+    }
+  | { type: "dialog/opened"; dialog: "capabilities" | "assistant" }
   | { type: "dialog/closed" }
   | { type: "host/connected"; capabilities: CapabilitySnapshot }
   | { type: "host/unavailable"; message: string }
@@ -118,7 +150,19 @@ const CONNECTION_STATUSES = new Set<StudioTransientState["connection"]>([
   "ready",
   "unavailable",
 ]);
-const DIALOGS = new Set<StudioTransientState["dialog"]>(["none", "capabilities"]);
+const DIALOGS = new Set<StudioTransientState["dialog"]>(["none", "capabilities", "assistant"]);
+const ASSISTANT_STATUSES = new Set<StudioAssistantState["status"]>([
+  "idle",
+  "asking",
+  "ready",
+  "review",
+  "applying",
+  "applied",
+  "rejected",
+  "failed",
+]);
+const MAX_ASSISTANT_MESSAGES = 12;
+const MAX_RESOLVED_PROPOSALS = 32;
 const JOB_PROGRESS = new Set<Extract<StudioAction, { type: "job/progress" }>["status"]>([
   "queued",
   "running",
@@ -224,6 +268,57 @@ function validCapabilitySnapshot(value: unknown): value is CapabilitySnapshot {
   });
 }
 
+function validAssistantMessage(value: unknown, sessionId: string): value is AssistantMessage {
+  return record(value) &&
+    typeof value.id === "string" &&
+    value.id.length > 0 &&
+    value.id.length <= 128 &&
+    value.sessionId === sessionId &&
+    (value.role === "user" || value.role === "assistant") &&
+    typeof value.text === "string" &&
+    value.text.length > 0 &&
+    value.text.length <= 8_000 &&
+    !leaksLocalPath(value.text);
+}
+
+function validAssistantProposal(value: unknown): value is AssistantProposal {
+  return readAssistantReply({ reply: "Assistant proposal.", proposals: [value] }).ok;
+}
+
+function validAssistantState(value: unknown): value is StudioAssistantState {
+  if (!record(value) ||
+      typeof value.sessionId !== "string" ||
+      value.sessionId.length === 0 ||
+      value.sessionId.length > 96 ||
+      !enumMember(ASSISTANT_STATUSES, value.status) ||
+      !Array.isArray(value.messages) ||
+      value.messages.length > MAX_ASSISTANT_MESSAGES ||
+      !value.messages.every((message) => validAssistantMessage(message, value.sessionId as string)) ||
+      !Array.isArray(value.proposals) ||
+      value.proposals.length > 3 ||
+      !value.proposals.every(validAssistantProposal) ||
+      !Array.isArray(value.resolvedProposalIds) ||
+      value.resolvedProposalIds.length > MAX_RESOLVED_PROPOSALS ||
+      !value.resolvedProposalIds.every((id) =>
+        typeof id === "string" && id.length > 0 && id.length <= 128
+      ) ||
+      new Set(value.resolvedProposalIds).size !== value.resolvedProposalIds.length ||
+      typeof value.message !== "string" ||
+      value.message.length > 500) {
+    return false;
+  }
+  return (
+    (value.activeProposalId === null ||
+      (typeof value.activeProposalId === "string" &&
+        value.proposals.some((proposal) =>
+          record(proposal) && proposal.id === value.activeProposalId
+        ))) &&
+    value.proposals.every((proposal) =>
+      record(proposal) && proposal.sessionId === value.sessionId
+    )
+  );
+}
+
 function validTransient(value: unknown): value is StudioTransientState {
   if (!record(value)) return false;
   if (
@@ -236,7 +331,8 @@ function validTransient(value: unknown): value is StudioTransientState {
     (value.library.counterpart !== null && !validScoreReference(value.library.counterpart)) ||
     !enumMember(DIALOGS, value.dialog) ||
     typeof value.liveMessage !== "string" ||
-    value.liveMessage.length > 500
+    value.liveMessage.length > 500 ||
+    !validAssistantState(value.assistant)
   ) {
     return false;
   }
@@ -286,6 +382,15 @@ export function createInitialState(
       },
       dialog: "none",
       liveMessage: "Connecting to the Studio host.",
+      assistant: {
+        sessionId: createAssistantSessionId(),
+        status: "idle",
+        messages: [],
+        proposals: [],
+        activeProposalId: null,
+        resolvedProposalIds: [],
+        message: "No assistant action is running.",
+      },
     },
   };
 }
@@ -343,8 +448,196 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         },
       };
       break;
+    case "assistant/requested": {
+      if (
+        typeof action.id !== "string" ||
+        action.id.length === 0 ||
+        action.id.length > 128 ||
+        typeof action.text !== "string" ||
+        action.text.trim() === "" ||
+        action.text.length > 4_000 ||
+        leaksLocalPath(action.text)
+      ) {
+        throw new Error("Invalid assistant request.");
+      }
+      const assistant = state.transient.assistant;
+      next = {
+        ...state,
+        transient: {
+          ...state.transient,
+          assistant: {
+            ...assistant,
+            status: "asking",
+            messages: [
+              ...assistant.messages,
+              {
+                id: action.id,
+                sessionId: assistant.sessionId,
+                role: "user" as const,
+                text: action.text,
+              },
+            ].slice(-MAX_ASSISTANT_MESSAGES),
+            proposals: [],
+            activeProposalId: null,
+            message: "Asking Kratt…",
+          },
+          liveMessage: "Asking Kratt.",
+        },
+      };
+      break;
+    }
+    case "assistant/replied": {
+      if (
+        typeof action.id !== "string" ||
+        action.id.length === 0 ||
+        action.id.length > 128 ||
+        typeof action.reply !== "string" ||
+        action.reply.length === 0 ||
+        action.reply.length > 8_000 ||
+        !Array.isArray(action.proposals) ||
+        action.proposals.length > 3 ||
+        !action.proposals.every(validAssistantProposal)
+      ) {
+        throw new Error("Invalid assistant reply.");
+      }
+      const assistant = state.transient.assistant;
+      if (assistant.status !== "asking") {
+        throw new Error("A stale assistant reply was rejected.");
+      }
+      next = {
+        ...state,
+        transient: {
+          ...state.transient,
+          assistant: {
+            ...assistant,
+            status: "ready",
+            messages: [
+              ...assistant.messages,
+              {
+                id: action.id,
+                sessionId: assistant.sessionId,
+                role: "assistant" as const,
+                text: action.reply,
+              },
+            ].slice(-MAX_ASSISTANT_MESSAGES),
+            proposals: [...action.proposals],
+            activeProposalId: null,
+            message:
+              action.proposals.length === 0
+                ? "Kratt replied without a proposed action."
+                : `${action.proposals.length} proposal${action.proposals.length === 1 ? "" : "s"} ready for review.`,
+          },
+          liveMessage: "Kratt replied.",
+        },
+      };
+      break;
+    }
+    case "assistant/failed": {
+      if (
+        typeof action.message !== "string" ||
+        action.message.length === 0 ||
+        action.message.length > 500
+      ) {
+        throw new Error("Invalid assistant failure.");
+      }
+      next = {
+        ...state,
+        transient: {
+          ...state.transient,
+          assistant: {
+            ...state.transient.assistant,
+            status: "failed",
+            proposals: [],
+            activeProposalId: null,
+            message: action.message,
+          },
+          liveMessage: action.message,
+        },
+      };
+      break;
+    }
+    case "assistant/previewed": {
+      const assistant = state.transient.assistant;
+      if (
+        typeof action.id !== "string" ||
+        !assistant.proposals.some((proposal) => proposal.id === action.id) ||
+        assistant.resolvedProposalIds.includes(action.id)
+      ) {
+        throw new Error("Unknown or settled assistant proposal.");
+      }
+      next = {
+        ...state,
+        transient: {
+          ...state.transient,
+          dialog: "assistant",
+          assistant: {
+            ...assistant,
+            status: "review",
+            activeProposalId: action.id,
+            message: "Review the exact proposed changes before confirming.",
+          },
+          liveMessage: "Assistant proposal opened for confirmation.",
+        },
+      };
+      break;
+    }
+    case "assistant/applying": {
+      const assistant = state.transient.assistant;
+      if (assistant.activeProposalId !== action.id) {
+        throw new Error("The assistant proposal being applied is not active.");
+      }
+      next = {
+        ...state,
+        transient: {
+          ...state.transient,
+          assistant: {
+            ...assistant,
+            status: "applying",
+            message: "Applying the confirmed assistant proposal…",
+          },
+          liveMessage: "Applying the confirmed assistant proposal.",
+        },
+      };
+      break;
+    }
+    case "assistant/resolved": {
+      const assistant = state.transient.assistant;
+      if (
+        typeof action.id !== "string" ||
+        action.id.length === 0 ||
+        !["applied", "rejected", "failed"].includes(action.outcome) ||
+        typeof action.message !== "string" ||
+        action.message.length > 500
+      ) {
+        throw new Error("Invalid assistant resolution.");
+      }
+      if (assistant.resolvedProposalIds.includes(action.id)) {
+        throw new Error(`Assistant proposal ${action.id} is already settled.`);
+      }
+      next = {
+        ...state,
+        transient: {
+          ...state.transient,
+          dialog: "none",
+          assistant: {
+            ...assistant,
+            status: action.outcome,
+            activeProposalId: null,
+            resolvedProposalIds: [
+              ...assistant.resolvedProposalIds,
+              action.id,
+            ].slice(-MAX_RESOLVED_PROPOSALS),
+            message: action.message,
+          },
+          liveMessage: action.message,
+        },
+      };
+      break;
+    }
     case "dialog/opened":
-      if (action.dialog !== "capabilities") throw new Error("Invalid Studio dialog.");
+      if (action.dialog !== "capabilities" && action.dialog !== "assistant") {
+        throw new Error("Invalid Studio dialog.");
+      }
       next = { ...state, transient: { ...state.transient, dialog: action.dialog } };
       break;
     case "dialog/closed":

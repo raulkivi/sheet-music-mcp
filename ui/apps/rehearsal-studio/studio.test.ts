@@ -139,6 +139,60 @@ class TrackingRecognition {
   }
 }
 
+class TrackingPractice {
+  state = {
+    mixer: { parts: [], solo: [] },
+    tempo: 1,
+    loop: false,
+    measures: undefined,
+    countInBars: 0,
+    timbre: "score" as const,
+    playing: false,
+  };
+  applied: readonly unknown[] = [];
+  restores = 0;
+
+  async open(): Promise<boolean> {
+    return true;
+  }
+  audioOptions() {
+    return undefined;
+  }
+  snapshot() {
+    return {
+      ...this.state,
+      mixer: {
+        parts: [...this.state.mixer.parts],
+        solo: [...this.state.mixer.solo],
+      },
+      measures: this.state.measures,
+    };
+  }
+  async applyAssistantAction(action: never): Promise<boolean> {
+    this.applied = [...this.applied, action];
+    const candidate = action as {
+      action: string;
+      params: { factor?: number; enabled?: boolean; playing?: boolean };
+    };
+    if (candidate.action === "set_tempo") {
+      this.state.tempo = candidate.params.factor ?? this.state.tempo;
+    }
+    if (candidate.action === "set_loop") {
+      this.state.loop = candidate.params.enabled ?? this.state.loop;
+    }
+    if (candidate.action === "set_playing") {
+      this.state.playing = candidate.params.playing ?? this.state.playing;
+    }
+    return true;
+  }
+  async restoreAssistantSnapshot(snapshot: ReturnType<TrackingPractice["snapshot"]>): Promise<void> {
+    this.restores += 1;
+    this.state.tempo = snapshot.tempo;
+    this.state.loop = snapshot.loop;
+    this.state.playing = snapshot.playing;
+  }
+}
+
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
   const promise = new Promise<T>((next) => {
@@ -161,6 +215,142 @@ describe("Studio shell host boundary", () => {
     expect(ui.state?.transient.capabilities?.servers).toHaveProperty("render-mcp");
     expect(ui.state?.transient.jobs).toEqual({});
     expect(ui.errors).toEqual([]);
+  });
+
+  it("requires confirmation and settles an assistant proposal idempotently", async () => {
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Ave verum" }],
+      replies: {
+        chat: {
+          reply: "Try the phrase more slowly.",
+          proposals: [{
+            id: "slow-practice",
+            title: "Slow practice",
+            explanation: "Set the practice tempo to 70%.",
+            actions: [{ action: "set_tempo", params: { factor: 0.7 } }],
+          }],
+        },
+      },
+    });
+    const ui = new MemoryUi();
+    const practice = new TrackingPractice();
+    await new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      undefined,
+      undefined,
+      practice,
+    ).start();
+    await ui.controls!.importScores();
+    await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+
+    await ui.controls!.sendAssistantMessage("How should I rehearse this?");
+    expect(practice.state.tempo).toBe(1);
+    await ui.controls!.reviewAssistantProposal("slow-practice");
+    expect(ui.state?.transient.dialog).toBe("assistant");
+    expect(practice.state.tempo).toBe(1);
+
+    await ui.controls!.confirmAssistantProposal();
+    await ui.controls!.confirmAssistantProposal();
+
+    expect(practice.state.tempo).toBe(0.7);
+    expect(practice.applied).toHaveLength(1);
+    expect(ui.state?.transient.assistant.resolvedProposalIds).toEqual(["slow-practice"]);
+    expect(ui.state?.transient.liveMessage).toContain("successful outcomes");
+  });
+
+  it("preserves every prior setting when confirmation is rejected", async () => {
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Ave verum" }],
+      replies: {
+        chat: {
+          reply: "Loop the current range.",
+          proposals: [{
+            id: "loop-current",
+            title: "Loop",
+            explanation: "Turn loop on.",
+            actions: [{ action: "set_loop", params: { enabled: true } }],
+          }],
+        },
+      },
+    });
+    const ui = new MemoryUi();
+    const practice = new TrackingPractice();
+    await new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      undefined,
+      undefined,
+      practice,
+    ).start();
+    await ui.controls!.importScores();
+    await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+    await ui.controls!.sendAssistantMessage("Loop this phrase.");
+    await ui.controls!.reviewAssistantProposal("loop-current");
+
+    ui.controls!.rejectAssistantProposal();
+
+    expect(practice.state.loop).toBe(false);
+    expect(practice.applied).toEqual([]);
+    expect(ui.state?.transient.liveMessage).toContain("No Studio settings were changed");
+  });
+
+  it("stops after a partial export failure and rolls local settings back", async () => {
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Ave verum" }],
+      replies: {
+        chat: {
+          reply: "Prepare and download a slower practice track.",
+          proposals: [{
+            id: "slow-audio-export",
+            title: "Export a practice track",
+            explanation: "Slow the local tempo, prepare audio, deliver it, then enable loop.",
+            actions: [
+              { action: "set_tempo", params: { factor: 0.6 } },
+              { action: "prepare_export", variant: "audio", params: {} },
+              { action: "download_export", params: {} },
+              { action: "set_loop", params: { enabled: true } },
+            ],
+          }],
+        },
+      },
+    });
+    host.deliver = async () => ({
+      ok: false,
+      error: {
+        code: "UNKNOWN_ERROR",
+        error: "The host canceled download delivery.",
+        recoverable: true,
+      },
+    });
+    const ui = new MemoryUi();
+    const practice = new TrackingPractice();
+    await new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      undefined,
+      undefined,
+      practice,
+    ).start();
+    await ui.controls!.importScores();
+    await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+    await ui.controls!.sendAssistantMessage("Export a slower track.");
+    await ui.controls!.reviewAssistantProposal("slow-audio-export");
+
+    await ui.controls!.confirmAssistantProposal();
+
+    expect(practice.state.tempo).toBe(1);
+    expect(practice.state.loop).toBe(false);
+    expect(practice.applied.map((action) => (action as { action: string }).action))
+      .toEqual(["set_tempo"]);
+    expect(practice.restores).toBe(1);
+    expect(ui.state?.transient.liveMessage).toContain("Proposal partially applied (2 of 4");
+    expect(ui.state?.transient.liveMessage).toContain("Earlier local settings were restored");
+    expect(ui.state?.transient.assistant.resolvedProposalIds)
+      .toContain("slow-audio-export");
   });
 
   it("persists only preferences when shell controls change", async () => {

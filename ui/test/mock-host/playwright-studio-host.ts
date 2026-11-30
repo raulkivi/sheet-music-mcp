@@ -42,7 +42,7 @@ interface StoredReference {
 }
 
 export interface PlaywrightStudioCall {
-  method: "discover" | "invoke" | "read" | "deliver" | "importFiles";
+  method: "discover" | "invoke" | "read" | "deliver" | "importFiles" | "ask";
   target: string;
 }
 
@@ -53,6 +53,7 @@ declare global {
       holdNextApply(): void;
       releaseHeldApply(): void;
       noPartsRecognition(): void;
+      assistant(mode: "failure" | "proposal" | "malformed"): void;
     };
   }
 }
@@ -73,6 +74,8 @@ export class PlaywrightStudioHost implements StudioHost {
   readonly #imageSeeds: readonly StudioReference[];
   #applyGate: Promise<void> | undefined;
   #releaseApply: (() => void) | undefined;
+  #assistantMode: "failure" | "proposal" | "malformed" = "failure";
+  #assistantProposal = 0;
 
   constructor(private readonly bridge: HostBridge) {
     const seeds: StudioReference[] = [
@@ -152,6 +155,9 @@ export class PlaywrightStudioHost implements StudioHost {
         "kannel-studio-host-recognition-scenario",
         "no-parts",
       ),
+      assistant: (mode) => {
+        this.#assistantMode = mode;
+      },
     };
   }
 
@@ -169,7 +175,7 @@ export class PlaywrightStudioHost implements StudioHost {
           },
         ]),
       ) as unknown as CapabilitySnapshot["servers"],
-      assistant: "not_configured",
+      assistant: "reachable",
       observedAt: "2026-11-30T00:00:00.000Z",
     };
   }
@@ -312,9 +318,53 @@ export class PlaywrightStudioHost implements StudioHost {
     };
   }
 
-  async ask(_request: AssistantRequest, options: RequestOptions = {}): Promise<AssistantOutcome> {
+  async ask(request: AssistantRequest, options: RequestOptions = {}): Promise<AssistantOutcome> {
+    this.calls.push({
+      method: "ask",
+      target: `assistant/${request.kind}`,
+    });
     const canceled = this.#canceled(options);
     if (canceled !== undefined) return { ok: false, error: canceled };
+    const score = request.context.score;
+    if (this.#assistantMode === "proposal" && score !== undefined) {
+      const actions = [
+        { action: "set_tempo", params: { factor: 0.65 } },
+        { action: "set_loop", params: { enabled: true } },
+      ] as const;
+      const evidence = [...new Map([
+        score,
+        ...(request.context.evidence ?? []),
+      ].map((reference) => [reference.id, reference])).values()];
+      return {
+        ok: true,
+        reply: "Slow the current phrase and keep it looping for focused repetition.",
+        proposals: [{
+          schemaVersion: 1,
+          id: `playwright-focus-phrase-${++this.#assistantProposal}`,
+          sessionId: request.sessionId,
+          contextVersion: request.contextVersion,
+          score,
+          title: "Focus the phrase",
+          explanation: "Set the exact practice tempo and loop setting shown below.",
+          evidence,
+          actions,
+          requiredCapabilities: actions.map((action) => ({ action: action.action })),
+          expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+        }],
+      };
+    }
+    if (this.#assistantMode === "malformed") {
+      return {
+        ok: true,
+        reply: "Malformed proposal for contract validation.",
+        proposals: [{
+          schemaVersion: 1,
+          id: "playwright-malformed",
+          title: "Do not trust this",
+          actions: [{ action: "run_shell", params: {} }],
+        }],
+      } as unknown as AssistantOutcome;
+    }
     return {
       ok: false,
       error: studioError(

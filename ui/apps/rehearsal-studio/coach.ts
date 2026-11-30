@@ -1,6 +1,7 @@
 import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { listParts } from "@sheet-music-mcp/ui-kit/score/parts";
 import type { StudioHost } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import { createAssistantSessionId } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import { AudioWorkletCapture, type BrowserAudioCapture } from "../practice-coach/audioCapture.ts";
 import { readSession } from "../practice-coach/messages.ts";
@@ -17,6 +18,7 @@ import type { StudioCoachUi } from "./coachUi.ts";
 import { studioFindings, type StudioFinding } from "./findings.ts";
 import { StudioHostBridge } from "./hostBridge.ts";
 import type { StudioPracticeAdapter } from "./practice.ts";
+import type { StudioAssistantEvidence } from "./studio.ts";
 
 interface CoachPart {
   id: string;
@@ -33,6 +35,7 @@ export class StudioCoachAdapter {
   private contextRequest = 0;
   private prepared = false;
   private starting = false;
+  private readonly assistantSession = createAssistantSessionId("coach");
 
   constructor(
     private readonly host: StudioHost,
@@ -71,6 +74,11 @@ export class StudioCoachAdapter {
             `Explain this take using the current playback and loop state. ` +
             `${playback} Findings: ${evidence || "none"}. ` +
             `Samples by bar: ${context.bars.map((bar) => `${bar.measure}:${bar.samples}`).join(", ")}.`,
+          sessionId: this.assistantSession,
+          contextVersion: this.score === undefined
+            ? "no-score"
+            : `${this.score.id}:${this.score.version}:${this.part?.id ?? "all-parts"}`,
+          history: [],
           context: this.score === undefined ? {} : { score: this.score },
         });
         if (!outcome.ok) throw new Error(outcome.error.error);
@@ -157,6 +165,19 @@ export class StudioCoachAdapter {
 
   currentFindings(): readonly StudioFinding[] {
     return this.findings;
+  }
+
+  assistantEvidence(): StudioAssistantEvidence {
+    if (this.score === undefined) return { summary: "", references: [] };
+    const summary = this.findings.length === 0
+      ? `${this.part?.name ?? "Selected part"} has no graded coach finding yet.`
+      : this.findings.map((finding) =>
+          `${finding.partName}, bar ${finding.barStart}` +
+          `${finding.barEnd === finding.barStart ? "" : `–${finding.barEnd}`}: ` +
+          `${finding.status} ${finding.deviationCents} cents, ` +
+          `${Math.round(finding.confidence * 100)}% confidence`
+        ).join("; ");
+    return { summary, references: [this.score] };
   }
 
   private async startListening(): Promise<void> {

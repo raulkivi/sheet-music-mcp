@@ -370,13 +370,17 @@
             </div>
           </div>
           <div class="assistant-copy">
-            <p>Kratt can propose a typed action after the workflow adapter supplies evidence.</p>
-            <p class="muted">The shell never treats a proposal as a completed server operation.</p>
+            <p>Kratt proposes typed changes from the current score, coach findings and edition comparison.</p>
+            <p class="muted">Nothing changes until you review the exact effects and confirm.</p>
           </div>
-          <div class="assistant-note">
-            <strong>No action is running</strong>
-            <span>Task 3 adds score selection, rendering and explicit export coordination.</span>
-          </div>
+          <ol id="assistant-messages" class="assistant-messages" aria-label="Kratt conversation"></ol>
+          <section id="assistant-proposals" class="assistant-proposals" aria-label="Kratt proposals"></section>
+          <p id="assistant-state" class="assistant-state" role="status" aria-live="polite">No action is running.</p>
+          <form id="assistant-form" class="assistant-form">
+            <label for="assistant-prompt">Ask Kratt</label>
+            <textarea id="assistant-prompt" rows="4" maxlength="4000" required placeholder="How should I rehearse this phrase?"></textarea>
+            <button id="assistant-send" type="button" class="primary">Ask Kratt</button>
+          </form>
         </aside>
       </div>
     </div>
@@ -391,6 +395,34 @@
       </div>
       <p id="capabilities-summary">Checking configured Studio capabilities…</p>
       <ul id="capabilities-list" class="capabilities-list"></ul>
+    </dialog>
+
+    <dialog id="assistant-proposal-dialog" aria-labelledby="assistant-proposal-title" aria-describedby="assistant-proposal-explanation">
+      <div class="dialog-heading">
+        <div>
+          <span class="eyebrow">Confirmation required</span>
+          <h2 id="assistant-proposal-title">Review proposed changes</h2>
+        </div>
+        <button id="assistant-proposal-close" type="button" aria-label="Reject proposal" autofocus>Reject</button>
+      </div>
+      <div class="proposal-dialog-body">
+        <p id="assistant-proposal-explanation"></p>
+        <p id="assistant-proposal-context" class="proposal-context"></p>
+        <section aria-labelledby="assistant-proposal-effects-title">
+          <h3 id="assistant-proposal-effects-title">Exact ordered effects</h3>
+          <ol id="assistant-proposal-effects" class="proposal-effects"></ol>
+        </section>
+        <section aria-labelledby="assistant-proposal-evidence-title">
+          <h3 id="assistant-proposal-evidence-title">Evidence references</h3>
+          <ul id="assistant-proposal-evidence" class="proposal-evidence"></ul>
+        </section>
+        <p id="assistant-proposal-expiry" class="muted"></p>
+        <p class="proposal-warning">Applying stops at the first failure. Earlier local settings are restored when possible; a partial host delivery is reported explicitly.</p>
+      </div>
+      <div class="proposal-dialog-actions">
+        <button id="assistant-proposal-reject" type="button">Reject proposal</button>
+        <button id="assistant-proposal-confirm" type="button" class="primary">Apply proposed changes</button>
+      </div>
     </dialog>
 
     <script type="module" src="./main.ts"></script>

@@ -97,4 +97,40 @@ describe("Studio practice adapter", () => {
     });
     expect(adapter.modelContext()).toContain("loop on");
   });
+
+  it("applies and restores exact assistant playback settings", async () => {
+    const host = new FakeStudioHost();
+    const score = host.seed("score", "Ave verum", {
+      encoding: "text",
+      text: MUSICXML,
+    });
+    const adapter = new StudioPracticeAdapter(
+      host,
+      new FakeUi(),
+      new FakeAudio(),
+      { request() {} },
+      async () => new FakeScore(),
+    );
+    await adapter.start();
+    await adapter.open(score, "P2");
+    const before = adapter.snapshot()!;
+
+    expect(await adapter.applyAssistantAction({
+      action: "set_tempo",
+      params: { factor: 0.65 },
+    })).toBe(true);
+    await expect(adapter.applyAssistantAction({
+      action: "set_loop",
+      params: { enabled: true },
+    })).resolves.toBe(true);
+    expect(adapter.snapshot()).toMatchObject({ tempo: 0.65, loop: true });
+
+    await adapter.restoreAssistantSnapshot(before);
+
+    expect(adapter.snapshot()).toMatchObject({
+      tempo: before.tempo,
+      loop: before.loop,
+      playing: before.playing,
+    });
+  });
 });

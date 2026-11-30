@@ -131,23 +131,93 @@ export interface ImportRequest {
 
 export type ImportOutcome = { ok: true; references: readonly StudioReference[] } | { ok: false; error: StudioError };
 
-/** A Studio action the assistant proposes; the user applies it through the capability map. */
-export interface ProposedAction {
-  action: string;
-  variant?: string;
-  params?: Readonly<Record<string, unknown>>;
+/** One capability the assistant says its proposal needs. The Studio verifies it independently. */
+export interface AssistantCapabilityRequirement {
+  action:
+    | "set_playing"
+    | "set_tempo"
+    | "set_loop"
+    | "select_voice"
+    | "apply_edit"
+    | "prepare_export"
+    | "download_export";
+  variant?: "prepared" | "unprepared" | "pdf" | "musicxml" | "annotated" | "audio";
 }
 
+/** The only actions an assistant proposal may contain. There is deliberately no server or tool field. */
+export type ProposedAction =
+  | {
+      action: "set_playing";
+      variant: "prepared" | "unprepared";
+      params: { playing: boolean };
+    }
+  | {
+      action: "set_tempo";
+      params: { factor: number };
+    }
+  | {
+      action: "set_loop";
+      params: { enabled: boolean };
+    }
+  | {
+      action: "select_voice";
+      params: { part: string };
+    }
+  | {
+      action: "apply_edit";
+      params: { part: string; measures: [number, number]; abc: string };
+    }
+  | {
+      action: "prepare_export";
+      variant: "pdf" | "musicxml" | "annotated" | "audio";
+      params: Record<string, never>;
+    }
+  | {
+      action: "download_export";
+      params: Record<string, never>;
+    };
+
+/** A bounded, context-bound proposal. It is evidence and intent, never proof of an applied action. */
 export interface AssistantProposal {
+  schemaVersion: 1;
   id: string;
+  sessionId: string;
+  contextVersion: string;
+  score: StudioReference;
   title: string;
   explanation: string;
+  evidence: readonly StudioReference[];
   actions: readonly ProposedAction[];
+  requiredCapabilities: readonly AssistantCapabilityRequirement[];
+  /** ISO 8601 expiration. The Studio rejects an expired proposal even if the host omits TTL policy. */
+  expiresAt: string;
+}
+
+export interface AssistantHistoryMessage {
+  id: string;
+  sessionId: string;
+  role: "user" | "assistant";
+  text: string;
+}
+
+let assistantSessionSequence = 0;
+
+/** Generates a bounded opaque id for one page-lifetime assistant conversation. */
+export function createAssistantSessionId(prefix = "studio"): string {
+  const random = globalThis.crypto?.randomUUID?.();
+  const suffix = random ?? `${Date.now().toString(36)}-${++assistantSessionSequence}`;
+  return `${prefix}-${suffix}`.slice(0, 96);
 }
 
 export interface AssistantRequest {
   kind: "chat" | "explain" | "revise";
   text: string;
+  /** One bounded Studio session; proposals from another session are invalid. */
+  sessionId: string;
+  /** An exact snapshot token covering score, part, counterpart and current playback settings. */
+  contextVersion: string;
+  /** Bounded prior turns, newest last. The Studio retains at most twelve messages. */
+  history: readonly AssistantHistoryMessage[];
   /** The score and evidence the request is about, as references only. */
   context: { score?: StudioReference; evidence?: readonly StudioReference[] };
 }
