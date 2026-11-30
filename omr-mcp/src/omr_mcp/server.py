@@ -638,7 +638,7 @@ def _publish_recognition_job(job_id: str, result: dict) -> dict:
         {
             "code": "PAGE_RECOGNITION_FAILED",
             "severity": "error",
-            "message": f"Page {error['index']}: {error['error']}",
+            "message": f"Page {error['index']} could not be recognized.",
         }
         for error in page_errors
     )

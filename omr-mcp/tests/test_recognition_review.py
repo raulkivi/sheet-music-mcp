@@ -744,7 +744,17 @@ class TestRecognitionJobTools:
                     {"index": 2, "staves_detected": None, "measures": None},
                 ],
                 "_page_errors": [
-                    {"index": 2, "error": "No score", "error_code": "PROCESSING_FAILED"}
+                    {
+                        "index": 2,
+                        "error": (
+                            "Audiveris failed for /home/performer/private/page-2.png; "
+                            "log /srv/audiveris/jobs/page-2.log"
+                        ),
+                        "error_code": "PROCESSING_FAILED",
+                    }
+                ],
+                "warnings": [
+                    "Page 2 (incoming/page-2.png): Audiveris found no score"
                 ],
             }
 
@@ -776,6 +786,10 @@ class TestRecognitionJobTools:
         }
         assert status["pages"][1]["staves_detected"] is None
         assert status["warnings"][-1]["code"] == "PAGE_RECOGNITION_FAILED"
+        assert status["warnings"][-1]["message"] == "Page 2 could not be recognized."
+        assert "/home/" not in str(status)
+        assert "/srv/" not in str(status)
+        assert "page-2.png" not in str(status)
         jsonschema.validate(status, _tools()["get_recognition_job"].output_schema)
 
     def test_cancel_prevents_a_late_score_or_preview_from_becoming_readable(

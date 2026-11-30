@@ -752,10 +752,14 @@ export class StudioShell {
       ok: false,
       message: "The confirmed proposal could not be applied.",
     };
+    let proposalPreparedExport: PreparedExport | undefined;
     try {
       outcome = { ok: true, message: "" };
       for (const action of proposal.actions) {
-        const actionOutcome = await this.applyAssistantAction(action);
+        const actionOutcome = await this.applyAssistantAction(
+          action,
+          proposalPreparedExport,
+        );
         if (!actionOutcome.ok) {
           if (actionOutcome.committedReference !== undefined) applied += 1;
           outcome = {
@@ -766,6 +770,9 @@ export class StudioShell {
           };
           break;
         }
+        proposalPreparedExport = action.action === "prepare_export"
+          ? actionOutcome.prepared
+          : undefined;
         applied += 1;
       }
     } catch (error) {
@@ -818,6 +825,7 @@ export class StudioShell {
 
   private async applyAssistantAction(
     action: ProposedAction,
+    proposalPreparedExport?: PreparedExport,
   ): Promise<{
     ok: boolean;
     partial?: boolean;
@@ -900,10 +908,14 @@ export class StudioShell {
           : { ok: false, message: result.error.error };
       }
       case "download_export": {
-        const prepared = this.currentPreparedExport();
-        if (prepared === undefined) {
+        const current = this.currentPreparedExport();
+        if (
+          proposalPreparedExport === undefined ||
+          current !== proposalPreparedExport
+        ) {
           return { ok: false, message: "No prepared export belongs to this proposal." };
         }
+        const prepared = proposalPreparedExport;
         const request = this.exportRequest;
         const contextVersion = this.preparedExportContextVersion;
         const delivered = await this.exports.deliver(

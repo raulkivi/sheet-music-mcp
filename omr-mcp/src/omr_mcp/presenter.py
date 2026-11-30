@@ -10,7 +10,11 @@ from __future__ import annotations
 
 from mcp.types import TextContent
 
-from .recognition_metadata import public_recognition_metadata
+from .recognition_metadata import (
+    public_recognition_metadata,
+    public_recognition_pages,
+    public_recognition_warnings,
+)
 from .recognition_warnings import WARNINGS_SCHEMA
 
 _PAGE = {
@@ -131,7 +135,11 @@ def present_recognition(
     counted = [n for n in staff_estimates or [] if n is not None]
     if counted:
         metadata["staff_systems_estimate"] = max(counted)
-    structured = {"metadata": metadata, "pages": _pages(result, previews), "warnings": warnings or []}
+    structured = {
+        "metadata": metadata,
+        "pages": _pages(result, previews),
+        "warnings": public_recognition_warnings(warnings or []),
+    }
     if job_id is not None:
         structured["job_id"] = job_id
     return content, structured
@@ -174,5 +182,9 @@ def _pages(result: dict, previews: list[bool] | None) -> list[dict]:
             for i in range(1, count + 1)
         ]
     if previews is None:
-        return [dict(page) for page in reported]
-    return [{**page, "has_preview": has} for page, has in zip(reported, previews)]
+        return public_recognition_pages(reported)
+    pages = [
+        {**page, "has_preview": has}
+        for page, has in zip(reported, previews)
+    ]
+    return public_recognition_pages(pages)

@@ -555,7 +555,10 @@ def recognize_images(
             raise RecognitionCanceled("Recognition canceled.")
         check = _audiveris_precheck(path, engine)
         if check is not None and check.verdict == "too_small":
-            return _too_small_error(check, f"Page {i + 1} ({path}): {check.message}")
+            return _too_small_error(
+                check,
+                f"Page {i + 1} is below Audiveris' minimum input resolution.",
+            )
 
     page_results = []
     errors = []
@@ -574,9 +577,16 @@ def recognize_images(
         except RecognitionCanceled:
             raise
         if "error" in result:
+            logger.warning(
+                "Recognition failed for page %s (%s, %s): %s",
+                i + 1,
+                engine,
+                path,
+                result["error"],
+            )
             errors.append({
                 "index": i + 1,
-                "error": result["error"],
+                "error": "Page could not be recognized.",
                 "error_code": result.get("error_code", "PROCESSING_FAILED"),
             })
         else:
@@ -587,7 +597,7 @@ def recognize_images(
 
     if errors and not allow_partial:
         details = "; ".join(
-            f"Page {error['index']} ({image_paths[error['index'] - 1]}): {error['error']}"
+            f"Page {error['index']}: {error['error']}"
             for error in errors
         )
         return {

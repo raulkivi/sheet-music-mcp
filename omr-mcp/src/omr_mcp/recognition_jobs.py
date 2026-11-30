@@ -13,7 +13,12 @@ from sheet_music_mcp_core.artifacts import DEFAULT_TTL_SECONDS
 from sheet_music_mcp_core.errors import ProcessingError
 from sheet_music_mcp_core.expiring import EntryNotFound, ExpiringTable
 
-from .recognition_metadata import public_recognition_metadata
+from .recognition_metadata import (
+    public_recognition_error_code,
+    public_recognition_metadata,
+    public_recognition_pages,
+    public_recognition_warnings,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -148,40 +153,74 @@ class RecognitionJobs:
             )
             if job.canceled.is_set():
                 return
+            if result.get("_page_errors"):
+                logger.warning(
+                    "Recognition job %s page errors: %r",
+                    job_id,
+                    result["_page_errors"],
+                )
+            if result.get("warnings"):
+                logger.info(
+                    "Recognition job %s engine warnings: %r",
+                    job_id,
+                    result["warnings"],
+                )
             if "error" in result:
                 with job.lock:
                     if job.state == "canceled":
                         return
                     job.state = "failed"
-                    job.error = str(result.get("error", "Recognition failed."))
-                    job.error_code = str(result.get("error_code", "PROCESSING_FAILED"))
+                    logger.warning(
+                        "Recognition job failed (%s, %s): %s",
+                        job_id,
+                        job.engine,
+                        result.get("error"),
+                    )
+                    job.error = "Recognition failed."
+                    job.error_code = public_recognition_error_code(
+                        result.get("error_code")
+                    )
                     job.message = job.error
                 return
             published = self._publisher(job_id, result)
+            partial = bool(
+                published.get("_page_errors") or published.get("warnings")
+            )
             if "metadata" in published:
                 published["metadata"] = public_recognition_metadata(
                     published["metadata"]
                 )
+            if "warnings" in published:
+                published["warnings"] = public_recognition_warnings(
+                    published["warnings"]
+                )
+            if "pages" in published:
+                published["pages"] = public_recognition_pages(published["pages"])
+            elif "_pages" in published:
+                published["_pages"] = public_recognition_pages(published["_pages"])
+            published.pop("_page_errors", None)
+            published.pop("_image_paths", None)
             with job.lock:
                 if job.state == "canceled":
                     self._discard(job_id)
                     return
                 job.result = published
-                job.state = "partial" if published.get("_page_errors") or published.get("warnings") else "succeeded"
+                job.state = "partial" if partial else "succeeded"
                 job.progress = job.total
                 job.message = (
                     "Recognition completed with warnings."
                     if job.state == "partial"
                     else "Recognition completed."
                 )
-        except Exception as error:
+        except Exception:
+            logger.exception("Recognition job %s failed", job_id)
             with job.lock:
                 if job.state == "canceled":
                     return
                 job.state = "failed"
-                job.error = str(error)
+                job.error = "Recognition failed."
                 job.error_code = "PROCESSING_FAILED"
-                job.message = str(error)
+                job.message = job.error
         finally:
             with job.lock:
                 job.active = False
@@ -194,7 +233,10 @@ class RecognitionJobs:
                 return
             job.progress = max(job.progress, max(0, completed))
             job.total = max(job.total, max(0, total))
-            job.message = message[:500]
+            job.message = (
+                f"Processed {job.progress} of {job.total} "
+                f"page{'s' if job.total != 1 else ''}."
+            )
 
     def _snapshot(self, job_id: object, job: _Job) -> JobResult:
         with job.lock:
@@ -218,11 +260,13 @@ class RecognitionJobs:
                     job.result["metadata"]
                 )
             if "warnings" in job.result:
-                snapshot["warnings"] = job.result["warnings"]
+                snapshot["warnings"] = public_recognition_warnings(
+                    job.result["warnings"]
+                )
             if "pages" in job.result:
-                snapshot["pages"] = job.result["pages"]
+                snapshot["pages"] = public_recognition_pages(job.result["pages"])
             elif "_pages" in job.result:
-                snapshot["pages"] = job.result["_pages"]
+                snapshot["pages"] = public_recognition_pages(job.result["_pages"])
         return snapshot
 
     def _job(self, job_id: object) -> _Job:

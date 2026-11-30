@@ -225,6 +225,7 @@ describe("assistant proposal schema", () => {
     for (const actions of [
       [download],
       [download, prepare],
+      [prepare, tempo, download],
       [prepare, download, tempo],
       [prepare, download, download],
     ]) {
@@ -234,6 +235,34 @@ describe("assistant proposal schema", () => {
       )).toMatchObject({ ok: false, code: "INVALID_ACTION" });
     }
   });
+
+  it.each(["pdf", "musicxml", "annotated", "audio"] as const)(
+    "validates immediate %s preparation before download",
+    async (variant) => {
+      const score = new FakeStudioHost().seed("score", "Ave verum");
+      const counterpart = new FakeStudioHost().seed("score", "Comparison");
+      const prepare = {
+        action: "prepare_export",
+        variant,
+        params: {},
+      } as const;
+      const download = { action: "download_export", params: {} } as const;
+      const validationContext = await context(score, { counterpart });
+
+      expect(validateAssistantProposal(
+        proposal(score, [prepare, download]),
+        validationContext,
+      )).toEqual({ ok: true });
+      expect(validateAssistantProposal(
+        proposal(score, [
+          prepare,
+          { action: "set_tempo", params: { factor: 0.8 } },
+          download,
+        ]),
+        validationContext,
+      )).toMatchObject({ ok: false, code: "INVALID_ACTION" });
+    },
+  );
 
   it("describes exact action effects for the confirmation dialog", () => {
     const score = new FakeStudioHost().seed("score", "Ave verum");

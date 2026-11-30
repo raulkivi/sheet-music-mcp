@@ -68,6 +68,40 @@ def test_job_reports_queued_running_and_partial_without_overwriting_request():
     assert request == ["page-1.png", "page-2.png"]
 
 
+def test_audiveris_job_never_publishes_input_or_output_paths():
+    started = threading.Event()
+    release = threading.Event()
+
+    def runner(images, engine, canceled, progress):
+        progress(
+            1,
+            1,
+            "Audiveris failed on /srv/recognition/private-caller.png; "
+            "log: /var/tmp/audiveris/page-1.log",
+        )
+        started.set()
+        assert release.wait(1)
+        return {
+            "error": "Audiveris did not produce /srv/recognition/private-caller.mxl",
+            "error_code": "PROCESSING_FAILED",
+        }
+
+    jobs = RecognitionJobs(runner, lambda job_id, result: result)
+    job_id = jobs.start(["incoming/private-caller.png"], "audiveris")
+    assert started.wait(1)
+
+    running = jobs.status(job_id)
+    assert "private-caller.png" not in running["message"]
+    assert "/srv/" not in running["message"]
+    assert "audiveris" not in running["message"].lower()
+
+    release.set()
+    failed = _wait_for(lambda: jobs.status(job_id), "failed")
+    assert failed["error"] == "Recognition failed."
+    assert "private-caller" not in str(failed)
+    assert "/srv/" not in str(failed)
+
+
 @pytest.mark.parametrize("page_count", [1, 2])
 def test_job_status_publishes_only_allowlisted_metadata(page_count):
     images = [f"page-{index}.png" for index in range(1, page_count + 1)]
@@ -102,6 +136,79 @@ def test_job_status_publishes_only_allowlisted_metadata(page_count):
 
     assert completed["metadata"] == allowed
     assert len(completed["pages"]) == page_count
+
+
+def test_partial_multi_page_diagnostics_are_sanitized():
+    jobs = RecognitionJobs(
+        lambda images, engine, canceled, progress: {
+            "musicxml": XML,
+            "metadata": {
+                "engine": engine,
+                "page_count": 2,
+                "source": "/home/performer/private/page-1.png",
+                "working_dir": "../private/jobs/abc",
+            },
+            "_pages": [
+                {
+                    "index": 1,
+                    "staves_detected": 2,
+                    "measures": 4,
+                    "source": "incoming/page-1.png",
+                },
+                {
+                    "index": 2,
+                    "staves_detected": None,
+                    "measures": None,
+                    "error": "C:\\private\\page-2.png could not be read",
+                },
+            ],
+            "_page_errors": [
+                {
+                    "index": 2,
+                    "error": "Audiveris log /srv/cache/jobs/abc/page-2.log",
+                    "error_code": "PROCESSING_FAILED",
+                }
+            ],
+            "warnings": [
+                {
+                    "code": "PAGE_RECOGNITION_FAILED",
+                    "severity": "error",
+                    "message": "Page 2 (/home/performer/private/page-2.png): failed",
+                },
+                {
+                    "code": "LOW_RESOLUTION",
+                    "severity": "warning",
+                    "message": "Incoming/private/page-1.png is too small",
+                },
+            ],
+        },
+        lambda job_id, result: result,
+    )
+
+    job_id = jobs.start(["incoming/page-1.png", "incoming/page-2.png"], "oemer")
+    completed = _wait_for(lambda: jobs.status(job_id), "partial")
+
+    assert completed["metadata"] == {"engine": "oemer", "page_count": 2}
+    assert completed["pages"] == [
+        {"index": 1, "staves_detected": 2, "measures": 4},
+        {"index": 2, "staves_detected": None, "measures": None},
+    ]
+    assert completed["warnings"] == [
+        {
+            "code": "PAGE_RECOGNITION_FAILED",
+            "severity": "error",
+            "message": "Page 2 could not be recognized.",
+        },
+        {
+            "code": "LOW_RESOLUTION",
+            "severity": "warning",
+            "message": "Recognition image resolution is lower than recommended.",
+        },
+    ]
+    result = jobs.result(job_id)
+    assert "_page_errors" not in result
+    assert "page-1.png" not in str(result)
+    assert "page-2.png" not in str(result)
 
 
 @pytest.mark.parametrize(
@@ -172,7 +279,9 @@ def test_cancel_rejects_late_worker_publication():
     job_id = jobs.start(["page.png"], "oemer")
     assert started.wait(1)
 
-    assert jobs.cancel(job_id)["state"] == "canceled"
+    canceled = jobs.cancel(job_id)
+    assert canceled["state"] == "canceled"
+    assert "page.png" not in str(canceled)
     release.set()
     time.sleep(0.02)
 
@@ -238,7 +347,7 @@ def test_failed_job_preserves_error_without_publishing():
 
     failed = _wait_for(lambda: jobs.status(job_id), "failed")
 
-    assert failed["error"] == "No recognized parts"
+    assert failed["error"] == "Recognition failed."
     assert failed["error_code"] == "PROCESSING_FAILED"
 
 

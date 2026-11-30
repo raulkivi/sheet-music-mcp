@@ -205,7 +205,8 @@ class TestRecognizeImagesPrecheck:
 
         assert result["error_code"] == "INVALID_INPUT"
         assert "Page 2" in result["error"]
-        assert "p2.png" in result["error"]
+        assert "p2.png" not in result["error"]
+        assert str(tmp_path) not in result["error"]
         assert "hint" in result
         # Fail fast: page 1 is fine but must not be recognized either.
         runner.assert_not_called()

@@ -408,7 +408,6 @@ export function validateAssistantProposal(
       "The proposal's required capabilities do not exactly match its actions.",
     );
   }
-  let preparedExport = false;
   const downloadCount = proposal.actions.filter(
     (action) => action.action === "download_export",
   ).length;
@@ -439,10 +438,15 @@ export function validateAssistantProposal(
     ) {
       return failure("INVALID_ACTION", "Annotated export needs an active comparison score.");
     }
-    if (action.action === "prepare_export") preparedExport = true;
     if (action.action === "download_export") {
-      if (!preparedExport) {
-        return failure("INVALID_ACTION", "A download action must follow a prepared export.");
+      if (
+        index === 0 ||
+        proposal.actions[index - 1]?.action !== "prepare_export"
+      ) {
+        return failure(
+          "INVALID_ACTION",
+          "A download action must immediately follow its prepare action.",
+        );
       }
       if (index !== proposal.actions.length - 1) {
         return failure(
