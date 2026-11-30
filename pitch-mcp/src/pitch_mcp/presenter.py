@@ -84,6 +84,37 @@ SCORE_OUTPUT_SCHEMA = {
     "required": ["session_id", "musicxml"],
 }
 
+STOP_OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "session_id": {"type": "string"},
+        "timed_out": {"type": "boolean"},
+        "summary": {
+            "type": "object",
+            "properties": {
+                "measures_covered": {"type": "integer", "minimum": 0},
+                "avg_accuracy_cents": {"type": ["number", "null"]},
+                "accuracy_histogram": {
+                    "type": "object",
+                    "properties": {
+                        status: {"type": "integer", "minimum": 0}
+                        for status in STATUSES
+                    },
+                    "required": STATUSES,
+                },
+                "highlights": {"type": "array", "items": {"type": "object"}},
+            },
+            "required": [
+                "measures_covered",
+                "avg_accuracy_cents",
+                "accuracy_histogram",
+                "highlights",
+            ],
+        },
+    },
+    "required": ["session_id", "timed_out", "summary"],
+}
+
 
 def present_session(result: dict, view: dict) -> tuple[list, dict]:
     """``(content, structured_content)`` for a tool that opened a session.
@@ -127,6 +158,11 @@ def present_score(score: dict) -> tuple[list, dict]:
     size_kb = max(1, round(len(score["musicxml"].encode("utf-8")) / 1024))
     text = f"Score for session {score['session_id']} ({size_kb} kB) fetched for the Practice Coach."
     return [TextContent(type="text", text=text)], dict(score)
+
+
+def present_stop(result: dict) -> tuple[list, dict]:
+    """Keep the legacy JSON text and expose the stopped take to Studio hosts."""
+    return _json_text(result), dict(result)
 
 
 def _json_text(data: dict) -> list:

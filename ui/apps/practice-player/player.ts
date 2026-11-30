@@ -27,6 +27,7 @@ import {
   readStartingPitches,
   readTrack,
   renderArgs,
+  type PlayerState,
   type RenderRequest,
   type Timbre,
   type Track,
@@ -94,6 +95,22 @@ export class PracticePlayer {
     this.bridge.onHostContext((context) => this.onHostContext(context));
     this.onHostContext(await this.bridge.connect());
     this.show();
+  }
+
+  /** A copy of the local controls for Studio export and assistant context. */
+  stateSnapshot(): PlayerState & { timbre: Timbre } | undefined {
+    if (!this.track) return undefined;
+    return {
+      mixer: {
+        parts: this.mixer.parts.map((part) => ({ ...part })),
+        solo: [...this.mixer.solo],
+      },
+      tempo: this.tempo,
+      loop: this.loop,
+      measures: this.request.measures === undefined ? undefined : [...this.request.measures],
+      countInBars: this.countInBars,
+      timbre: this.timbre,
+    };
   }
 
   /** Resolves when queued work, including work it queued, has finished. */

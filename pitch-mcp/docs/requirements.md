@@ -110,7 +110,10 @@ The server MUST serve the Setup Doctor as `ui://pitch/setup-doctor`
 The server MUST serve the shared Rehearsal Studio page as
 `ui://pitch/rehearsal-studio` from `pitch_mcp/ui/assets/rehearsal-studio.html`.
 `resources/list` and `resources/read` apply the standard packaged-asset and
-`UI_ASSET_MISSING` behavior while the server remains independently deployable.
+`UI_ASSET_MISSING` behavior while the server remains independently deployable. The Studio
+composes the Practice Coach controller through `StudioHost`: it uses `load_score` for an
+opaque score reference, `start_monitoring` / pushed chunks for capture, and the structured
+`stop_monitoring` summary for part/bar findings. It never embeds the focused Practice Coach page.
 
 ### FR-7 — Idle session timeout
 
@@ -386,7 +389,7 @@ or a call after the hour, gives `SESSION_NOT_FOUND`.
 
 ### IR-5a — MCP Apps: Practice Coach (`structuredContent`)
 
-`load_score`, `start_practice`, `get_current_position` and `analyze_recording` declare an
+`load_score`, `start_practice`, `get_current_position`, `stop_monitoring` and `analyze_recording` declare an
 `output_schema` and return `structuredContent` next to the unchanged `content` text
 (`tests/test_content_golden.py` pins `content`). Errors keep the `{error, error_code}` content, set
 `isError: true` and carry no `structuredContent`. Shapes (`presenter.py`):
@@ -400,6 +403,9 @@ get_current_position: the snapshot `content` already carries
   session_id, measure, beat, expected_note, sung_pitch_hz|null, accuracy_cents|null, status
 analyze_recording: the result `content` already carries, every note included
   part_id, part_name, measures_covered, avg_accuracy_cents, note_accuracy[], accuracy_histogram, highlights[]
+stop_monitoring: the unchanged JSON text result
+  session_id, timed_out, summary{measures_covered, avg_accuracy_cents,
+  accuracy_histogram, highlights[]}
 ```
 
 `load_score`, `start_practice` and `analyze_recording` link `ui://pitch/practice-coach`
@@ -428,8 +434,8 @@ with `npm run copy-assets`. It reads only tool results:
   at (`measure`, `beat`).
 - States shown: `on_pitch`, `sharp`, `flat`, `uncertain` ("Not sure", neutral, no needle, never an
   error) and `no_signal` ("No sound"). An unknown state shows as "Unknown".
-- Stop: `stop_monitoring` is text-only JSON (no `structuredContent`), so the page parses the JSON
-  text block for `summary` and `timed_out`. A `SESSION_NOT_FOUND` poll (idle timeout) ends the take
+- Stop: `stop_monitoring` returns the unchanged JSON text plus `structuredContent` with
+  `summary` and `timed_out`. A `SESSION_NOT_FOUND` poll (idle timeout) ends the take
   and fetches the kept summary. The per-bar heat strip is built from the polled history.
 - Report mode: after Stop the page shows the summary, the heat strip and "Practice again".
   "Ask Claude for tips" sends a fixed-template message with `ui/message`; Stop also sends
@@ -437,7 +443,13 @@ with `npm run copy-assets`. It reads only tool results:
   status counts, a part name stripped of tags), never score text or lyrics.
 - Microphone: server capture is the default; the browser option uses AudioWorklet capture behind
   feature detection. It has an opening/recording indicator, and permission, device, unsupported,
-  and capture failures explicitly fall back to the server microphone.
+  and capture failures explicitly fall back to the server microphone. A stream ending or audio
+  context interruption follows the same fallback. Browser chunks are not sent while the document is
+  hidden. Position replies that settle after Stop or after a newer session are discarded.
+- Studio report adaptation: the existing bounded per-bar history becomes structured findings with
+  part ID/name, inclusive bar range, signed deviation in cents and a confidence derived from the
+  graded-sample share. Assistant tips use those findings plus the unchanged local playback
+  and loop state.
 
 ### IR-6a — Tool: `list_sessions`
 

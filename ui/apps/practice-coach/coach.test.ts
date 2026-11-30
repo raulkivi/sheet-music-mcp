@@ -77,14 +77,17 @@ class FakeCapture implements BrowserAudioCapture {
   stops = 0;
   failure: Error | undefined;
   onChunk: ((chunk: AudioChunk) => void) | undefined;
+  onInterrupted: (() => void) | undefined;
   supported() { return this.available; }
-  async start(onChunk: (chunk: AudioChunk) => void) {
+  async start(onChunk: (chunk: AudioChunk) => void, onInterrupted?: () => void) {
     this.starts++;
     if (this.failure) throw this.failure;
     this.onChunk = onChunk;
+    this.onInterrupted = onInterrupted;
   }
   async stop() { this.stops++; }
   emit(chunk: AudioChunk = { pcmB64: "AgA=", sampleRate: 16_000 }) { this.onChunk?.(chunk); }
+  interrupt() { this.onInterrupted?.(); }
 }
 
 interface Harness {
@@ -238,6 +241,25 @@ describe("polling a take", () => {
     for (let n = 0; n < 3; n++) await h.poller().request();
     expect(h.ui.notice).toBe("Lost contact with the server. Still trying.");
   });
+
+  it("drops a position that arrives after the take was stopped", async () => {
+    let resolvePosition!: (value: ToolResult) => void;
+    const pending = new Promise<ToolResult>((resolve) => {
+      resolvePosition = resolve;
+    });
+    const h = await open(practiceScript());
+    const callTool = h.bridge.callTool.bind(h.bridge);
+    h.bridge.callTool = async (name, args) =>
+      name === "get_current_position" ? pending : callTool(name, args);
+    const polling = h.poller().request();
+    await h.coach.stop();
+    resolvePosition(position(2, 1, "sharp", 35));
+    await polling;
+    await h.coach.idle();
+
+    expect(h.ui.readings).toEqual([]);
+    expect(h.ui.mode).toBe("report");
+  });
 });
 
 describe("Start and Stop", () => {
@@ -320,6 +342,53 @@ describe("Start and Stop", () => {
       { name: "start_monitoring", arguments: { session_id: "s1", source: "pushed" } },
       { name: "start_monitoring", arguments: { session_id: "s1" } },
     ]);
+  });
+
+  it("falls back to server capture when the browser stream is interrupted", async () => {
+    const capture = new FakeCapture();
+    const h = await open({
+      ...practiceScript({
+        list_sessions: json({ sessions: [{ session_id: "s1", state: "loaded" }] }),
+      }),
+      capture,
+    });
+    h.ui.source = "browser";
+    await h.coach.startListening();
+
+    capture.interrupt();
+    await h.coach.idle();
+
+    expect(h.ui.source).toBe("server");
+    expect(h.ui.mode).toBe("listening");
+    expect(h.ui.notice).toMatch(/Using the server microphone/);
+    expect(h.poller().running).toBe(true);
+  });
+
+  it("does not send browser chunks while the tab is hidden", async () => {
+    const capture = new FakeCapture();
+    let hidden = false;
+    const bridge = new FakeBridge(practiceScript({
+      list_sessions: json({ sessions: [{ session_id: "s1", state: "loaded" }] }),
+    }));
+    const ui = new FakeUi();
+    const score = new FakeScore();
+    const coach = new PracticeCoach(
+      bridge,
+      ui,
+      score,
+      (request) => new FakePoller(request),
+      { capture, isHidden: () => hidden },
+    );
+    await coach.start();
+    await bridge.settled();
+    await coach.idle();
+    ui.source = "browser";
+    await coach.startListening();
+    hidden = true;
+    capture.emit();
+    await coach.idle();
+
+    expect(bridge.calls.filter((call) => (call.params as { name?: string }).name === "push_audio_chunk")).toEqual([]);
   });
 
   it("ends a browser take when a push reports that the session closed", async () => {

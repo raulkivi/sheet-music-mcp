@@ -57,6 +57,15 @@ export interface StudioScorePort {
   filteredMusicXml(reference: StudioReference | undefined): string | undefined;
 }
 
+export interface StudioPracticePort {
+  open(reference: StudioReference, selectedPart: string | null): Promise<boolean>;
+  audioOptions(): import("./export.ts").ExportRequest["audio"];
+}
+
+export interface StudioCoachPort {
+  setContext(reference: StudioReference, selectedPart: string | null): Promise<void>;
+}
+
 export class StudioShell {
   private state = createInitialState();
   private preparedExport: PreparedExport | undefined;
@@ -70,6 +79,8 @@ export class StudioShell {
     private readonly ui: StudioUi,
     private readonly score?: StudioScorePort,
     exports?: StudioExportCoordinator,
+    private readonly practice?: StudioPracticePort,
+    private readonly coach?: StudioCoachPort,
   ) {
     this.exports = exports ?? new StudioExportCoordinator(host);
   }
@@ -132,6 +143,8 @@ export class StudioShell {
     const active = this.state.preferences.activeScore;
     if (active !== null && this.score) {
       await this.score.open(active, this.state.preferences.selectedPart);
+      await this.practice?.open(active, this.state.preferences.selectedPart);
+      await this.coach?.setContext(active, this.state.preferences.selectedPart);
     }
   }
 
@@ -175,6 +188,8 @@ export class StudioShell {
     if (this.score) {
       await this.score.open(reference, this.state.preferences.selectedPart);
     }
+    await this.practice?.open(reference, this.state.preferences.selectedPart);
+    await this.coach?.setContext(reference, this.state.preferences.selectedPart);
   }
 
   private async selectCounterpart(id: string | null): Promise<void> {
@@ -216,6 +231,11 @@ export class StudioShell {
     });
     this.ui.render(this.state);
     await this.savePreferences();
+    const score = this.state.preferences.activeScore;
+    if (score !== null) {
+      await this.practice?.open(score, id);
+      await this.coach?.setContext(score, id);
+    }
   }
 
   private libraryReference(id: string): StudioReference | undefined {
@@ -233,6 +253,7 @@ export class StudioShell {
       counterpart: this.state.transient.library.counterpart ?? undefined,
       filteredMusicXml: this.score?.filteredMusicXml(score),
       capabilities: this.state.transient.capabilities,
+      audio: this.practice?.audioOptions(),
     }, { signal });
     if (request !== this.exportRequest) return;
     this.preparedExport = outcome.ok ? outcome : undefined;

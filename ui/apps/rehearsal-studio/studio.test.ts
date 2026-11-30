@@ -226,7 +226,7 @@ describe("Studio shell host boundary", () => {
     expect(ui.state?.preferences.recentScores).toEqual([imported]);
   });
 
-  it("does not prepare or deliver audio through the Task 3 coordinator", async () => {
+  it("prepares and delivers audio through the Task 5 synthesis adapter", async () => {
     const host = new FakeStudioHost({
       imports: [{ kind: "score", label: "Ave verum" }],
     });
@@ -240,12 +240,13 @@ describe("Studio shell host boundary", () => {
     await ui.controls?.deliverExport();
 
     expect(ui.preparations.at(-1)).toMatchObject({
-      ok: false,
-      error: { code: "TASK_DEPENDENCY" },
+      ok: true,
+      format: "audio",
     });
-    expect(host.calls.filter((call) => call.method === "invoke")).toEqual([]);
-    expect(host.calls.filter((call) => call.method === "deliver")).toEqual([]);
-    expect(ui.operations.at(-1)).toContain("No export is ready");
+    expect(host.calls.filter((call) => call.method === "invoke").map((call) => call.target)).toEqual([
+      "synth-mcp/synthesize",
+    ]);
+    expect(host.calls.filter((call) => call.method === "deliver")).toHaveLength(1);
   });
 
   it("prepares and delivers a selected MusicXML reference with no path", async () => {

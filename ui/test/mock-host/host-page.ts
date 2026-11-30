@@ -44,6 +44,12 @@ function viewTools(): ToolBackend {
     if (isAbcScenario(options.scenario)) return abcTools(options.scenario);
     if (options.app === "diff-viewer") return diffTools;
     if (isOmrScenario(options.scenario)) return omrTools;
+    if (options.scenario === "studio-seeded") {
+      return composeTools(
+        pitchTools({ xml: scoreXml, take: options.take, state: "loaded", latencyMs: options.latencyMs }),
+        placeholderTools,
+      );
+    }
     // The coach scenarios add pitch-mcp's session tools to the placeholder pages.
     if (!options.scenario.startsWith("coach")) return placeholderTools;
     const state = options.scenario === "coach-loaded" ? "loaded" : "monitoring";
@@ -54,7 +60,10 @@ function viewTools(): ToolBackend {
 }
 
 // The score the coach's get_score_for_session returns (the scenario's own input for the coach).
-const scoreXml = options.scenario.startsWith("coach") ? await (await fetch("/fixtures/satb-4bars.musicxml")).text() : "";
+const scoreXml =
+  options.scenario.startsWith("coach") || options.scenario === "studio-seeded"
+    ? await (await fetch("/fixtures/satb-4bars.musicxml")).text()
+    : "";
 const tools = viewTools();
 // The Practice Player scenarios have the host run synthesize, so they always get a backend.
 const runsOnBackend = options.tools === "real" || options.scenario.startsWith("practice");
@@ -72,7 +81,12 @@ frame.setAttribute(
   `${sandbox}${options.scenario.startsWith("coach") || options.storage ? " allow-same-origin" : ""}`,
 );
 // A host grants the resource's `clipboardWrite` permission by delegating it to the frame.
-const permissions = [options.clipboard ? "clipboard-write" : "", options.scenario.startsWith("coach") ? "microphone" : ""].filter(Boolean);
+const permissions = [
+  options.clipboard ? "clipboard-write" : "",
+  options.scenario.startsWith("coach") || options.scenario === "studio-seeded"
+    ? "microphone"
+    : "",
+].filter(Boolean);
 if (permissions.length > 0) frame.setAttribute("allow", permissions.join("; "));
 
 let displayMode: McpUiDisplayMode = "inline";

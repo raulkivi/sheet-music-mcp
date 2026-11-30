@@ -452,7 +452,7 @@ the canceled job from publishing or delivering a result.
 ### Task 5: Integrate practice playback and coaching
 
 **Complexity:** High · **Model:** MAI Code 2
-**Status:** Not started
+**Status:** Implemented
 
 1. Reuse the Practice Player mixer, tempo, playhead, count-in and loop logic.
 2. Synchronize playhead bar selection with the score view.
@@ -465,6 +465,34 @@ the canceled job from publishing or delivering a result.
 
 **Acceptance:** Starting, seeking, looping, switching parts and analyzing a take remain
 predictable across workflow changes and host display modes.
+
+The Studio composes the existing Practice Player and Practice Coach controllers behind
+`StudioHostBridge`, so no focused app page is embedded and every synth/pitch call passes through
+`StudioHost`. The player owns the local mixer, tempo, playhead, count-in and loop state while score
+selection and part changes re-resolve the same opaque reference. The coach reuses AudioWorklet
+capture, adaptive hidden-tab-aware polling and stop/report modules; interrupted browser streams
+fall back to server capture and late position replies are discarded after Stop. Reports produce
+part/bar findings with signed cents and confidence. Practice state remains intact while assistant
+tips are requested. Audio export now runs `synthesize` with the current practice settings, receives
+an opaque audio reference and delivers it through `StudioHost`.
+
+Evidence: Vitest covers the host adapter, audio preparation/delivery, player composition,
+structured findings, hidden tabs, stream interruption and stale replies. Contract tests pin the
+synth and pitch tool inventories, including structured `stop_monitoring` summaries. Focused
+Playwright coverage runs playback, part selection, coaching, report findings, assistant failure and
+audio delivery in the packaged Studio against the protocol mock host.
+
+Validation evidence (2026-11-30):
+
+- `ui`: `npm test` — 84 files passed, 1169 tests passed and 1 skipped.
+- `ui`: `npm run typecheck` — passed.
+- `ui`: `npm run build` — passed for all eight registered apps with AC-R1 self-containment checks.
+- `ui`: `MOCK_HOST_PORT=4174 npm run test:e2e -- apps/rehearsal-studio/e2e/studio.spec.ts`
+  — 13 Playwright tests passed.
+- `synth-mcp`: `VIRTUAL_ENV= .venv/bin/pytest tests/ -q`
+  — 503 passed and 21 integration tests deselected.
+- `pitch-mcp`: `VIRTUAL_ENV= .venv/bin/pytest tests/ -q`
+  — 513 passed and 18 integration/manual tests skipped.
 
 ### Task 6: Integrate editing and comparison
 

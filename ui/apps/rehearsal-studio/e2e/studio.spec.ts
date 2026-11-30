@@ -61,7 +61,7 @@ test("reports opaque-origin storage as unavailable while shell state remains in 
   await expect(frame.locator("#studio-status")).toHaveText("Coach workflow selected.");
 });
 
-test("Task 3 exposes an empty library and explicit export dependencies", async ({ page }) => {
+test("Task 3 exposes an empty library and explicit export prerequisites", async ({ page }) => {
   const frame = await openStudio(page);
   await frame.getByRole("tab", { name: "Library" }).click();
 
@@ -75,7 +75,7 @@ test("Task 3 exposes an empty library and explicit export dependencies", async (
   await frame.getByRole("tab", { name: "Export" }).click();
   await frame.locator("#export-format").selectOption("audio");
   await frame.getByRole("button", { name: "Prepare export" }).click();
-  await expect(frame.locator("#export-status")).toContainText("Task 5");
+  await expect(frame.locator("#export-status")).toContainText("Choose a score");
   await expect(frame.getByRole("button", { name: "Download" })).toBeDisabled();
   expect(await messages(page, "tools/call")).toEqual([]);
 });
@@ -112,7 +112,7 @@ test("seeded host covers score selection, render, PDF preparation and delivery",
   await frame.getByRole("button", { name: "Download" }).click();
   await expect(frame.locator("#export-status")).toContainText("Download offered");
   expect((await messages(page, "tools/call")).map((message) => (message.params as { name: string }).name))
-    .toEqual(["get_pdf"]);
+    .toEqual(["synthesize", "read_audio_chunk", "get_score_xml", "get_pdf"]);
 });
 
 test("seeded host rejects a stale score before PDF preparation becomes downloadable", async ({
@@ -129,6 +129,57 @@ test("seeded host rejects a stale score before PDF preparation becomes downloada
   await expect(frame.locator("#export-status")).toContainText("superseded");
   await expect(frame.getByRole("button", { name: "Download" })).toBeDisabled();
   expect(await messages(page, "tools/call")).toEqual([]);
+});
+
+test("Task 5 keeps practice state while coaching and delivers synthesized audio", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+
+  await frame.getByRole("tab", { name: "View", exact: true }).click();
+  await frame.locator("#score-part").selectOption("P2");
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-score > svg")).toBeVisible();
+  await expect(frame.locator("#practice-play")).toBeEnabled();
+  await frame.locator("#practice-loop").click();
+  await expect(frame.locator("#practice-loop")).toHaveAttribute("aria-pressed", "true");
+
+  await frame.getByRole("tab", { name: "Coach" }).click();
+  await expect(frame.locator("#coach-start")).toBeEnabled();
+  await frame.locator("#coach-start").click();
+  await expect(frame.locator("#coach-listen-badge")).toHaveText("Listening");
+  await expect(frame.locator("#coach-where")).toContainText("Bar 2");
+  await expect(frame.locator("#coach-score > svg")).toBeVisible();
+  await frame.locator("#coach-stop").click();
+  await expect(frame.locator("#coach-report")).toBeVisible();
+  await expect(frame.locator("#coach-findings li").first()).toBeVisible();
+  await frame.locator("#coach-tips").click();
+  await expect(frame.locator("#coach-notice")).toContainText("could not be sent");
+
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-loop")).toHaveAttribute("aria-pressed", "true");
+
+  await frame.getByRole("tab", { name: "Export" }).click();
+  await frame.locator("#export-format").selectOption("audio");
+  await frame.getByRole("button", { name: "Prepare export" }).click();
+  await expect(frame.locator("#export-status")).toContainText("ready");
+  await frame.getByRole("button", { name: "Download" }).click();
+  await expect(frame.locator("#export-status")).toContainText("Download offered");
+
+  const calls = (await messages(page, "tools/call"))
+    .map((message) => (message.params as { name: string }).name);
+  expect(calls).toEqual(expect.arrayContaining([
+    "synthesize",
+    "read_audio_chunk",
+    "get_score_xml",
+    "load_score",
+    "start_monitoring",
+    "get_current_position",
+    "stop_monitoring",
+  ]));
 });
 
 test("workflow tabs follow the arrow, Home and End keyboard contract", async ({ page }) => {

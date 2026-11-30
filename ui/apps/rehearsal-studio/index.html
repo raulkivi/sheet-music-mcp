@@ -110,12 +110,126 @@
             <section id="panel-practice" class="workflow-panel" role="tabpanel" data-workflow="practice" aria-labelledby="tab-practice" tabindex="0">
               <span class="panel-icon" aria-hidden="true">▶</span>
               <h3>Practice the score</h3>
-              <p>The mixer, tempo, loop and playhead remain transient and are owned by the practice adapter.</p>
+              <p id="practice-state" class="studio-badge" data-state="loading">Loading</p>
+              <div class="practice-toolbar" role="toolbar" aria-label="Playback controls">
+                <button id="practice-play" type="button" class="primary" disabled>Play</button>
+                <button id="practice-restart" type="button" disabled>Restart</button>
+                <label for="practice-tempo">Speed</label>
+                <input id="practice-tempo" aria-label="Practice speed" type="range" min="25" max="400" step="5" value="100" disabled />
+                <output id="practice-tempo-label" for="practice-tempo">100 %</output>
+                <button id="practice-count-in" type="button" aria-pressed="false" disabled>Count-in</button>
+                <button id="practice-loop" type="button" aria-pressed="false" disabled>Loop</button>
+                <label for="practice-timbre">Sound</label>
+                <select id="practice-timbre" aria-label="Practice sound" disabled>
+                  <option value="score">Score instruments</option>
+                  <option value="piano">Piano</option>
+                  <option value="choir">Choir</option>
+                  <option value="organ">Organ</option>
+                </select>
+                <button id="practice-pitches" type="button" disabled>Starting pitches</button>
+              </div>
+              <p id="practice-notice" class="workflow-notice" role="alert" hidden></p>
+              <div class="practice-layout">
+                <section class="practice-score-pane" aria-label="Score with playhead">
+                  <div id="practice-score" data-bar="" data-notes=""></div>
+                  <div class="practice-seek">
+                    <label for="practice-seek">Position</label>
+                    <input id="practice-seek" aria-label="Practice position" type="range" min="0" max="0" step="0.05" value="0" disabled />
+                  </div>
+                  <p id="practice-position" class="muted">–</p>
+                </section>
+                <aside class="practice-mixer" id="practice-mixer" aria-label="Parts and presets">
+                  <h4>Parts</h4>
+                  <div class="practice-presets">
+                    <label for="practice-preset">Preset</label>
+                    <select id="practice-preset" aria-label="Practice preset" disabled>
+                      <option value="">Custom</option>
+                      <option value="equal">All equal</option>
+                      <option value="learning">Learning track</option>
+                      <option value="karaoke">Karaoke</option>
+                    </select>
+                    <label for="practice-focus">My part</label>
+                    <select id="practice-focus" aria-label="My part" disabled></select>
+                  </div>
+                  <ul id="practice-parts" class="practice-parts"></ul>
+                  <p id="practice-pitches-text" class="muted" hidden></p>
+                </aside>
+              </div>
+              <p id="practice-status" class="sr-only" role="status" aria-live="polite"></p>
+              <audio id="practice-audio" preload="auto" hidden></audio>
+              <audio id="practice-clip" hidden></audio>
             </section>
             <section id="panel-coach" class="workflow-panel" role="tabpanel" data-workflow="coach" aria-labelledby="tab-coach" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">●</span>
               <h3>Coach a take</h3>
-              <p>Microphone permission, audio chunks and analysis remain runtime-only data.</p>
+              <div class="coach-top">
+                <span id="coach-session-label" class="muted"></span>
+                <span id="coach-listen-badge" class="pill tone-neutral">Not listening</span>
+              </div>
+              <div class="coach-toolbar" role="toolbar" aria-label="Session controls">
+                <button id="coach-start" type="button" class="primary" disabled>Start listening</button>
+                <button id="coach-stop" type="button" disabled>Stop and see summary</button>
+                <fieldset class="coach-mic">
+                  <legend>Microphone</legend>
+                  <label>
+                    <input id="coach-mic-server" type="radio" name="coach-mic" value="server" checked aria-label="Server microphone" />
+                    <span>Server microphone</span>
+                  </label>
+                  <label>
+                    <input id="coach-mic-browser" type="radio" name="coach-mic" value="browser" disabled aria-label="This device's browser" />
+                    <span>This device's browser <span id="coach-mic-browser-hint" class="muted">(checking support)</span></span>
+                  </label>
+                </fieldset>
+              </div>
+              <p id="coach-notice" class="workflow-notice" role="status" hidden></p>
+              <section id="coach-empty" class="coach-empty">
+                <p>Choose a score and part, then start a coached take.</p>
+              </section>
+              <main id="coach-live" class="coach-live" hidden>
+                <section class="coach-score-panel" aria-label="Score with singing cursor">
+                  <div id="coach-score-wrap" class="coach-score-wrap">
+                    <div id="coach-score" role="img" aria-label="Score"></div>
+                    <div id="coach-cursor" class="coach-cursor" aria-hidden="true" hidden></div>
+                  </div>
+                  <p id="coach-where" class="muted">Bar – · beat –</p>
+                  <p id="coach-score-note" class="muted" hidden></p>
+                </section>
+                <aside id="coach-meter-panel" class="coach-meter-panel" aria-label="Pitch now">
+                  <div class="coach-row">
+                    <span class="muted">Right now</span>
+                    <span id="coach-status" class="pill tone-muted" aria-live="polite">No sound</span>
+                  </div>
+                  <p class="coach-note-line"><span id="coach-note">–</span> <span id="coach-hz" class="muted"></span></p>
+                  <p id="coach-cents-text" class="muted" aria-live="polite">Not listening</p>
+                  <div id="coach-meter" class="coach-meter" role="meter" aria-label="Pitch" aria-valuemin="-50" aria-valuemax="50" aria-valuenow="0" aria-valuetext="Not listening">
+                    <span class="coach-zone"></span>
+                    <span class="coach-center"></span>
+                    <span id="coach-needle" class="coach-needle" hidden></span>
+                  </div>
+                  <div class="coach-scale muted" aria-hidden="true"><span>−50</span><span>0</span><span>+50</span></div>
+                  <h4>Last 3 bars</h4>
+                  <ul id="coach-last-bars" class="coach-bars"></ul>
+                </aside>
+                <aside id="coach-report" class="coach-report" aria-label="Take summary" hidden>
+                  <h4 id="coach-report-title">Take summary</h4>
+                  <p id="coach-report-avg" class="muted"></p>
+                  <p id="coach-report-timeout" class="muted" hidden></p>
+                  <h5>Accuracy by bar</h5>
+                  <ol id="coach-heat" class="coach-heat"></ol>
+                  <h5>Notes by result</h5>
+                  <ul id="coach-histogram" class="coach-histogram"></ul>
+                  <h5>Where to work</h5>
+                  <ul id="coach-highlights" class="coach-highlights"></ul>
+                  <h5>Structured findings</h5>
+                  <p id="coach-findings-empty" class="muted">No graded pitch finding was produced.</p>
+                  <ul id="coach-findings" class="coach-findings"></ul>
+                  <div class="coach-actions">
+                    <button id="coach-again" type="button" class="primary">Practice again</button>
+                    <button id="coach-tips" type="button" hidden>Ask Claude for tips</button>
+                  </div>
+                </aside>
+              </main>
+              <p id="coach-assistant-reply" class="assistant-reply" role="status" hidden></p>
             </section>
             <section id="panel-edit" class="workflow-panel" role="tabpanel" data-workflow="edit" aria-labelledby="tab-edit" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">✎</span>

@@ -12,9 +12,12 @@ export class ScoreDom implements StageUi {
   private readonly cursor: HTMLElement;
   private readonly note: HTMLElement;
 
-  constructor(doc: Document) {
+  constructor(
+    doc: Document,
+    private readonly prefix = "",
+  ) {
     const byId = (id: string) => {
-      const found = doc.getElementById(id);
+      const found = doc.getElementById(`${this.prefix}${id}`);
       if (!found) throw new Error(`index.html is missing #${id}`);
       return found;
     };

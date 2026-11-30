@@ -487,7 +487,14 @@ export const SERVER_INVENTORY: Readonly<Record<ServerId, ServerContract>> = {
         results: ["accuracy_cents", "beat", "expected_note", "measure", "session_id", "status", "sung_pitch_hz"],
         delivery: STRUCTURED,
       },
-      { name: "stop_monitoring", visibility: "public", required: ["session_id"], optional: [], results: [], delivery: TEXT },
+      {
+        name: "stop_monitoring",
+        visibility: "public",
+        required: ["session_id"],
+        optional: [],
+        results: ["session_id", "summary", "timed_out"],
+        delivery: STRUCTURED,
+      },
       { name: "list_sessions", visibility: "public", required: [], optional: [], results: [], delivery: TEXT },
       {
         name: "get_score_for_session",

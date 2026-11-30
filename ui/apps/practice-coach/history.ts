@@ -23,6 +23,8 @@ export interface BarSummary {
   avgCents: number | null;
   /** Every sample in the bar, graded or not. */
   samples: number;
+  /** Optional observation confidence supplied by a host adapter. */
+  confidence?: number;
 }
 
 const GRADED = new Set(["on_pitch", "sharp", "flat"]);

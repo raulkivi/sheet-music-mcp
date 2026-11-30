@@ -18,7 +18,7 @@ function deferred<T>() {
 }
 
 describe("Studio export coordinator", () => {
-  it("publishes the exact prerequisite matrix and marks audio as a Task 5 dependency", () => {
+  it("publishes the exact prerequisite matrix including Task 5 audio", () => {
     expect(EXPORT_MATRIX.pdf.tools).toEqual([
       "render-mcp/get_pdf",
       "render-mcp/read_pdf_chunk",
@@ -30,7 +30,7 @@ describe("Studio export coordinator", () => {
     ]);
     expect(EXPORT_MATRIX.audio).toMatchObject({
       dependency: "Task 5 synthesis adapter",
-      state: "blocked",
+      state: "ready",
     });
   });
 
@@ -124,24 +124,48 @@ describe("Studio export coordinator", () => {
     expect(host.calls.filter((call) => call.method === "invoke")).toEqual([]);
   });
 
-  it("does not simulate Task 5 audio success", async () => {
+  it("prepares and delivers audio through synthesis", async () => {
     const host = new FakeStudioHost();
-    const score = host.seed("score");
-    const result = await new StudioExportCoordinator(host).prepare({
+    const score = host.seed("score", "Ave verum");
+    const coordinator = new StudioExportCoordinator(host);
+    const prepared = await coordinator.prepare({
       format: "audio",
       score,
       capabilities: await host.discover(),
-    });
-
-    expect(result).toMatchObject({
-      ok: false,
-      error: {
-        code: "TASK_DEPENDENCY",
-        error: expect.stringContaining("Task 5"),
+      audio: {
+        tempo: 0.75,
+        partGains: { P2: 1.5, P1: 0.5 },
+        countInBars: 1,
+        timbre: "choir",
+        loop: true,
+        measures: [3, 4],
       },
     });
-    expect(host.calls.filter((call) => call.method === "invoke")).toEqual([]);
-    expect(host.calls.filter((call) => call.method === "deliver")).toEqual([]);
+
+    expect(prepared).toMatchObject({
+      ok: true,
+      format: "audio",
+    });
+    if (!prepared.ok) return;
+    const delivered = await coordinator.deliver(prepared);
+    expect(delivered.ok).toBe(true);
+    expect(host.calls.filter((call) => call.method === "invoke")).toMatchObject([
+      {
+        target: "synth-mcp/synthesize",
+        refs: { musicxml: score.id },
+        args: {
+          tempo_factor: 0.75,
+          part_gains: { P2: 1.5, P1: 0.5 },
+          count_in_bars: 1,
+          timbre: "choir",
+          measures: [3, 4],
+          repeat: 1,
+        },
+      },
+    ]);
+    expect(host.calls.filter((call) => call.method === "deliver")).toMatchObject([
+      { target: prepared.references[0]!.id },
+    ]);
   });
 
   it("rejects an export derived from a stale score version", async () => {

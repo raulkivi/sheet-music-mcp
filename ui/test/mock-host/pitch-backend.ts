@@ -115,6 +115,10 @@ export function pitchTools(options: PitchBackendOptions): ToolBackend {
   const timedOut = () => options.take === "closed" && polls > CLOSES_AFTER;
 
   const handlers: Record<string, (call: ToolCall) => CallToolResult> = {
+    load_score: () => ({
+      content: [{ type: "text", text: JSON.stringify({ ...SESSION_VIEW, status: "loaded" }, null, 2) }],
+      structuredContent: SESSION_VIEW,
+    }),
     get_score_for_session: () => ({
       content: [{ type: "text", text: `Score for session ${SESSION_ID} fetched for the Practice Coach.` }],
       structuredContent: { session_id: SESSION_ID, musicxml: options.xml },
@@ -153,7 +157,11 @@ export function pitchTools(options: PitchBackendOptions): ToolBackend {
     },
     stop_monitoring: () => {
       const timed_out = options.take === "closed" && polls > CLOSES_AFTER;
-      return json({ session_id: SESSION_ID, summary: summarizeTake(consumed), timed_out });
+      const result = { session_id: SESSION_ID, summary: summarizeTake(consumed), timed_out };
+      return {
+        content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+        structuredContent: result,
+      };
     },
   };
 

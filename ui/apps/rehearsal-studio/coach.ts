@@ -1,0 +1,183 @@
+import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
+import { listParts } from "@sheet-music-mcp/ui-kit/score/parts";
+import type { StudioHost } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
+import { AudioWorkletCapture, type BrowserAudioCapture } from "../practice-coach/audioCapture.ts";
+import {
+  PracticeCoach,
+  type ReportView,
+  type TipsHandler,
+} from "../practice-coach/coach.ts";
+import { PollScheduler } from "../practice-coach/polling.ts";
+import { ScoreStage } from "../practice-coach/scoreStage.ts";
+import type { ScoreDom } from "../practice-coach/scoreDom.ts";
+import type { RendererFactory } from "@sheet-music-mcp/ui-kit/score/ScoreRenderer";
+import type { StudioCoachUi } from "./coachUi.ts";
+import { studioFindings, type StudioFinding } from "./findings.ts";
+import { StudioHostBridge } from "./hostBridge.ts";
+import type { StudioPracticeAdapter } from "./practice.ts";
+
+interface CoachPart {
+  id: string;
+  name: string;
+}
+
+export class StudioCoachAdapter {
+  private readonly bridge: StudioHostBridge;
+  private readonly coach: PracticeCoach;
+  private readonly capture: BrowserAudioCapture;
+  private score: StudioReference | undefined;
+  private part: CoachPart | undefined;
+  private findings: StudioFinding[] = [];
+  private contextRequest = 0;
+  private prepared = false;
+
+  constructor(
+    private readonly host: StudioHost,
+    private readonly ui: StudioCoachUi,
+    scoreDom: ScoreDom,
+    renderers: readonly RendererFactory[],
+    private readonly practice: StudioPracticeAdapter,
+    capture: BrowserAudioCapture = new AudioWorkletCapture(),
+  ) {
+    this.capture = capture;
+    this.bridge = new StudioHostBridge(host, "pitch-mcp");
+    const stage = new ScoreStage(renderers, scoreDom);
+    scoreDom.onResize((width) => void stage.resize(width));
+    const tips: TipsHandler = {
+      stopped: async (report, context) => {
+        const view: ReportView = {
+          report,
+          bars: context.bars,
+          canPracticeAgain: false,
+          canAskForTips: true,
+        };
+        this.findings = studioFindings(this.part, view);
+        this.ui.showFindings(this.findings);
+        this.prepared = false;
+      },
+      ask: async (_report, context) => {
+        const playback = this.practice.modelContext() ||
+          "No local practice track settings were recorded.";
+        const evidence = this.findings.map((finding) =>
+          `${finding.partName} bar ${finding.barStart}: ${finding.status} ` +
+          `${finding.deviationCents} cents (${Math.round(finding.confidence * 100)}% confidence)`
+        ).join("; ");
+        const outcome = await this.host.ask({
+          kind: "explain",
+          text:
+            `Explain this take using the current playback and loop state. ` +
+            `${playback} Findings: ${evidence || "none"}. ` +
+            `Samples by bar: ${context.bars.map((bar) => `${bar.measure}:${bar.samples}`).join(", ")}.`,
+          context: this.score === undefined ? {} : { score: this.score },
+        });
+        if (!outcome.ok) throw new Error(outcome.error.error);
+        this.ui.showAssistantReply(outcome.reply);
+      },
+    };
+    this.coach = new PracticeCoach(
+      this.bridge,
+      ui,
+      stage,
+      (request) => new PollScheduler(request, {
+        isHidden: () => document.hidden,
+        now: () => performance.now(),
+        setTimeout: (next, ms) => {
+          const timer = window.setTimeout(next, ms);
+          return () => window.clearTimeout(timer);
+        },
+      }),
+      { capture, tips, isHidden: () => document.hidden },
+    );
+  }
+
+  async start(): Promise<void> {
+    this.ui.bind({
+      startListening: () => this.startListening(),
+      stop: () => this.coach.stop(),
+      practiceAgain: () => this.startListening(),
+      askForTips: () => this.coach.askForTips(),
+      onVisibilityChange: () => this.coach.onVisibilityChange(),
+      selectMicrophone: (source) => this.coach.selectMicrophone(source),
+    });
+    this.ui.setBrowserMicrophoneAvailable(this.capture.supported());
+    await this.coach.start();
+  }
+
+  applyHostContext(context: HostContext): void {
+    this.bridge.applyHostContext(context);
+  }
+
+  async setContext(score: StudioReference, selectedPart: string | null): Promise<void> {
+    const request = ++this.contextRequest;
+    if (score.id !== this.score?.id || selectedPart !== this.part?.id) {
+      await this.coach.discard();
+      this.prepared = false;
+      this.findings = [];
+      this.ui.showFindings([]);
+    }
+    if (request !== this.contextRequest) return;
+    this.score = score;
+    this.part = undefined;
+    this.bridge.setScore(score);
+    const read = await this.host.read(score);
+    if (!read.ok || read.content.encoding !== "text" || request !== this.contextRequest) return;
+    const part = selectedPart === null
+      ? undefined
+      : listParts(read.content.text).find((candidate) => candidate.id === selectedPart);
+    this.part = part === undefined
+      ? undefined
+      : { id: part.id, name: part.name };
+    if (this.part === undefined) {
+      this.ui.showMode("empty");
+      this.ui.showNotice("Choose a score part before starting a coached take.");
+      return;
+    }
+    this.ui.showSession({
+      sessionId: "",
+      partName: this.part.name,
+      measureCount: undefined,
+      tempoBpm: undefined,
+    });
+    this.ui.showMode("ready");
+    this.ui.showNotice(undefined);
+  }
+
+  async clearContext(): Promise<void> {
+    this.contextRequest += 1;
+    await this.coach.discard();
+    this.score = undefined;
+    this.part = undefined;
+    this.prepared = false;
+    this.findings = [];
+    this.ui.showFindings([]);
+  }
+
+  currentFindings(): readonly StudioFinding[] {
+    return this.findings;
+  }
+
+  private async startListening(): Promise<void> {
+    if (this.score === undefined || this.part === undefined) {
+      this.ui.showNotice("Choose a score and part before starting a coached take.");
+      return;
+    }
+    if (!this.prepared) {
+      const playback = this.practice.snapshot();
+      const result = await this.bridge.callTool("load_score", {
+        part: this.part.id,
+        ...(playback?.measures === undefined ? {} : { measures: playback.measures }),
+      });
+      if (result.isError) {
+        this.bridge.open({ part: this.part.id }, result);
+        await this.coach.idle();
+        this.prepared = false;
+        return;
+      }
+      this.bridge.open({ part: this.part.id }, result);
+      await this.coach.idle();
+      this.prepared = true;
+    }
+    await this.coach.startListening();
+  }
+}

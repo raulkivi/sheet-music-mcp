@@ -192,6 +192,16 @@ const ANSWERS: readonly Answer[] = [
   },
   { server: "synth-mcp", tool: "read_audio_chunk", data: chunk("audio-artifact-1", WAV_B64, 52) },
   {
+    server: "synth-mcp",
+    tool: "get_score_xml",
+    data: { audio_id: "audio-artifact-1", musicxml: MUSICXML },
+  },
+  {
+    server: "pitch-mcp",
+    tool: "load_score",
+    data: { duration_seconds: 92.5, measure_count: 46, part_id: "P2", part_name: "Alto", session_id: "session-1", tempo_bpm: 72 },
+  },
+  {
     server: "pitch-mcp",
     tool: "start_practice",
     data: { duration_seconds: 92.5, measure_count: 46, part_id: "P2", part_name: "Alto", session_id: "session-1", tempo_bpm: 72 },
@@ -199,7 +209,33 @@ const ANSWERS: readonly Answer[] = [
   { server: "pitch-mcp", tool: "start_monitoring", data: { text: "Monitoring session-1 at 72 BPM from pushed audio." } },
   { server: "pitch-mcp", tool: "push_audio_chunk", data: position },
   { server: "pitch-mcp", tool: "get_current_position", data: position },
-  { server: "pitch-mcp", tool: "stop_monitoring", data: { text: "Stopped session-1 after 38 notes: 31 on pitch, 5 sharp, 2 flat." } },
+  {
+    server: "pitch-mcp",
+    tool: "get_score_for_session",
+    data: { musicxml: MUSICXML, session_id: "session-1" },
+  },
+  {
+    server: "pitch-mcp",
+    tool: "list_sessions",
+    data: {
+      idle_timeout_minutes: 10,
+      sessions: [{ idle_seconds: 0, part: "Alto", session_id: "session-1", state: "loaded" }],
+    },
+  },
+  {
+    server: "pitch-mcp",
+    tool: "stop_monitoring",
+    data: {
+      session_id: "session-1",
+      summary: {
+        accuracy_histogram: { flat: 2, no_signal: 0, on_pitch: 31, sharp: 5, uncertain: 0 },
+        avg_accuracy_cents: 12,
+        highlights: [{ measure_start: 19, measure_end: 20, text: "sharp on F4 in m.19-20 (+32 cents avg)" }],
+        measures_covered: 46,
+      },
+      timed_out: false,
+    },
+  },
   { server: "musicxml-abc-mcp", tool: "validate_abc", data: { errors: [], valid: true, warnings: [] } },
   {
     server: "musicxml-abc-mcp",

@@ -7,7 +7,10 @@ export interface AudioChunk {
 
 export interface BrowserAudioCapture {
   supported(): boolean;
-  start(onChunk: (chunk: AudioChunk) => void): Promise<void>;
+  start(
+    onChunk: (chunk: AudioChunk) => void,
+    onInterrupted?: () => void,
+  ): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -75,6 +78,7 @@ export class AudioWorkletCapture implements BrowserAudioCapture {
   private source: MediaStreamAudioSourceNode | undefined;
   private muted: GainNode | undefined;
   private moduleUrl: string | undefined;
+  private onInterrupted: (() => void) | undefined;
 
   supported(): boolean {
     return typeof AudioContext !== "undefined"
@@ -82,7 +86,10 @@ export class AudioWorkletCapture implements BrowserAudioCapture {
       && typeof navigator.mediaDevices?.getUserMedia === "function";
   }
 
-  async start(onChunk: (chunk: AudioChunk) => void): Promise<void> {
+  async start(
+    onChunk: (chunk: AudioChunk) => void,
+    onInterrupted?: () => void,
+  ): Promise<void> {
     if (!this.supported()) {
       throw new AudioCaptureError("unsupported", "This browser cannot capture microphone audio with an AudioWorklet.");
     }
@@ -123,6 +130,19 @@ export class AudioWorkletCapture implements BrowserAudioCapture {
       source.connect(worklet);
       worklet.connect(muted);
       muted.connect(context.destination);
+      this.onInterrupted = onInterrupted;
+      const interrupted = () => {
+        const callback = this.onInterrupted;
+        this.onInterrupted = undefined;
+        callback?.();
+      };
+      for (const track of stream.getTracks()) {
+        track.addEventListener("ended", interrupted, { once: true });
+      }
+      context.addEventListener("statechange", () => {
+        const state = context?.state as string | undefined;
+        if (state === "interrupted" || state === "closed") interrupted();
+      });
       this.context = context;
       this.stream = stream;
       this.worklet = worklet;
@@ -138,6 +158,7 @@ export class AudioWorkletCapture implements BrowserAudioCapture {
   }
 
   async stop(): Promise<void> {
+    this.onInterrupted = undefined;
     this.worklet?.port.close();
     this.worklet?.disconnect();
     this.source?.disconnect();

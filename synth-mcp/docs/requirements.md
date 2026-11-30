@@ -127,9 +127,12 @@ The server MUST serve the Setup Doctor as `ui://synth/setup-doctor`
 The server MUST serve the shared Rehearsal Studio page as
 `ui://synth/rehearsal-studio` from `synth_mcp/ui/assets/rehearsal-studio.html`.
 `resources/list` and `resources/read` apply the existing packaged-asset and
-`UI_ASSET_MISSING` behavior without depending on another MCP server. Until the Task 5
-synthesis adapter is implemented, the Studio audio export MUST remain explicitly blocked;
-rendering a success receipt without synthesized audio is not allowed.
+`UI_ASSET_MISSING` behavior without depending on another MCP server. The Studio's
+playback adapter and audio export use the opaque score reference with `synthesize`, then
+page `read_audio_chunk` for playback or deliver the returned audio reference for export.
+The Studio MUST never expose a local output path or report export success without a
+synthesized artifact reference. Its current mixer, tempo, count-in, timbre and optional
+measure range are the `synthesize` inputs.
 
 ---
 
@@ -277,6 +280,9 @@ uses only what this server already offers:
   slider renders when released. The new audio is swapped in at the same place in the music.
 - Count-in toggle (`count_in_bars`), sound selector (`timbre`: score, piano, choir, organ) and a
   "Starting pitches" button (`starting_pitches`: text and the inline clip).
+- The Rehearsal Studio imports these pure modules and the controller through a
+  `StudioHostBridge`; it does not embed this page. The bridge resolves the score as a
+  `StudioHost` reference and keeps tempo, loop and playback controls local.
 - After a change the page tells the model a fixed line over part IDs and numbers
   (`ui/update-model-context`), never score text.
 

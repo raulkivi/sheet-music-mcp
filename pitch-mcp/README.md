@@ -1,6 +1,6 @@
 # pitch-mcp
 
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 <!-- mcp-name: io.github.raulkivi/pitch-mcp -->
 
@@ -32,7 +32,7 @@ Supports both offline analysis of pre-recorded audio and real-time microphone in
 
 ### MCP Apps pages
 
-Hosts that support MCP Apps show two pages, built in `ui/` and packaged with the server (without a
+Hosts that support MCP Apps show three pages, built in `ui/` and packaged with the server (without a
 UI build the tools carry no `_meta.ui`):
 
 - **Practice Coach** (`ui://pitch/practice-coach`, linked from `start_practice`, `load_score` and
@@ -42,13 +42,17 @@ UI build the tools carry no `_meta.ui`):
   microphone; the browser-microphone option is shown disabled.
 - **Setup Doctor** (`ui://pitch/setup-doctor`, linked from `health_check`): shows the health report
   with a copyable fix for each problem.
+- **Rehearsal Studio** (`ui://pitch/rehearsal-studio`): composes the Practice Coach controller
+  through `StudioHost`, including browser/server capture fallback, hidden-tab handling, stale
+  analysis rejection and structured part/bar findings.
 
 Two app-only tools are hidden from clients without MCP Apps: `get_score_for_session` (the session's
 MusicXML, so the page can draw it) and `push_audio_chunk` (browser microphone audio for a session
 started with `start_monitoring` `source: "pushed"` by the Practice Coach browser-microphone
 path). Neither takes a path.
-`start_monitoring`, `stop_monitoring` and `list_sessions` return JSON text without
-`structuredContent`; the Practice Coach reads that text.
+`stop_monitoring` now returns its unchanged JSON text and matching `structuredContent`, so both
+Practice Coach and Studio can read the same report. `start_monitoring` and `list_sessions` retain
+their JSON-text results.
 
 Scores are given as `musicxml_path` (a `.musicxml`, `.xml` or `.mxl` file, preferred) or as
 inline `musicxml` text, never both. Paths must lie inside the output root

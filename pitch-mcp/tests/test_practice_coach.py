@@ -66,7 +66,7 @@ class TestToolLinking:
         assert others
         assert all(t.meta is None or "resourceUri" not in t.meta.get("ui", {}) for t in others)
 
-    @pytest.mark.parametrize("name", ("load_score", "start_practice", "get_current_position", "analyze_recording"))
+    @pytest.mark.parametrize("name", ("load_score", "start_practice", "get_current_position", "stop_monitoring", "analyze_recording"))
     async def test_structured_tools_declare_an_output_schema(self, name):
         schema = (await _tools())[name].output_schema
 
@@ -360,4 +360,15 @@ class TestSessionToolErrorsAreIsError:
                 await client.call_tool("stop_monitoring", {"session_id": sid}),
             ]
 
-        assert [r.is_error for r in _with_client(go)] == [False, False, False]
+        results = _with_client(go)
+
+        assert [r.is_error for r in results] == [False, False, False]
+        stopped = results[-1]
+        assert stopped.structured_content["summary"]["accuracy_histogram"] == {
+            "on_pitch": 0,
+            "sharp": 0,
+            "flat": 0,
+            "uncertain": 0,
+            "no_signal": 0,
+        }
+        assert stopped.structured_content["timed_out"] is False

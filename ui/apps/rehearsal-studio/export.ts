@@ -27,7 +27,7 @@ export const EXPORT_MATRIX = {
   audio: {
     host: ["deliver"],
     tools: ["synth-mcp/synthesize", "synth-mcp/read_audio_chunk"],
-    state: "blocked",
+    state: "ready",
     dependency: "Task 5 synthesis adapter",
   },
 } as const;
@@ -40,6 +40,14 @@ export interface ExportRequest {
   counterpart?: StudioReference;
   filteredMusicXml?: string;
   capabilities?: CapabilitySnapshot;
+  audio?: {
+    tempo: number;
+    partGains: Readonly<Record<string, number>>;
+    countInBars: number;
+    timbre: "score" | "piano" | "choir" | "organ";
+    loop: boolean;
+    measures: [number, number] | undefined;
+  };
 }
 
 export interface PreparedExport {
@@ -53,7 +61,7 @@ export interface ExportFailure {
   ok: false;
   state: "blocked" | "failed";
   error: {
-    code: StudioErrorCode | "NO_SCORE" | "NO_COUNTERPART" | "TASK_DEPENDENCY" | "CAPABILITY_UNKNOWN";
+    code: StudioErrorCode | "NO_SCORE" | "NO_COUNTERPART" | "CAPABILITY_UNKNOWN";
     error: string;
     hint?: string;
     recoverable: boolean;
@@ -118,13 +126,6 @@ export class StudioExportCoordinator {
         `The Studio does not support the ${request.format} export format.`,
       );
     }
-    if (request.format === "audio") {
-      return blocked(
-        "TASK_DEPENDENCY",
-        "Audio export is blocked until the Task 5 synthesis adapter is implemented.",
-        "Generate and verify a practice track in Task 5 before enabling delivery.",
-      );
-    }
     if (request.score === undefined) {
       return blocked("NO_SCORE", "Choose a score before preparing an export.");
     }
@@ -183,6 +184,11 @@ export class StudioExportCoordinator {
         return this.current(
           generation,
           await this.prepareAnnotated(request.score, request.counterpart, options, generation),
+        );
+      case "audio":
+        return this.current(
+          generation,
+          await this.prepareAudio(request.score, request.audio, options),
         );
     }
   }
@@ -260,6 +266,54 @@ export class StudioExportCoordinator {
       format: "pdf",
       references,
       names: [`${score.label ?? "score"}.pdf`],
+    };
+  }
+
+  private async prepareAudio(
+    score: StudioReference,
+    audio: ExportRequest["audio"],
+    options: InvokeOptions,
+  ): Promise<PrepareExportOutcome> {
+    const args = {
+      tempo_factor: audio?.tempo ?? 1,
+      ...(audio?.partGains === undefined
+        ? {}
+        : { part_gains: audio.partGains }),
+      count_in_bars: audio?.countInBars ?? 0,
+      timbre: audio?.timbre ?? "score",
+      repeat: 1,
+      ...(audio?.measures === undefined ? {} : { measures: audio.measures }),
+    };
+    let outcome;
+    try {
+      outcome = await this.host.invoke({
+        server: "synth-mcp",
+        tool: "synthesize",
+        parent: score,
+        refs: { musicxml: score },
+        args,
+      }, options);
+    } catch (error) {
+      return failed({
+        code: "UNKNOWN_ERROR",
+        error: error instanceof Error ? error.message : "Audio preparation failed.",
+        recoverable: true,
+      });
+    }
+    if (!outcome.ok) return failed(outcome.error);
+    const references = outcome.references.filter((reference) => reference.kind === "audio");
+    if (references.length !== 1) {
+      return failed({
+        code: "PROCESSING_FAILED",
+        error: "Synthesis did not return one opaque audio reference.",
+        recoverable: true,
+      });
+    }
+    return {
+      ok: true,
+      format: "audio",
+      references,
+      names: [`${score.label ?? "score"}.wav`],
     };
   }
 
