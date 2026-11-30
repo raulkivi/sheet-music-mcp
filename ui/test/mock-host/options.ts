@@ -7,6 +7,7 @@
 //             abc-edit | abc-edit-file | abc-export | abc-no-original | abc-error   open the ABC Workbench (abc-tools.ts)
 //             diff | diff-identical | diff-error   open with compare_scores (Diff Viewer)
 //             review | review-clean | review-error   open with recognize_sheet (Recognition Review; omr-tools.ts)
+//             studio-seeded   opens Rehearsal Studio with its Playwright StudioHost bridge
 //   theme     light | dark                                 (default light)
 //   csp       spec | spec-wasm                             (default spec-wasm; see server.mjs)
 //   downloads 1 | 0   adds allow-downloads to the sandbox  (default 1)
@@ -36,6 +37,7 @@ export const SCENARIOS = [
   "inline-long",
   "inline-satb",
   "path-only",
+  "studio-seeded",
   "diff",
   "diff-identical",
   "diff-error",

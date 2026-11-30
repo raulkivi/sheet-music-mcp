@@ -61,6 +61,25 @@ test("reports opaque-origin storage as unavailable while shell state remains in 
   await expect(frame.locator("#studio-status")).toHaveText("Coach workflow selected.");
 });
 
+test("Task 3 exposes an empty library and explicit export dependencies", async ({ page }) => {
+  const frame = await openStudio(page);
+  await frame.getByRole("tab", { name: "Library" }).click();
+
+  await expect(frame.locator("#library-empty")).toBeVisible();
+  await expect(frame.getByRole("button", { name: "Add scores" })).toBeDisabled();
+  await frame.getByRole("tab", { name: "View", exact: true }).click();
+  await expect(frame.locator("#score-notice")).toContainText(
+    "Choose a score from the Studio library",
+  );
+
+  await frame.getByRole("tab", { name: "Export" }).click();
+  await frame.locator("#export-format").selectOption("audio");
+  await frame.getByRole("button", { name: "Prepare export" }).click();
+  await expect(frame.locator("#export-status")).toContainText("Task 5");
+  await expect(frame.getByRole("button", { name: "Download" })).toBeDisabled();
+  expect(await messages(page, "tools/call")).toEqual([]);
+});
+
 test("persists and restores preferences when browser storage is supported", async ({ page }) => {
   let frame = await openStudio(page, { storage: "1" });
   await expect(frame.locator("#persistence-status")).toBeHidden();
@@ -72,6 +91,44 @@ test("persists and restores preferences when browser storage is supported", asyn
 
   await expect(frame.getByRole("tab", { name: "Coach" })).toHaveAttribute("aria-selected", "true");
   await expect(frame.locator("#persistence-status")).toBeHidden();
+});
+
+test("seeded host covers score selection, render, PDF preparation and delivery", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+
+  await frame.getByRole("tab", { name: "View", exact: true }).click();
+  await expect(frame.locator("#score-page > svg")).toBeVisible();
+  await expect(frame.locator("#score-engine")).toContainText("Verovio");
+
+  await frame.getByRole("tab", { name: "Export" }).click();
+  await frame.locator("#export-format").selectOption("pdf");
+  await frame.getByRole("button", { name: "Prepare export" }).click();
+  await expect(frame.locator("#export-status")).toContainText("ready");
+  await expect(frame.getByRole("button", { name: "Download" })).toBeEnabled();
+
+  await frame.getByRole("button", { name: "Download" }).click();
+  await expect(frame.locator("#export-status")).toContainText("Download offered");
+  expect((await messages(page, "tools/call")).map((message) => (message.params as { name: string }).name))
+    .toEqual(["get_pdf"]);
+});
+
+test("seeded host rejects a stale score before PDF preparation becomes downloadable", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum old/ }).click();
+  await frame.getByRole("tab", { name: "Export" }).click();
+  await frame.locator("#export-format").selectOption("pdf");
+  await frame.getByRole("button", { name: "Prepare export" }).click();
+
+  await expect(frame.locator("#export-status")).toContainText("superseded");
+  await expect(frame.getByRole("button", { name: "Download" })).toBeDisabled();
+  expect(await messages(page, "tools/call")).toEqual([]);
 });
 
 test("workflow tabs follow the arrow, Home and End keyboard contract", async ({ page }) => {

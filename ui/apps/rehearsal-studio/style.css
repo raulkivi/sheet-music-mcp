@@ -225,6 +225,18 @@ button[aria-selected="true"] {
   margin: 0;
 }
 
+.workspace-context {
+  display: grid;
+  max-width: 480px;
+  gap: 8px;
+}
+
+#active-score {
+  color: var(--studio-accent-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .eyebrow {
   color: var(--studio-muted);
   font-size: 11px;
@@ -292,6 +304,133 @@ button[aria-selected="true"] {
   max-width: 56ch;
   font-size: 15px;
   line-height: 1.6;
+}
+
+.library-actions,
+.export-actions,
+.score-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.library-actions {
+  margin: 18px 0 12px;
+}
+
+.library-actions button,
+.export-actions button,
+.score-toolbar button {
+  padding: 6px 12px;
+}
+
+.empty-state,
+.score-notice,
+.export-status {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--studio-line);
+  border-radius: var(--border-radius-md, 6px);
+  background: var(--studio-canvas);
+}
+
+.score-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.score-list button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  text-align: left;
+}
+
+.score-list button[aria-pressed="true"] {
+  border-color: var(--studio-accent);
+  background: var(--studio-accent-soft);
+}
+
+.score-list span {
+  color: var(--studio-muted);
+  font-size: 12px;
+}
+
+.recent-block {
+  margin-top: 24px;
+}
+
+.recent-block h4 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.score-list.compact button {
+  min-height: 36px;
+}
+
+.score-toolbar {
+  margin-top: 18px;
+}
+
+.score-toolbar label,
+.export-form label {
+  display: grid;
+  gap: 4px;
+  color: var(--studio-muted);
+  font-size: 12px;
+}
+
+.score-toolbar label {
+  margin-left: auto;
+}
+
+select {
+  min-height: 40px;
+  border: 1px solid var(--studio-line);
+  border-radius: var(--border-radius-md, 6px);
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  font: inherit;
+}
+
+.score-engine {
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.studio-score {
+  min-height: 300px;
+  margin-top: 14px;
+  overflow: auto;
+  border: 1px solid var(--studio-line);
+  border-radius: var(--border-radius-md, 6px);
+  background: #ffffff;
+}
+
+.studio-score svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.export-form {
+  display: grid;
+  max-width: 620px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.export-actions {
+  grid-column: 1 / -1;
 }
 
 .panel-icon {

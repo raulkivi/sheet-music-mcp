@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { FakeStudioHost } from "@sheet-music-mcp/ui-kit/studio/FakeStudioHost";
+import { fixtureFor } from "@sheet-music-mcp/ui-kit/studio/fixtures";
 import type { PreferenceStore, StudioState } from "./model.ts";
+import type {
+  DeliverExportOutcome,
+  PrepareExportOutcome,
+} from "./export.ts";
 import { StudioShell, type StudioUi } from "./studio.ts";
 
 class MemoryPreferences implements PreferenceStore {
@@ -32,10 +37,26 @@ class MemoryUi implements StudioUi {
         toggleAssistant(): Promise<void>;
         openCapabilities(): void;
         closeCapabilities(): void;
+      importScores(): Promise<void>;
+      selectScore(id: string): Promise<void>;
+      selectCounterpart(id: string | null): Promise<void>;
+      selectPart(id: string | null): Promise<void>;
+      nextScorePage(): void;
+      previousScorePage(): void;
+      zoomIn(): void;
+      zoomOut(): void;
+      resizeScore(width: number): void;
+      selectExportFormat(format: string): void;
+      prepareExport(format: string): Promise<void>;
+      deliverExport(): Promise<void>;
       }
     | undefined;
   errors: string[] = [];
   persistence: string[] = [];
+  operations: string[] = [];
+  preparations: PrepareExportOutcome[] = [];
+  deliveries: DeliverExportOutcome[] = [];
+  preparationClears = 0;
 
   bind(controls: NonNullable<MemoryUi["controls"]>): void {
     this.controls = controls;
@@ -52,6 +73,30 @@ class MemoryUi implements StudioUi {
   showPersistenceStatus(status: "available" | "unavailable"): void {
     this.persistence.push(status);
   }
+
+  showOperationStatus(message: string): void {
+    this.operations.push(message);
+  }
+
+  showExportPreparation(outcome: PrepareExportOutcome): void {
+    this.preparations.push(outcome);
+  }
+
+  showExportDelivery(outcome: DeliverExportOutcome): void {
+    this.deliveries.push(outcome);
+  }
+
+  clearExportPreparation(): void {
+    this.preparationClears += 1;
+  }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((next) => {
+    resolve = next;
+  });
+  return { promise, resolve };
 }
 
 describe("Studio shell host boundary", () => {
@@ -148,5 +193,141 @@ describe("Studio shell host boundary", () => {
 
     expect(ui.state?.transient.connection).toBe("unavailable");
     expect(ui.state?.transient.capabilities).toBeUndefined();
+  });
+
+  it("imports only opaque score references and preserves selection across workflows", async () => {
+    const host = new FakeStudioHost({
+      imports: [
+        {
+          kind: "score",
+          label: "Ave verum",
+          content: { encoding: "text", text: "<score-partwise/>" },
+        },
+      ],
+    });
+    const preferences = new MemoryPreferences();
+    const ui = new MemoryUi();
+    const shell = new StudioShell(host, preferences, ui);
+    await shell.start();
+
+    await ui.controls?.importScores();
+    const imported = ui.state?.transient.library.scores[0]!;
+    await ui.controls?.selectScore(imported.id);
+    await ui.controls?.selectPart("P2");
+    await ui.controls?.selectWorkflow("view");
+    await ui.controls?.selectWorkflow("export");
+
+    expect(host.calls.filter((call) => call.method === "importFiles")).toHaveLength(1);
+    expect(ui.state?.preferences).toMatchObject({
+      activeScore: imported,
+      selectedPart: "P2",
+      activeWorkflow: "export",
+    });
+    expect(ui.state?.preferences.recentScores).toEqual([imported]);
+  });
+
+  it("does not prepare or deliver audio through the Task 3 coordinator", async () => {
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Ave verum" }],
+    });
+    const ui = new MemoryUi();
+    const shell = new StudioShell(host, new MemoryPreferences(), ui);
+    await shell.start();
+    await ui.controls?.importScores();
+    await ui.controls?.selectScore(ui.state!.transient.library.scores[0]!.id);
+
+    await ui.controls?.prepareExport("audio");
+    await ui.controls?.deliverExport();
+
+    expect(ui.preparations.at(-1)).toMatchObject({
+      ok: false,
+      error: { code: "TASK_DEPENDENCY" },
+    });
+    expect(host.calls.filter((call) => call.method === "invoke")).toEqual([]);
+    expect(host.calls.filter((call) => call.method === "deliver")).toEqual([]);
+    expect(ui.operations.at(-1)).toContain("No export is ready");
+  });
+
+  it("prepares and delivers a selected MusicXML reference with no path", async () => {
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Ave verum" }],
+    });
+    const ui = new MemoryUi();
+    await new StudioShell(host, new MemoryPreferences(), ui).start();
+    await ui.controls?.importScores();
+    await ui.controls?.selectScore(ui.state!.transient.library.scores[0]!.id);
+
+    await ui.controls?.prepareExport("musicxml");
+    await ui.controls?.deliverExport();
+
+    expect(ui.preparations.at(-1)).toMatchObject({ ok: true, format: "musicxml" });
+    expect(ui.deliveries.at(-1)).toMatchObject({ ok: true, state: "succeeded" });
+    expect(host.calls.filter((call) => call.method === "deliver")).toHaveLength(1);
+    expect(JSON.stringify(host.calls)).not.toMatch(/musicxml_path|\/home\//);
+  });
+
+  it.each(["score", "part", "counterpart", "format"] as const)(
+    "discards a late export completion after the %s changes",
+    async (change) => {
+      const pending = deferred<NonNullable<ReturnType<typeof fixtureFor>>>();
+      const host = new FakeStudioHost({
+        imports: [
+          { kind: "score", label: "Score A" },
+          { kind: "score", label: "Score B" },
+        ],
+        answers: {
+          "render-mcp/get_pdf": () => pending.promise,
+        },
+      });
+      const ui = new MemoryUi();
+      await new StudioShell(host, new MemoryPreferences(), ui).start();
+      await ui.controls?.importScores();
+      const [scoreA, scoreB] = ui.state!.transient.library.scores;
+      await ui.controls?.selectScore(scoreA!.id);
+
+      const preparing = ui.controls!.prepareExport("pdf");
+      await Promise.resolve();
+      if (change === "score") await ui.controls!.selectScore(scoreB!.id);
+      if (change === "part") await ui.controls!.selectPart("P1");
+      if (change === "counterpart") await ui.controls!.selectCounterpart(scoreB!.id);
+      if (change === "format") ui.controls!.selectExportFormat("musicxml");
+
+      pending.resolve(fixtureFor("render-mcp", "get_pdf")!);
+      await preparing;
+      await ui.controls!.deliverExport();
+
+      expect(ui.preparations).toEqual([]);
+      expect(ui.deliveries).toEqual([]);
+      expect(host.calls.filter((call) => call.method === "deliver")).toEqual([]);
+      expect(ui.operations.at(-1)).toContain("No export is ready");
+    },
+  );
+
+  it("keeps only the newest preparation when requests race", async () => {
+    const pending = deferred<NonNullable<ReturnType<typeof fixtureFor>>>();
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Score A" }],
+      answers: {
+        "render-mcp/get_pdf": () => pending.promise,
+      },
+    });
+    const ui = new MemoryUi();
+    await new StudioShell(host, new MemoryPreferences(), ui).start();
+    await ui.controls?.importScores();
+    const score = ui.state!.transient.library.scores[0]!;
+    await ui.controls?.selectScore(score.id);
+
+    const first = ui.controls!.prepareExport("pdf");
+    await Promise.resolve();
+    await ui.controls!.prepareExport("musicxml");
+    pending.resolve(fixtureFor("render-mcp", "get_pdf")!);
+    await first;
+    await ui.controls!.deliverExport();
+
+    expect(ui.preparations).toHaveLength(1);
+    expect(ui.preparations[0]).toMatchObject({ ok: true, format: "musicxml" });
+    expect(host.calls.filter((call) => call.method === "deliver").map((call) => call.target)).toEqual([
+      score.id,
+    ]);
   });
 });

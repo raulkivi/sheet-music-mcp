@@ -1,8 +1,15 @@
 import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
+import type { RendererEngine } from "@sheet-music-mcp/ui-kit/score/ScoreRenderer";
+import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import { applyTheme } from "@sheet-music-mcp/ui-kit/theme";
 import { DialogBoundary, focusWorkflowTabs, LiveRegion } from "./a11y.ts";
+import type {
+  DeliverExportOutcome,
+  PrepareExportOutcome,
+} from "./export.ts";
 import type { StudioState, StudioWorkflow } from "./model.ts";
 import { isStudioWorkflow, workflowLabel } from "./model.ts";
+import type { StudioScoreUi } from "./score.ts";
 import type { StudioUi } from "./studio.ts";
 
 function required<T extends HTMLElement>(root: ParentNode, selector: string): T {
@@ -24,7 +31,7 @@ const WORKFLOW_SUMMARIES: Readonly<Record<StudioWorkflow, string>> = {
   setup: "Separate server availability from workflow capability.",
 };
 
-export class StudioDom implements StudioUi {
+export class StudioDom implements StudioUi, StudioScoreUi {
   private readonly tablist: HTMLElement;
   private readonly tabs: readonly HTMLButtonElement[];
   private readonly panels: readonly HTMLElement[];
@@ -42,6 +49,28 @@ export class StudioDom implements StudioUi {
   private readonly preferenceError: HTMLElement;
   private readonly persistenceStatus: HTMLElement;
   private readonly persistenceLive: LiveRegion;
+  private readonly activeScore: HTMLElement;
+  private readonly addScores: HTMLButtonElement;
+  private readonly libraryEmpty: HTMLElement;
+  private readonly libraryScores: HTMLElement;
+  private readonly recentBlock: HTMLElement;
+  private readonly recentScores: HTMLElement;
+  private readonly scorePage: HTMLElement;
+  private readonly scoreNotice: HTMLElement;
+  private readonly scorePageLabel: HTMLElement;
+  private readonly scoreZoomLabel: HTMLElement;
+  private readonly scoreEngine: HTMLElement;
+  private readonly scorePart: HTMLSelectElement;
+  private readonly scoreStatus: HTMLElement;
+  private readonly previousScorePage: HTMLButtonElement;
+  private readonly nextScorePage: HTMLButtonElement;
+  private readonly exportFormat: HTMLSelectElement;
+  private readonly exportCounterpartLabel: HTMLElement;
+  private readonly exportCounterpart: HTMLSelectElement;
+  private readonly prepareExport: HTMLButtonElement;
+  private readonly deliverExport: HTMLButtonElement;
+  private readonly exportStatus: HTMLElement;
+  private readonly operationStatus: HTMLElement;
   private controls:
     | Parameters<StudioUi["bind"]>[0]
     | undefined;
@@ -64,6 +93,28 @@ export class StudioDom implements StudioUi {
     this.preferenceError = required(doc, "#preference-error");
     this.persistenceStatus = required(doc, "#persistence-status");
     this.persistenceLive = new LiveRegion(this.persistenceStatus);
+    this.activeScore = required(doc, "#active-score");
+    this.addScores = required(doc, "#add-scores");
+    this.libraryEmpty = required(doc, "#library-empty");
+    this.libraryScores = required(doc, "#library-scores");
+    this.recentBlock = required(doc, "#recent-block");
+    this.recentScores = required(doc, "#recent-scores");
+    this.scorePage = required(doc, "#score-page");
+    this.scoreNotice = required(doc, "#score-notice");
+    this.scorePageLabel = required(doc, "#score-page-label");
+    this.scoreZoomLabel = required(doc, "#score-zoom-label");
+    this.scoreEngine = required(doc, "#score-engine");
+    this.scorePart = required(doc, "#score-part");
+    this.scoreStatus = required(doc, "#score-status");
+    this.previousScorePage = required(doc, "#score-previous");
+    this.nextScorePage = required(doc, "#score-next");
+    this.exportFormat = required(doc, "#export-format");
+    this.exportCounterpartLabel = required(doc, "#export-counterpart-label");
+    this.exportCounterpart = required(doc, "#export-counterpart");
+    this.prepareExport = required(doc, "#prepare-export");
+    this.deliverExport = required(doc, "#deliver-export");
+    this.exportStatus = required(doc, "#export-status");
+    this.operationStatus = required(doc, "#operation-status");
   }
 
   bind(controls: Parameters<StudioUi["bind"]>[0]): void {
@@ -88,6 +139,47 @@ export class StudioDom implements StudioUi {
       event.preventDefault();
       controls.closeCapabilities();
     });
+    this.addScores.addEventListener("click", () => void controls.importScores());
+    const selectFromList = (event: Event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>(
+        "[data-score-id]",
+      );
+      if (button?.dataset.scoreId) void controls.selectScore(button.dataset.scoreId);
+    };
+    this.libraryScores.addEventListener("click", selectFromList);
+    this.recentScores.addEventListener("click", selectFromList);
+    this.scorePart.addEventListener("change", () => {
+      void controls.selectPart(this.scorePart.value || null);
+    });
+    this.previousScorePage.addEventListener("click", controls.previousScorePage);
+    this.nextScorePage.addEventListener("click", controls.nextScorePage);
+    required<HTMLButtonElement>(this.doc, "#score-zoom-out").addEventListener(
+      "click",
+      controls.zoomOut,
+    );
+    required<HTMLButtonElement>(this.doc, "#score-zoom-in").addEventListener(
+      "click",
+      controls.zoomIn,
+    );
+    this.exportCounterpart.addEventListener("change", () => {
+      void controls.selectCounterpart(this.exportCounterpart.value || null);
+    });
+    this.exportFormat.addEventListener("change", () => {
+      this.exportCounterpartLabel.hidden = this.exportFormat.value !== "annotated";
+      controls.selectExportFormat(this.exportFormat.value);
+    });
+    this.prepareExport.addEventListener("click", () => {
+      this.deliverExport.disabled = true;
+      void controls.prepareExport(this.exportFormat.value);
+    });
+    this.deliverExport.addEventListener("click", () => {
+      void controls.deliverExport();
+    });
+    let frame = 0;
+    new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => controls.resizeScore(this.scoreContainerWidth()));
+    }).observe(this.scorePage);
   }
 
   render(state: StudioState): void {
@@ -107,6 +199,8 @@ export class StudioDom implements StudioUi {
       ? "Hide assistant"
       : "Show assistant";
     this.assistantToggle.setAttribute("aria-expanded", String(state.preferences.assistantOpen));
+    this.renderLibrary(state);
+    this.renderExportContext(state);
     this.renderConnection(state);
     this.live.announce(state.transient.liveMessage);
 
@@ -132,8 +226,148 @@ export class StudioDom implements StudioUi {
     );
   }
 
+  showOperationStatus(message: string): void {
+    this.operationStatus.textContent = message;
+    this.operationStatus.hidden = false;
+    this.live.announce(message);
+  }
+
+  clearExportPreparation(): void {
+    this.deliverExport.disabled = true;
+    this.exportStatus.textContent = "No export prepared.";
+  }
+
+  showExportPreparation(outcome: PrepareExportOutcome): void {
+    if (outcome.ok) {
+      this.deliverExport.disabled = false;
+      const count = outcome.references.length;
+      this.exportStatus.textContent =
+        `${workflowLabel("export")} ready: ${count} artifact${count === 1 ? "" : "s"}.`;
+      return;
+    }
+    this.deliverExport.disabled = true;
+    this.exportStatus.textContent = [
+      outcome.error.error,
+      outcome.error.hint,
+    ].filter(Boolean).join(" ");
+  }
+
+  showExportDelivery(outcome: DeliverExportOutcome): void {
+    if (outcome.ok) {
+      this.exportStatus.textContent =
+        `Download offered: ${outcome.receipts.map((receipt) => receipt.name).join(", ")}.`;
+      return;
+    }
+    this.exportStatus.textContent = [
+      outcome.error.error,
+      outcome.error.hint,
+    ].filter(Boolean).join(" ");
+  }
+
+  showScorePage(svg: string, page: number, pageCount: number): void {
+    this.scorePage.innerHTML = svg;
+    this.scorePage.hidden = false;
+    this.scoreNotice.hidden = true;
+    this.scorePageLabel.textContent = `Page ${page} / ${pageCount}`;
+    this.previousScorePage.disabled = page <= 1;
+    this.nextScorePage.disabled = page >= pageCount;
+  }
+
+  showScoreNotice(text: string): void {
+    this.scoreNotice.textContent = text;
+    this.scoreNotice.hidden = false;
+    this.scorePage.hidden = true;
+    this.scorePageLabel.textContent = "No page";
+    this.previousScorePage.disabled = true;
+    this.nextScorePage.disabled = true;
+  }
+
+  showScoreZoom(factor: number): void {
+    this.scoreZoomLabel.textContent = `${Math.round(factor * 100)}%`;
+  }
+
+  showScoreEngine(engine: RendererEngine): void {
+    this.scoreEngine.dataset.engine = engine;
+    this.scoreEngine.textContent = engine === "wasm"
+      ? "Notation rendered in this Studio pane (Verovio WebAssembly)."
+      : "Notation rendered by render-mcp.";
+    this.scoreEngine.hidden = false;
+  }
+
+  showScoreParts(
+    parts: { id: string; name: string }[],
+    selected: string | null,
+  ): void {
+    this.scorePart.replaceChildren(
+      new Option("All parts", ""),
+      ...parts.map((part) => new Option(part.name, part.id)),
+    );
+    this.scorePart.value = selected ?? "";
+    this.scorePart.disabled = parts.length === 0;
+  }
+
+  showScoreStatus(text: string): void {
+    this.scoreStatus.textContent = text;
+  }
+
+  scoreContainerWidth(): number {
+    return Math.max(0, this.scorePage.clientWidth);
+  }
+
   applyHostContext(context: HostContext): void {
     applyTheme(this.doc.documentElement, context);
+  }
+
+  private renderLibrary(state: StudioState): void {
+    const { activeScore, recentScores } = state.preferences;
+    const scores = state.transient.library.scores;
+    this.activeScore.textContent = activeScore === null
+      ? "No score selected."
+      : `Active score: ${activeScore.label ?? "Untitled"} (version ${activeScore.version})`;
+    this.addScores.disabled = state.transient.connection !== "ready";
+    this.libraryEmpty.hidden = scores.length > 0;
+    this.libraryScores.replaceChildren(
+      ...scores.map((reference) => this.scoreItem(reference, reference.id === activeScore?.id)),
+    );
+    this.recentBlock.hidden = recentScores.length === 0;
+    this.recentScores.replaceChildren(
+      ...recentScores.map((reference) =>
+        this.scoreItem(reference, reference.id === activeScore?.id),
+      ),
+    );
+  }
+
+  private scoreItem(reference: StudioReference, selected: boolean): HTMLLIElement {
+    const item = this.doc.createElement("li");
+    const button = this.doc.createElement("button");
+    button.type = "button";
+    button.dataset.scoreId = reference.id;
+    button.setAttribute("aria-pressed", String(selected));
+    const name = this.doc.createElement("strong");
+    name.textContent = reference.label ?? "Untitled score";
+    const version = this.doc.createElement("span");
+    version.textContent = `Version ${reference.version}`;
+    button.append(name, version);
+    item.append(button);
+    return item;
+  }
+
+  private renderExportContext(state: StudioState): void {
+    const { activeScore } = state.preferences;
+    const choices = state.transient.library.scores.filter(
+      (reference) => reference.id !== activeScore?.id,
+    );
+    this.exportCounterpart.replaceChildren(
+      new Option("Choose a comparison score", ""),
+      ...choices.map(
+        (reference) =>
+          new Option(reference.label ?? `Score ${reference.id}`, reference.id),
+      ),
+    );
+    this.exportCounterpart.value =
+      state.transient.library.counterpart?.id ?? "";
+    this.exportCounterpartLabel.hidden = this.exportFormat.value !== "annotated";
+    this.prepareExport.disabled = false;
   }
 
   private renderConnection(state: StudioState): void {

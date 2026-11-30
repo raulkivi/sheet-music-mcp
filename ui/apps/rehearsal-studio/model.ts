@@ -2,6 +2,11 @@ import type {
   Availability,
   CapabilitySnapshot,
 } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import {
+  isStudioReference,
+  leaksLocalPath,
+  type StudioReference,
+} from "@sheet-music-mcp/ui-kit/studio/references";
 import { SERVER_IDS } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 
 export const STUDIO_WORKFLOWS = [
@@ -23,6 +28,9 @@ export type JobStatus = "queued" | "running" | "succeeded" | "partial" | "failed
 export interface StudioPreferences {
   activeWorkflow: StudioWorkflow;
   assistantOpen: boolean;
+  activeScore: StudioReference | null;
+  recentScores: readonly StudioReference[];
+  selectedPart: string | null;
 }
 
 export interface StudioJob {
@@ -36,6 +44,10 @@ export interface StudioTransientState {
   connection: "connecting" | "ready" | "unavailable";
   capabilities: CapabilitySnapshot | undefined;
   jobs: Readonly<Record<string, StudioJob>>;
+  library: {
+    scores: readonly StudioReference[];
+    counterpart: StudioReference | null;
+  };
   dialog: "none" | "capabilities";
   liveMessage: string;
 }
@@ -52,6 +64,10 @@ export type StudioAction =
   | { type: "dialog/closed" }
   | { type: "host/connected"; capabilities: CapabilitySnapshot }
   | { type: "host/unavailable"; message: string }
+  | { type: "library/added"; references: readonly StudioReference[] }
+  | { type: "score/selected"; reference: StudioReference }
+  | { type: "score/part-selected"; part: string | null }
+  | { type: "counterpart/selected"; reference: StudioReference | null }
   | { type: "job/started"; id: string; requestToken: number; workflow: StudioWorkflow }
   | { type: "job/progress"; id: string; requestToken: number; status: "queued" | "running" }
   | {
@@ -78,11 +94,13 @@ export interface PreferenceStore {
 
 export interface PersistedPreferences {
   format: "kannel-rehearsal-studio-preferences";
-  schemaVersion: 2;
+  schemaVersion: 3;
   preferences: StudioPreferences;
 }
 
 const PREFERENCE_FORMAT = "kannel-rehearsal-studio-preferences";
+const PREFERENCE_SCHEMA_VERSION = 3;
+const MAX_RECENT_SCORES = 6;
 const WORKFLOW_SET = new Set<string>(STUDIO_WORKFLOWS);
 const JOB_STATUSES = new Set<JobStatus>([
   "queued",
@@ -129,7 +147,24 @@ function validPreferences(value: unknown): value is StudioPreferences {
   return (
     record(value) &&
     isStudioWorkflow(value.activeWorkflow) &&
-    typeof value.assistantOpen === "boolean"
+    typeof value.assistantOpen === "boolean" &&
+    (value.activeScore === null || validScoreReference(value.activeScore)) &&
+    Array.isArray(value.recentScores) &&
+    value.recentScores.length <= MAX_RECENT_SCORES &&
+    value.recentScores.every(validScoreReference) &&
+    (value.selectedPart === null ||
+      (typeof value.selectedPart === "string" &&
+        value.selectedPart.length > 0 &&
+        value.selectedPart.length <= 200)) &&
+    (value.activeScore !== null || value.selectedPart === null)
+  );
+}
+
+function validScoreReference(value: unknown): value is StudioReference {
+  return (
+    isStudioReference(value) &&
+    value.kind === "score" &&
+    (value.label === undefined || !leaksLocalPath(value.label))
   );
 }
 
@@ -184,6 +219,10 @@ function validTransient(value: unknown): value is StudioTransientState {
     !enumMember(CONNECTION_STATUSES, value.connection) ||
     !record(value.jobs) ||
     Object.entries(value.jobs).some(([id, job]) => !validJob(job) || job.id !== id) ||
+    !record(value.library) ||
+    !Array.isArray(value.library.scores) ||
+    !value.library.scores.every(validScoreReference) ||
+    (value.library.counterpart !== null && !validScoreReference(value.library.counterpart)) ||
     !enumMember(DIALOGS, value.dialog) ||
     typeof value.liveMessage !== "string" ||
     value.liveMessage.length > 500
@@ -195,7 +234,16 @@ function validTransient(value: unknown): value is StudioTransientState {
 }
 
 export function isStudioState(value: unknown): value is StudioState {
-  return record(value) && validPreferences(value.preferences) && validTransient(value.transient);
+  return (
+    record(value) &&
+    validPreferences(value.preferences) &&
+    validTransient(value.transient) &&
+    (
+      value.preferences.activeScore === null ||
+      value.transient.library.counterpart === null ||
+      value.preferences.activeScore.id !== value.transient.library.counterpart.id
+    )
+  );
 }
 
 export function assertStudioState(value: unknown): asserts value is StudioState {
@@ -209,15 +257,30 @@ export function createInitialState(
     preferences: {
       activeWorkflow: preferences.activeWorkflow ?? "practice",
       assistantOpen: preferences.assistantOpen ?? true,
+      activeScore: preferences.activeScore ?? null,
+      recentScores: preferences.recentScores ?? [],
+      selectedPart: preferences.selectedPart ?? null,
     },
     transient: {
       connection: "connecting",
       capabilities: undefined,
       jobs: {},
+      library: {
+        scores: uniqueScores([
+          ...(preferences.recentScores ?? []),
+          ...(preferences.activeScore == null ? [] : [preferences.activeScore]),
+        ]),
+        counterpart: null,
+      },
       dialog: "none",
       liveMessage: "Connecting to the Studio host.",
     },
   };
+}
+
+function uniqueScores(references: readonly StudioReference[]): StudioReference[] {
+  const byId = new Map(references.map((reference) => [reference.id, reference]));
+  return [...byId.values()];
 }
 
 function settled(status: JobStatus): boolean {
@@ -303,6 +366,119 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         },
       };
       break;
+    case "library/added": {
+      if (
+        !Array.isArray(action.references) ||
+        !action.references.every(validScoreReference)
+      ) {
+        throw new Error("Invalid score library reference.");
+      }
+      const scores = uniqueScores([
+        ...state.transient.library.scores,
+        ...action.references,
+      ]);
+      next = {
+        ...state,
+        transient: {
+          ...state.transient,
+          library: { ...state.transient.library, scores },
+          liveMessage:
+            action.references.length === 0
+              ? "No score was added to the library."
+              : `${action.references.length} score${action.references.length === 1 ? "" : "s"} added to the library.`,
+        },
+      };
+      break;
+    }
+    case "score/selected": {
+      if (!validScoreReference(action.reference)) {
+        throw new Error("Invalid Studio score reference.");
+      }
+      const sameScore = state.preferences.activeScore?.id === action.reference.id;
+      const recentScores = [
+        action.reference,
+        ...state.preferences.recentScores.filter(
+          (reference) => reference.id !== action.reference.id,
+        ),
+      ].slice(0, MAX_RECENT_SCORES);
+      next = {
+        ...state,
+        preferences: {
+          ...state.preferences,
+          activeScore: action.reference,
+          recentScores,
+          selectedPart: sameScore ? state.preferences.selectedPart : null,
+        },
+        transient: {
+          ...state.transient,
+          library: {
+            ...state.transient.library,
+            scores: uniqueScores([
+              ...state.transient.library.scores,
+              action.reference,
+            ]),
+            counterpart:
+              state.transient.library.counterpart?.id === action.reference.id
+                ? null
+                : state.transient.library.counterpart,
+          },
+          liveMessage: `${action.reference.label ?? "Score"} selected.`,
+        },
+      };
+      break;
+    }
+    case "score/part-selected": {
+      if (
+        (action.part !== null &&
+          (typeof action.part !== "string" ||
+            action.part.length === 0 ||
+            action.part.length > 200)) ||
+        state.preferences.activeScore === null
+      ) {
+        throw new Error("Invalid Studio score part.");
+      }
+      next = {
+        ...state,
+        preferences: { ...state.preferences, selectedPart: action.part },
+        transient: {
+          ...state.transient,
+          liveMessage:
+            action.part === null
+              ? "All score parts selected."
+              : `Score part ${action.part} selected.`,
+        },
+      };
+      break;
+    }
+    case "counterpart/selected": {
+      if (
+        action.reference !== null &&
+        !validScoreReference(action.reference)
+      ) {
+        throw new Error("Invalid comparison score reference.");
+      }
+      if (
+        action.reference !== null &&
+        action.reference.id === state.preferences.activeScore?.id
+      ) {
+        throw new Error("The comparison score must differ from the active score.");
+      }
+      next = {
+        ...state,
+        transient: {
+          ...state.transient,
+          library: {
+            ...state.transient.library,
+            counterpart: action.reference,
+          },
+          liveMessage:
+            action.reference === null
+              ? "Comparison score cleared."
+              : `${action.reference.label ?? "Comparison score"} selected.`,
+        },
+      };
+      break;
+    }
     case "job/started": {
       if (
         typeof action.id !== "string" ||
@@ -385,7 +561,11 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
 
 export function migratePersistedPreferences(value: unknown): PersistedPreferences {
   if (!record(value)) throw new Error("Unsupported Studio preferences schema.");
-  if ("schemaVersion" in value && value.schemaVersion !== 2) {
+  if (
+    "schemaVersion" in value &&
+    value.schemaVersion !== 2 &&
+    value.schemaVersion !== PREFERENCE_SCHEMA_VERSION
+  ) {
     throw new Error("Unsupported Studio preferences schema.");
   }
   if (value.format === "kannel-rehearsal-studio" && value.version === 1) {
@@ -395,18 +575,55 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
     const preferences: StudioPreferences = {
       activeWorkflow: value.mode,
       assistantOpen: value.chatOpen,
+      activeScore: null,
+      recentScores: [],
+      selectedPart: null,
     };
-    return { format: PREFERENCE_FORMAT, schemaVersion: 2, preferences };
+    return {
+      format: PREFERENCE_FORMAT,
+      schemaVersion: PREFERENCE_SCHEMA_VERSION,
+      preferences,
+    };
   }
-  if (value.format !== PREFERENCE_FORMAT || value.schemaVersion !== 2 || !validPreferences(value.preferences)) {
+  if (
+    value.format !== PREFERENCE_FORMAT ||
+    (value.schemaVersion !== 2 && value.schemaVersion !== PREFERENCE_SCHEMA_VERSION)
+  ) {
+    throw new Error("Invalid Studio preferences.");
+  }
+  if (value.schemaVersion === 2) {
+    const old = value.preferences;
+    if (
+      !record(old) ||
+      !isStudioWorkflow(old.activeWorkflow) ||
+      typeof old.assistantOpen !== "boolean"
+    ) {
+      throw new Error("Invalid Studio preferences.");
+    }
+    return {
+      format: PREFERENCE_FORMAT,
+      schemaVersion: PREFERENCE_SCHEMA_VERSION,
+      preferences: {
+        activeWorkflow: old.activeWorkflow,
+        assistantOpen: old.assistantOpen,
+        activeScore: null,
+        recentScores: [],
+        selectedPart: null,
+      },
+    };
+  }
+  if (!validPreferences(value.preferences)) {
     throw new Error("Invalid Studio preferences.");
   }
   return {
     format: PREFERENCE_FORMAT,
-    schemaVersion: 2,
+    schemaVersion: PREFERENCE_SCHEMA_VERSION,
     preferences: {
       activeWorkflow: value.preferences.activeWorkflow,
       assistantOpen: value.preferences.assistantOpen,
+      activeScore: value.preferences.activeScore,
+      recentScores: [...value.preferences.recentScores],
+      selectedPart: value.preferences.selectedPart,
     },
   };
 }
@@ -415,10 +632,13 @@ export function persistedPreferences(state: StudioState): PersistedPreferences {
   assertStudioState(state);
   return {
     format: PREFERENCE_FORMAT,
-    schemaVersion: 2,
+    schemaVersion: PREFERENCE_SCHEMA_VERSION,
     preferences: {
       activeWorkflow: state.preferences.activeWorkflow,
       assistantOpen: state.preferences.assistantOpen,
+      activeScore: state.preferences.activeScore,
+      recentScores: [...state.preferences.recentScores],
+      selectedPart: state.preferences.selectedPart,
     },
   };
 }

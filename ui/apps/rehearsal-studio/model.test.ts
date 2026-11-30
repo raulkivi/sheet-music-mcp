@@ -232,6 +232,48 @@ describe("Studio reducer", () => {
       }),
     ).toThrow("late");
   });
+
+  it("clears a counterpart when it becomes the active score", () => {
+    const scoreA = {
+      id: "score-a",
+      kind: "score" as const,
+      lineage: "lineage-a",
+      version: 1,
+      mediaType: "application/vnd.recordare.musicxml+xml",
+      provenance: { origin: "host" },
+    };
+    const scoreB = { ...scoreA, id: "score-b", lineage: "lineage-b" };
+    let state = studioReducer(createInitialState(), {
+      type: "library/added",
+      references: [scoreA, scoreB],
+    });
+    state = studioReducer(state, { type: "score/selected", reference: scoreA });
+    state = studioReducer(state, { type: "counterpart/selected", reference: scoreB });
+
+    const next = studioReducer(state, { type: "score/selected", reference: scoreB });
+
+    expect(next.transient.library.counterpart).toBeNull();
+    expect(next.preferences.activeScore).toEqual(scoreB);
+  });
+
+  it("rejects the active score as a comparison counterpart", () => {
+    const score = {
+      id: "score-a",
+      kind: "score" as const,
+      lineage: "lineage-a",
+      version: 1,
+      mediaType: "application/vnd.recordare.musicxml+xml",
+      provenance: { origin: "host" },
+    };
+    const state = studioReducer(createInitialState(), {
+      type: "score/selected",
+      reference: score,
+    });
+
+    expect(() =>
+      studioReducer(state, { type: "counterpart/selected", reference: score }),
+    ).toThrow("active score");
+  });
 });
 
 describe("Studio persisted preferences", () => {
@@ -278,10 +320,13 @@ describe("Studio persisted preferences", () => {
       }),
     ).toEqual({
       format: "kannel-rehearsal-studio-preferences",
-      schemaVersion: 2,
+      schemaVersion: 3,
       preferences: {
         activeWorkflow: "coach",
         assistantOpen: false,
+        activeScore: null,
+        recentScores: [],
+        selectedPart: null,
       },
     });
   });
@@ -293,7 +338,7 @@ describe("Studio persisted preferences", () => {
     expect(() =>
       migratePersistedPreferences({
         format: "kannel-rehearsal-studio-preferences",
-        schemaVersion: 2,
+        schemaVersion: 3,
         preferences: { activeWorkflow: "not-a-workflow", assistantOpen: true },
       }),
     ).toThrow("Invalid Studio preferences");
@@ -335,8 +380,84 @@ describe("Studio persisted preferences", () => {
       expect(json).not.toContain(forbidden);
     }
     expect(Object.keys(JSON.parse(json).preferences).sort()).toEqual([
+      "activeScore",
       "activeWorkflow",
       "assistantOpen",
+      "recentScores",
+      "selectedPart",
     ]);
+  });
+
+  it("owns score-library recency and keeps the selected part across workflow switches", () => {
+    const score = {
+      id: "score-1",
+      kind: "score" as const,
+      lineage: "lineage-1",
+      version: 1,
+      mediaType: "application/vnd.recordare.musicxml+xml",
+      provenance: { origin: "host" },
+      label: "Ave verum",
+    };
+    let state = createInitialState();
+    state = studioReducer(state, { type: "library/added", references: [score] });
+    state = studioReducer(state, { type: "score/selected", reference: score });
+    state = studioReducer(state, { type: "score/part-selected", part: "P2" });
+    state = studioReducer(state, { type: "workflow/selected", workflow: "practice" });
+    state = studioReducer(state, { type: "workflow/selected", workflow: "export" });
+
+    expect(state.transient.library.scores).toEqual([score]);
+    expect(state.preferences.activeScore).toEqual(score);
+    expect(state.preferences.selectedPart).toBe("P2");
+    expect(state.preferences.recentScores).toEqual([score]);
+  });
+
+  it("rejects malformed and path-bearing references and bounds recent scores", () => {
+    const initial = createInitialState();
+    const references = Array.from({ length: 10 }, (_, index) => ({
+      id: `opaque-${index}`,
+      kind: "score" as const,
+      lineage: `lineage-${index}`,
+      version: 1,
+      mediaType: "application/vnd.recordare.musicxml+xml",
+      provenance: { origin: "host" },
+      label: `Score ${index}`,
+    }));
+    let state = initial;
+    for (const reference of references) {
+      state = studioReducer(state, { type: "score/selected", reference });
+    }
+    expect(state.preferences.recentScores).toHaveLength(6);
+    expect(state.preferences.recentScores[0]?.id).toBe("opaque-9");
+
+    expect(() =>
+      studioReducer(initial, {
+        type: "library/added",
+        references: [{ ...references[0]!, id: "/home/private.musicxml" }],
+      }),
+    ).toThrow("Invalid score library reference");
+    expect(() =>
+      studioReducer(initial, {
+        type: "score/selected",
+        reference: { ...references[0]!, kind: "pdf" },
+      } as never),
+    ).toThrow("Invalid Studio score reference");
+  });
+
+  it("migrates a v2 preference envelope without inventing a library", () => {
+    expect(
+      migratePersistedPreferences({
+        format: "kannel-rehearsal-studio-preferences",
+        schemaVersion: 2,
+        preferences: { activeWorkflow: "view", assistantOpen: true },
+      }),
+    ).toMatchObject({
+      schemaVersion: 3,
+      preferences: {
+        activeWorkflow: "view",
+        assistantOpen: true,
+        recentScores: [],
+        selectedPart: null,
+      },
+    });
   });
 });

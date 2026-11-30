@@ -179,7 +179,10 @@ chains to render-mcp (an app cannot call another server).
 The server MUST serve the shared page as `ui://comparer/rehearsal-studio` from
 `comparer_mcp/ui/assets/rehearsal-studio.html`. `resources/list` and `resources/read`
 apply the standard packaged-asset and `UI_ASSET_MISSING` behavior; the server has no dependency
-on another MCP server.
+on another MCP server. The Studio annotated-comparison export MUST run `compare_scores` and
+`get_diff_scores`, retain the resulting opaque score references, and deliver those references
+through the host. The UI MUST NOT expose `diff_id`, generated paths or inline tool output as a
+download location.
 
 ### Input formats
 

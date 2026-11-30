@@ -57,6 +57,13 @@ describe("hostOptions", () => {
     }
   });
 
+  it("knows the seeded Rehearsal Studio scenario", () => {
+    expect(hostOptions("?scenario=studio-seeded&app=rehearsal-studio")).toMatchObject({
+      scenario: "studio-seeded",
+      app: "rehearsal-studio",
+    });
+  });
+
   it("scenario=health-mixed and clipboard=0 are read", () => {
     expect(hostOptions("?scenario=health-mixed&clipboard=0")).toMatchObject({ scenario: "health-mixed", clipboard: false });
   });

@@ -41,7 +41,10 @@
               <span class="eyebrow">Your rehearsal workspace</span>
               <h2 id="studio-title">Practice</h2>
             </div>
-            <p id="workspace-summary">Choose a workflow. Workflows connect to their hosts as they are integrated.</p>
+            <div class="workspace-context">
+              <p id="workspace-summary">Choose a workflow. Workflows connect to their hosts as they are integrated.</p>
+              <p id="active-score">No score selected.</p>
+            </div>
           </div>
 
           <nav id="workflow-tabs" class="workflow-tabs" role="tablist" aria-label="Studio workflows">
@@ -61,7 +64,16 @@
             <section id="panel-library" class="workflow-panel" role="tabpanel" data-workflow="library" aria-labelledby="tab-library" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">▤</span>
               <h3>Score library</h3>
-              <p>Select and version scores here. No score is loaded by the shell boundary.</p>
+              <p>Choose an opaque score reference held by the connected Studio host.</p>
+              <div class="library-actions">
+                <button id="add-scores" type="button">Add scores</button>
+              </div>
+              <p id="library-empty" class="empty-state">No scores in this Studio library.</p>
+              <ul id="library-scores" class="score-list"></ul>
+              <div id="recent-block" class="recent-block" hidden>
+                <h4>Recently used</h4>
+                <ul id="recent-scores" class="score-list compact"></ul>
+              </div>
             </section>
             <section id="panel-import" class="workflow-panel" role="tabpanel" data-workflow="import" aria-labelledby="tab-import" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">＋</span>
@@ -76,7 +88,24 @@
             <section id="panel-view" class="workflow-panel" role="tabpanel" data-workflow="view" aria-labelledby="tab-view" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">♫</span>
               <h3>View the score</h3>
-              <p>The score viewer connects an opaque score reference without exposing a local path.</p>
+              <div id="score-toolbar" class="score-toolbar" aria-label="Score navigation">
+                <button id="score-previous" type="button" aria-label="Previous score page">Previous</button>
+                <span id="score-page-label">No page</span>
+                <button id="score-next" type="button" aria-label="Next score page">Next</button>
+                <button id="score-zoom-out" type="button" aria-label="Zoom out">−</button>
+                <span id="score-zoom-label">100%</span>
+                <button id="score-zoom-in" type="button" aria-label="Zoom in">+</button>
+                <label>
+                  <span>Part</span>
+                  <select id="score-part">
+                    <option value="">All parts</option>
+                  </select>
+                </label>
+              </div>
+              <p id="score-engine" class="score-engine" hidden></p>
+              <p id="score-notice" class="score-notice" role="status">Choose a score from the Studio library to view it.</p>
+              <div id="score-page" class="studio-score" aria-label="Rendered score page" hidden></div>
+              <p id="score-status" class="muted" role="status" aria-live="polite"></p>
             </section>
             <section id="panel-practice" class="workflow-panel" role="tabpanel" data-workflow="practice" aria-labelledby="tab-practice" tabindex="0">
               <span class="panel-icon" aria-hidden="true">▶</span>
@@ -102,6 +131,26 @@
               <span class="panel-icon" aria-hidden="true">↧</span>
               <h3>Export an artifact</h3>
               <p>Delivery reports a receipt only after a real StudioHost operation succeeds.</p>
+              <div class="export-form">
+                <label>
+                  <span>Format</span>
+                  <select id="export-format">
+                    <option value="pdf">Score PDF</option>
+                    <option value="musicxml">MusicXML</option>
+                    <option value="annotated">Annotated comparison</option>
+                    <option value="audio">Practice audio</option>
+                  </select>
+                </label>
+                <label id="export-counterpart-label" hidden>
+                  <span>Comparison score</span>
+                  <select id="export-counterpart"></select>
+                </label>
+                <div class="export-actions">
+                  <button id="prepare-export" type="button">Prepare export</button>
+                  <button id="deliver-export" type="button" disabled>Download</button>
+                </div>
+              </div>
+              <p id="export-status" class="export-status" role="status" aria-live="polite">No export prepared.</p>
             </section>
             <section id="panel-setup" class="workflow-panel" role="tabpanel" data-workflow="setup" aria-labelledby="tab-setup" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">⚙</span>
@@ -109,6 +158,7 @@
               <p>Setup distinguishes server availability, workflow support and job state.</p>
             </section>
           </div>
+          <p id="operation-status" class="preference-error" role="status" aria-live="polite" hidden></p>
           <p id="preference-error" class="preference-error" role="status" hidden></p>
           <p id="persistence-status" class="preference-error" role="status" aria-live="polite" hidden></p>
           <p id="studio-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true">Connecting to the Studio host.</p>
@@ -128,7 +178,7 @@
           </div>
           <div class="assistant-note">
             <strong>No action is running</strong>
-            <span>Workflow integrations are added in Tasks 3–8.</span>
+            <span>Task 3 adds score selection, rendering and explicit export coordination.</span>
           </div>
         </aside>
       </div>

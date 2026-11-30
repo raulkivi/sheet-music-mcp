@@ -115,18 +115,28 @@ function isReferenceKind(value: unknown): value is ReferenceKind {
   return typeof value === "string" && (REFERENCE_KINDS as readonly string[]).includes(value);
 }
 
+function isOpaqueString(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value !== "." &&
+    value !== ".." &&
+    !/[\\/]/.test(value) &&
+    !leaksLocalPath(value)
+  );
+}
+
 /** True for a well-formed reference whose id and lineage are opaque tokens, never paths. */
 export function isStudioReference(value: unknown): value is StudioReference {
   if (value === null || typeof value !== "object") return false;
   const candidate = value as Partial<StudioReference>;
-  const opaque = (token: unknown) => typeof token === "string" && token.length > 0 && !leaksLocalPath(token);
   const supportedMedia =
     candidate.kind === "source-image"
       ? typeof candidate.mediaType === "string" && candidate.mediaType.startsWith("image/")
       : candidate.kind !== undefined && candidate.mediaType === REFERENCE_MEDIA_TYPES[candidate.kind];
   return (
-    opaque(candidate.id) &&
-    opaque(candidate.lineage) &&
+    isOpaqueString(candidate.id) &&
+    isOpaqueString(candidate.lineage) &&
     isReferenceKind(candidate.kind) &&
     Number.isInteger(candidate.version) &&
     (candidate.version as number) >= 1 &&
@@ -135,8 +145,13 @@ export function isStudioReference(value: unknown): value is StudioReference {
     (candidate.kind === "source-image" || supportedMedia) &&
     typeof candidate.provenance === "object" &&
     candidate.provenance !== null &&
-    typeof candidate.provenance.origin === "string" &&
-    (candidate.label === undefined || typeof candidate.label === "string")
+    isOpaqueString(candidate.provenance.origin) &&
+    (candidate.provenance.tool === undefined ||
+      isOpaqueString(candidate.provenance.tool)) &&
+    (candidate.provenance.parent === undefined ||
+      isOpaqueString(candidate.provenance.parent)) &&
+    (candidate.label === undefined ||
+      isOpaqueString(candidate.label))
   );
 }
 

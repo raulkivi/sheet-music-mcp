@@ -24,7 +24,7 @@ Status is assessed against the repository on 2026-11-30.
 | Phase 2 visual mock-up | Implemented prototype | The Copilot extension demonstrates navigation, responsive layout and a local reducer. Its actions are simulated. |
 | Cross-server Studio host | Not started | Required for capability discovery, invocation, progress and reference hand-off. |
 | Production Studio shell and typed state | Implemented | `ui/apps/rehearsal-studio/` owns the responsive shell, accessible boundaries, strict runtime validation, safe preference migration and explicit persistence outcomes. Each configured server serves its own `ui://<server>/rehearsal-studio` copy. |
-| Tasks 1-10 below | In progress | Tasks 1 and 2 are implemented; Tasks 3-10 remain delivery work. No task can be marked complete by the mock-up alone. |
+| Tasks 1-10 below | In progress | Tasks 1-2 are merged in #240 and #241. Task 3 is implemented on the Tasks 3-7 integration branch and is awaiting that combined PR; Tasks 4-10 remain delivery work. No task can be marked complete by the mock-up alone. |
 
 ## Critical assessment
 
@@ -407,7 +407,7 @@ live-region semantics, Claude themes, 360 px layout and axe.
 ### Task 3: Integrate score library, viewer and export
 
 **Complexity:** Medium · **Model:** MAI Code 2
-**Status:** Not started
+**Status:** Implemented
 
 1. Add score library selection and recently used state.
 2. Reuse Score Viewer rendering, paging, zoom, part filtering and fallback behavior.
@@ -420,6 +420,14 @@ live-region semantics, Claude themes, 360 px layout and axe.
 **Acceptance:** A score can move from selection to rendering to a delivered export without a
 filesystem-path dependency in the Studio UI. The export matrix records the exact prerequisite
 capability for each format; audio export is completed with Task 5's synthesis adapter.
+
+The implementation is in `ui/apps/rehearsal-studio/`. The shell owns opaque score references,
+bounded recent history and the active part. A Studio-only score controller reuses the Score
+Viewer's renderer interface, `openScore` fallback, paging, zoom and part-filter modules without
+embedding the focused page. The typed export coordinator delivers PDF, MusicXML and annotated
+comparison references through `StudioHost`; audio remains explicitly blocked on Task 5. Vitest
+coverage includes empty state, renderer fallback and failure, stale references, unavailable
+delivery and unsupported formats.
 
 ### Task 4: Integrate import and recognition review
 
@@ -572,8 +580,8 @@ accessibility failure found while implementing Tasks 2–8 rather than deferring
 
 ### Implementation Gantt
 
-This chart reflects the known state on 2026-11-30. The post-snapshot dates are a planning
-sequence, not a delivery commitment.
+This chart reflects the known state on 2026-11-30. Completed entries show the delivery date;
+future entries remain an indicative sequence, not a delivery commitment.
 
 ```mermaid
 gantt
@@ -585,17 +593,17 @@ gantt
   Focused MCP apps and six servers available  :milestone, baseline, 2026-11-30, 0d
   Phase 2 visual mock-up complete             :milestone, prototype, 2026-11-30, 0d
 
-  section Contract and shell
-  Task 1 - Freeze cross-server contracts      :crit, t1, 2026-12-01, 7d
-  Task 2 - Studio shell and typed state       :t2, after t1, 7d
-  Task 8 - Capability degradation            :t8, after t1, 6d
+  section Delivered foundation
+  Task 1 - Cross-server contracts (#240)       :done, crit, t1, 2026-11-30, 1d
+  Task 2 - Studio shell and state (#241)       :done, t2, 2026-11-30, 1d
+  Task 3 - Library, viewer and export          :active, t3, 2026-11-30, 1d
 
   section Domain workflows
-  Task 3 - Library, viewer and export         :t3, after t2, 7d
-  Task 4 - Import and recognition review     :crit, t4, after t2, 7d
-  Task 5 - Practice playback and coaching     :crit, t5, after t2, 10d
-  Task 6 - Editing and comparison             :t6, after t2, 8d
-  Task 7 - Kratt proposals                    :crit, t7, after t5, 8d
+  Task 4 - Import and recognition review     :crit, t4, 2026-12-01, 7d
+  Task 5 - Practice playback and coaching     :crit, t5, 2026-12-01, 10d
+  Task 6 - Editing and comparison             :t6, 2026-12-01, 8d
+  Task 7 - Kratt proposals                    :crit, t7, after t5 t6, 8d
+  Task 8 - Capability degradation            :t8, 2026-12-01, 6d
 
   section Release hardening
   Task 9 - Responsive and accessibility      :t9, after t7, 7d

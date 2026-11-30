@@ -127,7 +127,9 @@ The server MUST serve the Setup Doctor as `ui://synth/setup-doctor`
 The server MUST serve the shared Rehearsal Studio page as
 `ui://synth/rehearsal-studio` from `synth_mcp/ui/assets/rehearsal-studio.html`.
 `resources/list` and `resources/read` apply the existing packaged-asset and
-`UI_ASSET_MISSING` behavior without depending on another MCP server.
+`UI_ASSET_MISSING` behavior without depending on another MCP server. Until the Task 5
+synthesis adapter is implemented, the Studio audio export MUST remain explicitly blocked;
+rendering a success receipt without synthesized audio is not allowed.
 
 ---
 

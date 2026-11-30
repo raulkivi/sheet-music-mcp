@@ -1,0 +1,281 @@
+import type { HostBridge } from "@sheet-music-mcp/ui-kit/host/HostBridge";
+import { errorEnvelope } from "@sheet-music-mcp/ui-kit/host/toolErrors";
+import {
+  SERVER_IDS,
+  SERVER_INVENTORY,
+} from "@sheet-music-mcp/ui-kit/studio/serverInventory";
+import {
+  studioError,
+  type CapabilitySnapshot,
+  type DeliveryOutcome,
+  type DeliveryRequest,
+  type ImportOutcome,
+  type ImportRequest,
+  type InvokeOptions,
+  type InvokeOutcome,
+  type ReadOutcome,
+  type ReferenceContent,
+  type RequestOptions,
+  type StudioError,
+  type StudioErrorCode,
+  type StudioHost,
+  type ToolCall,
+  type AssistantOutcome,
+  type AssistantRequest,
+} from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import {
+  deliveryName,
+  type StudioReference,
+} from "@sheet-music-mcp/ui-kit/studio/references";
+import scoreXml from "../../test/fixtures/satb-4bars.musicxml?raw";
+
+interface StoredReference {
+  reference: StudioReference;
+  content: ReferenceContent;
+}
+
+export interface PlaywrightStudioCall {
+  method: "discover" | "invoke" | "read" | "deliver" | "importFiles";
+  target: string;
+}
+
+declare global {
+  interface Window {
+    __studioTestHost?: { calls: readonly PlaywrightStudioCall[] };
+  }
+}
+
+function failure(error: StudioError): InvokeOutcome {
+  return { ok: false, state: error.code === "CANCELED" ? "canceled" : "failed", error };
+}
+
+/**
+ * Browser-only bridge for the mock MCP Apps host. It keeps references opaque in the page while
+ * resolving them to inline data at the tools/call boundary.
+ */
+export class PlaywrightStudioHost implements StudioHost {
+  readonly calls: PlaywrightStudioCall[] = [];
+  readonly #store = new Map<string, StoredReference>();
+  #nextReference = 1;
+  readonly #seeds: readonly StudioReference[];
+
+  constructor(private readonly bridge: HostBridge) {
+    const seeds: StudioReference[] = [
+      {
+        id: "studio-ave-verum-old",
+        kind: "score",
+        lineage: "studio-ave-verum",
+        version: 1,
+        mediaType: "application/vnd.recordare.musicxml+xml",
+        provenance: { origin: "host" },
+        label: "Ave verum old",
+      },
+      {
+        id: "studio-ave-verum-current",
+        kind: "score",
+        lineage: "studio-ave-verum",
+        version: 2,
+        mediaType: "application/vnd.recordare.musicxml+xml",
+        provenance: { origin: "host" },
+        label: "Ave verum current",
+      },
+      {
+        id: "studio-salve-regina",
+        kind: "score",
+        lineage: "studio-salve-regina",
+        version: 1,
+        mediaType: "application/vnd.recordare.musicxml+xml",
+        provenance: { origin: "host" },
+        label: "Salve Regina",
+      },
+    ];
+    for (const reference of seeds) {
+      this.#store.set(reference.id, {
+        reference,
+        content: { encoding: "text", text: scoreXml },
+      });
+    }
+    this.#seeds = seeds;
+    window.__studioTestHost = { calls: this.calls };
+  }
+
+  async discover(options: RequestOptions = {}): Promise<CapabilitySnapshot> {
+    this.calls.push({ method: "discover", target: "studio" });
+    this.#cancel(options);
+    return {
+      servers: Object.fromEntries(
+        SERVER_IDS.map((server) => [
+          server,
+          {
+            server,
+            availability: "reachable",
+            tools: SERVER_INVENTORY[server].tools.map((tool) => tool.name),
+          },
+        ]),
+      ) as unknown as CapabilitySnapshot["servers"],
+      assistant: "not_configured",
+      observedAt: "2026-11-30T00:00:00.000Z",
+    };
+  }
+
+  async invoke(request: ToolCall, options: InvokeOptions = {}): Promise<InvokeOutcome> {
+    const target = `${request.server}/${request.tool}`;
+    this.calls.push({ method: "invoke", target });
+    const canceled = this.#canceled(options);
+    if (canceled !== undefined) return failure(canceled);
+    if (request.parent !== undefined && this.#isStale(request.parent)) {
+      return failure(studioError(
+        "STALE_REFERENCE",
+        `Version ${request.parent.version} of ${request.parent.label ?? request.parent.kind} has been superseded.`,
+        "Select the latest score version and prepare the export again.",
+      ));
+    }
+
+    const args: Record<string, unknown> = { ...request.args };
+    for (const [name, reference] of Object.entries(request.refs ?? {})) {
+      const stored = this.#known(reference);
+      if (stored === undefined) {
+        return failure(studioError("RESOURCE_NOT_FOUND", `${reference.id} was not issued by this host.`));
+      }
+      args[name] = stored.content.encoding === "text"
+        ? stored.content.text
+        : stored.content.base64;
+    }
+    let result;
+    try {
+      result = await this.bridge.callTool(request.tool, args);
+    } catch (error) {
+      return failure(studioError(
+        "UNKNOWN_ERROR",
+        error instanceof Error ? error.message : "The Studio test host could not call the server.",
+        undefined,
+      ));
+    }
+    if (options.signal?.aborted) {
+      return failure(studioError("CANCELED", `${target} was canceled.`));
+    }
+    const envelope = errorEnvelope(result);
+    if (envelope !== undefined) {
+      return failure(studioError(
+        envelope.code as StudioErrorCode,
+        envelope.error,
+        envelope.hint,
+      ));
+    }
+    const data = result.structuredContent ?? {};
+    const contract = SERVER_INVENTORY[request.server].tools.find((tool) => tool.name === request.tool);
+    const references: StudioReference[] = [];
+    if (
+      contract?.delivery.kind === "artifact" &&
+      typeof data[contract.delivery.idKey] === "string"
+    ) {
+      const kind = contract.delivery.mediaType === "application/pdf" ? "pdf" : "audio";
+      const id = `studio-artifact-${this.#nextReference++}`;
+      const reference: StudioReference = {
+        id,
+        kind,
+        lineage: id,
+        version: 1,
+        mediaType: contract.delivery.mediaType,
+        provenance: {
+          origin: request.server,
+          tool: request.tool,
+          ...(request.parent === undefined ? {} : { parent: request.parent.id }),
+        },
+      };
+      this.#store.set(reference.id, { reference, content: { encoding: "base64", base64: "" } });
+      references.push(reference);
+    }
+    return { ok: true, state: "succeeded", data, references };
+  }
+
+  async read(reference: StudioReference, options: RequestOptions = {}): Promise<ReadOutcome> {
+    this.calls.push({ method: "read", target: reference.id });
+    const canceled = this.#canceled(options);
+    if (canceled !== undefined) return { ok: false, error: canceled };
+    const stored = this.#known(reference);
+    if (stored === undefined) {
+      return {
+        ok: false,
+        error: studioError("RESOURCE_NOT_FOUND", `${reference.id} was not issued by this host.`),
+      };
+    }
+    return {
+      ok: true,
+      reference: stored.reference,
+      mediaType: stored.reference.mediaType,
+      content: stored.content,
+    };
+  }
+
+  async deliver(request: DeliveryRequest, options: RequestOptions = {}): Promise<DeliveryOutcome> {
+    this.calls.push({ method: "deliver", target: request.reference.id });
+    const canceled = this.#canceled(options);
+    if (canceled !== undefined) return { ok: false, error: canceled };
+    const stored = this.#known(request.reference);
+    if (stored === undefined) {
+      return {
+        ok: false,
+        error: studioError("RESOURCE_NOT_FOUND", `${request.reference.id} was not issued by this host.`),
+      };
+    }
+    return {
+      ok: true,
+      receipt: {
+        referenceId: stored.reference.id,
+        name: deliveryName(stored.reference, request.name),
+        mediaType: stored.reference.mediaType,
+      },
+    };
+  }
+
+  async importFiles(_request: ImportRequest, options: RequestOptions = {}): Promise<ImportOutcome> {
+    this.calls.push({ method: "importFiles", target: "score" });
+    const canceled = this.#canceled(options);
+    if (canceled !== undefined) return { ok: false, error: canceled };
+    return { ok: true, references: [...this.#seeds] };
+  }
+
+  async ask(_request: AssistantRequest, options: RequestOptions = {}): Promise<AssistantOutcome> {
+    const canceled = this.#canceled(options);
+    if (canceled !== undefined) return { ok: false, error: canceled };
+    return {
+      ok: false,
+      error: studioError(
+        "ASSISTANT_UNAVAILABLE",
+        "The Playwright Studio host does not provide an assistant.",
+      ),
+    };
+  }
+
+  #known(reference: StudioReference): StoredReference | undefined {
+    const stored = this.#store.get(reference.id);
+    return stored !== undefined &&
+      stored.reference.lineage === reference.lineage &&
+      stored.reference.version === reference.version
+      ? stored
+      : undefined;
+  }
+
+  #isStale(reference: StudioReference): boolean {
+    return reference.version < Math.max(
+      0,
+      ...[...this.#store.values()]
+        .map((stored) => stored.reference)
+        .filter((candidate) => candidate.lineage === reference.lineage)
+        .map((candidate) => candidate.version),
+    );
+  }
+
+  #cancel(options: RequestOptions): void {
+    if (options.signal?.aborted) {
+      throw new DOMException("Studio test-host request was canceled.", "AbortError");
+    }
+  }
+
+  #canceled(options: RequestOptions): StudioError | undefined {
+    return options.signal?.aborted
+      ? studioError("CANCELED", "Studio test-host request was canceled.")
+      : undefined;
+  }
+}

@@ -1,4 +1,11 @@
 import type { StudioHost } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
+import {
+  StudioExportCoordinator,
+  type DeliverExportOutcome,
+  type PreparedExport,
+  type PrepareExportOutcome,
+} from "./export.ts";
 import type {
   PreferenceStore,
   StudioAction,
@@ -17,20 +24,55 @@ export interface StudioUi {
     toggleAssistant(): Promise<void>;
     openCapabilities(): void;
     closeCapabilities(): void;
+    importScores(): Promise<void>;
+    selectScore(id: string): Promise<void>;
+    selectCounterpart(id: string | null): Promise<void>;
+    selectPart(id: string | null): Promise<void>;
+    nextScorePage(): void;
+    previousScorePage(): void;
+    zoomIn(): void;
+    zoomOut(): void;
+    resizeScore(width: number): void;
+    selectExportFormat(format: string): void;
+    prepareExport(format: string): Promise<void>;
+    deliverExport(): Promise<void>;
   }): void;
   render(state: StudioState): void;
   showPreferenceError(message: string): void;
   showPersistenceStatus(status: "available" | "unavailable"): void;
+  showOperationStatus(message: string): void;
+  clearExportPreparation(): void;
+  showExportPreparation(outcome: PrepareExportOutcome): void;
+  showExportDelivery(outcome: DeliverExportOutcome): void;
+}
+
+export interface StudioScorePort {
+  open(reference: StudioReference, selectedPart?: string | null): Promise<boolean>;
+  setPartFilter(id: string | null): boolean;
+  next(): void;
+  prev(): void;
+  zoomIn(): void;
+  zoomOut(): void;
+  resize(width: number): void;
+  filteredMusicXml(reference: StudioReference | undefined): string | undefined;
 }
 
 export class StudioShell {
   private state = createInitialState();
+  private preparedExport: PreparedExport | undefined;
+  private exportRequest = 0;
+  private exportAbort: AbortController | undefined;
+  private readonly exports: StudioExportCoordinator;
 
   constructor(
     private readonly host: StudioHost,
     private readonly preferences: PreferenceStore,
     private readonly ui: StudioUi,
-  ) {}
+    private readonly score?: StudioScorePort,
+    exports?: StudioExportCoordinator,
+  ) {
+    this.exports = exports ?? new StudioExportCoordinator(host);
+  }
 
   async start(preferred: Partial<StudioPreferences> = {}): Promise<void> {
     this.ui.bind({
@@ -47,6 +89,18 @@ export class StudioShell {
         this.state = studioReducer(this.state, { type: "dialog/closed" });
         this.ui.render(this.state);
       },
+      importScores: () => this.importScores(),
+      selectScore: (id) => this.selectScore(id),
+      selectCounterpart: (id) => this.selectCounterpart(id),
+      selectPart: (id) => this.selectPart(id),
+      nextScorePage: () => this.score?.next(),
+      previousScorePage: () => this.score?.prev(),
+      zoomIn: () => this.score?.zoomIn(),
+      zoomOut: () => this.score?.zoomOut(),
+      resizeScore: (width) => this.score?.resize(width),
+      selectExportFormat: () => this.invalidateExportPreparation(),
+      prepareExport: (format) => this.prepareExport(format),
+      deliverExport: () => this.deliverExport(),
     });
 
     try {
@@ -75,6 +129,144 @@ export class StudioShell {
       });
     }
     this.ui.render(this.state);
+    const active = this.state.preferences.activeScore;
+    if (active !== null && this.score) {
+      await this.score.open(active, this.state.preferences.selectedPart);
+    }
+  }
+
+  private async importScores(): Promise<void> {
+    let outcome;
+    try {
+      outcome = await this.host.importFiles({
+        accept: ["score"],
+        multiple: true,
+      });
+    } catch (error) {
+      this.ui.showOperationStatus(
+        error instanceof Error ? error.message : "The score picker could not be opened.",
+      );
+      return;
+    }
+    if (!outcome.ok) {
+      this.ui.showOperationStatus(`${outcome.error.error} (${outcome.error.code}).`);
+      return;
+    }
+    this.state = studioReducer(this.state, {
+      type: "library/added",
+      references: outcome.references,
+    });
+    this.ui.render(this.state);
+  }
+
+  private async selectScore(id: string): Promise<void> {
+    const reference = this.libraryReference(id);
+    if (reference === undefined) {
+      this.ui.showOperationStatus("That score reference is no longer in the Studio library.");
+      return;
+    }
+    this.invalidateExportPreparation();
+    this.state = studioReducer(this.state, {
+      type: "score/selected",
+      reference,
+    });
+    this.ui.render(this.state);
+    await this.savePreferences();
+    if (this.score) {
+      await this.score.open(reference, this.state.preferences.selectedPart);
+    }
+  }
+
+  private async selectCounterpart(id: string | null): Promise<void> {
+    if (id === null) {
+      this.state = studioReducer(this.state, {
+        type: "counterpart/selected",
+        reference: null,
+      });
+      this.invalidateExportPreparation();
+      this.ui.render(this.state);
+      return;
+    }
+    const reference = this.libraryReference(id);
+    if (reference === undefined) {
+      this.ui.showOperationStatus("That comparison score is no longer in the Studio library.");
+      return;
+    }
+    this.invalidateExportPreparation();
+    this.state = studioReducer(this.state, {
+      type: "counterpart/selected",
+      reference,
+    });
+    this.ui.render(this.state);
+  }
+
+  private async selectPart(id: string | null): Promise<void> {
+    if (this.state.preferences.activeScore === null) {
+      this.ui.showOperationStatus("Choose a score before choosing a part.");
+      return;
+    }
+    if (this.score && !this.score.setPartFilter(id)) {
+      this.ui.showOperationStatus("That part is not available in the selected score.");
+      return;
+    }
+    this.invalidateExportPreparation();
+    this.state = studioReducer(this.state, {
+      type: "score/part-selected",
+      part: id,
+    });
+    this.ui.render(this.state);
+    await this.savePreferences();
+  }
+
+  private libraryReference(id: string): StudioReference | undefined {
+    return this.state.transient.library.scores.find((reference) => reference.id === id) ??
+      this.state.preferences.recentScores.find((reference) => reference.id === id);
+  }
+
+  private async prepareExport(format: string): Promise<void> {
+    const request = this.invalidateExportPreparation();
+    const signal = this.exportAbort?.signal;
+    const score = this.state.preferences.activeScore ?? undefined;
+    const outcome = await this.exports.prepare({
+      format,
+      score,
+      counterpart: this.state.transient.library.counterpart ?? undefined,
+      filteredMusicXml: this.score?.filteredMusicXml(score),
+      capabilities: this.state.transient.capabilities,
+    }, { signal });
+    if (request !== this.exportRequest) return;
+    this.preparedExport = outcome.ok ? outcome : undefined;
+    this.ui.showExportPreparation(outcome);
+  }
+
+  private async deliverExport(): Promise<void> {
+    const prepared = this.preparedExport;
+    if (prepared === undefined) {
+      this.ui.showOperationStatus("No export is ready to download.");
+      return;
+    }
+    const request = this.exportRequest;
+    const signal = this.exportAbort?.signal;
+    const outcome = await this.exports.deliver(prepared, { signal });
+    if (request !== this.exportRequest) return;
+    this.ui.showExportDelivery(outcome);
+  }
+
+  private invalidateExportPreparation(): number {
+    this.exportAbort?.abort();
+    this.exportAbort = new AbortController();
+    this.exports.invalidate();
+    this.preparedExport = undefined;
+    const request = ++this.exportRequest;
+    this.ui.clearExportPreparation();
+    return request;
+  }
+
+  private async savePreferences(): Promise<void> {
+    const outcome = await this.preferences.save(this.state);
+    this.ui.showPersistenceStatus(
+      outcome.status === "saved" ? "available" : "unavailable",
+    );
   }
 
   private async change(
@@ -94,10 +286,7 @@ export class StudioShell {
       { type, ...payload } as StudioAction,
     );
     this.ui.render(this.state);
-    const outcome = await this.preferences.save(this.state);
-    this.ui.showPersistenceStatus(
-      outcome.status === "saved" ? "available" : "unavailable",
-    );
+    await this.savePreferences();
   }
 }
 
