@@ -1,6 +1,6 @@
 # pitch-mcp Requirements
 
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Purpose
 
@@ -104,6 +104,13 @@ The server MUST serve the Setup Doctor as `ui://pitch/setup-doctor`
 (librosa, server microphone, microphone) and a copyable fix for each problem; it asks only for
 `clipboardWrite`. `health_check` declares `HEALTH_OUTPUT_SCHEMA` and returns the report as
 `structuredContent`; its text `content` is unchanged.
+
+### FR-14 — Rehearsal Studio UI resource (MCP Apps)
+
+The server MUST serve the shared Rehearsal Studio page as
+`ui://pitch/rehearsal-studio` from `pitch_mcp/ui/assets/rehearsal-studio.html`.
+`resources/list` and `resources/read` apply the standard packaged-asset and
+`UI_ASSET_MISSING` behavior while the server remains independently deployable.
 
 ### FR-7 — Idle session timeout
 

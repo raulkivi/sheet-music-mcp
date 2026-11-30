@@ -67,7 +67,10 @@ box.style.width = `${inlineWidth}px`;
 const frame = document.createElement("iframe");
 frame.title = options.app;
 const sandbox = options.downloads ? "allow-scripts allow-downloads" : "allow-scripts";
-frame.setAttribute("sandbox", `${sandbox}${options.scenario.startsWith("coach") ? " allow-same-origin" : ""}`);
+frame.setAttribute(
+  "sandbox",
+  `${sandbox}${options.scenario.startsWith("coach") || options.storage ? " allow-same-origin" : ""}`,
+);
 // A host grants the resource's `clipboardWrite` permission by delegating it to the frame.
 const permissions = [options.clipboard ? "clipboard-write" : "", options.scenario.startsWith("coach") ? "microphone" : ""].filter(Boolean);
 if (permissions.length > 0) frame.setAttribute("allow", permissions.join("; "));

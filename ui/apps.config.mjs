@@ -16,6 +16,16 @@ export const APPS = {
   "practice-player": {
     targets: [{ server: "synth-mcp", pkg: "synth_mcp" }],
   },
+  "rehearsal-studio": {
+    targets: [
+      { server: "render-mcp", pkg: "render_mcp" },
+      { server: "synth-mcp", pkg: "synth_mcp" },
+      { server: "omr-mcp", pkg: "omr_mcp" },
+      { server: "musicxml-abc-mcp", pkg: "musicxml_abc_mcp" },
+      { server: "pitch-mcp", pkg: "pitch_mcp" },
+      { server: "comparer-mcp", pkg: "comparer_mcp" },
+    ],
+  },
   "diff-viewer": {
     targets: [{ server: "comparer-mcp", pkg: "comparer_mcp" }],
   },

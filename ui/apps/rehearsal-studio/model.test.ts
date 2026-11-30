@@ -1,0 +1,342 @@
+import { describe, expect, it } from "vitest";
+import { SERVER_IDS } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
+import {
+  LocalPreferenceStore,
+  createInitialState,
+  isStudioState,
+  migratePersistedPreferences,
+  persistedPreferences,
+  studioReducer,
+} from "./model.ts";
+
+describe("Studio reducer", () => {
+  it("rejects unknown actions and invalid states", () => {
+    expect(() => studioReducer(createInitialState(), { type: "unknown" } as never)).toThrow(
+      "Unknown Studio action",
+    );
+    expect(() =>
+      studioReducer({ ...createInitialState(), preferences: undefined } as never, {
+        type: "workflow/selected",
+        workflow: "view",
+      }),
+    ).toThrow("Invalid Studio state");
+    expect(() =>
+      studioReducer(
+        {
+          ...createInitialState(),
+          transient: {
+            ...createInitialState().transient,
+            connection: "ready",
+            capabilities: {},
+          },
+        } as never,
+        { type: "assistant/toggled" },
+      ),
+    ).toThrow("Invalid Studio state");
+  });
+
+  it("strictly rejects array and object values for enum-like model fields", () => {
+    const state = createInitialState();
+    for (const malformed of [
+      ["ready"],
+      { toString: () => "ready" },
+    ]) {
+      expect(
+        isStudioState({
+          ...state,
+          transient: { ...state.transient, connection: malformed },
+        }),
+      ).toBe(false);
+      expect(
+        isStudioState({
+          ...state,
+          transient: { ...state.transient, dialog: malformed },
+        }),
+      ).toBe(false);
+    }
+
+    const started = studioReducer(state, {
+      type: "job/started",
+      id: "recognize-1",
+      requestToken: 1,
+      workflow: "import",
+    });
+    for (const outcome of [["succeeded"], { toString: () => "succeeded" }]) {
+      expect(() =>
+        studioReducer(started, {
+          type: "job/result",
+          id: "recognize-1",
+          requestToken: 1,
+          outcome,
+        } as never),
+      ).toThrow("Invalid Studio job outcome");
+    }
+    for (const dialog of [["capabilities"], { toString: () => "capabilities" }]) {
+      expect(() =>
+        studioReducer(state, {
+          type: "dialog/opened",
+          dialog,
+        } as never),
+      ).toThrow("Invalid Studio dialog");
+    }
+  });
+
+  it("strictly rejects array and object capability availability values", () => {
+    const capabilities = {
+      assistant: "reachable",
+      observedAt: "2026-11-30T00:00:00.000Z",
+      servers: Object.fromEntries(
+        SERVER_IDS.map((server) => [
+          server,
+          { server, availability: "reachable", tools: [] },
+        ]),
+      ),
+    };
+    for (const malformed of [["reachable"], { toString: () => "reachable" }]) {
+      expect(() =>
+        studioReducer(createInitialState(), {
+          type: "host/connected",
+          capabilities: { ...capabilities, assistant: malformed },
+        } as never),
+      ).toThrow("Invalid Studio capability snapshot");
+      expect(() =>
+        studioReducer(createInitialState(), {
+          type: "host/connected",
+          capabilities: {
+            ...capabilities,
+            servers: {
+              ...capabilities.servers,
+              "render-mcp": {
+                ...capabilities.servers["render-mcp"],
+                availability: malformed,
+              },
+            },
+          },
+        } as never),
+      ).toThrow("Invalid Studio capability snapshot");
+    }
+  });
+
+  it("requires exactly the inventoried servers at model and reducer boundaries", () => {
+    const capabilities = {
+      assistant: "reachable",
+      observedAt: "2026-11-30T00:00:00.000Z",
+      servers: Object.fromEntries(
+        SERVER_IDS.map((server) => [
+          server,
+          { server, availability: "reachable", tools: [] },
+        ]),
+      ),
+    };
+    const readyState = {
+      ...createInitialState(),
+      transient: {
+        ...createInitialState().transient,
+        connection: "ready",
+      },
+    };
+    const malformedSnapshots = [
+      {
+        ...capabilities,
+        servers: Object.fromEntries(
+          Object.entries(capabilities.servers).filter(
+            ([server]) => server !== "render-mcp",
+          ),
+        ),
+      },
+      {
+        ...capabilities,
+        servers: { ...capabilities.servers, "unknown-mcp": null },
+      },
+    ];
+
+    for (const capabilities of malformedSnapshots) {
+      expect(
+        isStudioState({
+          ...readyState,
+          transient: { ...readyState.transient, capabilities },
+        } as never),
+      ).toBe(false);
+      expect(() =>
+        studioReducer(createInitialState(), {
+          type: "host/connected",
+          capabilities,
+        } as never),
+      ).toThrow("Invalid Studio capability snapshot");
+    }
+  });
+
+  it("accepts a job result exactly once", () => {
+    const started = studioReducer(createInitialState(), {
+      type: "job/started",
+      id: "recognize-1",
+      requestToken: 1,
+      workflow: "import",
+    });
+
+    const completed = studioReducer(started, {
+      type: "job/result",
+      id: "recognize-1",
+      requestToken: 1,
+      outcome: "succeeded",
+    });
+    expect(completed.transient.jobs["recognize-1"]).toMatchObject({
+      status: "succeeded",
+      requestToken: 1,
+    });
+    expect(() =>
+      studioReducer(completed, {
+        type: "job/result",
+        id: "recognize-1",
+        requestToken: 1,
+        outcome: "succeeded",
+      }),
+    ).toThrow("already settled");
+  });
+
+  it("rejects stale, canceled and unknown late results", () => {
+    const first = studioReducer(createInitialState(), {
+      type: "job/started",
+      id: "recognize-1",
+      requestToken: 1,
+      workflow: "import",
+    });
+    const canceled = studioReducer(first, {
+      type: "job/canceled",
+      id: "recognize-1",
+      requestToken: 1,
+    });
+
+    expect(() =>
+      studioReducer(canceled, {
+        type: "job/result",
+        id: "recognize-1",
+        requestToken: 1,
+        outcome: "succeeded",
+      }),
+    ).toThrow("already settled");
+    expect(() =>
+      studioReducer(first, {
+        type: "job/result",
+        id: "recognize-1",
+        requestToken: 2,
+        outcome: "succeeded",
+      }),
+    ).toThrow("stale");
+    expect(() =>
+      studioReducer(first, {
+        type: "job/result",
+        id: "missing",
+        requestToken: 1,
+        outcome: "failed",
+      }),
+    ).toThrow("late");
+  });
+});
+
+describe("Studio persisted preferences", () => {
+  it("reports unavailable storage and keeps successful browser persistence explicit", () => {
+    const unavailable = new LocalPreferenceStore({
+      getItem() {
+        throw new DOMException("opaque origin", "SecurityError");
+      },
+      setItem() {
+        throw new DOMException("opaque origin", "SecurityError");
+      },
+    });
+    expect(unavailable.load()).toEqual({ status: "unavailable" });
+    expect(unavailable.save(createInitialState())).toEqual({ status: "unavailable" });
+
+    const values = new Map<string, string>();
+    const supported = new LocalPreferenceStore({
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => {
+        values.set(key, value);
+      },
+    });
+    expect(supported.load()).toEqual({ status: "empty" });
+    expect(supported.save(createInitialState({ activeWorkflow: "coach" }))).toEqual({
+      status: "saved",
+    });
+    expect(supported.load()).toEqual({
+      status: "loaded",
+      value: persistedPreferences(createInitialState({ activeWorkflow: "coach" })),
+    });
+  });
+
+  it("migrates the prototype schema to shell preferences", () => {
+    expect(
+      migratePersistedPreferences({
+        format: "kannel-rehearsal-studio",
+        version: 1,
+        mode: "coach",
+        chatOpen: false,
+        messages: ["must not migrate"],
+        audioUrl: "blob:secret",
+        microphone: "must not migrate",
+        localPath: "/home/user/private.musicxml",
+      }),
+    ).toEqual({
+      format: "kannel-rehearsal-studio-preferences",
+      schemaVersion: 2,
+      preferences: {
+        activeWorkflow: "coach",
+        assistantOpen: false,
+      },
+    });
+  });
+
+  it("rejects unsupported schema versions and unknown workflows", () => {
+    expect(() => migratePersistedPreferences({ schemaVersion: 99 })).toThrow(
+      "Unsupported Studio preferences schema",
+    );
+    expect(() =>
+      migratePersistedPreferences({
+        format: "kannel-rehearsal-studio-preferences",
+        schemaVersion: 2,
+        preferences: { activeWorkflow: "not-a-workflow", assistantOpen: true },
+      }),
+    ).toThrow("Invalid Studio preferences");
+    expect(() =>
+      migratePersistedPreferences({
+        format: "kannel-rehearsal-studio",
+        version: 1,
+        mode: "not-a-workflow",
+        chatOpen: true,
+      }),
+    ).toThrow("Invalid Studio preferences");
+  });
+
+  it("serializes preferences without paths, audio, capture, URLs, jobs or runtime state", () => {
+    const state = createInitialState({
+      activeWorkflow: "practice",
+      assistantOpen: true,
+    });
+    const dirty = {
+      ...state,
+      transient: {
+        ...state.transient,
+        objectUrl: "blob:private",
+        localPath: "/home/user/score.musicxml",
+        microphone: new Uint8Array([1, 2, 3]),
+        jobs: {
+          active: {
+            id: "active",
+            requestToken: 1,
+            workflow: "coach",
+            status: "running",
+          },
+        },
+      },
+    };
+
+    const json = JSON.stringify(persistedPreferences(dirty as never));
+    for (const forbidden of ["blob:", "/home/", "microphone", "objectUrl", "jobs", "requestToken"]) {
+      expect(json).not.toContain(forbidden);
+    }
+    expect(Object.keys(JSON.parse(json).preferences).sort()).toEqual([
+      "activeWorkflow",
+      "assistantOpen",
+    ]);
+  });
+});

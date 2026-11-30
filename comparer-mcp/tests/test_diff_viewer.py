@@ -8,8 +8,9 @@ import jsonschema
 import pytest
 from mcp import Client, MCPError
 from mcp.types import INTERNAL_ERROR, INVALID_PARAMS
-from sheet_music_mcp_core.ui import UI_MIME, is_app_only
+from sheet_music_mcp_core.ui import UI_MIME, InMemoryAssetSource, is_app_only
 
+import comparer_mcp.server as server
 from comparer_mcp.engine import compare
 from comparer_mcp.models import ComparisonResult
 from comparer_mcp.presenter import (
@@ -21,10 +22,11 @@ from comparer_mcp.presenter import (
 from comparer_mcp.result_schema import json_schema_for
 from comparer_mcp.server import app, call_tool_result, list_tools
 
-from .conftest import VIEWER_HTML
+from .conftest import REHEARSAL_HTML, VIEWER_HTML
 from .test_server import REFERENCE_XML, TARGET_XML
 
 VIEWER_URI = "ui://comparer/diff-viewer"
+REHEARSAL_STUDIO_URI = "ui://comparer/rehearsal-studio"
 LINKED = ("compare_scores", "compare_musicxml", "compare_musicxml_files", "generate_comparison_report")
 PAIR = {"reference_xml": REFERENCE_XML, "target_xml": TARGET_XML}
 
@@ -81,11 +83,27 @@ class TestToolLinking:
 
 
 class TestResources:
+    def test_production_registry_lists_and_reads_the_rehearsal_studio(self, monkeypatch):
+        monkeypatch.setattr(
+            server.DEFAULT_UI_REGISTRY,
+            "_source",
+            InMemoryAssetSource({server.REHEARSAL_STUDIO.asset: REHEARSAL_HTML}),
+        )
+        monkeypatch.setattr(server.DEFAULT_UI_REGISTRY, "_packaged_uris", {})
+        monkeypatch.setattr(server, "ui_registry", server.DEFAULT_UI_REGISTRY)
+
+        result = _with_client(lambda c: c.list_resources())
+        [contents] = _with_client(lambda c: c.read_resource(REHEARSAL_STUDIO_URI)).contents
+
+        assert [resource.uri for resource in result.resources] == [REHEARSAL_STUDIO_URI]
+        assert contents.text == REHEARSAL_HTML
+
     def test_lists_the_viewer_when_packaged(self, packaged_ui):
         result = _with_client(lambda c: c.list_resources())
 
         assert [(r.uri, r.name, r.mime_type) for r in result.resources] == [
             (VIEWER_URI, "Diff Viewer", UI_MIME),
+            (REHEARSAL_STUDIO_URI, "Rehearsal Studio", UI_MIME),
             ("ui://comparer/setup-doctor", "Setup Doctor", UI_MIME),
         ]
 
@@ -96,6 +114,15 @@ class TestResources:
         [contents] = _with_client(lambda c: c.read_resource(VIEWER_URI)).contents
 
         assert (contents.uri, contents.mime_type, contents.text) == (VIEWER_URI, UI_MIME, VIEWER_HTML)
+
+    def test_reads_the_rehearsal_studio_html(self, packaged_ui):
+        [contents] = _with_client(lambda c: c.read_resource(REHEARSAL_STUDIO_URI)).contents
+
+        assert (contents.uri, contents.mime_type, contents.text) == (
+            REHEARSAL_STUDIO_URI,
+            UI_MIME,
+            REHEARSAL_HTML,
+        )
 
     def test_missing_build_is_an_error_naming_the_fix(self):
         async def read(client):

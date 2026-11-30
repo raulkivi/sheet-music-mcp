@@ -9,7 +9,13 @@ from sheet_music_mcp_core.health import HEALTH_OUTPUT_SCHEMA, setup_doctor_resou
 from sheet_music_mcp_core.paths import max_score_bytes
 from sheet_music_mcp_core.references import RETURN_PROPERTY, SCORE_MIME_TYPE, deliver_score
 from sheet_music_mcp_core.scores import read_score_file, score_summary
-from sheet_music_mcp_core.ui import PackageAssetSource, UiRegistry, UiResource, client_supports_ui
+from sheet_music_mcp_core.ui import (
+    PackageAssetSource,
+    UiRegistry,
+    UiResource,
+    client_supports_ui,
+    rehearsal_studio_resource,
+)
 from sheet_music_mcp_core.wiring import make_handlers, make_resource_handlers
 import asyncio
 import json
@@ -60,10 +66,14 @@ RECOGNITION_REVIEW = UiResource(
 )
 
 SETUP_DOCTOR = setup_doctor_resource("omr")
+REHEARSAL_STUDIO = rehearsal_studio_resource("omr")
 
 # Reads the HTML packaged under omr_mcp/ui/assets/; tests replace ui_registry with in-memory
 # assets. Without a UI build the app is hidden and the tools carry no _meta.ui.
-DEFAULT_UI_REGISTRY = UiRegistry([RECOGNITION_REVIEW, SETUP_DOCTOR], PackageAssetSource("omr_mcp"))
+DEFAULT_UI_REGISTRY = UiRegistry(
+    [RECOGNITION_REVIEW, REHEARSAL_STUDIO, SETUP_DOCTOR],
+    PackageAssetSource("omr_mcp"),
+)
 ui_registry = DEFAULT_UI_REGISTRY
 
 # Source previews live in the output root and are served by opaque id (never by path).

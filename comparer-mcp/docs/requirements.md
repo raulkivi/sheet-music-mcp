@@ -1,6 +1,6 @@
 # comparer-mcp — Requirements
 
-**Last changed:** 2026-11-25 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Functional requirements
 
@@ -173,6 +173,13 @@ The page (`ui/apps/diff-viewer/`): change list and kind filters derived from the
 present, two score panes that both scroll to the selected change's bar (AC-C3), a Report tab, and
 "Open in Score Viewer", which posts one fixed `ui/message` naming the saved files so the model
 chains to render-mcp (an app cannot call another server).
+
+### MCP Apps: Rehearsal Studio
+
+The server MUST serve the shared page as `ui://comparer/rehearsal-studio` from
+`comparer_mcp/ui/assets/rehearsal-studio.html`. `resources/list` and `resources/read`
+apply the standard packaged-asset and `UI_ASSET_MISSING` behavior; the server has no dependency
+on another MCP server.
 
 ### Input formats
 

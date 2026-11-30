@@ -19,7 +19,12 @@ from sheet_music_mcp_core.references import (
     load_score,
     score_input_properties,
 )
-from sheet_music_mcp_core.ui import PackageAssetSource, UiRegistry, UiResource
+from sheet_music_mcp_core.ui import (
+    PackageAssetSource,
+    UiRegistry,
+    UiResource,
+    rehearsal_studio_resource,
+)
 from sheet_music_mcp_core.wiring import make_handlers, make_resource_handlers
 
 from . import __version__
@@ -80,10 +85,14 @@ SCORE_VIEWER = UiResource(
 )
 
 SETUP_DOCTOR = setup_doctor_resource("render")
+REHEARSAL_STUDIO = rehearsal_studio_resource("render")
 
 # Reads the HTML packaged under render_mcp/ui/assets/; tests replace ui_registry with in-memory
 # assets. Without a UI build the apps are hidden and the tools carry no _meta.ui.
-DEFAULT_UI_REGISTRY = UiRegistry([SCORE_VIEWER, SETUP_DOCTOR], PackageAssetSource("render_mcp"))
+DEFAULT_UI_REGISTRY = UiRegistry(
+    [SCORE_VIEWER, REHEARSAL_STUDIO, SETUP_DOCTOR],
+    PackageAssetSource("render_mcp"),
+)
 ui_registry = DEFAULT_UI_REGISTRY
 
 # Keeps the last score the viewer paged through parsed (engine.SvgPageRenderer). It runs in a

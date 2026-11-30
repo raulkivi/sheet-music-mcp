@@ -126,6 +126,24 @@ class UiResource:
         return {"ui": ui} if ui else None
 
 
+def rehearsal_studio_resource(server: str) -> UiResource:
+    """The Rehearsal Studio app served in one server's own ``ui://`` namespace."""
+    lower = "abcdefghijklmnopqrstuvwxyz"
+    if (
+        not isinstance(server, str)
+        or not server
+        or server[0] not in lower
+        or any(character not in f"{lower}0123456789-" for character in server)
+    ):
+        raise ValueError(f"server must be a short lowercase name such as 'render', got {server!r}")
+    return UiResource(
+        f"ui://{server}/rehearsal-studio",
+        "rehearsal-studio.html",
+        "Rehearsal Studio",
+        "A shared shell for the choir rehearsal workflow.",
+    )
+
+
 class UiAssetMissing(ProcessingError):
     """A registered app whose HTML was not built or packaged (UI_ASSET_MISSING)."""
 

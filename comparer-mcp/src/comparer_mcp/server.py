@@ -17,7 +17,12 @@ from sheet_music_mcp_core.references import (
     deliver_score,
     describe_score_tool,
 )
-from sheet_music_mcp_core.ui import PackageAssetSource, UiRegistry, UiResource
+from sheet_music_mcp_core.ui import (
+    PackageAssetSource,
+    UiRegistry,
+    UiResource,
+    rehearsal_studio_resource,
+)
 from sheet_music_mcp_core.wiring import make_handlers, make_resource_handlers
 
 from . import __version__
@@ -103,10 +108,14 @@ DIFF_VIEWER = UiResource(
 )
 
 SETUP_DOCTOR = setup_doctor_resource("comparer")
+REHEARSAL_STUDIO = rehearsal_studio_resource("comparer")
 
 # Reads the HTML packaged under comparer_mcp/ui/assets/; tests replace ui_registry with in-memory
 # assets. Without a UI build the viewer is hidden and the tools carry no _meta.ui.
-DEFAULT_UI_REGISTRY = UiRegistry([DIFF_VIEWER, SETUP_DOCTOR], PackageAssetSource("comparer_mcp"))
+DEFAULT_UI_REGISTRY = UiRegistry(
+    [DIFF_VIEWER, REHEARSAL_STUDIO, SETUP_DOCTOR],
+    PackageAssetSource("comparer_mcp"),
+)
 ui_registry = DEFAULT_UI_REGISTRY
 
 # The scores behind each compare_scores result, for the viewer's app-only tools.

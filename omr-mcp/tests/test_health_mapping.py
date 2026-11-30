@@ -192,7 +192,9 @@ class TestServerWiring:
         listed = asyncio.run(go())
 
         assert [r.uri for r in listed.resources] == [
-            "ui://omr/recognition-review", "ui://omr/setup-doctor"
+            "ui://omr/recognition-review",
+            "ui://omr/rehearsal-studio",
+            "ui://omr/setup-doctor",
         ]
 
     def test_result_has_the_old_text_and_the_standard_structured_content(self, monkeypatch):

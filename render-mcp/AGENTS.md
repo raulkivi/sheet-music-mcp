@@ -1,13 +1,13 @@
 # render-mcp — Agent Instructions
 
-**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## What This Server Does
 
 Renders MusicXML scores to PDF (for printing) or PNG (for display in web/mobile apps).
 Backend: Verovio (in-process Python) + cairosvg + pypdf. No MuseScore CLI required.
 
-**Status:** Phase 1 + UX Waves 1–3 complete. MCP Apps pages built: Score Viewer (`ui://render/score-viewer`; SVG and PDF download, part filter and highlight; app-only `render_page_svg`, `get_pdf`, `read_pdf_chunk`) and Setup Doctor (`ui://render/setup-doctor`). 284 unit tests (default run) + 13 integration.
+**Status:** Phase 1 + UX Waves 1–3 complete. MCP Apps pages built: Score Viewer (`ui://render/score-viewer`; SVG and PDF download, part filter and highlight; app-only `render_page_svg`, `get_pdf`, `read_pdf_chunk`), Setup Doctor (`ui://render/setup-doctor`) and the shared Rehearsal Studio (`ui://render/rehearsal-studio`). 284 unit tests (default run) + 13 integration.
 
 Shared rules for all servers: [../AGENTS.md](../AGENTS.md).
 

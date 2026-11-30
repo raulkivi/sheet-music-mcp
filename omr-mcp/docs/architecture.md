@@ -1,10 +1,13 @@
 # omr-mcp — Technical Architecture
 
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Overview
 
 omr-mcp is a stateless MCP server that converts sheet music images to MusicXML. Every tool call is independent; no state is retained between calls.
+
+Its MCP Apps registry independently serves Recognition Review, the shared Rehearsal Studio
+(`ui://omr/rehearsal-studio`) and Setup Doctor from packaged assets in this server.
 
 Two selectable OMR backends are supported via an `engine` parameter (default `"oemer"`):
 - **oemer** — fast, in-process, deep-learning (UNet + SVM). Flattens multi-staff (SATB) choir
@@ -293,7 +296,7 @@ All errors are returned as JSON text content rather than raising MCP protocol er
 | `Pillow` | Image validation and info extraction |
 | `defusedxml` | Safe XML parsing (prevents XXE attacks) |
 | `mcp` | MCP protocol SDK |
-| `sheet-music-mcp-core` | Shared error envelope, `ProcessingError` and handler wiring (input validation, error results); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
+| `sheet-music-mcp-core>=0.3.2,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, score references and MCP Apps UI resources (`rehearsal_studio_resource` included); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
 
 No system libraries are required for the default (`oemer`) path. ONNX Runtime is bundled with the
 oemer pip package. `engine="audiveris"` is not a Python dependency — it's a self-contained binary

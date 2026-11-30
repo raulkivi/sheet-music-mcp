@@ -1,0 +1,509 @@
+:root {
+  --studio-accent: var(--kannel-accent, #0072ce);
+  --studio-accent-text: var(--kannel-accent-text, #005fae);
+  --studio-accent-soft: var(--kannel-tint, #eaf2fb);
+  --studio-success: var(--kannel-success-text, #1e6b3a);
+  --studio-success-soft: var(--kannel-success-tint, #e4f2e8);
+  --studio-warning: var(--kannel-warning-text, #7a5300);
+  --studio-warning-soft: var(--kannel-warning-tint, #fbf0d2);
+  --studio-surface: var(--color-background-primary, #ffffff);
+  --studio-canvas: var(--color-background-secondary, #f4f6fa);
+  --studio-ink: var(--color-text-primary, #15171c);
+  --studio-muted: var(--color-text-secondary, #4b5563);
+  --studio-line: var(--color-border-primary, #d5dce6);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --studio-accent-text: var(--kannel-accent-text, #7fbcf5);
+  --studio-accent-soft: var(--kannel-tint, #1b2b40);
+  --studio-success: var(--kannel-success-text, #8fd3a4);
+  --studio-success-soft: var(--kannel-success-tint, #17301f);
+  --studio-warning: var(--kannel-warning-text, #f2c14e);
+  --studio-warning-soft: var(--kannel-warning-tint, #3a2d0c);
+  --studio-surface: var(--color-background-primary, #101217);
+  --studio-canvas: var(--color-background-secondary, #1a1e27);
+  --studio-ink: var(--color-text-primary, #eef2f7);
+  --studio-muted: var(--color-text-secondary, #b4bdcb);
+  --studio-line: var(--color-border-primary, #2e3645);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  min-width: 320px;
+  min-height: 100%;
+  margin: 0;
+  background: var(--studio-canvas);
+  color: var(--studio-ink);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 14px;
+}
+
+body {
+  overflow-x: hidden;
+}
+
+button {
+  min-height: 40px;
+  border: 1px solid var(--studio-line);
+  border-radius: var(--border-radius-md, 6px);
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible,
+[tabindex]:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--color-ring-primary, #0072ce);
+  outline-offset: 2px;
+}
+
+button[aria-selected="true"] {
+  border-color: var(--studio-accent);
+}
+
+.skip-link {
+  position: fixed;
+  z-index: 100;
+  top: -60px;
+  left: 12px;
+  padding: 10px 14px;
+  border-radius: var(--border-radius-md, 6px);
+  background: var(--studio-ink);
+  color: var(--studio-surface);
+}
+
+.skip-link:focus {
+  top: 12px;
+}
+
+.studio-shell {
+  min-height: 100vh;
+  background: var(--studio-canvas);
+}
+
+.studio-header {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  min-height: 64px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--studio-line);
+  background:
+    linear-gradient(
+      to bottom,
+      var(--kannel-flag-blue, #0072ce) 0 1px,
+      var(--kannel-flag-black, #15171c) 1px 2px,
+      var(--kannel-flag-white, #ffffff) 2px 3px,
+      transparent 3px
+    ),
+    linear-gradient(90deg, var(--studio-accent-soft), var(--studio-surface) 48%);
+}
+
+.brand,
+.header-actions,
+.assistant-head,
+.dialog-heading {
+  display: flex;
+  align-items: center;
+}
+
+.brand {
+  gap: 10px;
+  min-width: 0;
+}
+
+.brand-mark {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--studio-accent) 35%, var(--studio-line));
+  border-radius: 50%;
+  background: var(--studio-surface);
+}
+
+.brand-mark svg {
+  width: 28px;
+  fill: var(--studio-accent-soft);
+  stroke: var(--studio-accent);
+  stroke-width: 2;
+}
+
+.brand h1,
+.brand p,
+.assistant h2,
+.assistant p,
+.workspace-heading h2,
+.workspace-heading p,
+.workflow-panel h3,
+.workflow-panel p,
+.dialog-heading h2 {
+  margin: 0;
+}
+
+.brand h1 {
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+
+.brand p,
+.muted,
+.workspace-heading p,
+.workflow-panel p {
+  color: var(--studio-muted);
+}
+
+.brand p {
+  font-size: 12px;
+}
+
+.header-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.header-actions button,
+.dialog-heading button {
+  padding: 6px 12px;
+}
+
+.connection-status {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.studio-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  min-height: calc(100vh - 64px);
+}
+
+.workspace {
+  min-width: 0;
+  padding: clamp(18px, 3vw, 36px);
+}
+
+.workspace-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.workspace-heading h2 {
+  margin-top: 3px;
+  font-size: clamp(24px, 3vw, 34px);
+  letter-spacing: -0.035em;
+}
+
+.workspace-heading p {
+  max-width: 480px;
+  margin: 0;
+}
+
+.eyebrow {
+  color: var(--studio-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.workflow-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 4px;
+  border: 1px solid var(--studio-line);
+  border-radius: 10px;
+  background: var(--studio-surface);
+  scrollbar-width: thin;
+}
+
+.workflow-tabs button {
+  flex: 0 0 auto;
+  min-width: 70px;
+  padding: 7px 11px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--studio-muted);
+  font-weight: 600;
+}
+
+.workflow-tabs button:hover {
+  background: var(--studio-canvas);
+  color: var(--studio-ink);
+}
+
+.workflow-tabs button[aria-selected="true"] {
+  background: var(--studio-accent);
+  color: var(--kannel-on-accent, #ffffff);
+}
+
+.workflow-panels {
+  margin-top: 16px;
+}
+
+.workflow-panel {
+  min-height: 320px;
+  padding: clamp(24px, 5vw, 72px);
+  border: 1px solid var(--studio-line);
+  border-radius: 12px;
+  background:
+    radial-gradient(
+      ellipse at 12% 0,
+      color-mix(in srgb, var(--studio-accent-soft) 55%, transparent),
+      transparent 60%
+    ),
+    var(--studio-surface);
+  box-shadow: 0 10px 28px rgb(31 44 69 / 8%);
+}
+
+.workflow-panel h3 {
+  margin-bottom: 8px;
+  font-size: 22px;
+}
+
+.workflow-panel p {
+  max-width: 56ch;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.panel-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 18px;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--studio-accent-soft);
+  color: var(--studio-accent-text);
+  font-size: 24px;
+}
+
+.assistant {
+  min-width: 0;
+  padding: 22px 18px;
+  border-left: 1px solid var(--studio-line);
+  background: var(--studio-surface);
+}
+
+.assistant-head {
+  gap: 10px;
+}
+
+.assistant-avatar {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--studio-accent-soft);
+  color: var(--studio-accent-text);
+  font-weight: 800;
+}
+
+.assistant h2 {
+  font-size: 17px;
+}
+
+.assistant-copy {
+  margin-top: 28px;
+  line-height: 1.6;
+}
+
+.assistant-copy p + p {
+  margin-top: 12px;
+}
+
+.assistant-note {
+  display: grid;
+  gap: 4px;
+  margin-top: 22px;
+  padding: 12px;
+  border: 1px solid var(--studio-line);
+  border-radius: var(--border-radius-md, 6px);
+  background: var(--studio-canvas);
+}
+
+.assistant-note span {
+  color: var(--studio-muted);
+  font-size: 12px;
+}
+
+.preference-error {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--border-radius-md, 6px);
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+dialog {
+  width: min(560px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--studio-line);
+  border-radius: 12px;
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  box-shadow: 0 24px 70px rgb(0 0 0 / 30%);
+}
+
+dialog::backdrop {
+  background: rgb(15 19 27 / 48%);
+}
+
+.dialog-heading {
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--studio-line);
+}
+
+.dialog-heading h2 {
+  font-size: 18px;
+}
+
+#capabilities-summary {
+  margin: 16px 18px;
+  color: var(--studio-muted);
+}
+
+.capabilities-list {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0 18px 18px;
+  list-style: none;
+}
+
+.capabilities-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--studio-line);
+  border-radius: var(--border-radius-md, 6px);
+}
+
+.capabilities-list span {
+  color: var(--studio-muted);
+  font-size: 12px;
+  text-transform: capitalize;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 900px) {
+  .studio-header,
+  .workspace-heading {
+    align-items: flex-start;
+  }
+
+  .studio-header {
+    flex-direction: column;
+  }
+
+  .header-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .connection-status {
+    flex: 1 1 100%;
+  }
+
+  .studio-body {
+    display: block;
+  }
+
+  .assistant {
+    border-top: 1px solid var(--studio-line);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 540px) {
+  .studio-header {
+    padding: 10px 12px;
+  }
+
+  .workspace {
+    padding: 16px 12px 24px;
+  }
+
+  .workspace-heading {
+    display: block;
+  }
+
+  .workspace-heading p {
+    margin-top: 8px;
+  }
+
+  .workflow-tabs {
+    margin-inline: -12px;
+    border-right: 0;
+    border-left: 0;
+    border-radius: 0;
+    padding-inline: 12px;
+  }
+
+  .workflow-panel {
+    min-height: 270px;
+    padding: 24px 20px;
+  }
+
+  .header-actions button {
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

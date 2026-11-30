@@ -8,6 +8,7 @@ import synth_mcp.server as server
 from synth_mcp.scorebook import ScoreBook
 
 PLAYER_HTML = "<!doctype html><title>Practice Player</title>"
+REHEARSAL_HTML = "<!doctype html><title>Rehearsal Studio</title>"
 SETUP_DOCTOR_HTML = "<!doctype html><title>Setup Doctor</title>"
 
 
@@ -16,8 +17,12 @@ def registry(*, packaged: bool) -> UiRegistry:
     assets = {}
     if packaged:
         assets[server.PRACTICE_PLAYER.asset] = PLAYER_HTML
+        assets[server.REHEARSAL_STUDIO.asset] = REHEARSAL_HTML
         assets[server.SETUP_DOCTOR.asset] = SETUP_DOCTOR_HTML
-    return UiRegistry([server.PRACTICE_PLAYER, server.SETUP_DOCTOR], InMemoryAssetSource(assets))
+    return UiRegistry(
+        [server.PRACTICE_PLAYER, server.REHEARSAL_STUDIO, server.SETUP_DOCTOR],
+        InMemoryAssetSource(assets),
+    )
 
 
 def use_store(monkeypatch, store) -> None:

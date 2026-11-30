@@ -21,6 +21,7 @@ from sheet_music_mcp_core.ui import (
     UiResourceNotFound,
     client_supports_ui,
     is_app_only,
+    rehearsal_studio_resource,
 )
 from sheet_music_mcp_core.wiring import make_resource_handlers
 
@@ -36,6 +37,23 @@ def _registry(assets=None, resources=(VIEWER, PLAYER)):
 def test_constants_follow_the_ext_apps_spec():
     assert UI_MIME == "text/html;profile=mcp-app"
     assert UI_EXTENSION == "io.modelcontextprotocol/ui"
+
+
+def test_rehearsal_studio_resource_uses_the_server_namespace_and_shared_asset():
+    resource = rehearsal_studio_resource("render")
+
+    assert resource == UiResource(
+        "ui://render/rehearsal-studio",
+        "rehearsal-studio.html",
+        "Rehearsal Studio",
+        "A shared shell for the choir rehearsal workflow.",
+    )
+
+
+@pytest.mark.parametrize("server", ["", "Render", "1render", "render_mcp", None])
+def test_rehearsal_studio_resource_rejects_invalid_server_names(server):
+    with pytest.raises(ValueError, match="server must be"):
+        rehearsal_studio_resource(server)
 
 
 def test_tool_meta_points_at_the_resource():

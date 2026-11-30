@@ -275,7 +275,7 @@ class TestServerWiring:
         assert result.structured_content == build_health_report(p)
 
     def test_setup_doctor_is_registered_next_to_the_player(self):
-        assert [r.uri for r in server.DEFAULT_UI_REGISTRY.list_resources()] == []
+        assert [r.uri for r in server.ui_registry.list_resources()] == []
         assert SETUP_DOCTOR.uri == DOCTOR_URI
         assert SETUP_DOCTOR.asset == "setup-doctor.html"
 
@@ -298,7 +298,11 @@ class TestServerWiring:
         resources = server.ui_registry.list_resources()
         uris = [r.uri for r in resources]
 
-        assert uris == ["ui://synth/practice-player", DOCTOR_URI]
+        assert uris == [
+            "ui://synth/practice-player",
+            "ui://synth/rehearsal-studio",
+            DOCTOR_URI,
+        ]
         doctor = next(r for r in resources if r.uri == DOCTOR_URI)
         # The [Copy] button asks for the clipboard, and the registry sends it in _meta.ui.
         assert doctor.meta["ui"]["permissions"]["clipboardWrite"] == {}
