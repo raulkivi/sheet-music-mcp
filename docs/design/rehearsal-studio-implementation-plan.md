@@ -709,10 +709,10 @@ the mock-up. Selectors, state and behavior stay unchanged; this task is styling 
 | Top-bar section links (Home, Import, Setup) | Needs decision. The workflow tabs already cover navigation; add links only if the mock-up's top-level grouping is wanted. |
 | Sidebar quick buttons (Home, Import, Export, Setup) | Needs decision, same reasoning as above. |
 | Sidebar "Recent activity" list | Required if a host event source exists; otherwise dropped. No such source is defined today. |
-| Theme toggle | Dropped. Hosts own light and dark themes (Claude light and dark are tested). |
-| Profile button | Dropped. The Studio has no account concept. |
-| Desktop and phone preview switch | Dropped. Prototype-only chrome; real viewports replace it. |
-| Scripted Kratt conversation and "Suggested next step" card | Dropped as scripted content. Typed proposals (Task 7) replace it; their card is styled like the mock-up's. |
+| Theme toggle | Needs decision. The shared state schema lists theme as a persisted UI preference, but the Studio only follows the host theme. A toggle would override the host. |
+| Profile button | Needs decision. No document in the repository defines it or rules it out. |
+| Desktop and phone preview switch | Needs decision. The shared state schema lists viewport as a persisted UI preference, but the Studio only follows the real window width. |
+| Scripted Kratt conversation and "Suggested next step" card | Dropped. The plan states the mock-up has scripted conversation and suggestions only and replaces them with typed proposals (Task 7); their card is styled like the mock-up's. |
 | Quick-prompt chips under the composer | Needs decision. Each chip would need a typed assistant action. |
 | Card density of each workflow panel | Done on 2026-12-01. |
 | Per-panel layout (Import drop zone with source-type column and step pills; Practice mix cards, passage controls and score above the controls; Coach score beside live pitch and last-take bars) | Required. Each panel's content comes from its focused app adapter, so these are separate per-panel changes; record per-panel gaps here as they are reviewed. |
