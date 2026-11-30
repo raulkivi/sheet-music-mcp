@@ -32,7 +32,96 @@ function result(data: Record<string, unknown>): CallToolResult {
   };
 }
 
-export function createStudioTools(): ToolBackend {
+interface StudioRecognitionJob {
+  id: string;
+  engine: "oemer" | "audiveris";
+  pages: number;
+  polls: number;
+  state: "queued" | "running" | "succeeded" | "partial" | "canceled";
+  scenario: "normal" | "no-parts";
+}
+
+const RECOGNITION_JOBS_KEY = "kannel-studio-host-recognition-jobs";
+const RECOGNITION_SCENARIO_KEY = "kannel-studio-host-recognition-scenario";
+
+function recognitionJobs(): Record<string, StudioRecognitionJob> {
+  try {
+    return JSON.parse(sessionStorage.getItem(RECOGNITION_JOBS_KEY) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+
+function saveRecognitionJob(job: StudioRecognitionJob): void {
+  const jobs = recognitionJobs();
+  jobs[job.id] = job;
+  sessionStorage.setItem(RECOGNITION_JOBS_KEY, JSON.stringify(jobs));
+}
+
+function recognitionJob(id: unknown): StudioRecognitionJob | undefined {
+  return typeof id === "string" ? recognitionJobs()[id] : undefined;
+}
+
+function recognitionError(error: string, code = "PROCESSING_FAILED"): CallToolResult {
+  return {
+    isError: true,
+    content: [{ type: "text", text: JSON.stringify({ error, error_code: code }) }],
+  };
+}
+
+function recognitionStatus(job: StudioRecognitionJob): CallToolResult {
+  const complete = job.state === "succeeded" || job.state === "partial";
+  const metadata = complete
+    ? {
+        engine: job.engine,
+        staves_detected: job.engine === "audiveris" ? 4 : 1,
+        measures: 4,
+        processing_time_ms: 42,
+        page_count: job.pages,
+      }
+    : undefined;
+  const pages = complete
+    ? Array.from({ length: job.pages }, (_, index) => ({
+        index: index + 1,
+        staves_detected: job.engine === "audiveris" ? 4 : 1,
+        measures: 4,
+        has_preview: true,
+      }))
+    : undefined;
+  const warnings = job.state === "partial"
+    ? [
+        {
+          code: "PARTS_FEWER_THAN_STAVES",
+          severity: "info",
+          message: "1 part recognized but the page has 4 staves per system; voices may be merged",
+        },
+        {
+          code: "EMPTY_MEASURE",
+          severity: "warning",
+          message: "Measure 3 has no notes or rests",
+          measure: 3,
+          part: "P1",
+        },
+      ]
+    : [];
+  return result({
+    job_id: job.id,
+    state: job.state,
+    progress: complete ? job.pages : Math.min(job.polls, job.pages),
+    total: job.pages,
+    message:
+      job.state === "canceled"
+        ? "Recognition canceled; its result cannot be published."
+        : complete
+          ? "Recognition completed."
+          : "Recognizing page images.",
+    ...(metadata === undefined ? {} : { metadata }),
+    ...(pages === undefined ? {} : { pages }),
+    ...(complete ? { warnings } : {}),
+  });
+}
+
+export function createStudioTools(scoreXml = "<score-partwise/>"): ToolBackend {
   let pair: { reference: string; target: string } | undefined;
 
   return {
@@ -41,6 +130,90 @@ export function createStudioTools(): ToolBackend {
       switch (call.name) {
         case "musicxml_to_abc":
           return result({ abc: ABC, parts_included: [String(args.part ?? "P2")], warnings: [] });
+        case "start_recognition": {
+          const images = args.images;
+          if (!Array.isArray(images) || images.length === 0) {
+            return recognitionError("At least one page image is required.", "INVALID_PARAMETER");
+          }
+          const engine = args.engine === "audiveris" ? "audiveris" : "oemer";
+          const scenario = sessionStorage.getItem(RECOGNITION_SCENARIO_KEY) === "no-parts"
+            ? "no-parts"
+            : "normal";
+          sessionStorage.removeItem(RECOGNITION_SCENARIO_KEY);
+          const job: StudioRecognitionJob = {
+            id: `studio-recognition-${Date.now()}`,
+            engine,
+            pages: images.length,
+            polls: 0,
+            state: "queued",
+            scenario,
+          };
+          saveRecognitionJob(job);
+          return result({ job_id: job.id, state: "queued" });
+        }
+        case "get_recognition_job": {
+          const job = recognitionJob(args.job_id);
+          if (job === undefined) return recognitionError("Unknown recognition job.", "INVALID_PARAMETER");
+          if (job.state !== "canceled") {
+            job.polls += 1;
+            job.state = job.polls < 2
+              ? "running"
+              : job.engine === "oemer"
+                ? "partial"
+                : "succeeded";
+            saveRecognitionJob(job);
+          }
+          return recognitionStatus(job);
+        }
+        case "cancel_recognition": {
+          const job = recognitionJob(args.job_id);
+          if (job === undefined) return recognitionError("Unknown recognition job.", "INVALID_PARAMETER");
+          if (job.state !== "succeeded" && job.state !== "partial") {
+            job.state = "canceled";
+            saveRecognitionJob(job);
+          }
+          return recognitionStatus(job);
+        }
+        case "get_recognized_score": {
+          const job = recognitionJob(args.job_id);
+          if (
+            job === undefined ||
+            (job.state !== "succeeded" && job.state !== "partial")
+          ) {
+            return recognitionError("Recognition result is not ready.");
+          }
+          return result({
+            job_id: job.id,
+            musicxml: job.scenario === "no-parts"
+              ? "<score-partwise><part-list/></score-partwise>"
+              : scoreXml,
+          });
+        }
+        case "get_source_preview": {
+          const job = recognitionJob(args.job_id);
+          if (
+            job === undefined ||
+            (job.state !== "succeeded" && job.state !== "partial")
+          ) {
+            return recognitionError("Recognition result is not ready.");
+          }
+          const bytes = new Uint8Array(
+            await (await fetch("/fixtures/recognition-photo.png")).arrayBuffer(),
+          );
+          const offset = Number(args.offset ?? 0);
+          const end = Math.min(bytes.length, offset + Number(args.length ?? bytes.length));
+          const chunk = bytes.slice(offset, end);
+          return result({
+            job_id: job.id,
+            page: Number(args.page ?? 1),
+            artifact_id: "studio-source-preview",
+            offset,
+            length: chunk.length,
+            byte_length: bytes.length,
+            eof: end >= bytes.length,
+            data_b64: btoa(String.fromCharCode(...chunk)),
+          });
+        }
         case "validate_abc": {
           const errors = String(args.abc ?? "")
             .split("\n")

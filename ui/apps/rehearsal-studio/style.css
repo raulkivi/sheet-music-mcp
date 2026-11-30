@@ -555,6 +555,81 @@ select {
   list-style: none;
 }
 
+.recognition-actions,
+.recognition-review-heading,
+.recognition-review-layout {
+  display: flex;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.recognition-actions,
+.recognition-review-heading {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.recognition-review-heading > div {
+  min-width: min(100%, 520px);
+  flex: 1;
+}
+
+.recognition-review-layout > * {
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.recognition-source {
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--studio-line);
+  border-radius: var(--border-radius-md, 6px);
+  background: var(--studio-canvas);
+}
+
+.recognition-source img {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+  background: white;
+}
+
+.recognition-score {
+  min-height: 240px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--studio-line);
+  border-radius: var(--border-radius-md, 6px);
+  background: var(--studio-canvas);
+}
+
+.recognition-score svg {
+  display: block;
+  max-width: 100%;
+}
+
+.recognition-issues {
+  display: grid;
+  gap: 7px;
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recognition-issues button {
+  width: 100%;
+  padding: 9px 10px;
+  text-align: left;
+}
+
+.recognition-confirm {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
 .edit-source,
 .compare-source,
 .segmented,
@@ -1106,6 +1181,10 @@ dialog::backdrop {
 
   .studio-body {
     display: block;
+  }
+
+  .recognition-review-layout {
+    flex-direction: column;
   }
 
   .assistant {

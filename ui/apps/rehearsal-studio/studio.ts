@@ -8,6 +8,7 @@ import {
 } from "./export.ts";
 import type {
   PreferenceStore,
+  JobStatus,
   StudioAction,
   StudioPreferences,
   StudioState,
@@ -51,6 +52,13 @@ export interface StudioUi {
     runComparison(): Promise<void>;
     toggleComparisonFilter(category: string): Promise<void>;
     selectComparison(index: number): void;
+    browseRecognition(): Promise<void>;
+    startRecognition(): Promise<void>;
+    cancelRecognition(): Promise<void>;
+    rerunRecognition(): Promise<void>;
+    selectRecognitionIssue(index: number): void;
+    confirmRecognitionWarnings(confirmed: boolean): void;
+    acceptRecognition(): Promise<void>;
   }): void;
   render(state: StudioState): void;
   showPreferenceError(message: string): void;
@@ -102,17 +110,30 @@ export interface StudioComparisonPort {
   clear(): void;
 }
 
+export interface StudioRecognitionPort {
+  restore(): Promise<void>;
+  choose(): Promise<void>;
+  start(): Promise<void>;
+  cancel(): Promise<void>;
+  rerun(): Promise<void>;
+  select(index: number): void;
+  confirmWarnings(confirmed: boolean): void;
+  accept(): Promise<StudioReference | undefined>;
+}
+
 export class StudioShell {
   private state = createInitialState();
   private preparedExport: PreparedExport | undefined;
   private exportRequest = 0;
   private exportAbort: AbortController | undefined;
   private contextRequest = 0;
+  private recognitionJobToken = 0;
   private readonly exports: StudioExportCoordinator;
   private readonly practice: StudioPracticePort | undefined;
   private readonly coach: StudioCoachPort | undefined;
   private readonly editor: StudioEditPort | undefined;
   private readonly comparison: StudioComparisonPort | undefined;
+  private readonly recognition: StudioRecognitionPort | undefined;
 
   constructor(
     private readonly host: StudioHost,
@@ -124,6 +145,7 @@ export class StudioShell {
     coachOrComparison?: StudioCoachPort | StudioComparisonPort,
     editor?: StudioEditPort,
     comparison?: StudioComparisonPort,
+    recognition?: StudioRecognitionPort,
   ) {
     this.exports = exports ?? new StudioExportCoordinator(host);
     this.practice = practiceOrEditor !== undefined && "open" in practiceOrEditor
@@ -139,6 +161,7 @@ export class StudioShell {
       (coachOrComparison !== undefined && "compare" in coachOrComparison
         ? coachOrComparison
         : undefined);
+    this.recognition = recognition;
   }
 
   async start(preferred: Partial<StudioPreferences> = {}): Promise<void> {
@@ -178,6 +201,13 @@ export class StudioShell {
       runComparison: () => this.runComparison(),
       toggleComparisonFilter: (category) => this.toggleComparisonFilter(category),
       selectComparison: (index) => this.comparison?.select(index),
+      browseRecognition: () => this.recognition?.choose() ?? Promise.resolve(),
+      startRecognition: () => this.recognition?.start() ?? Promise.resolve(),
+      cancelRecognition: () => this.recognition?.cancel() ?? Promise.resolve(),
+      rerunRecognition: () => this.recognition?.rerun() ?? Promise.resolve(),
+      selectRecognitionIssue: (index) => this.recognition?.select(index),
+      confirmRecognitionWarnings: (confirmed) => this.recognition?.confirmWarnings(confirmed),
+      acceptRecognition: () => this.acceptRecognition(),
     });
 
     try {
@@ -192,6 +222,7 @@ export class StudioShell {
       if (request === this.contextRequest) {
         this.state = createInitialState({ ...migrated?.preferences, ...preferred });
       }
+
     } catch (error) {
       if (request === this.contextRequest) {
         this.state = createInitialState(preferred);
@@ -200,6 +231,7 @@ export class StudioShell {
     }
     this.ui.render(this.state);
     this.comparison?.setFilters(this.state.preferences.comparisonFilters);
+    if (this.recognition) void this.recognition.restore();
 
     try {
       const capabilities = await this.host.discover();
@@ -221,6 +253,47 @@ export class StudioShell {
         true,
       );
     }
+  }
+
+  recognitionState(jobId: string, status: JobStatus): void {
+    const current = this.state.transient.jobs[jobId];
+    if (current === undefined) {
+      const requestToken = ++this.recognitionJobToken;
+      this.state = studioReducer(this.state, {
+        type: "job/started",
+        id: jobId,
+        requestToken,
+        workflow: "import",
+      });
+    }
+    const job = this.state.transient.jobs[jobId]!;
+    if (job.status === status) {
+      this.ui.render(this.state);
+      return;
+    }
+    if (["succeeded", "partial", "failed", "canceled"].includes(job.status)) return;
+    if (status === "queued" || status === "running") {
+      this.state = studioReducer(this.state, {
+        type: "job/progress",
+        id: jobId,
+        requestToken: job.requestToken,
+        status,
+      });
+    } else if (status === "canceled") {
+      this.state = studioReducer(this.state, {
+        type: "job/canceled",
+        id: jobId,
+        requestToken: job.requestToken,
+      });
+    } else {
+      this.state = studioReducer(this.state, {
+        type: "job/result",
+        id: jobId,
+        requestToken: job.requestToken,
+        outcome: status,
+      });
+    }
+    this.ui.render(this.state);
   }
 
   private async importScores(): Promise<void> {
@@ -383,6 +456,36 @@ export class StudioShell {
     await this.openContext(
       request,
       outcome.reference,
+      this.state.preferences.selectedPart,
+      true,
+    );
+  }
+
+  private async acceptRecognition(): Promise<void> {
+    const reference = await this.recognition?.accept();
+    if (reference === undefined) return;
+    const request = ++this.contextRequest;
+    this.invalidateExportPreparation();
+    this.comparison?.clear();
+    this.editor?.reset();
+    this.state = studioReducer(this.state, {
+      type: "library/added",
+      references: [reference],
+    });
+    this.state = studioReducer(this.state, {
+      type: "score/selected",
+      reference,
+    });
+    this.state = studioReducer(this.state, {
+      type: "workflow/selected",
+      workflow: "practice",
+    });
+    this.ui.render(this.state);
+    await this.savePreferences();
+    if (request !== this.contextRequest) return;
+    await this.openContext(
+      request,
+      reference,
       this.state.preferences.selectedPart,
       true,
     );

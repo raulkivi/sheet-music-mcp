@@ -78,12 +78,40 @@
             <section id="panel-import" class="workflow-panel" role="tabpanel" data-workflow="import" aria-labelledby="tab-import" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">＋</span>
               <h3>Import sheet music</h3>
-              <p>The import workflow will own file picking and durable recognition jobs.</p>
+              <p>Choose PNG or JPEG pages. The OMR server owns a durable job while the Studio keeps only opaque image references.</p>
+              <div class="recognition-actions">
+                <button id="recognition-browse" type="button">Choose page images</button>
+                <button id="recognition-start" type="button" class="primary" disabled>Recognize pages</button>
+                <button id="recognition-cancel" type="button" disabled>Cancel recognition</button>
+              </div>
+              <p id="recognition-sources" class="muted">No page images selected.</p>
+              <p id="recognition-status" class="operation-state" role="status" aria-live="polite">Choose page images to begin.</p>
             </section>
             <section id="panel-review" class="workflow-panel" role="tabpanel" data-workflow="review" aria-labelledby="tab-review" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">✓</span>
               <h3>Review recognition</h3>
               <p>Recognition warnings and acceptance remain explicit before a score enters Practice.</p>
+              <div class="recognition-review-heading">
+                <div>
+                  <h4 id="recognition-headline">No recognition result yet.</h4>
+                  <p id="recognition-advice" class="muted" hidden></p>
+                  <p id="recognition-note" class="muted" hidden></p>
+                </div>
+                <button id="recognition-rerun" type="button" disabled>Recognize with Audiveris</button>
+              </div>
+              <div class="recognition-review-layout">
+                <figure class="recognition-source">
+                  <img id="recognition-photo" alt="First selected sheet-music page" hidden>
+                  <figcaption>Source page 1</figcaption>
+                </figure>
+                <section id="recognition-score" class="recognition-score" aria-label="Recognized score" hidden></section>
+              </div>
+              <ol id="recognition-issues" class="recognition-issues" aria-label="Recognition warnings"></ol>
+              <label class="recognition-confirm">
+                <input id="recognition-reviewed" type="checkbox" disabled>
+                <span>I reviewed the unresolved recognition warnings.</span>
+              </label>
+              <button id="recognition-accept" type="button" class="primary" disabled>Accept and practice</button>
             </section>
             <section id="panel-view" class="workflow-panel" role="tabpanel" data-workflow="view" aria-labelledby="tab-view" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">♫</span>

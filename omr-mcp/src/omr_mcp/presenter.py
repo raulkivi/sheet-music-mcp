@@ -78,6 +78,35 @@ PREVIEW_OUTPUT_SCHEMA = {
     "required": ["job_id", "page", "artifact_id", "offset", "length", "byte_length", "eof", "data_b64"],
 }
 
+JOB_START_OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "job_id": {"type": "string"},
+        "state": {"type": "string", "enum": ["queued", "running"]},
+    },
+    "required": ["job_id", "state"],
+}
+
+JOB_STATUS_OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "job_id": {"type": "string"},
+        "state": {
+            "type": "string",
+            "enum": ["queued", "running", "succeeded", "partial", "failed", "canceled"],
+        },
+        "progress": {"type": "integer", "minimum": 0},
+        "total": {"type": "integer", "minimum": 0},
+        "message": {"type": "string"},
+        "metadata": RECOGNITION_OUTPUT_SCHEMA["properties"]["metadata"],
+        "pages": {"type": "array", "items": _PAGE},
+        "warnings": WARNINGS_SCHEMA,
+        "error": {"type": "string"},
+        "error_code": {"type": "string"},
+    },
+    "required": ["job_id", "state", "progress", "total", "message"],
+}
+
 
 def present_recognition(
     result: dict,

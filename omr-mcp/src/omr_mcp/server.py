@@ -1,7 +1,7 @@
 import mcp.server.stdio
 from mcp.server import Server
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
-from sheet_music_mcp_core.annotations import READ_ONLY, WRITES_FILE_DOWNLOADS
+from sheet_music_mcp_core.annotations import READ_ONLY, SESSION_STATE, WRITES_FILE_DOWNLOADS
 from sheet_music_mcp_core.artifacts import MAX_CHUNK_BYTES, FileArtifactStore, chunk_payload
 from sheet_music_mcp_core.content import error_content, file_link, processing_error_content
 from sheet_music_mcp_core.errors import ProcessingError
@@ -28,6 +28,8 @@ from .health import build_health_report
 from .omr_engine import recognize_image, recognize_image_to_file, recognize_images, health_check as _engine_health_check
 from .recognition_warnings import build_warnings
 from .presenter import (
+    JOB_START_OUTPUT_SCHEMA,
+    JOB_STATUS_OUTPUT_SCHEMA,
     PREVIEW_OUTPUT_SCHEMA,
     RECOGNITION_OUTPUT_SCHEMA,
     SCORE_OUTPUT_SCHEMA,
@@ -36,6 +38,7 @@ from .presenter import (
     present_score,
 )
 from .previews import ReviewJobs, write_source_preview
+from .recognition_jobs import RecognitionJobs
 from .staff_estimate import estimate_staves
 from .utils import decode_base64_image, SUPPORTED_IMAGE_FORMATS
 
@@ -48,6 +51,8 @@ INSTRUCTIONS = (
     "Converts photos or scans of printed sheet music (PNG or JPEG) to MusicXML. "
     "For choir (SATB, multi-staff) scores use engine='audiveris' with 300+ DPI images; the default "
     "oemer engine merges the staves into one part. recognize_sheets merges several pages into one score. "
+    "Studio clients that need reload-safe progress or cancellation use start_recognition, "
+    "get_recognition_job and cancel_recognition. "
     "First use downloads models (oemer ~100 MB, Audiveris ~80 MB) and a page can take minutes. "
     "Large results come back as a musicxml_path (a file) plus a short score_summary instead of the "
     "MusicXML text; pass that path on to other servers' tools as their musicxml_path parameter "
@@ -183,6 +188,77 @@ async def list_tools():
             },
             output_schema=RECOGNITION_OUTPUT_SCHEMA,
             meta=ui_registry.meta_for(RECOGNITION_REVIEW),
+        ),
+        Tool(
+            name="start_recognition",
+            title="Start recognition job",
+            annotations=ToolAnnotations(**WRITES_FILE_DOWNLOADS),
+            description=(
+                "Start multi-page recognition in a durable, cancellable server-side job. The "
+                "request returns immediately with a job_id; poll get_recognition_job for progress "
+                "and use cancel_recognition to stop or reject its result."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "images": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "minItems": 1,
+                        "description": "Ordered image paths or base64-encoded images",
+                    },
+                    "engine": {
+                        "type": "string",
+                        "enum": ["oemer", "audiveris"],
+                        "description": "OMR backend; defaults to oemer",
+                    },
+                },
+                "required": ["images"],
+                "additionalProperties": False,
+            },
+            output_schema=JOB_START_OUTPUT_SCHEMA,
+        ),
+        Tool(
+            name="get_recognition_job",
+            title="Recognition job status",
+            annotations=ToolAnnotations(**READ_ONLY),
+            description=(
+                "Read durable progress and the terminal recognition summary for a job started "
+                "by start_recognition. The score remains behind get_recognized_score."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "job_id": {
+                        "type": "string",
+                        "description": "Opaque job_id from start_recognition",
+                    },
+                },
+                "required": ["job_id"],
+                "additionalProperties": False,
+            },
+            output_schema=JOB_STATUS_OUTPUT_SCHEMA,
+        ),
+        Tool(
+            name="cancel_recognition",
+            title="Cancel recognition job",
+            annotations=ToolAnnotations(**SESSION_STATE),
+            description=(
+                "Cancel a queued or running recognition job. The server terminates Audiveris when "
+                "possible and blocks any late in-process result from being published."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "job_id": {
+                        "type": "string",
+                        "description": "Opaque job_id from start_recognition",
+                    },
+                },
+                "required": ["job_id"],
+                "additionalProperties": False,
+            },
+            output_schema=JOB_STATUS_OUTPUT_SCHEMA,
         ),
         Tool(
             name="get_recognized_score",
@@ -511,9 +587,146 @@ async def _recognize_sheets(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content(f"Failed to process images: {str(e)}", "PROCESSING_FAILED"))
 
 
+def _run_recognition_job(images, engine, cancel_event, progress) -> dict:
+    result = recognize_images(
+        images,
+        engine=engine,
+        cancel_event=cancel_event,
+        on_progress=progress,
+        allow_partial=True,
+    )
+    if "error" not in result:
+        result = {**result, "_image_paths": images}
+    return result
+
+
+def _publish_recognition_job(job_id: str, result: dict) -> dict:
+    image_paths = result["_image_paths"]
+    previews, estimates = _prepare_review(image_paths)
+    counted = [number for number in estimates if number is not None]
+    page_errors = result.get("_page_errors", [])
+    warnings = build_warnings(
+        result["musicxml"],
+        parts=result["metadata"].get("staves_detected", 0),
+        staves_per_system=max(counted) if counted else None,
+        engine_notes=result.get("warnings", []),
+    )
+    warnings.extend(
+        {
+            "code": "PAGE_RECOGNITION_FAILED",
+            "severity": "error",
+            "message": f"Page {error['index']}: {error['error']}",
+        }
+        for error in page_errors
+    )
+    review_jobs.register(
+        artifact_store,
+        result["musicxml"],
+        previews,
+        job_id=job_id,
+    )
+    _, structured = present_recognition(
+        result,
+        [],
+        job_id=job_id,
+        previews=review_jobs.available_pages(job_id),
+        staff_estimates=estimates,
+        warnings=warnings,
+    )
+    if page_errors:
+        structured["_page_errors"] = page_errors
+    return structured
+
+
+recognition_jobs = RecognitionJobs(
+    _run_recognition_job,
+    _publish_recognition_job,
+    lambda job_id: review_jobs.discard(job_id),
+)
+
+
+def _resolve_job_images(arguments: dict) -> tuple[list[str] | None, CallToolResult | None]:
+    images = arguments.get("images")
+    if (
+        not isinstance(images, list)
+        or not images
+        or any(not isinstance(image, str) or not image for image in images)
+    ):
+        return None, _error(
+            error_content("'images' must be a non-empty list of strings", "INVALID_PARAMETER")
+        )
+    paths: list[str] = []
+    for image in images:
+        if _detect_input_format(image, None) != "base64":
+            paths.append(image)
+            continue
+        success, path_or_error = decode_base64_image(image)
+        if not success:
+            return None, _error(error_content(path_or_error, "INVALID_INPUT"))
+        paths.append(path_or_error)
+    return paths, None
+
+
+async def _start_recognition(arguments: dict, ctx) -> CallToolResult:
+    images, error = _resolve_job_images(arguments)
+    if error is not None:
+        return error
+    engine = arguments.get("engine", "oemer")
+    if engine not in {"oemer", "audiveris"}:
+        return _error(error_content(f"Unknown engine: {engine!r}", "INVALID_PARAMETER"))
+    job_id = recognition_jobs.start(images or [], engine)
+    structured = {"job_id": job_id, "state": "queued"}
+    return CallToolResult(
+        content=[TextContent(type="text", text=json.dumps(structured))],
+        structured_content=structured,
+    )
+
+
+async def _get_recognition_job(arguments: dict, ctx) -> CallToolResult:
+    try:
+        structured = recognition_jobs.status(arguments.get("job_id"))
+        return CallToolResult(
+            content=[TextContent(type="text", text=json.dumps(structured))],
+            structured_content=structured,
+        )
+    except ProcessingError as e:
+        return _error(processing_error_content(e))
+
+
+async def _cancel_recognition(arguments: dict, ctx) -> CallToolResult:
+    job_id = arguments.get("job_id")
+    try:
+        structured = recognition_jobs.cancel(job_id)
+        if structured["state"] == "canceled":
+            review_jobs.discard(job_id)
+        return CallToolResult(
+            content=[TextContent(type="text", text=json.dumps(structured))],
+            structured_content=structured,
+        )
+    except ProcessingError as e:
+        return _error(processing_error_content(e))
+
+
+def _require_published_job(job_id: object) -> None:
+    if not recognition_jobs.has(job_id):
+        return
+    status = recognition_jobs.status(job_id)
+    if status["state"] not in {"succeeded", "partial"}:
+        raise ProcessingError(
+            f"Recognition job is {status['state']}.",
+            "PROCESSING_FAILED",
+            hint=(
+                "Wait for get_recognition_job to report succeeded or partial."
+                if status["state"] in {"queued", "running"}
+                else "Start a new recognition job."
+            ),
+        )
+
+
 async def _get_recognized_score(arguments: dict, ctx) -> CallToolResult:
     job_id = arguments.get("job_id")
     try:
+        _require_published_job(job_id)
         content, structured = present_score(job_id, review_jobs.musicxml(job_id))
         return CallToolResult(content=content, structured_content=structured)
     except ProcessingError as e:
@@ -524,6 +737,7 @@ async def _get_source_preview(arguments: dict, ctx) -> CallToolResult:
     job_id = arguments.get("job_id")
     page = arguments.get("page", 1)
     try:
+        _require_published_job(job_id)
         artifact_id = review_jobs.artifact_id(job_id, page)
         chunk = chunk_payload(
             artifact_store, artifact_id, arguments.get("offset", 0), arguments.get("length", MAX_CHUNK_BYTES)
@@ -569,6 +783,9 @@ _RESULT_TOOLS = {
     "recognize_sheet": _recognize_sheet,
     "recognize_sheet_to_file": _recognize_sheet_to_file,
     "recognize_sheets": _recognize_sheets,
+    "start_recognition": _start_recognition,
+    "get_recognition_job": _get_recognition_job,
+    "cancel_recognition": _cancel_recognition,
     "get_recognized_score": _get_recognized_score,
     "get_source_preview": _get_source_preview,
     "health_check": _health_check,
@@ -606,7 +823,13 @@ async def _plain_tool(name: str, arguments: dict, ctx=None) -> list:
                 "recognize_sheet",
                 "recognize_sheet_to_file",
                 "recognize_sheets",
+                "start_recognition",
+                "get_recognition_job",
+                "cancel_recognition",
+                "get_recognized_score",
+                "get_source_preview",
                 "list_capabilities",
+                "health_check",
             ],
             "backend": "oemer",
             "backend_version": backend_version,

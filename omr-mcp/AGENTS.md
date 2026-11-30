@@ -11,9 +11,12 @@ Converts sheet music images (PNG/JPEG) to MusicXML. Two selectable OMR backends:
 
 Entry point of the choir pipeline: all other servers consume the MusicXML produced here.
 
-**Status:** Phases 1–4 code complete, including the Audiveris backend option (shipped 2026-08-16). UX Wave 2 (score references) done. The package serves the shared Rehearsal Studio as `ui://omr/rehearsal-studio`. 344 unit tests pass (+48 skipped; all mocked, no real oemer/Audiveris invocation).
+**Status:** Phases 1–4 code complete, including the Audiveris backend option (shipped 2026-08-16). UX Wave 2 (score references) and the Rehearsal Studio recognition job workflow are done. The package serves the shared Rehearsal Studio as `ui://omr/rehearsal-studio`. 409 unit tests pass (+102 integration/manual skipped; the default suite mocks real oemer/Audiveris invocation).
 
 - MCP Apps Recognition Review server side done: `structuredContent`, app-only `get_recognized_score` and `get_source_preview`, `staff_systems_estimate` (staves per system, checked on 60 real sample pages). The page is built (`ui/apps/recognition-review/`).
+- Rehearsal Studio Task 4 is implemented: `start_recognition`, `get_recognition_job` and
+  `cancel_recognition` own durable `queued` / `running` / `partial` / `failed` / `canceled`
+  jobs. Audiveris is terminated when canceled; late oemer output is publication-blocked.
 - Integration tests ran against real oemer for the first time on 2026-08-15. Fixing a 100%-blocking API bug and pinning `onnxruntime` and `opencv-python-headless` took the suite from 0/41 to 20/41 passing.
 - **oemer's default output is not usable for SATB scores.** It reads multi-staff systems sequentially instead of simultaneously, so a 4-voice score comes out as one part with the clef alternating instead of 4 parts sounding together. Root-caused 2026-08-16 as an architectural limitation (`build_system.py` hard-asserts at most 2 simultaneous staff tracks).
 - **Fixed via `engine="audiveris"`**, validated against real Audiveris on both oemer failure modes (crash case and silent-flattening case): separate SATB parts are recovered. Not yet the default engine; see `docs/HANDOVER.md` "Audiveris engine option".
@@ -43,6 +46,7 @@ omr-mcp/
 │   ├── omr_engine.py            # oemer + Audiveris wrappers, _ENGINE_RUNNERS dispatch (NO mcp imports)
 │   ├── presenter.py             # structuredContent + output schemas (Recognition Review)
 │   ├── previews.py              # source-preview JPEG and job table (score + previews)
+│   ├── recognition_jobs.py      # bounded thread-safe Studio recognition lifecycle
 │   ├── recognition_warnings.py  # structured warnings[] (LOW_RESOLUTION, PARTS_FEWER_THAN_STAVES at severity info)
 │   ├── staff_estimate.py        # staves per system from the image; evidence in docs/staff-estimate-evidence.md
 │   ├── onnx_compat.py           # fixes negative ConvTranspose pads in the cached unet_big model
@@ -71,6 +75,9 @@ omr-mcp/
 | `recognize_sheet` | Image path or base64; optional `engine` ("oemer"\|"audiveris"), `return` ("auto"\|"path"\|"inline") | MusicXML string + metadata; large results (`auto`) as `musicxml_path` + `score_summary` |
 | `recognize_sheet_to_file` | Image path; optional `engine` | MusicXML file path + metadata + `score_summary` |
 | `recognize_sheets` | List of image paths/base64; optional `engine`, `return` | Single merged MusicXML (multi-page); large results as `musicxml_path` + `score_summary` |
+| `start_recognition` | Ordered image paths/base64; optional `engine` | Durable opaque `job_id`, initially queued |
+| `get_recognition_job` | `job_id` | Progress and terminal metadata/pages/warnings |
+| `cancel_recognition` | `job_id` | Idempotent terminal state; blocks result publication |
 | `get_recognized_score` | `job_id` (app-only) | The MusicXML of an earlier recognition |
 | `get_source_preview` | `job_id`, optional `page`, `offset`, `length` (app-only) | Chunk of a downscaled JPEG of an input page, by opaque id |
 | `list_capabilities` | — | Server capabilities incl. per-engine availability |
@@ -83,7 +90,7 @@ omr-mcp/
 
 ```bash
 # From this directory
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # unit tests (344, +48 skipped; fast; subprocess/network mocked)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # unit tests (409, +102 skipped; fast; subprocess/network mocked)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration  # real oemer (~3–5 min/page; first run downloads ~100 MB)
 ```
 
@@ -111,6 +118,7 @@ Install dependencies: `uv sync`
   - `get_*` app tools never take a path; every input image is re-encoded into the output root first.
   - The page (`ui/apps/recognition-review/`) reads `warnings[]` and `metadata.staff_systems_estimate`, calls `recognize_sheet` again with `engine` from the tool input it received, and shows page 1 only (multi-page is later).
 - **The staff estimate counts staves per system, not per page.** Test pages must join a system's staves with a vertical system line (`_page_image(staves=4)` in `tests/test_recognition_review.py` does); unjoined staves count as one-staff systems. `tests/test_staff_estimate_samples.py` (integration) checks it on real pages; from a worktree set `OMR_TEST_SAMPLES` to the main checkout's `omr-mcp/test_samples`.
+- **Studio jobs are request-independent but process-local.** `RecognitionJobs` keeps one-hour bounded state in `ExpiringTable`; the opaque job id survives browser reload while the MCP server remains running. A server restart intentionally invalidates it. Poll `get_recognition_job`; do not treat a job id as a score reference until `get_recognized_score` succeeds and the host validates the MusicXML.
 
 ---
 

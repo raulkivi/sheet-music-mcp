@@ -130,6 +130,50 @@ type Answer = Omit<StudioFixture, "id">;
 const ANSWERS: readonly Answer[] = [
   {
     server: "omr-mcp",
+    tool: "start_recognition",
+    data: { job_id: "job-1", state: "queued" },
+  },
+  {
+    server: "omr-mcp",
+    tool: "get_recognition_job",
+    state: "partial",
+    data: {
+      job_id: "job-1",
+      state: "partial",
+      progress: 3,
+      total: 3,
+      message: "Recognition completed with warnings.",
+      metadata: {
+        engine: "oemer",
+        staves_detected: 1,
+        measures: 46,
+        processing_time_ms: 41250,
+        page_count: 3,
+      },
+      pages: [
+        { index: 1, staves_detected: 1, measures: 16, has_preview: true },
+        { index: 2, staves_detected: 1, measures: 16, has_preview: true },
+        { index: 3, staves_detected: 1, measures: 14, has_preview: true },
+      ],
+      warnings: [
+        { code: "LOW_CONFIDENCE", severity: "warning", message: "The alto note in bar 21 is unclear.", measure: 21, part: "Alto" },
+        { code: "MISSING_LYRICS", severity: "info", message: "No lyrics were read on page 3." },
+      ],
+    },
+  },
+  {
+    server: "omr-mcp",
+    tool: "cancel_recognition",
+    data: {
+      job_id: "job-1",
+      state: "canceled",
+      progress: 0,
+      total: 3,
+      message: "Recognition canceled; its result cannot be published.",
+    },
+  },
+  {
+    server: "omr-mcp",
     tool: "recognize_sheets",
     data: {
       job_id: "job-1",

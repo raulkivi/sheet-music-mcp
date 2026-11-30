@@ -2,6 +2,7 @@ import type { HostBridge } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { ScoreView } from "@sheet-music-mcp/ui-kit/score/ScoreView";
 import type { StudioHost } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { VerovioPanes } from "../diff-viewer/panes.ts";
+import { VerovioPane as RecognitionPane } from "../recognition-review/score.ts";
 import { AudioElementPort } from "../practice-player/audio.ts";
 import { DomUi as PracticeDom } from "../practice-player/dom.ts";
 import { ScoreDom } from "../practice-coach/scoreDom.ts";
@@ -21,6 +22,10 @@ import {
 } from "./score.ts";
 import { StudioShell } from "./studio.ts";
 import { StudioPracticeAdapter } from "./practice.ts";
+import {
+  SessionRecognitionJobStore,
+  StudioRecognition,
+} from "./recognition.ts";
 import "./style.css";
 
 export function mountStudio(bridge: HostBridge, host: StudioHost): void {
@@ -69,7 +74,26 @@ export function mountStudio(bridge: HostBridge, host: StudioHost): void {
     ui,
     new VerovioPanes(compareReference, compareTarget, compareRoot),
   );
-  const shell = new StudioShell(
+  const recognitionScore = document.querySelector<HTMLElement>("#recognition-score");
+  if (!recognitionScore) {
+    throw new Error("Studio recognition score pane is missing.");
+  }
+  const recognitionPane = new RecognitionPane(recognitionScore);
+  let shell!: StudioShell;
+  const recognition = new StudioRecognition(
+    host,
+    ui,
+    () => recognitionPane,
+    {
+      store: new SessionRecognitionJobStore({
+        getItem: (key) => window.sessionStorage.getItem(key),
+        setItem: (key, value) => window.sessionStorage.setItem(key, value),
+        removeItem: (key) => window.sessionStorage.removeItem(key),
+      }),
+      onState: (jobId, state) => shell.recognitionState(jobId, state),
+    },
+  );
+  shell = new StudioShell(
     host,
     preferences,
     ui,
@@ -79,6 +103,7 @@ export function mountStudio(bridge: HostBridge, host: StudioHost): void {
     coach,
     editor,
     comparison,
+    recognition,
   );
 
   bridge.onHostContext((context) => {

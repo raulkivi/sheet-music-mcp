@@ -7,6 +7,8 @@ import io
 import json
 
 from types import SimpleNamespace
+import threading
+import time
 
 import jsonschema
 import pytest
@@ -489,6 +491,140 @@ class TestClientsWithoutApps:
         assert "staff_systems_estimate" not in sc["metadata"]
         assert sc["pages"] == [{"index": 1, "staves_detected": 1, "measures": 8}]
         jsonschema.validate(sc, _tools()["recognize_sheet"].output_schema)
+
+
+class TestRecognitionJobTools:
+    def test_tools_freeze_the_backward_compatible_job_contract(self):
+        tools = _tools()
+        start = tools["start_recognition"]
+        get = tools["get_recognition_job"]
+        cancel = tools["cancel_recognition"]
+
+        assert start.input_schema["required"] == ["images"]
+        assert set(start.input_schema["properties"]) == {"images", "engine"}
+        assert set(get.input_schema["properties"]) == {"job_id"}
+        assert set(cancel.input_schema["properties"]) == {"job_id"}
+        assert set(start.output_schema["required"]) == {"job_id", "state"}
+        assert set(get.output_schema["required"]) == {
+            "job_id",
+            "state",
+            "progress",
+            "total",
+            "message",
+        }
+
+    def test_job_tools_round_trip_through_the_mcp_protocol(self, tmp_path, monkeypatch):
+        image = str(_page_image(tmp_path))
+
+        def recognize(paths, **kwargs):
+            return _engine_result(engine=kwargs["engine"])
+
+        monkeypatch.setattr(srv, "recognize_images", recognize)
+
+        async def call():
+            async with Client(app, **UI_CLIENT) as client:
+                started = await client.call_tool(
+                    "start_recognition", {"images": [image], "engine": "oemer"}
+                )
+                job_id = started.structured_content["job_id"]
+                deadline = time.monotonic() + 1
+                while True:
+                    status = await client.call_tool(
+                        "get_recognition_job", {"job_id": job_id}
+                    )
+                    if status.structured_content["state"] in {"succeeded", "partial"}:
+                        return started, status
+                    if time.monotonic() >= deadline:
+                        raise AssertionError("recognition job did not finish")
+                    await asyncio.sleep(0.005)
+
+        started, status = asyncio.run(call())
+
+        assert started.structured_content["state"] in {"queued", "running"}
+        assert status.structured_content["metadata"]["engine"] == "oemer"
+
+    def test_status_exposes_partial_pages_and_blocks_acceptance_of_no_parts(
+        self, tmp_path, monkeypatch
+    ):
+        paths = [str(_page_image(tmp_path, f"p{i}.png")) for i in range(2)]
+
+        def recognize(paths, **kwargs):
+            kwargs["on_progress"](1, 2, "Page 1 complete.")
+            return {
+                "musicxml": XML,
+                "metadata": {
+                    "page_count": 2,
+                    "staves_detected": 1,
+                    "measures": 8,
+                    "processing_time_ms": 1,
+                    "engine": kwargs["engine"],
+                },
+                "_pages": [
+                    {"index": 1, "staves_detected": 1, "measures": 8},
+                    {"index": 2, "staves_detected": None, "measures": None},
+                ],
+                "_page_errors": [
+                    {"index": 2, "error": "No score", "error_code": "PROCESSING_FAILED"}
+                ],
+            }
+
+        monkeypatch.setattr(srv, "recognize_images", recognize)
+        started = asyncio.run(
+            call_tool_result("start_recognition", {"images": paths, "engine": "audiveris"})
+        )
+        job_id = started.structured_content["job_id"]
+
+        deadline = time.monotonic() + 1
+        status = None
+        while time.monotonic() < deadline:
+            status = asyncio.run(
+                call_tool_result("get_recognition_job", {"job_id": job_id})
+            ).structured_content
+            if status["state"] == "partial":
+                break
+            time.sleep(0.005)
+
+        assert status["state"] == "partial"
+        assert status["metadata"]["engine"] == "audiveris"
+        assert status["pages"][1]["staves_detected"] is None
+        assert status["warnings"][-1]["code"] == "PAGE_RECOGNITION_FAILED"
+        jsonschema.validate(status, _tools()["get_recognition_job"].output_schema)
+
+    def test_cancel_prevents_a_late_score_or_preview_from_becoming_readable(
+        self, tmp_path, monkeypatch
+    ):
+        path = str(_page_image(tmp_path))
+        started = threading.Event()
+        release = threading.Event()
+
+        def recognize(paths, **kwargs):
+            started.set()
+            assert release.wait(1)
+            return _engine_result()
+
+        monkeypatch.setattr(srv, "recognize_images", recognize)
+        start = asyncio.run(call_tool_result("start_recognition", {"images": [path]}))
+        job_id = start.structured_content["job_id"]
+        assert started.wait(1)
+
+        canceled = asyncio.run(
+            call_tool_result("cancel_recognition", {"job_id": job_id})
+        )
+        assert canceled.structured_content["state"] == "canceled"
+        release.set()
+        time.sleep(0.02)
+
+        score = asyncio.run(
+            call_tool_result("get_recognized_score", {"job_id": job_id})
+        )
+        preview = asyncio.run(
+            call_tool_result("get_source_preview", {"job_id": job_id})
+        )
+        assert score.is_error
+        assert preview.is_error
+        assert asyncio.run(
+            call_tool_result("get_recognition_job", {"job_id": job_id})
+        ).structured_content["state"] == "canceled"
 
     def test_nothing_is_written_or_remembered(self, tmp_path, monkeypatch, output_root):
         _stub_single(monkeypatch)

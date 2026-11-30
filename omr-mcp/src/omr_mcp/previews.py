@@ -82,10 +82,25 @@ class ReviewJobs:
             ttl_seconds=ttl_seconds, max_entries=max_jobs, clock=clock
         )
 
-    def register(self, store: ArtifactStore, musicxml: str, previews: list[Path | None]) -> str:
-        """Store each page's preview file (None: no preview), keep the score, return the job id."""
+    def register(
+        self,
+        store: ArtifactStore,
+        musicxml: str,
+        previews: list[Path | None],
+        *,
+        job_id: str | None = None,
+    ) -> str:
+        """Store each preview, keep the score and return a new or supplied opaque job id."""
         artifact_ids = [self._store_page(store, path) for path in previews]
-        return self._jobs.put(_Job(musicxml, artifact_ids))
+        job = _Job(musicxml, artifact_ids)
+        if job_id is None:
+            return self._jobs.put(job)
+        self._jobs.set(job_id, job)
+        return job_id
+
+    def discard(self, job_id: object) -> None:
+        """Remove a canceled or expired job's score and preview handles."""
+        self._jobs.discard(job_id)
 
     def musicxml(self, job_id: object) -> str:
         """The recognised score of the job; INVALID_PARAMETER if the job is unknown or expired."""

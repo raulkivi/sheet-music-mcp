@@ -107,11 +107,36 @@ class ReconcilingComparison implements StudioComparisonPort {
       filters: [],
     };
   }
+
   setFilters() {
     this.set += 1;
   }
   select() {}
   clear() {}
+}
+
+class TrackingRecognition {
+  accepted: StudioReference | undefined;
+  starts = 0;
+  canceled = 0;
+  restores = 0;
+
+  async restore(): Promise<void> {
+    this.restores += 1;
+  }
+  async choose(): Promise<void> {}
+  async start(): Promise<void> {
+    this.starts += 1;
+  }
+  async cancel(): Promise<void> {
+    this.canceled += 1;
+  }
+  async rerun(): Promise<void> {}
+  select(): void {}
+  confirmWarnings(): void {}
+  async accept(): Promise<StudioReference | undefined> {
+    return this.accepted;
+  }
 }
 
 function deferred<T>() {
@@ -288,6 +313,38 @@ describe("Studio shell host boundary", () => {
     expect(ui.deliveries.at(-1)).toMatchObject({ ok: true, state: "succeeded" });
     expect(host.calls.filter((call) => call.method === "deliver")).toHaveLength(1);
     expect(JSON.stringify(host.calls)).not.toMatch(/musicxml_path|\/home\//);
+  });
+
+  it("opens Practice only after recognition explicitly returns an accepted score", async () => {
+    const host = new FakeStudioHost();
+    const recognized = host.seed("score", "Recognized score");
+    const recognition = new TrackingRecognition();
+    const ui = new MemoryUi();
+    const practiceOpen = vi.fn(async () => true);
+    const shell = new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      undefined,
+      undefined,
+      { open: practiceOpen, audioOptions: () => undefined },
+      undefined,
+      undefined,
+      undefined,
+      recognition,
+    );
+    await shell.start();
+
+    await ui.controls?.acceptRecognition();
+    expect(ui.state?.preferences.activeScore).toBeNull();
+    expect(practiceOpen).not.toHaveBeenCalled();
+
+    recognition.accepted = recognized;
+    await ui.controls?.acceptRecognition();
+
+    expect(ui.state?.preferences.activeScore).toEqual(recognized);
+    expect(ui.state?.preferences.activeWorkflow).toBe("practice");
+    expect(practiceOpen).toHaveBeenCalledWith(recognized, null);
   });
 
   it.each(["score", "part", "counterpart", "format"] as const)(

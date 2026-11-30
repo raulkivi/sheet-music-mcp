@@ -188,17 +188,22 @@ describe("Phase 2 capability map", () => {
     expect(CAPABILITY_GAPS["setup-repair"].classification).toBe("follow-up");
   });
 
-  it("freezes the OMR job-control surface that Phase 2 still needs", () => {
-    const gap = CAPABILITY_GAPS["omr-job-control"];
-    expect(gap.classification).toBe("phase2-required");
-    expect(gap.proposal?.map((tool) => [tool.server, tool.name, tool.required])).toEqual([
-      ["omr-mcp", "start_recognition", ["images"]],
-      ["omr-mcp", "get_recognition_job", ["job_id"]],
-      ["omr-mcp", "cancel_recognition", ["job_id"]],
-    ]);
-    for (const tool of gap.proposal ?? []) expect(findTool(tool.server, tool.name), tool.name).toBeUndefined();
+  it("closes the frozen OMR job-control gap with the implemented tools", () => {
+    for (const [name, required] of [
+      ["start_recognition", ["images"]],
+      ["get_recognition_job", ["job_id"]],
+      ["cancel_recognition", ["job_id"]],
+    ] as const) {
+      expect(findTool("omr-mcp", name)?.required).toEqual(required);
+    }
     const run = outcomeOf("run_import", "photo");
-    expect(run?.kind === "tool" && run.gaps).toEqual(["omr-job-control"]);
+    expect(run?.kind === "tool" && run.steps.map((step) => step.tool)).toEqual([
+      "start_recognition",
+      "get_recognition_job",
+      "get_recognized_score",
+      "get_source_preview",
+    ]);
+    expect(run?.kind === "tool" && run.gaps).toBeUndefined();
   });
 
   it("asks for a variant when the outcome depends on one", () => {

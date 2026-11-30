@@ -19,6 +19,10 @@ import type {
   ComparisonUi,
   ComparisonView,
 } from "./comparison.ts";
+import type {
+  RecognitionUi,
+  RecognitionView,
+} from "./recognition.ts";
 
 function required<T extends HTMLElement>(root: ParentNode, selector: string): T {
   const element = root.querySelector<T>(selector);
@@ -39,7 +43,7 @@ const WORKFLOW_SUMMARIES: Readonly<Record<StudioWorkflow, string>> = {
   setup: "Separate server availability from workflow capability.",
 };
 
-export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, ComparisonUi {
+export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, ComparisonUi, RecognitionUi {
   private readonly tablist: HTMLElement;
   private readonly tabs: readonly HTMLButtonElement[];
   private readonly panels: readonly HTMLElement[];
@@ -101,6 +105,20 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly compareDifferences: HTMLOListElement;
   private readonly compareSelection: HTMLElement;
   private readonly operationStatus: HTMLElement;
+  private readonly recognitionBrowse: HTMLButtonElement;
+  private readonly recognitionStart: HTMLButtonElement;
+  private readonly recognitionCancel: HTMLButtonElement;
+  private readonly recognitionRerun: HTMLButtonElement;
+  private readonly recognitionAccept: HTMLButtonElement;
+  private readonly recognitionReviewWarnings: HTMLInputElement;
+  private readonly recognitionSources: HTMLElement;
+  private readonly recognitionStatus: HTMLElement;
+  private readonly recognitionHeadline: HTMLElement;
+  private readonly recognitionAdvice: HTMLElement;
+  private readonly recognitionNote: HTMLElement;
+  private readonly recognitionIssues: HTMLOListElement;
+  private readonly recognitionPhoto: HTMLImageElement;
+  private readonly recognitionScore: HTMLElement;
   private editRevision = -1;
   private controls:
     | Parameters<StudioUi["bind"]>[0]
@@ -168,6 +186,20 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.compareDifferences = required(doc, "#compare-differences");
     this.compareSelection = required(doc, "#compare-selection");
     this.operationStatus = required(doc, "#operation-status");
+    this.recognitionBrowse = required(doc, "#recognition-browse");
+    this.recognitionStart = required(doc, "#recognition-start");
+    this.recognitionCancel = required(doc, "#recognition-cancel");
+    this.recognitionRerun = required(doc, "#recognition-rerun");
+    this.recognitionAccept = required(doc, "#recognition-accept");
+    this.recognitionReviewWarnings = required(doc, "#recognition-reviewed");
+    this.recognitionSources = required(doc, "#recognition-sources");
+    this.recognitionStatus = required(doc, "#recognition-status");
+    this.recognitionHeadline = required(doc, "#recognition-headline");
+    this.recognitionAdvice = required(doc, "#recognition-advice");
+    this.recognitionNote = required(doc, "#recognition-note");
+    this.recognitionIssues = required(doc, "#recognition-issues");
+    this.recognitionPhoto = required(doc, "#recognition-photo");
+    this.recognitionScore = required(doc, "#recognition-score");
   }
 
   bind(controls: Parameters<StudioUi["bind"]>[0]): void {
@@ -269,6 +301,37 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
         controls.selectComparison(Number(button.dataset.difference));
       }
     });
+    this.recognitionBrowse.addEventListener(
+      "click",
+      () => void controls.browseRecognition(),
+    );
+    this.recognitionStart.addEventListener(
+      "click",
+      () => void controls.startRecognition(),
+    );
+    this.recognitionCancel.addEventListener(
+      "click",
+      () => void controls.cancelRecognition(),
+    );
+    this.recognitionRerun.addEventListener(
+      "click",
+      () => void controls.rerunRecognition(),
+    );
+    this.recognitionAccept.addEventListener(
+      "click",
+      () => void controls.acceptRecognition(),
+    );
+    this.recognitionReviewWarnings.addEventListener("change", () => {
+      controls.confirmRecognitionWarnings(this.recognitionReviewWarnings.checked);
+    });
+    this.recognitionIssues.addEventListener("click", (event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>(
+        "button[data-recognition-issue]",
+      );
+      if (button?.dataset.recognitionIssue !== undefined) {
+        controls.selectRecognitionIssue(Number(button.dataset.recognitionIssue));
+      }
+    });
     let frame = 0;
     new ResizeObserver(() => {
       cancelAnimationFrame(frame);
@@ -296,6 +359,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.renderLibrary(state);
     this.renderExportContext(state);
     this.renderConnection(state);
+    this.recognitionBrowse.disabled = state.transient.connection !== "ready";
     this.live.announce(state.transient.liveMessage);
 
     if (state.transient.dialog === "capabilities") this.dialogBoundary.open();
@@ -324,6 +388,69 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.operationStatus.textContent = message;
     this.operationStatus.hidden = false;
     this.live.announce(message);
+  }
+
+  showRecognitionSources(sources: readonly StudioReference[]): void {
+    this.recognitionSources.textContent = sources.length === 0
+      ? "No page images selected."
+      : sources.map((source) => source.label ?? "Page image").join(", ");
+    this.recognitionStart.disabled = sources.length === 0;
+  }
+
+  showRecognitionStatus(status: string): void {
+    const active = /\b(queued|running|preparing|recognizing|processed page)\b/i.test(status);
+    this.recognitionStatus.textContent = status;
+    this.recognitionStatus.dataset.active = String(active);
+    this.recognitionCancel.disabled = !active;
+    this.recognitionStart.disabled = active || this.recognitionSources.textContent === "No page images selected.";
+    this.recognitionRerun.disabled = active;
+    if (active) {
+      this.recognitionAccept.disabled = true;
+      this.recognitionReviewWarnings.disabled = true;
+      this.recognitionReviewWarnings.checked = false;
+      this.recognitionIssues.replaceChildren();
+      this.recognitionScore.hidden = true;
+      this.recognitionHeadline.textContent = "Recognition in progress.";
+    }
+    this.live.announce(status);
+  }
+
+  showRecognitionResult(result: RecognitionView): void {
+    this.recognitionHeadline.textContent = result.headline;
+    this.recognitionAdvice.textContent = result.advice ?? "";
+    this.recognitionAdvice.hidden = !result.advice;
+    this.recognitionNote.textContent = result.note ?? "";
+    this.recognitionNote.hidden = !result.note;
+    this.recognitionIssues.replaceChildren(
+      ...result.issues.map((issue, index) => {
+        const item = this.doc.createElement("li");
+        const button = this.doc.createElement("button");
+        button.type = "button";
+        button.dataset.recognitionIssue = String(index);
+        button.textContent = `${issue.tag}: ${issue.message}${issue.where ? ` — ${issue.where}` : ""}`;
+        if (result.selected === index) button.setAttribute("aria-current", "true");
+        item.append(button);
+        return item;
+      }),
+    );
+    this.recognitionReviewWarnings.disabled = result.issues.length === 0;
+    this.recognitionReviewWarnings.checked = result.warningsReviewed;
+    this.recognitionAccept.disabled = !result.canAccept;
+    this.recognitionRerun.disabled = false;
+    this.recognitionRerun.textContent = `Recognize with ${result.otherEngine === "audiveris" ? "Audiveris" : "oemer"}`;
+    this.recognitionScore.hidden = !result.scoreReady;
+  }
+
+  showRecognitionPhoto(photo: string | undefined): void {
+    this.recognitionPhoto.hidden = photo === undefined;
+    if (photo !== undefined) this.recognitionPhoto.src = photo;
+    else this.recognitionPhoto.removeAttribute("src");
+  }
+
+  showRecognitionAccepted(): void {
+    this.recognitionAccept.disabled = true;
+    this.recognitionRerun.disabled = true;
+    this.recognitionReviewWarnings.disabled = true;
   }
 
   clearExportPreparation(): void {

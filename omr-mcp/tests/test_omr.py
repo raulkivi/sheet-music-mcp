@@ -1,6 +1,8 @@
 """Tests for OMR engine module."""
 
 import subprocess
+import io
+import threading
 import zipfile
 import pytest
 from pathlib import Path
@@ -408,6 +410,44 @@ class TestAudiverisEngine:
 
         with pytest.raises(RuntimeError, match="resolution"):
             eng._run_audiveris(str(image_path))
+
+    def test_run_audiveris_terminates_its_process_group_on_cancel(
+        self, tmp_path, monkeypatch
+    ):
+        import omr_mcp.omr_engine as eng
+
+        monkeypatch.setattr(
+            eng, "_ensure_audiveris_installed", lambda: tmp_path / "Audiveris"
+        )
+        canceled = threading.Event()
+        killed: list[int] = []
+
+        class Process:
+            pid = 4242
+            returncode = -15
+            stdout = io.StringIO("")
+
+            def __init__(self, *args, **kwargs):
+                canceled.set()
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+        monkeypatch.setattr(eng.subprocess, "Popen", Process)
+        monkeypatch.setattr(
+            eng.os, "killpg", lambda process_id, sig: killed.append(process_id)
+        )
+        eng._cancel_context.event = canceled
+        try:
+            with pytest.raises(eng.RecognitionCanceled):
+                eng._run_audiveris(str(tmp_path / "score.png"))
+        finally:
+            eng._cancel_context.__dict__.pop("event", None)
+
+        assert killed == [4242]
 
     def test_recognize_image_audiveris_low_resolution_maps_to_processing_failed(self, tmp_path, monkeypatch):
         import omr_mcp.omr_engine as eng

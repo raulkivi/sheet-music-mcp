@@ -71,8 +71,9 @@ export interface ProgressEvent {
 }
 
 /**
- * Cancellation and progress for one request. Servers do not support cancellation: on abort the
- * host stops waiting, settles the request as canceled and discards any result that arrives later.
+ * Cancellation and progress for one host request. On abort the host stops waiting and discards a
+ * late result. Durable server jobs additionally call their explicit cancel tool so underlying
+ * work is canceled or publication-blocked, as omr-mcp does for recognition.
  */
 export interface RequestOptions {
   signal?: AbortSignal;

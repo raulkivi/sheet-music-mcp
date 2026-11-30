@@ -52,6 +52,7 @@ declare global {
       calls: readonly PlaywrightStudioCall[];
       holdNextApply(): void;
       releaseHeldApply(): void;
+      noPartsRecognition(): void;
     };
   }
 }
@@ -69,6 +70,7 @@ export class PlaywrightStudioHost implements StudioHost {
   readonly #store = new Map<string, StoredReference>();
   #nextReference = 1;
   readonly #seeds: readonly StudioReference[];
+  readonly #imageSeeds: readonly StudioReference[];
   #applyGate: Promise<void> | undefined;
   #releaseApply: (() => void) | undefined;
 
@@ -102,6 +104,26 @@ export class PlaywrightStudioHost implements StudioHost {
         label: "Salve Regina",
       },
     ];
+    const imageSeeds: StudioReference[] = [
+      {
+        id: "studio-photo-page-1",
+        kind: "source-image",
+        lineage: "studio-photo-page-1",
+        version: 1,
+        mediaType: "image/png",
+        provenance: { origin: "host" },
+        label: "Page 1.png",
+      },
+      {
+        id: "studio-photo-page-2",
+        kind: "source-image",
+        lineage: "studio-photo-page-2",
+        version: 1,
+        mediaType: "image/png",
+        provenance: { origin: "host" },
+        label: "Page 2.png",
+      },
+    ];
     for (const reference of seeds) {
       this.#store.set(reference.id, {
         reference,
@@ -111,11 +133,25 @@ export class PlaywrightStudioHost implements StudioHost {
         },
       });
     }
+    for (const reference of imageSeeds) {
+      this.#store.set(reference.id, {
+        reference,
+        content: {
+          encoding: "base64",
+          base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        },
+      });
+    }
     this.#seeds = seeds;
+    this.#imageSeeds = imageSeeds;
     window.__studioTestHost = {
       calls: this.calls,
       holdNextApply: () => this.#holdNextApply(),
       releaseHeldApply: () => this.#releaseHeldApply(),
+      noPartsRecognition: () => sessionStorage.setItem(
+        "kannel-studio-host-recognition-scenario",
+        "no-parts",
+      ),
     };
   }
 
@@ -265,11 +301,15 @@ export class PlaywrightStudioHost implements StudioHost {
     };
   }
 
-  async importFiles(_request: ImportRequest, options: RequestOptions = {}): Promise<ImportOutcome> {
-    this.calls.push({ method: "importFiles", target: "score" });
+  async importFiles(request: ImportRequest, options: RequestOptions = {}): Promise<ImportOutcome> {
+    const sourceImages = request.accept.includes("source-image");
+    this.calls.push({ method: "importFiles", target: sourceImages ? "source-image" : "score" });
     const canceled = this.#canceled(options);
     if (canceled !== undefined) return { ok: false, error: canceled };
-    return { ok: true, references: [...this.#seeds] };
+    return {
+      ok: true,
+      references: sourceImages ? [...this.#imageSeeds] : [...this.#seeds],
+    };
   }
 
   async ask(_request: AssistantRequest, options: RequestOptions = {}): Promise<AssistantOutcome> {

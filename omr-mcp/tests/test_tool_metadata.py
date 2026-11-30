@@ -5,7 +5,7 @@ import asyncio
 
 import pytest
 from mcp import Client
-from sheet_music_mcp_core.annotations import READ_ONLY, WRITES_FILE_DOWNLOADS
+from sheet_music_mcp_core.annotations import READ_ONLY, SESSION_STATE, WRITES_FILE_DOWNLOADS
 
 from omr_mcp.server import app, list_tools
 
@@ -13,6 +13,9 @@ EXPECTED = {
     "recognize_sheet": ("Recognize sheet music", WRITES_FILE_DOWNLOADS),
     "recognize_sheet_to_file": ("Recognize sheet music to file", WRITES_FILE_DOWNLOADS),
     "recognize_sheets": ("Recognize multi-page sheet music", WRITES_FILE_DOWNLOADS),
+    "start_recognition": ("Start recognition job", WRITES_FILE_DOWNLOADS),
+    "get_recognition_job": ("Recognition job status", READ_ONLY),
+    "cancel_recognition": ("Cancel recognition job", SESSION_STATE),
     "list_capabilities": ("OMR capabilities", READ_ONLY),
     "list_supported_formats": ("OMR formats (deprecated)", READ_ONLY),
     "health_check": ("OMR health check", READ_ONLY),

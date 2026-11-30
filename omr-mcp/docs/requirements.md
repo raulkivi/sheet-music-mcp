@@ -89,6 +89,7 @@ Success results of `recognize_sheet`, `recognize_sheets` and `recognize_sheet_to
 | `PARTS_FEWER_THAN_STAVES` | Recognized part count (`metadata.staves_detected`) is below the staves per system on the busiest page image (`staff_estimate`); severity `info`; every client, not only app clients |
 | `EMPTY_MEASURE` | A `<measure>` in a part has no `<note>` (rests are notes); `measure` is the printed number, `part` the part ID |
 | `LOW_RESOLUTION` | The engine's low-resolution note (FR-6a), kept as an item |
+| `PAGE_RECOGNITION_FAILED` | A page failed while another page produced a valid partial job result; severity `error` |
 
 The other codes of the contract are not emitted yet.
 
@@ -128,6 +129,27 @@ The server MUST serve the shared Rehearsal Studio page as
 `ui://omr/rehearsal-studio` from `omr_mcp/ui/assets/rehearsal-studio.html`.
 `resources/list` and `resources/read` use the same packaged-asset and
 `UI_ASSET_MISSING` behavior as the other UI resources, with no cross-server dependency.
+
+### FR-9 — Rehearsal Studio recognition jobs
+
+The server MUST provide the backward-compatible job-control tools frozen by the Studio contract:
+
+- `start_recognition(images, engine?)` returns an opaque `job_id` and `state="queued"`.
+- `get_recognition_job(job_id)` returns one of `queued`, `running`, `succeeded`, `partial`,
+  `failed` or `canceled`, with page progress and a terminal recognition summary.
+- `cancel_recognition(job_id)` transitions an active job to `canceled`.
+
+The job identity MUST outlive the MCP request for its bounded artifact lifetime and MUST be safe
+to poll after a Studio page reload. Job records and artifact publication MUST be concurrency-safe:
+canceling while a worker is finishing MUST prevent `get_recognized_score` and
+`get_source_preview` from exposing a late result. Audiveris subprocess work MUST be terminated on
+cancellation. In-process oemer work that cannot be interrupted MUST be rejected and publication-
+blocked after it returns.
+
+`start_recognition` preserves page order and supports partial success: pages that fail are reported
+with `PAGE_RECOGNITION_FAILED` warnings when at least one valid part remains. A batch with no
+recognized parts fails. Preview artifacts and the recognized score become readable only after the
+job reaches `succeeded` or `partial`.
 
 ## Non-Functional Requirements
 
@@ -247,7 +269,19 @@ Output:
   warnings     list[object]  as recognize_sheet; LOW_RESOLUTION messages prefixed "Page N: " (FR-6a)
 ```
 
-### IR-5 — Tool: `list_capabilities`
+### IR-5 — Recognition job tools
+
+`start_recognition` requires ordered `images` and accepts optional `engine`. It returns
+`{job_id, state}`. `get_recognition_job` and `cancel_recognition` require only `job_id`. Status
+results always carry `{job_id, state, progress, total, message}`; terminal results may additionally
+carry `metadata`, `pages`, `warnings`, `error` and `error_code`. All three tools reject extra inputs
+through their JSON schemas.
+
+`get_recognized_score` and `get_source_preview` accept the same opaque job identity from either the
+legacy immediate recognition tools or the job-control tools. They return `PROCESSING_FAILED` for a
+known job that is not publishable and `INVALID_PARAMETER` for an unknown or expired identity.
+
+### IR-6 — Tool: `list_capabilities`
 
 ```
 Output:

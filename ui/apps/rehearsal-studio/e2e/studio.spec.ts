@@ -208,6 +208,103 @@ test("Task 5 keeps practice state while coaching and delivers synthesized audio"
   ]));
 });
 
+test("Task 4 recognizes pages with explicit warning review before Practice", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Import" }).click();
+  await frame.getByRole("button", { name: "Choose page images" }).click();
+  await expect(frame.locator("#recognition-sources")).toContainText("Page 1.png, Page 2.png");
+  await frame.getByRole("button", { name: "Recognize pages" }).click();
+
+  await expect(frame.locator("#recognition-status")).toContainText(
+    "completed with warnings",
+  );
+  await frame.getByRole("tab", { name: "Review", exact: true }).click();
+  await expect(frame.locator("#recognition-photo")).toBeVisible();
+  await expect(frame.locator("#recognition-issues > li")).toHaveCount(2);
+  await expect(frame.getByRole("button", { name: "Accept and practice" })).toBeDisabled();
+
+  await frame.locator("#recognition-reviewed").check();
+  await frame.getByRole("button", { name: "Accept and practice" }).click();
+
+  await expect(frame.getByRole("tab", { name: "Practice" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(frame.locator("#active-score")).toContainText("Untitled (version 1)");
+  const calls = (await messages(page, "tools/call"))
+    .map((message) => (message.params as { name: string }).name);
+  expect(calls).toEqual(expect.arrayContaining([
+    "start_recognition",
+    "get_recognition_job",
+    "get_recognized_score",
+    "get_source_preview",
+  ]));
+  expect(JSON.stringify(calls)).not.toMatch(/musicxml_path|\/home\//);
+});
+
+test("Task 4 re-runs the original pages with the fallback engine", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Import" }).click();
+  await frame.getByRole("button", { name: "Choose page images" }).click();
+  await frame.getByRole("button", { name: "Recognize pages" }).click();
+  await expect(frame.locator("#recognition-status")).toContainText("completed with warnings");
+  await frame.getByRole("tab", { name: "Review", exact: true }).click();
+
+  await frame.getByRole("button", { name: "Recognize with Audiveris" }).click();
+  await expect(frame.locator("#recognition-issues > li")).toHaveCount(0);
+  await expect(frame.locator("#recognition-headline")).toContainText("Audiveris");
+
+  const starts = (await messages(page, "tools/call")).filter(
+    (message) => (message.params as { name: string }).name === "start_recognition",
+  );
+  expect(starts).toHaveLength(2);
+  for (const message of starts) {
+    const args = (message.params as { arguments: { images: unknown[] } }).arguments;
+    expect(args.images).toHaveLength(2);
+  }
+});
+
+test("Task 4 cancels a job and blocks stale late acceptance", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Import" }).click();
+  await frame.getByRole("button", { name: "Choose page images" }).click();
+  await frame.getByRole("button", { name: "Recognize pages" }).click();
+  await expect(frame.locator("#recognition-cancel")).toBeEnabled();
+  await frame.getByRole("button", { name: "Cancel recognition" }).click();
+
+  await expect(frame.locator("#recognition-status")).toContainText("canceled");
+  await frame.getByRole("tab", { name: "Review", exact: true }).click();
+  await expect(frame.getByRole("button", { name: "Accept and practice" })).toBeDisabled();
+  expect((await messages(page, "tools/call"))
+    .map((message) => (message.params as { name: string }).name))
+    .toContain("cancel_recognition");
+});
+
+test("Task 4 recovers the durable job after reload and rejects a no-parts result", async ({ page }) => {
+  let frame = await openStudio(page, {
+    scenario: "studio-seeded",
+    storage: "1",
+  });
+  await expect(frame.locator("#studio-shell")).toBeVisible();
+  await appFrame(frame, page).evaluate(() => {
+    window.__studioTestHost?.noPartsRecognition();
+  });
+  await frame.getByRole("tab", { name: "Import" }).click();
+  await frame.getByRole("button", { name: "Choose page images" }).click();
+  await frame.getByRole("button", { name: "Recognize pages" }).click();
+  await expect(frame.locator("#recognition-status")).toContainText("Recognizing page");
+
+  await page.reload();
+  frame = page.frameLocator("iframe");
+  await expect(frame.locator("#recognition-status")).toContainText("no recognized parts");
+  await frame.getByRole("tab", { name: "Review", exact: true }).click();
+  await expect(frame.getByRole("button", { name: "Accept and practice" })).toBeDisabled();
+  await expect(frame.locator("#recognition-headline")).toContainText("Recognized with");
+  expect((await messages(page, "tools/call"))
+    .map((message) => (message.params as { name: string }).name))
+    .toContain("get_recognition_job");
+});
+
 test("Task 6 reviews partial ABC hunks into an immutable score version", async ({ page }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();

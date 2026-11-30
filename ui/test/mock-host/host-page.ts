@@ -44,7 +44,7 @@ function viewTools(): ToolBackend {
   if (options.tools === "placeholder") {
     if (options.scenario === "studio-seeded") {
       return composeTools(
-        createStudioTools(),
+        createStudioTools(scoreXml),
         pitchTools({ xml: scoreXml, take: options.take, state: "loaded", latencyMs: options.latencyMs }),
         placeholderTools,
       );

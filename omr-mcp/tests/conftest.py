@@ -47,6 +47,15 @@ def artifact_store(monkeypatch):
     store = InMemoryArtifactStore()
     monkeypatch.setattr(server, "artifact_store", store)
     monkeypatch.setattr(server, "review_jobs", ReviewJobs())
+    monkeypatch.setattr(
+        server,
+        "recognition_jobs",
+        server.RecognitionJobs(
+            server._run_recognition_job,
+            server._publish_recognition_job,
+            lambda job_id: server.review_jobs.discard(job_id),
+        ),
+    )
     return store
 
 

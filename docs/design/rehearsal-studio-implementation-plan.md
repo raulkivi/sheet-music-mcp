@@ -24,7 +24,7 @@ Status is assessed against the repository on 2026-11-30.
 | Phase 2 visual mock-up | Implemented prototype | The Copilot extension demonstrates navigation, responsive layout and a local reducer. Its actions are simulated. |
 | Cross-server Studio host | Not started | Required for capability discovery, invocation, progress and reference hand-off. |
 | Production Studio shell and typed state | Implemented | `ui/apps/rehearsal-studio/` owns the responsive shell, accessible boundaries, strict runtime validation, safe preference migration and explicit persistence outcomes. Each configured server serves its own `ui://<server>/rehearsal-studio` copy. |
-| Tasks 1-10 below | In progress | Tasks 1-2 are merged in #240 and #241. Task 3 and Task 6 are implemented on the Tasks 3-7 integration branch; the remaining delivery work is not complete. No task is marked complete by the mock-up alone. |
+| Tasks 1-10 below | In progress | Tasks 1-2 are merged in #240 and #241. Tasks 3-6 are implemented on the integration branch; Tasks 7-10 remain. No task is marked complete by the mock-up alone. |
 
 ## Critical assessment
 
@@ -432,7 +432,7 @@ delivery and unsupported formats.
 ### Task 4: Integrate import and recognition review
 
 **Complexity:** Medium · **Model:** MAI Code 2
-**Status:** Not started
+**Status:** Implemented
 
 1. Replace simulated import progress with an actual OMR job state.
 2. Support queued, processing, partial-success, failed and canceled states.
@@ -448,6 +448,20 @@ delivery and unsupported formats.
 **Acceptance:** A recognized score reaches Practice only after an explicit acceptance and a
 validated score reference has been delivered. Canceling or superseding recognition prevents
 the canceled job from publishing or delivering a result.
+
+**Evidence:** `StudioRecognition` composes Recognition Review's pure result, warning and advice
+models without an iframe. It preserves opaque page references for engine reruns, records the
+durable OMR job in the shell state and session storage, and rejects canceled or stale polling
+results. omr-mcp now exposes `start_recognition`, `get_recognition_job` and
+`cancel_recognition`; its thread-safe job table supports queued/running/partial/failed/canceled
+states, terminates Audiveris and publication-blocks late oemer output. A host-minted score reference
+is validated for recognized parts before the user can accept it, and acceptance alone adds it to
+the library and opens Practice.
+
+Validation on 2026-11-30: focused OMR job/contract tests `65 passed`; the full default OMR suite
+`409 passed, 102 skipped`; focused Studio tests `134 passed`; the full UI Vitest suite
+`1210 passed`; `npm run typecheck` passed; `npm run build` built all eight self-contained pages and
+passed AC-R1; focused Task 4 Playwright `4 passed`; the full Playwright suite `393 passed`.
 
 ### Task 5: Integrate practice playback and coaching
 
@@ -636,11 +650,11 @@ gantt
   section Delivered foundation
   Task 1 - Cross-server contracts (#240)       :done, crit, t1, 2026-11-30, 1d
   Task 2 - Studio shell and state (#241)       :done, t2, 2026-11-30, 1d
-  Task 3 - Library, viewer and export          :active, t3, 2026-11-30, 1d
+  Task 3 - Library, viewer and export          :done, t3, 2026-11-30, 1d
 
   section Domain workflows
-  Task 4 - Import and recognition review     :crit, t4, 2026-12-01, 7d
-  Task 5 - Practice playback and coaching     :crit, t5, 2026-12-01, 10d
+  Task 4 - Import and recognition review      :done, crit, t4, 2026-11-30, 1d
+  Task 5 - Practice playback and coaching     :done, crit, t5, 2026-11-30, 1d
   Task 6 - Editing and comparison             :done, t6, 2026-11-30, 1d
   Task 7 - Kratt proposals                    :crit, t7, after t5 t6, 8d
   Task 8 - Capability degradation            :t8, 2026-12-01, 6d
