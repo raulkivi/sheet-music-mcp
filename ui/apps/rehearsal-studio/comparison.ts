@@ -43,8 +43,10 @@ export interface ComparisonScorePanes {
     reference: string,
     target: string,
     legend: Record<string, string>,
+    signal?: AbortSignal,
   ): Promise<void>;
   showRange(start: number, end: number): void;
+  clearSelection(): void;
   clear?(): void;
 }
 
@@ -55,10 +57,12 @@ export type ComparisonOutcome =
 export class StudioComparison {
   private changes: Change[] = [];
   private filters: readonly string[] = [];
-  private selected: number | undefined;
+  private selected: Change | undefined;
   private similarity: number | undefined;
   private status: ComparisonView["status"] = "idle";
   private message = "Choose a counterpart, then compare the editions.";
+  private request = 0;
+  private requestAbort: AbortController | undefined;
 
   constructor(
     private readonly host: StudioHost,
@@ -71,9 +75,15 @@ export class StudioComparison {
     target: StudioReference,
     filters: readonly string[],
   ): Promise<ComparisonOutcome> {
+    const request = this.beginRequest();
+    const signal = this.requestAbort!.signal;
     this.filters = [...filters];
+    this.changes = [];
+    this.similarity = undefined;
+    this.selected = undefined;
     this.status = "working";
     this.message = "Comparing the selected score editions…";
+    this.panes.clear?.();
     this.paint();
     const outcome = await this.host.invoke({
       server: "comparer-mcp",
@@ -81,7 +91,8 @@ export class StudioComparison {
       args: { detail: "full" },
       refs: { reference_xml: reference, target_xml: target },
       parent: target,
-    });
+    }, { signal });
+    if (!this.isCurrent(request, signal)) return canceled();
     if (!outcome.ok) return this.failed(outcome);
     const parsed = readDiff(outcome.data);
     if (!parsed.ok || parsed.diff.changes === undefined) {
@@ -90,15 +101,14 @@ export class StudioComparison {
         "compare_scores did not return a full change list.",
       );
     }
-    this.changes = [...parsed.diff.changes];
-    this.similarity = parsed.diff.similarity;
-    this.selected = undefined;
+    const changes = [...parsed.diff.changes];
     const scores = parsed.diff.diffId
-      ? await this.loadScores(parsed.diff.diffId)
-      : true;
-    if (!scores) {
-      return { ok: false, code: "SCORES_UNAVAILABLE", message: "The compared scores could not be rendered." };
-    }
+      ? await this.loadScores(parsed.diff.diffId, request, signal)
+      : ({ ok: true } as const);
+    if (!this.isCurrent(request, signal)) return canceled();
+    if (!scores.ok) return this.failure(scores.code, scores.message);
+    this.changes = changes;
+    this.similarity = parsed.diff.similarity;
     this.status = "ready";
     this.message = this.changes.length === 0
       ? "The selected editions are identical."
@@ -113,11 +123,17 @@ export class StudioComparison {
 
   setFilters(filters: readonly string[]): void {
     this.filters = [...new Set(filters)];
-    if (
-      this.selected !== undefined &&
-      this.visible()[this.selected] === undefined
-    ) {
+    const selected = this.selected;
+    if (selected === undefined) {
+      this.paint();
+      return;
+    }
+    const visible = this.visible();
+    if (!visible.includes(selected)) {
       this.selected = undefined;
+      this.panes.clearSelection();
+    } else {
+      this.panes.showRange(selected.measure_number, selected.measure_number);
     }
     this.paint();
   }
@@ -125,12 +141,13 @@ export class StudioComparison {
   select(index: number): void {
     const difference = this.differences()[index];
     if (difference === undefined) return;
-    this.selected = index;
+    this.selected = difference.change;
     this.panes.showRange(difference.bar[0], difference.bar[1]);
     this.paint();
   }
 
   clear(): void {
+    this.cancelRequest();
     this.changes = [];
     this.similarity = undefined;
     this.selected = undefined;
@@ -140,35 +157,47 @@ export class StudioComparison {
     this.paint();
   }
 
-  private async loadScores(diffId: string): Promise<boolean> {
+  private async loadScores(
+    diffId: string,
+    request: number,
+    signal: AbortSignal,
+  ): Promise<
+    | { ok: true }
+    | { ok: false; code: string; message: string }
+  > {
     const outcome = await this.host.invoke({
       server: "comparer-mcp",
       tool: "get_diff_scores",
       args: { diff_id: diffId },
-    });
+    }, { signal });
+    if (!this.isCurrent(request, signal)) return canceled();
     if (!outcome.ok) {
-      this.failed(outcome);
-      return false;
+      return {
+        ok: false,
+        code: outcome.error.code,
+        message: outcome.error.error,
+      };
     }
     const reference = outcome.data.reference_musicxml;
     const target = outcome.data.target_musicxml;
     if (typeof reference !== "string" || typeof target !== "string") {
-      this.failure(
-        "UNEXPECTED_RESULT",
-        "get_diff_scores did not return both score panes.",
-      );
-      return false;
+      return {
+        ok: false,
+        code: "UNEXPECTED_RESULT",
+        message: "get_diff_scores did not return both score panes.",
+      };
     }
     const legend = readLegend(outcome.data.legend);
     try {
-      await this.panes.load(reference, target, legend);
-      return true;
+      await this.panes.load(reference, target, legend, signal);
+      if (!this.isCurrent(request, signal)) return canceled();
+      return { ok: true };
     } catch {
-      this.failure(
-        "RENDER_FAILED",
-        "The comparison scores could not be rendered.",
-      );
-      return false;
+      return {
+        ok: false,
+        code: "RENDER_FAILED",
+        message: "The comparison scores could not be rendered.",
+      };
     }
   }
 
@@ -180,8 +209,27 @@ export class StudioComparison {
     this.status = "failed";
     this.message = message;
     this.selected = undefined;
+    this.panes.clearSelection();
     this.paint();
     return { ok: false, code, message };
+  }
+
+  private beginRequest(): number {
+    this.requestAbort?.abort();
+    this.requestAbort = new AbortController();
+    return ++this.request;
+  }
+
+  private cancelRequest(): void {
+    this.requestAbort?.abort();
+    this.requestAbort = undefined;
+    this.request += 1;
+  }
+
+  private isCurrent(request: number, signal: AbortSignal): boolean {
+    return request === this.request &&
+      this.requestAbort?.signal === signal &&
+      !signal.aborted;
   }
 
   private visible(): Change[] {
@@ -203,6 +251,9 @@ export class StudioComparison {
 
   private paint(): void {
     const differences = this.differences();
+    const selected = this.selected === undefined
+      ? undefined
+      : differences.findIndex((difference) => difference.change === this.selected);
     this.ui.renderComparison({
       status: this.status,
       message: this.message,
@@ -210,10 +261,18 @@ export class StudioComparison {
       differences,
       kinds: kindsPresent(this.changes),
       filters: [...this.filters],
-      selected: this.selected,
+      selected: selected === undefined || selected < 0 ? undefined : selected,
       identical: this.status === "ready" && this.changes.length === 0,
     });
   }
+}
+
+function canceled(): ComparisonOutcome {
+  return {
+    ok: false,
+    code: "CANCELED",
+    message: "The comparison was superseded by a newer Studio selection.",
+  };
 }
 
 function noteValue(note: Change["reference"]): string {

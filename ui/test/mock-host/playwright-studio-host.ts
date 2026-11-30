@@ -27,7 +27,7 @@ import {
   deliveryName,
   type StudioReference,
 } from "@sheet-music-mcp/ui-kit/studio/references";
-import scoreXml from "../../test/fixtures/satb-4bars.musicxml?raw";
+import scoreXml from "../fixtures/satb-4bars.musicxml?raw";
 
 function editedScore(xml: string): string {
   return xml.replace(

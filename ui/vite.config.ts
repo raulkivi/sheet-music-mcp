@@ -10,8 +10,10 @@ import { requireApp } from "./scripts/lib/apps.mjs";
 
 // One page per build: `APP=<name> vite build`, or `npm run build [-- <name>...]` (scripts/build.mjs).
 const app: string = requireApp(APPS, process.env.APP);
-const studioTestBuild = app === "rehearsal-studio"
-  && process.env.STUDIO_TEST_BUILD === "1";
+const studioTestBuild = process.env.STUDIO_TEST_BUILD === "1";
+if (studioTestBuild && app !== "rehearsal-studio") {
+  throw new Error("STUDIO_TEST_BUILD is only valid for rehearsal-studio.");
+}
 
 // Vite names the page after its source (index.html); servers look it up by app name.
 function nameOutput(fileName: string): Plugin {
@@ -26,22 +28,15 @@ function nameOutput(fileName: string): Plugin {
   };
 }
 
-function studioTestEntry(): Plugin {
-  return {
-    name: "studio-test-entry",
-    enforce: "pre",
-    resolveId(source, importer) {
-      if (
-        studioTestBuild &&
-        source === "./main.ts" &&
-        importer?.endsWith("/index.html")
-      ) {
-        return fileURLToPath(new URL(`./apps/${app}/test-main.ts`, import.meta.url));
-      }
-      return null;
+const studioTestEntry: Plugin = {
+  name: "studio-test-entry",
+  transformIndexHtml: {
+    order: "pre",
+    handler(html) {
+      return html.replace("./main.ts", "../../test/mock-host/studio-main.ts");
     },
-  };
-}
+  },
+};
 
 export default defineConfig({
   root: fileURLToPath(new URL(`./apps/${app}`, import.meta.url)),
@@ -56,8 +51,8 @@ export default defineConfig({
     reportCompressedSize: false,
   },
   plugins: [
-    studioTestEntry(),
+    ...(studioTestBuild ? [studioTestEntry] : []),
     viteSingleFile({ removeViteModuleLoader: true }),
-    nameOutput(studioTestBuild ? `${app}.test.html` : `${app}.html`),
+    nameOutput(`${app}${studioTestBuild ? "-test" : ""}.html`),
   ],
 });

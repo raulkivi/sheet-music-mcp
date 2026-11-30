@@ -59,6 +59,8 @@ export class StudioEditor {
   private status: StudioEditView["status"] = "idle";
   private message = "Load ABC from the active score to begin.";
   private revision = 0;
+  private request = 0;
+  private requestAbort: AbortController | undefined;
   private readonly validator: LiveValidator;
 
   constructor(
@@ -83,6 +85,12 @@ export class StudioEditor {
       this.fail("INVALID_PARAMETER", "Choose a part and a valid inclusive bar range.");
       return false;
     }
+    const request = this.beginRequest();
+    this.source = undefined;
+    this.review = newReview("", "");
+    this.validation = { status: "idle" };
+    this.validator.input("");
+    this.revision += 1;
     this.status = "loading";
     this.message = "Exporting the selected bars as ABC…";
     this.paint();
@@ -91,7 +99,8 @@ export class StudioEditor {
       tool: "musicxml_to_abc",
       args: { part, measures },
       refs: { musicxml: parent },
-    });
+    }, { signal: this.requestAbort?.signal });
+    if (request !== this.request) return false;
     if (!outcome.ok) {
       this.fail(outcome.error.code, outcome.error.error, outcome.error.hint);
       return false;
@@ -128,7 +137,7 @@ export class StudioEditor {
     this.review = withProposed(this.review, text);
     this.status = "ready";
     this.message = "Review the selected hunks before creating a score version.";
-    this.validator.input(this.target());
+    this.validateReview();
     this.paint();
   }
 
@@ -136,12 +145,29 @@ export class StudioEditor {
     this.review = toggleHunk(this.review, id);
     this.status = "ready";
     this.message = "Review the selected hunks before creating a score version.";
-    this.validator.input(this.target());
+    this.validateReview();
     this.paint();
   }
 
-  async acceptSelected(): Promise<StudioEditOutcome> {
+  reset(message?: string): void {
+    this.beginRequest();
+    this.source = undefined;
+    this.review = newReview("", "");
+    this.validation = { status: "idle" };
+    this.validator.input("");
+    this.status = message === undefined ? "idle" : "accepted";
+    this.message = message ?? "Load ABC from the active score to begin.";
+    this.revision += 1;
+    this.paint();
+  }
+
+  async acceptSelected(active?: StudioReference): Promise<StudioEditOutcome> {
     const source = this.source;
+    if (source !== undefined && !sameReference(source.parent, active)) {
+      const message = "The active score changed. Reload ABC from the current score before accepting.";
+      this.fail("STALE_REFERENCE", message);
+      return { ok: false, code: "STALE_REFERENCE", message };
+    }
     if (!source || !this.canAccept()) {
       const message = this.validation.status === "invalid"
         ? "Fix the invalid ABC before creating a score version."
@@ -152,6 +178,7 @@ export class StudioEditor {
     const abc = mergedText(this.review);
     const accepted = acceptedIds(this.review).size;
     const total = this.review.hunks.length;
+    const request = this.beginRequest();
     this.status = "working";
     this.message = "Applying the selected ABC hunks…";
     this.paint();
@@ -168,11 +195,25 @@ export class StudioEditor {
         },
         refs: { musicxml: source.parent },
         parent: source.parent,
-      });
+      }, { signal: this.requestAbort?.signal });
     } catch (error) {
+      if (request !== this.request) {
+        return {
+          ok: false,
+          code: "CANCELED",
+          message: "The active score changed while the edit was being applied.",
+        };
+      }
       const message = error instanceof Error ? error.message : "The edit could not be applied.";
       this.fail("UNKNOWN_ERROR", message);
       return { ok: false, code: "UNKNOWN_ERROR", message };
+    }
+    if (request !== this.request) {
+      return {
+        ok: false,
+        code: "CANCELED",
+        message: "The active score changed while the edit was being applied.",
+      };
     }
     if (!outcome.ok) {
       this.fail(outcome.error.code, outcome.error.error, outcome.error.hint);
@@ -217,10 +258,14 @@ export class StudioEditor {
     };
   }
 
-  private target(): string {
-    return this.mode === "full"
-      ? this.review.proposed
-      : mergedText(this.review);
+  private validateReview(): void {
+    this.validator.input(mergedText(this.review));
+  }
+
+  private beginRequest(): number {
+    this.requestAbort?.abort();
+    this.requestAbort = new AbortController();
+    return ++this.request;
   }
 
   private canAccept(): boolean {
@@ -260,4 +305,11 @@ export class StudioEditor {
 function validRange(range: [number, number]): boolean {
   return range.every((value) => Number.isSafeInteger(value) && value >= 0) &&
     range[0] <= range[1];
+}
+
+function sameReference(left: StudioReference, right: StudioReference | undefined): boolean {
+  return right !== undefined &&
+    left.id === right.id &&
+    left.lineage === right.lineage &&
+    left.version === right.version;
 }

@@ -152,6 +152,6 @@ box.append(frame);
 // Listen before the app loads, so its ui/initialize is never missed; the iframe's WindowProxy
 // stays the same across the navigation.
 await bridge.connect(new LoggingTransport(new PostMessageTransport(frame.contentWindow!, frame.contentWindow!), log));
-const legacyStudio = new URLSearchParams(location.search).get("studio");
-const studioQuery = legacyStudio === null ? "" : `&studio=${encodeURIComponent(legacyStudio)}`;
-frame.src = `/app.html?app=${encodeURIComponent(options.app)}&csp=${encodeURIComponent(options.csp)}${studioQuery}`;
+const studioTest =
+  options.scenario === "studio-seeded" ? "&studioTest=1" : "";
+frame.src = `/app.html?app=${encodeURIComponent(options.app)}&csp=${encodeURIComponent(options.csp)}${studioTest}`;

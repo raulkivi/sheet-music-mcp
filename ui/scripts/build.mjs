@@ -36,28 +36,18 @@ if (requested.length === 0) rmSync(ui("dist"), { recursive: true, force: true })
 mkdirSync(ui("dist"), { recursive: true });
 
 for (const name of names) run([ui("node_modules/vite/bin/vite.js"), "build"], { APP: name });
-if (names.includes("rehearsal-studio")) {
-  run([ui("node_modules/vite/bin/vite.js"), "build"], {
-    APP: "rehearsal-studio",
-    STUDIO_TEST_BUILD: "1",
-  });
-}
 const outputs = names.map((name) => ui(distFile(name)));
 if (names.includes("rehearsal-studio")) {
-  outputs.push(ui(distFile("rehearsal-studio.test")));
   const production = readFileSync(ui(distFile("rehearsal-studio")), "utf8");
-  const test = readFileSync(ui(distFile("rehearsal-studio.test")), "utf8");
   const testOnly = [
-    "kannel-rehearsal-studio-playwright",
     "__studioTestHost",
     "studio-ave-verum-current",
+    "PlaywrightStudioHost",
   ];
   const bundled = testOnly.filter((marker) => production.includes(marker));
-  const missing = testOnly.filter((marker) => !test.includes(marker));
-  if (bundled.length > 0 || missing.length > 0) {
+  if (bundled.length > 0) {
     console.error(
-      `Studio host split failed: production=${bundled.join(",") || "clean"}; ` +
-      `test=${missing.join(",") || "complete"}.`,
+      `Studio host split failed: production bundled ${bundled.join(", ")}.`,
     );
     process.exit(1);
   }

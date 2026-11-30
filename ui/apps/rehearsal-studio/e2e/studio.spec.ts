@@ -21,9 +21,8 @@ async function openStudio(
   page: Parameters<typeof openHost>[0],
   options: Record<string, string> = {},
 ): Promise<FrameLocator> {
-  const testHost = options.scenario === "studio-seeded";
   return openHost(page, {
-    app: testHost ? "rehearsal-studio-test" : "rehearsal-studio",
+    app: "rehearsal-studio",
     ...options,
   });
 }
@@ -33,6 +32,18 @@ function appFrame(frame: FrameLocator, page: Parameters<typeof openHost>[0]): Fr
   if (!found) throw new Error("Studio app frame is missing");
   return found;
 }
+
+test("production Studio excludes the Playwright host and seeded fixtures", async ({ request }) => {
+  const response = await request.get("/app.html?app=rehearsal-studio");
+  expect(response.status()).toBe(200);
+  const html = await response.text();
+
+  expect(html).not.toContain("PlaywrightStudioHost");
+  expect(html).not.toContain("__studioTestHost");
+  expect(html).not.toContain("studio-ave-verum-old");
+  expect(html).not.toContain("Ave verum old");
+  expect(html).not.toContain("satb-4bars.musicxml?raw");
+});
 
 test("opens every workflow mode without simulating a successful backend result", async ({ page }) => {
   const frame = await openStudio(page);

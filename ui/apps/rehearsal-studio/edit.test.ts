@@ -76,7 +76,7 @@ describe("Studio score editor", () => {
     await vi.runAllTimersAsync();
     editor.toggleHunk(0);
     await vi.runAllTimersAsync();
-    const outcome = await editor.acceptSelected();
+    const outcome = await editor.acceptSelected(parent);
 
     expect(outcome.ok).toBe(true);
     expect(ui.view).toMatchObject({ canAccept: true });
@@ -108,7 +108,7 @@ describe("Studio score editor", () => {
     editor.setMode("full");
     editor.edit(`${PROPOSED}\n?`);
     await vi.runAllTimersAsync();
-    const outcome = await editor.acceptSelected();
+    const outcome = await editor.acceptSelected(parent);
 
     expect(outcome.ok).toBe(false);
     expect(ui.view).toMatchObject({
@@ -125,16 +125,70 @@ describe("Studio score editor", () => {
     await editor.load(parent, "P2", [1, 4]);
     editor.edit(PROPOSED);
     await vi.runAllTimersAsync();
-    expect((await editor.acceptSelected()).ok).toBe(true);
+    expect((await editor.acceptSelected(parent)).ok).toBe(true);
 
     const staleEditor = new StudioEditor(host, new MemoryEditUi());
     await staleEditor.load(parent, "P2", [1, 4]);
     staleEditor.edit(PROPOSED);
     await vi.runAllTimersAsync();
-    const outcome = await staleEditor.acceptSelected();
+    const outcome = await staleEditor.acceptSelected(parent);
 
     expect(outcome).toMatchObject({ ok: false, code: "STALE_REFERENCE" });
     expect(host.references().filter((reference) => reference.lineage === parent.lineage))
       .toHaveLength(2);
+  });
+
+  it("validates the exact merged text that full-text mode will accept", async () => {
+    vi.useFakeTimers();
+    const { editor, host, parent } = setup();
+    await editor.load(parent, "P2", [1, 4]);
+
+    editor.setMode("full");
+    editor.edit(PROPOSED);
+    await vi.runAllTimersAsync();
+    editor.toggleHunk(0);
+    await vi.runAllTimersAsync();
+    const outcome = await editor.acceptSelected(parent);
+
+    const validations = host.calls
+      .filter((call) => call.target.endsWith("/validate_abc"))
+      .map((call) => call.args?.abc);
+    const merged = ORIGINAL.replace("d4", "e4");
+    expect(validations.at(-1)).toBe(merged);
+    expect(outcome.ok).toBe(true);
+    expect(
+      host.calls.find((call) => call.target.endsWith("/apply_abc_edit"))?.args?.abc,
+    ).toBe(merged);
+  });
+
+  it("rejects acceptance when the active reference differs from the edit source", async () => {
+    vi.useFakeTimers();
+    const { editor, host, parent } = setup();
+    const other = host.seed("score", "Other", { encoding: "text", text: SCORE });
+    await editor.load(parent, "P2", [1, 4]);
+    editor.edit(PROPOSED);
+    await vi.runAllTimersAsync();
+
+    const outcome = await editor.acceptSelected(other);
+
+    expect(outcome).toMatchObject({ ok: false, code: "STALE_REFERENCE" });
+    expect(host.calls.some((call) => call.target.endsWith("/apply_abc_edit"))).toBe(false);
+  });
+
+  it("invalidates the editor when an active score is cleared", async () => {
+    vi.useFakeTimers();
+    const { editor, parent, ui } = setup();
+    await editor.load(parent, "P2", [1, 4]);
+    editor.edit(PROPOSED);
+    await vi.runAllTimersAsync();
+
+    editor.reset();
+    expect(ui.view).toMatchObject({
+      text: "",
+      status: "idle",
+      canAccept: false,
+    });
+    const outcome = await editor.acceptSelected(parent);
+    expect(outcome).toMatchObject({ ok: false, code: "INVALID_PARAMETER" });
   });
 });

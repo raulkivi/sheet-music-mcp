@@ -16,13 +16,16 @@ class Pane {
 
   constructor(private readonly body: HTMLElement) {}
 
-  async load(xml: string): Promise<void> {
+  async load(xml: string, signal?: AbortSignal): Promise<boolean> {
+    const view = this.view ?? await ScoreView.create();
+    if (signal?.aborted) return false;
     this.xml = xml;
-    this.view ??= await ScoreView.create();
+    this.view = view;
     this.width = this.innerWidth();
     this.view.layout(this.width);
     this.view.load(xml);
     this.draw();
+    return true;
   }
 
   /** Re-flows when the pane's width changed; true if it redrew. */
@@ -40,7 +43,7 @@ class Pane {
   }
 
   showRange(start: number, end: number): void {
-    this.body.querySelectorAll(".measure-highlight").forEach((mark) => mark.remove());
+    this.clearSelection();
     for (const measure of measureRange(start, end)) {
       const index = measureIndex(this.xml, measure);
       if (index === undefined) continue;
@@ -56,6 +59,10 @@ class Pane {
       target.parentNode.insertBefore(mark, target);
       if (measure === start) this.scrollTo(mark);
     }
+  }
+
+  clearSelection(): void {
+    this.body.querySelectorAll(".measure-highlight").forEach((mark) => mark.remove());
   }
 
   clear(): void {
@@ -106,12 +113,17 @@ export class VerovioPanes implements ScorePanes {
     }).observe(referenceBody);
   }
 
-  async load(reference: string, target: string, legend: Record<string, string>): Promise<void> {
+  async load(
+    reference: string,
+    target: string,
+    legend: Record<string, string>,
+    signal?: AbortSignal,
+  ): Promise<void> {
     for (const [kind, color] of Object.entries(legend)) {
       if (/^[A-Z_]+$/.test(kind) && /^#[0-9a-fA-F]{6}$/.test(color)) this.root.style.setProperty(`--kind-${kind}`, color);
     }
-    await this.reference.load(reference);
-    await this.target.load(target);
+    if (!await this.reference.load(reference, signal)) return;
+    if (signal?.aborted || !await this.target.load(target, signal)) return;
     performance.mark("diff-first-scores");
     if (this.range !== undefined) this.showRange(...this.range);
   }
@@ -124,6 +136,12 @@ export class VerovioPanes implements ScorePanes {
     this.range = [start, end];
     this.reference.showRange(start, end);
     this.target.showRange(start, end);
+  }
+
+  clearSelection(): void {
+    this.range = undefined;
+    this.reference.clearSelection();
+    this.target.clearSelection();
   }
 
   clear(): void {

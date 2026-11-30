@@ -40,17 +40,15 @@ const routes = {
 
 // /app.html serves a registered app: ?app=<name>, the Score Viewer when absent.
 const DEFAULT_APP = "score-viewer";
-function appRoute(name) {
-  if (name === "rehearsal-studio-test") {
-    return {
-      file: "dist/rehearsal-studio.test.html",
-      type: "text/html; charset=utf-8",
-      app: true,
-      missing: "run npm run build -- rehearsal-studio",
-    };
-  }
+function appRoute(name, studioTest) {
   if (!Object.hasOwn(APPS, name)) return null;
-  return { file: distFile(name), type: "text/html; charset=utf-8", app: true, missing: `run npm run build -- ${name}` };
+  if (studioTest && name !== "rehearsal-studio") return null;
+  return {
+    file: studioTest ? "dist/rehearsal-studio-test.html" : distFile(name),
+    type: "text/html; charset=utf-8",
+    app: true,
+    missing: studioTest ? "run npm run build:host" : `run npm run build -- ${name}`,
+  };
 }
 
 const server = createServer(async (req, res) => {
@@ -59,7 +57,10 @@ const server = createServer(async (req, res) => {
   const route = fixture
     ? { file: `test/fixtures/${fixture[1]}`, type: fixture[1].endsWith(".png") ? "image/png" : "application/xml; charset=utf-8" }
     : url.pathname === "/app.html"
-      ? appRoute(url.searchParams.get("app") ?? DEFAULT_APP)
+      ? appRoute(
+          url.searchParams.get("app") ?? DEFAULT_APP,
+          url.searchParams.get("studioTest") === "1",
+        )
       : routes[url.pathname];
   if (!route) {
     res.writeHead(404).end("not found");

@@ -82,12 +82,13 @@ export interface StudioCoachPort {
 }
 
 export interface StudioEditPort {
+  reset(message?: string): void;
   load(parent: StudioReference, part: string, measures: [number, number]): Promise<boolean>;
   setMode(mode: StudioEditMode): void;
   setLayout(layout: Layout): void;
   edit(text: string): void;
   toggleHunk(id: number): void;
-  acceptSelected(): Promise<StudioEditOutcome>;
+  acceptSelected(active: StudioReference): Promise<StudioEditOutcome>;
 }
 
 export interface StudioComparisonPort {
@@ -238,6 +239,7 @@ export class StudioShell {
     const request = ++this.contextRequest;
     this.invalidateExportPreparation();
     this.comparison?.clear();
+    this.editor?.reset();
     this.state = studioReducer(this.state, {
       type: "score/selected",
       reference,
@@ -336,12 +338,18 @@ export class StudioShell {
   }
 
   private async acceptEdit(): Promise<void> {
-    if (this.editor === undefined) {
+    const active = this.state.preferences.activeScore;
+    if (this.editor === undefined || active === null) {
       this.ui.showOperationStatus("The edit adapter is unavailable in this Studio host.");
       return;
     }
-    const outcome = await this.editor.acceptSelected();
+    const outcome = await this.editor.acceptSelected(active);
     if (!outcome.ok) return;
+    if (this.state.preferences.activeScore?.id !== active.id) return;
+    this.editor.reset(
+      `Accepted ${outcome.accepted} of ${outcome.total} hunks and created version ${outcome.reference.version}.`,
+    );
+    const request = ++this.contextRequest;
     this.invalidateExportPreparation();
     this.comparison?.clear();
     this.state = studioReducer(this.state, {
@@ -354,12 +362,13 @@ export class StudioShell {
     });
     this.ui.render(this.state);
     await this.savePreferences();
-    if (this.score) {
-      await this.score.open(
-        outcome.reference,
-        this.state.preferences.selectedPart,
-      );
-    }
+    if (request !== this.contextRequest) return;
+    await this.openContext(
+      request,
+      outcome.reference,
+      this.state.preferences.selectedPart,
+      true,
+    );
   }
 
   private async runComparison(): Promise<void> {

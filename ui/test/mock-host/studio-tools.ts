@@ -1,5 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/client";
-import type { ToolBackend } from "./tool-backends.ts";
+import { NoSuchTool, type ToolBackend } from "./tool-backends.ts";
 
 const ABC = [
   "X:1",
@@ -124,10 +124,7 @@ export function createStudioTools(): ToolBackend {
             target_musicxml: pair.target,
           });
         default:
-          throw Object.assign(
-            new Error(`Studio mock has no fixture for ${call.name}`),
-            { code: -32602 },
-          );
+          throw new NoSuchTool(call.name);
       }
     },
   };

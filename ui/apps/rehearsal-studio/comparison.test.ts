@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FakeStudioHost } from "@sheet-music-mcp/ui-kit/studio/FakeStudioHost";
 import { fixtureFor } from "@sheet-music-mcp/ui-kit/studio/fixtures";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
@@ -19,11 +19,15 @@ class MemoryUi implements ComparisonUi {
 class MemoryPanes implements ComparisonScorePanes {
   loaded: { reference: string; target: string } | undefined;
   ranges: [number, number][] = [];
+  selectionClears = 0;
   async load(reference: string, target: string): Promise<void> {
     this.loaded = { reference, target };
   }
   showRange(start: number, end: number): void {
     this.ranges.push([start, end]);
+  }
+  clearSelection(): void {
+    this.selectionClears += 1;
   }
 }
 
@@ -115,5 +119,112 @@ describe("Studio comparison adapter", () => {
     expect(
       host.calls.find((call) => call.target.endsWith("/compare_scores")),
     ).toMatchObject({ outcome: "failed", code: "STALE_REFERENCE" });
+  });
+
+  it("preserves a selected change by identity when filters reindex it", async () => {
+    const fixture = fixtureFor("comparer-mcp", "compare_scores")!;
+    const first = (
+      fixture.data.changes as Record<string, unknown>[]
+    )[0]!;
+    const second = {
+      ...first,
+      operation: "DURATION_CHANGE",
+      measure_number: 42,
+      beat: 2,
+    };
+    const host = new FakeStudioHost({
+      answers: {
+        "comparer-mcp/compare_scores": {
+          ...fixture,
+          data: { ...fixture.data, changes: [first, second], count: 2 },
+        },
+      },
+    });
+    const ui = new MemoryUi();
+    const panes = new MemoryPanes();
+    const comparison = new StudioComparison(host, ui, panes);
+    await comparison.compare(score(host, "Reference"), score(host, "Target"), []);
+    comparison.select(1);
+
+    comparison.setFilters(["DURATION_CHANGE"]);
+
+    expect(ui.view?.selected).toBe(0);
+    expect(panes.ranges.at(-1)).toEqual([42, 42]);
+
+    comparison.setFilters(["PITCH_CHANGE"]);
+    expect(ui.view?.selected).toBeUndefined();
+    expect(panes.selectionClears).toBe(1);
+  });
+
+  it("does not commit a comparison that is cleared while loading scores", async () => {
+    let resolveScores!: (value: NonNullable<ReturnType<typeof fixtureFor>>) => void;
+    const pendingScores = new Promise<NonNullable<ReturnType<typeof fixtureFor>>>(
+      (resolve) => {
+        resolveScores = resolve;
+      },
+    );
+    const host = new FakeStudioHost({
+      answers: {
+        "comparer-mcp/get_diff_scores": () => pendingScores,
+      },
+    });
+    const ui = new MemoryUi();
+    const panes = new MemoryPanes();
+    const comparison = new StudioComparison(host, ui, panes);
+    const comparing = comparison.compare(score(host, "Reference"), score(host, "Target"), []);
+    await vi.waitFor(() => {
+      expect(
+        host.calls.some((call) => call.target.endsWith("/get_diff_scores")),
+      ).toBe(true);
+    });
+
+    comparison.clear();
+    resolveScores(fixtureFor("comparer-mcp", "get_diff_scores")!);
+    await comparing;
+
+    expect(ui.view).toMatchObject({
+      status: "idle",
+      selected: undefined,
+      differences: [],
+    });
+    expect(panes.loaded).toBeUndefined();
+    expect(
+      host.calls.find((call) => call.target.endsWith("/get_diff_scores")),
+    ).toMatchObject({ outcome: "canceled" });
+  });
+
+  it("aborts an older comparison and commits only the newest request", async () => {
+    let resolveFirst!: (value: NonNullable<ReturnType<typeof fixtureFor>>) => void;
+    const first = new Promise<NonNullable<ReturnType<typeof fixtureFor>>>(
+      (resolve) => {
+        resolveFirst = resolve;
+      },
+    );
+    const compareFixture = fixtureFor("comparer-mcp", "compare_scores")!;
+    let calls = 0;
+    const host = new FakeStudioHost({
+      answers: {
+        "comparer-mcp/compare_scores": () =>
+          ++calls === 1 ? first : compareFixture,
+      },
+    });
+    const ui = new MemoryUi();
+    const comparison = new StudioComparison(host, ui, new MemoryPanes());
+    const reference = score(host, "Reference");
+    const firstTarget = score(host, "First");
+    const secondTarget = score(host, "Second");
+
+    const older = comparison.compare(reference, firstTarget, []);
+    await vi.waitFor(() => expect(calls).toBe(1));
+    const newer = comparison.compare(reference, secondTarget, []);
+    resolveFirst(compareFixture);
+    await Promise.all([older, newer]);
+
+    const compareCalls = host.calls.filter((call) =>
+      call.target.endsWith("/compare_scores"),
+    );
+    expect(compareCalls[0]).toMatchObject({ outcome: "canceled" });
+    expect(compareCalls[1]).toMatchObject({ outcome: "succeeded" });
+    expect(ui.view).toMatchObject({ status: "ready", differences: [expect.any(Object)] });
   });
 });

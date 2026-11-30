@@ -3,6 +3,7 @@ import { FakeStudioHost } from "@sheet-music-mcp/ui-kit/studio/FakeStudioHost";
 import { fixtureFor } from "@sheet-music-mcp/ui-kit/studio/fixtures";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import type { PreferenceStore, StudioState } from "./model.ts";
+import type { StudioEditPort } from "./studio.ts";
 import type {
   DeliverExportOutcome,
   PrepareExportOutcome,
@@ -32,26 +33,7 @@ class MemoryPreferences implements PreferenceStore {
 
 class MemoryUi implements StudioUi {
   state: StudioState | undefined;
-  controls:
-    | {
-        selectWorkflow(workflow: StudioState["preferences"]["activeWorkflow"]): Promise<void>;
-        toggleAssistant(): Promise<void>;
-        openCapabilities(): void;
-        closeCapabilities(): void;
-      importScores(): Promise<void>;
-      selectScore(id: string): Promise<void>;
-      selectCounterpart(id: string | null): Promise<void>;
-      selectPart(id: string | null): Promise<void>;
-      nextScorePage(): void;
-      previousScorePage(): void;
-      zoomIn(): void;
-      zoomOut(): void;
-      resizeScore(width: number): void;
-      selectExportFormat(format: string): void;
-      prepareExport(format: string): Promise<void>;
-      deliverExport(): Promise<void>;
-      }
-    | undefined;
+  controls: Parameters<StudioUi["bind"]>[0] | undefined;
   errors: string[] = [];
   persistence: string[] = [];
   operations: string[] = [];
@@ -89,6 +71,25 @@ class MemoryUi implements StudioUi {
 
   clearExportPreparation(): void {
     this.preparationClears += 1;
+  }
+}
+
+class TrackingEditor implements StudioEditPort {
+  resets = 0;
+
+  reset(): void {
+    this.resets += 1;
+  }
+
+  async load(): Promise<boolean> {
+    return true;
+  }
+  setMode(): void {}
+  setLayout(): void {}
+  edit(): void {}
+  toggleHunk(): void {}
+  async acceptSelected() {
+    return { ok: false as const, code: "INVALID_PARAMETER", message: "not ready" };
   }
 }
 
@@ -503,4 +504,32 @@ describe("Studio shell host boundary", () => {
       expect(ui.state?.preferences.activeScore).toEqual(scoreB);
     },
   );
+
+  it("resets editor state whenever the active score changes", async () => {
+    const host = new FakeStudioHost({
+      imports: [
+        { kind: "score", label: "Score A" },
+        { kind: "score", label: "Score B" },
+      ],
+    });
+    const ui = new MemoryUi();
+    const editor = new TrackingEditor();
+    await new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      editor,
+    ).start();
+    await ui.controls!.importScores();
+    const [first, second] = ui.state!.transient.library.scores;
+
+    await ui.controls!.selectScore(first!.id);
+    await ui.controls!.selectScore(second!.id);
+
+    expect(editor.resets).toBe(2);
+  });
 });
