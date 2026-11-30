@@ -16,7 +16,13 @@
     "./score/ServerScoreRenderer": "./src/score/ServerScoreRenderer.ts",
     "./score/openScore": "./src/score/openScore.ts",
     "./score/paging": "./src/score/paging.ts",
-    "./score/parts": "./src/score/parts.ts"
+    "./score/parts": "./src/score/parts.ts",
+    "./studio/StudioHost": "./src/studio/StudioHost.ts",
+    "./studio/serverInventory": "./src/studio/serverInventory.ts",
+    "./studio/references": "./src/studio/references.ts",
+    "./studio/capabilityMap": "./src/studio/capabilityMap.ts",
+    "./studio/fixtures": "./src/studio/fixtures.ts",
+    "./studio/FakeStudioHost": "./src/studio/FakeStudioHost.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.4.0",

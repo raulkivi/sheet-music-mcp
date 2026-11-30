@@ -1,0 +1,175 @@
+// The one port between the Rehearsal Studio and everything outside it: server discovery, tool
+// calls, reference content, file import and delivery, and assistant requests. A Studio controller
+// depends on this interface only; the VS Code extension and FakeStudioHost implement it.
+
+import type { ReferenceKind, StudioReference } from "./references.ts";
+import type { ServerErrorCode, ServerId } from "./serverInventory.ts";
+
+/** Whether a server or the assistant can be used right now. */
+export type Availability = "reachable" | "unreachable" | "not_configured";
+
+/** What discovery observed for one server. */
+export interface ServerStatus {
+  server: ServerId;
+  availability: Availability;
+  /** Tool names the server listed. A reachable server can still lack a workflow's tools. */
+  tools: readonly string[];
+  /** Optional engine features, such as "engine:audiveris"; undefined when not reported yet. */
+  features?: readonly string[];
+}
+
+/** One discovery pass. The Studio resolves each visible action against it. */
+export interface CapabilitySnapshot {
+  servers: Readonly<Record<ServerId, ServerStatus>>;
+  assistant: Availability;
+  /** ISO 8601 time of the observation. */
+  observedAt: string;
+}
+
+/** Errors the host adds to the servers' `{error, error_code}` codes. */
+export const HOST_ERROR_CODES = [
+  "CANCELED",
+  "SERVER_UNAVAILABLE",
+  "TOOL_UNAVAILABLE",
+  "FEATURE_UNAVAILABLE",
+  "STALE_REFERENCE",
+  "PATH_REJECTED",
+  "ASSISTANT_UNAVAILABLE",
+  "UNKNOWN_ERROR",
+] as const;
+export type HostErrorCode = (typeof HOST_ERROR_CODES)[number];
+export type StudioErrorCode = ServerErrorCode | HostErrorCode;
+
+/** A failure the Studio can show: the server's message or the host's, its code and a next step. */
+export interface StudioError {
+  error: string;
+  code: StudioErrorCode;
+  hint?: string;
+  /** True when retrying the same request later can succeed without the user changing anything. */
+  recoverable: boolean;
+}
+
+const RECOVERABLE: ReadonlySet<StudioErrorCode> = new Set<StudioErrorCode>([
+  "CANCELED",
+  "SERVER_UNAVAILABLE",
+  "STALE_REFERENCE",
+  "PROCESSING_FAILED",
+  "ASSISTANT_UNAVAILABLE",
+]);
+
+/** Builds a StudioError whose recoverability follows from its code. */
+export function studioError(code: StudioErrorCode, error: string, hint?: string): StudioError {
+  return { error, code, ...(hint === undefined ? {} : { hint }), recoverable: RECOVERABLE.has(code) };
+}
+
+/** Where a long call stands. Servers report progress only for some tools. */
+export interface ProgressEvent {
+  state: "queued" | "running";
+  progress?: number;
+  total?: number;
+  message?: string;
+}
+
+/**
+ * Cancellation and progress for one request. Servers do not support cancellation: on abort the
+ * host stops waiting, settles the request as canceled and discards any result that arrives later.
+ */
+export interface RequestOptions {
+  signal?: AbortSignal;
+}
+
+export interface InvokeOptions extends RequestOptions {
+  onProgress?: (event: ProgressEvent) => void;
+}
+
+/**
+ * One tool call. `args` holds plain values; `refs` names inputs whose content the host supplies
+ * from a reference (a score's MusicXML as "musicxml"), so no path or artifact id reaches the Studio.
+ */
+export interface ToolCall {
+  server: ServerId;
+  tool: string;
+  args?: Readonly<Record<string, unknown>>;
+  refs?: Readonly<Record<string, StudioReference>>;
+  /**
+   * The edition this call derives from. A product of the same kind continues its lineage at the
+   * next version; the call fails with STALE_REFERENCE when a newer version already exists.
+   */
+  parent?: StudioReference;
+}
+
+/**
+ * How a call settled. "partial" is a success with warnings worth showing, such as a recognition
+ * with unreadable pages. The data holds the structured result with artifact ids and paths replaced
+ * by the references.
+ */
+export type InvokeOutcome =
+  | { ok: true; state: "succeeded" | "partial"; data: Readonly<Record<string, unknown>>; references: readonly StudioReference[] }
+  | { ok: false; state: "failed" | "canceled"; error: StudioError };
+
+export type ReferenceContent = { encoding: "text"; text: string } | { encoding: "base64"; base64: string };
+
+export type ReadOutcome =
+  | { ok: true; reference: StudioReference; mediaType: string; content: ReferenceContent }
+  | { ok: false; error: StudioError };
+
+export interface DeliveryRequest {
+  reference: StudioReference;
+  /** Suggested file name; the host keeps only its base name. */
+  name?: string;
+}
+
+export type DeliveryOutcome =
+  | { ok: true; receipt: { referenceId: string; name: string; mediaType: string } }
+  | { ok: false; error: StudioError };
+
+export interface ImportRequest {
+  accept: readonly ReferenceKind[];
+  multiple?: boolean;
+}
+
+export type ImportOutcome = { ok: true; references: readonly StudioReference[] } | { ok: false; error: StudioError };
+
+/** A Studio action the assistant proposes; the user applies it through the capability map. */
+export interface ProposedAction {
+  action: string;
+  variant?: string;
+  params?: Readonly<Record<string, unknown>>;
+}
+
+export interface AssistantProposal {
+  id: string;
+  title: string;
+  explanation: string;
+  actions: readonly ProposedAction[];
+}
+
+export interface AssistantRequest {
+  kind: "chat" | "explain" | "revise";
+  text: string;
+  /** The score and evidence the request is about, as references only. */
+  context: { score?: StudioReference; evidence?: readonly StudioReference[] };
+}
+
+export type AssistantOutcome =
+  | { ok: true; reply: string; proposals: readonly AssistantProposal[] }
+  | { ok: false; error: StudioError };
+
+/**
+ * The Studio's host. Every method settles with an outcome instead of throwing. No method opens a
+ * ui:// resource or nests another app page: the Studio draws its own panes from the data.
+ */
+export interface StudioHost {
+  /** Which servers, tools, features and assistant are usable now. */
+  discover(options?: RequestOptions): Promise<CapabilitySnapshot>;
+  /** Calls one tool on one existing server. */
+  invoke(call: ToolCall, options?: InvokeOptions): Promise<InvokeOutcome>;
+  /** The content behind a reference: MusicXML or SVG text, or base64 audio, PDF and images. */
+  read(reference: StudioReference, options?: RequestOptions): Promise<ReadOutcome>;
+  /** Offers a reference to the user as a file, any version of it. */
+  deliver(request: DeliveryRequest, options?: RequestOptions): Promise<DeliveryOutcome>;
+  /** Lets the user pick files; a dismissed picker settles as CANCELED. */
+  importFiles(request: ImportRequest, options?: RequestOptions): Promise<ImportOutcome>;
+  /** Asks the configured assistant; proposals are applied only by the user. */
+  ask(request: AssistantRequest, options?: RequestOptions): Promise<AssistantOutcome>;
+}

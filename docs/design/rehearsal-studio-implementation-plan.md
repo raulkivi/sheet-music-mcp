@@ -355,8 +355,8 @@ for unavailable capabilities and a recoverable error for failed jobs.
 
 ### Task 1: Freeze the cross-server contracts
 
-**Complexity:** High · **Model:** Opus
-**Status:** Not started
+**Complexity:** High · **Model:** MAI Code 2
+**Status:** Implemented
 
 Write contract tests before implementation.
 
@@ -382,7 +382,7 @@ state. No UI code imports server implementation modules or nests existing app pa
 
 ### Task 2: Create the Studio shell and typed state
 
-**Complexity:** Medium · **Model:** Sonnet
+**Complexity:** Medium · **Model:** MAI Code 2
 **Status:** Not started; visual prototype is available as a reference
 
 1. Create `ui/apps/rehearsal-studio/`.
@@ -401,7 +401,7 @@ are testable at the shell boundary.
 
 ### Task 3: Integrate score library, viewer and export
 
-**Complexity:** Medium · **Model:** Sonnet
+**Complexity:** Medium · **Model:** MAI Code 2
 **Status:** Not started
 
 1. Add score library selection and recently used state.
@@ -418,7 +418,7 @@ capability for each format; audio export is completed with Task 5's synthesis ad
 
 ### Task 4: Integrate import and recognition review
 
-**Complexity:** Medium · **Model:** Sonnet
+**Complexity:** Medium · **Model:** MAI Code 2
 **Status:** Not started
 
 1. Replace simulated import progress with an actual OMR job state.
@@ -438,7 +438,7 @@ the canceled job from publishing or delivering a result.
 
 ### Task 5: Integrate practice playback and coaching
 
-**Complexity:** High · **Model:** Opus
+**Complexity:** High · **Model:** MAI Code 2
 **Status:** Not started
 
 1. Reuse the Practice Player mixer, tempo, playhead, count-in and loop logic.
@@ -455,7 +455,7 @@ predictable across workflow changes and host display modes.
 
 ### Task 6: Integrate editing and comparison
 
-**Complexity:** Medium · **Model:** Sonnet
+**Complexity:** Medium · **Model:** MAI Code 2
 **Status:** Not started
 
 1. Reuse ABC Workbench hunk selection, full-text mode and validation.
@@ -470,7 +470,7 @@ edits create a version without mutating the original reference.
 
 ### Task 7: Implement Kratt proposals
 
-**Complexity:** High · **Model:** Opus
+**Complexity:** High · **Model:** MAI Code 2
 **Status:** Not started
 
 1. Define a proposal schema containing:
@@ -492,7 +492,7 @@ claims a setup/playback change without a corresponding host result.
 
 ### Task 8: Add Setup and capability degradation
 
-**Complexity:** Medium · **Model:** Sonnet
+**Complexity:** Medium · **Model:** MAI Code 2
 **Status:** Not started
 
 1. Reuse Setup Doctor models for each server's `health_check`.
@@ -508,7 +508,7 @@ workflows unusable.
 
 ### Task 9: Complete responsive and accessibility behavior
 
-**Complexity:** Low · **Model:** setup6
+**Complexity:** Low · **Model:** MAI Code 2
 **Status:** Not started
 
 Run this as a local-model task only after the exact selectors and tests exist.
@@ -527,7 +527,7 @@ is first introduced.
 
 ### Task 10: Document and validate the release
 
-**Complexity:** Medium · **Model:** Sonnet
+**Complexity:** Medium · **Model:** MAI Code 2
 **Status:** Not started
 
 1. Update this plan as gaps close; keep unresolved decisions visible.
