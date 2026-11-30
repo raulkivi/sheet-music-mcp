@@ -683,7 +683,7 @@ validate live six-server orchestration because that production host is still unr
 ### Task 11: Match the mock-up's visual design
 
 **Complexity:** Medium · **Model:** MAI Code 2
-**Status:** Partial. Shell, library sidebar, heading and Kratt panel restyled on 2026-12-01; the items below remain open.
+**Status:** Partial. Shell, library sidebar, heading, Kratt panel and panel density restyled on 2026-12-01; per-panel layouts and the decisions below remain open.
 
 Added after a side-by-side review showed that Tasks 1-10 never compared the production page with
 the mock-up. Selectors, state and behavior stay unchanged; this task is styling and layout.
@@ -696,6 +696,9 @@ the mock-up. Selectors, state and behavior stay unchanged; this task is styling 
   "Add scores".
 - Heading with inline title and summary, plus an active-score chip.
 - Kratt header, message thread, proposal area and composer styled after the mock-up.
+- Workflow panels compacted to the mock-up's card density: smaller padding, no decorative panel
+  icons, lighter shadow and heading sizes.
+- Library items show a score glyph; the active-score chip turns green when a score is selected.
 - No viewport-height-based heights: hosts that size the iframe to its content (including the
   mock host) would otherwise grow the page to the initial iframe height.
 
@@ -711,8 +714,10 @@ the mock-up. Selectors, state and behavior stay unchanged; this task is styling 
 | Desktop and phone preview switch | Dropped. Prototype-only chrome; real viewports replace it. |
 | Scripted Kratt conversation and "Suggested next step" card | Dropped as scripted content. Typed proposals (Task 7) replace it; their card is styled like the mock-up's. |
 | Quick-prompt chips under the composer | Needs decision. Each chip would need a typed assistant action. |
-| Step pills and layout inside each workflow panel (Import, Practice, View, Review, Coach, Edit, Compare, Export, Setup) | Required. Review each panel against its mock-up view and the existing focused app; record per-panel gaps here. |
-| Score glyph on library items and the mock-up's status chip colors | Required, small. |
+| Card density of each workflow panel | Done on 2026-12-01. |
+| Per-panel layout (Import drop zone with source-type column and step pills; Practice mix cards, passage controls and score above the controls; Coach score beside live pitch and last-take bars) | Required. Each panel's content comes from its focused app adapter, so these are separate per-panel changes; record per-panel gaps here as they are reviewed. |
+| Mock-up's five score tabs plus separate library, import, export and setup views | Needs decision. The Studio uses one flat tab list of ten workflows; splitting it changes the tested keyboard contract. |
+| Score glyph on library items and the mock-up's status chip colors | Done on 2026-12-01. |
 
 **Acceptance:**
 

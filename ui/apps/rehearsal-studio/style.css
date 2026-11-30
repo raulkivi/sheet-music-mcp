@@ -301,10 +301,15 @@ button[aria-selected="true"] {
   align-items: center;
   padding: 4px 10px;
   border-radius: 999px;
-  background: var(--studio-accent-soft);
-  color: var(--studio-accent-text);
+  background: var(--studio-canvas);
+  color: var(--studio-muted);
   font-size: 12px;
   font-weight: 600;
+}
+
+.status-chip[data-state="active"] {
+  background: var(--studio-success-soft);
+  color: var(--studio-success);
 }
 
 .eyebrow {
@@ -351,29 +356,24 @@ button[aria-selected="true"] {
 }
 
 .workflow-panel {
-  min-height: 320px;
-  padding: clamp(24px, 5vw, 72px);
+  min-height: 240px;
+  padding: clamp(16px, 2.5vw, 24px);
   border: 1px solid var(--studio-line);
   border-radius: 12px;
-  background:
-    radial-gradient(
-      ellipse at 12% 0,
-      color-mix(in srgb, var(--studio-accent-soft) 55%, transparent),
-      transparent 60%
-    ),
-    var(--studio-surface);
-  box-shadow: 0 10px 28px rgb(31 44 69 / 8%);
+  background: var(--studio-surface);
+  box-shadow: 0 4px 14px rgb(31 44 69 / 6%);
 }
 
 .workflow-panel h3 {
-  margin-bottom: 8px;
-  font-size: 22px;
+  margin-bottom: 6px;
+  font-size: 18px;
+  letter-spacing: -0.02em;
 }
 
 .workflow-panel p {
-  max-width: 56ch;
-  font-size: 15px;
-  line-height: 1.6;
+  max-width: 72ch;
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 .library-actions,
@@ -414,12 +414,12 @@ button[aria-selected="true"] {
 }
 
 .score-list button {
-  display: flex;
+  display: grid;
   width: 100%;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 10px 12px;
+  grid-template-columns: 30px minmax(0, 1fr);
+  align-items: start;
+  gap: 2px 10px;
+  padding: 10px;
   border-color: transparent;
   border-radius: 10px;
   background: transparent;
@@ -433,6 +433,20 @@ button[aria-selected="true"] {
 .score-list button[aria-pressed="true"] {
   background: var(--studio-accent-soft);
   box-shadow: inset 3px 0 0 var(--studio-accent);
+}
+
+.score-list button::before {
+  display: grid;
+  grid-row: 1 / span 2;
+  width: 30px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid var(--studio-line);
+  border-radius: 5px;
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  content: "♫" / "";
+  font-size: 16px;
 }
 
 .score-list strong {
@@ -1124,15 +1138,7 @@ button.primary {
 }
 
 .panel-icon {
-  display: grid;
-  width: 48px;
-  height: 48px;
-  margin-bottom: 18px;
-  place-items: center;
-  border-radius: 12px;
-  background: var(--studio-accent-soft);
-  color: var(--studio-accent-text);
-  font-size: 24px;
+  display: none;
 }
 
 .assistant {
@@ -1653,6 +1659,18 @@ dialog::backdrop {
   .studio-body.assistant-open {
     display: block;
     background: none;
+  }
+
+  .library-sidebar {
+    padding: 10px 16px;
+  }
+
+  .library-sidebar .eyebrow {
+    display: none;
+  }
+
+  .library-title {
+    margin: 4px 8px 8px;
   }
 
   .recognition-review-layout {
