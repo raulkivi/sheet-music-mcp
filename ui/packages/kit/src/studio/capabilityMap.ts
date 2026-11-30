@@ -253,7 +253,15 @@ export const PHASE2_ACTIONS: Readonly<Record<StudioActionId, ActionContract>> = 
   validate_edit: { kind: "tool", steps: tools("musicxml-abc-mcp", "validate_abc") },
   set_editor_view: HOST,
   reject_edit: HOST,
-  apply_edit: { kind: "tool", steps: tools("musicxml-abc-mcp", "apply_abc_edit") },
+  apply_edit: {
+    kind: "tool",
+    steps: tools(
+      "musicxml-abc-mcp",
+      "musicxml_to_abc",
+      "validate_abc",
+      "apply_abc_edit",
+    ),
+  },
   toggle_hunk: HOST,
   toggle_diff_filter: HOST,
   select_diff: HOST,

@@ -1,7 +1,9 @@
 import type {
+  CapabilitySnapshot,
   ProposedAction,
   StudioHost,
 } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import { studioError } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { listParts } from "@sheet-music-mcp/ui-kit/score/parts";
 import { resolveCapability } from "@sheet-music-mcp/ui-kit/studio/capabilityMap";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
@@ -101,17 +103,22 @@ export interface StudioPracticePort {
   open(reference: StudioReference, selectedPart: string | null): Promise<boolean>;
   audioOptions(): import("./export.ts").ExportRequest["audio"];
   snapshot?(): StudioPracticeSnapshot | undefined;
+  onContextChange?(listener: () => void): () => void;
   applyAssistantAction?(
     action: Extract<ProposedAction, {
       action: "set_playing" | "set_tempo" | "set_loop"
     }>,
   ): Promise<boolean>;
-  restoreAssistantSnapshot?(snapshot: StudioPracticeSnapshot): Promise<void>;
+  restoreAssistantSnapshot?(
+    snapshot: StudioPracticeSnapshot | undefined,
+  ): Promise<void>;
 }
 
 export interface StudioCoachPort {
   setContext(reference: StudioReference, selectedPart: string | null): Promise<void>;
   assistantEvidence?(): StudioAssistantEvidence;
+  onContextChange?(listener: () => void): () => void;
+  assistantContext?(): unknown;
 }
 
 export interface StudioEditPort {
@@ -126,6 +133,8 @@ export interface StudioEditPort {
     active: StudioReference,
     proposed: Extract<ProposedAction, { action: "apply_edit" }>["params"],
   ): Promise<StudioEditOutcome>;
+  onContextChange?(listener: () => void): () => void;
+  assistantContext?(): unknown;
 }
 
 export interface StudioComparisonPort {
@@ -138,6 +147,8 @@ export interface StudioComparisonPort {
   select(index: number): void;
   clear(): void;
   assistantEvidence?(): StudioAssistantEvidence;
+  onContextChange?(listener: () => void): () => void;
+  assistantContext?(): unknown;
 }
 
 export interface StudioAssistantEvidence {
@@ -159,6 +170,8 @@ export interface StudioRecognitionPort {
 export class StudioShell {
   private state = createInitialState();
   private preparedExport: PreparedExport | undefined;
+  private preparedExportContextVersion: string | undefined;
+  private exportFormat: string | undefined;
   private exportRequest = 0;
   private exportAbort: AbortController | undefined;
   private contextRequest = 0;
@@ -202,6 +215,11 @@ export class StudioShell {
         ? coachOrComparison
         : undefined);
     this.recognition = recognition;
+    const invalidate = () => this.invalidateExportPreparation();
+    this.practice?.onContextChange?.(invalidate);
+    this.coach?.onContextChange?.(invalidate);
+    this.editor?.onContextChange?.(invalidate);
+    this.comparison?.onContextChange?.(invalidate);
   }
 
   async start(preferred: Partial<StudioPreferences> = {}): Promise<void> {
@@ -229,7 +247,10 @@ export class StudioShell {
       zoomIn: () => this.score?.zoomIn(),
       zoomOut: () => this.score?.zoomOut(),
       resizeScore: (width) => this.score?.resize(width),
-      selectExportFormat: () => this.invalidateExportPreparation(),
+      selectExportFormat: (format) => {
+        this.exportFormat = format;
+        this.invalidateExportPreparation();
+      },
       prepareExport: (format) => this.prepareExport(format),
       deliverExport: () => this.deliverExport(),
       loadEdit: (part, start, end) => this.loadEdit(part, start, end),
@@ -439,22 +460,21 @@ export class StudioShell {
     reference: StudioReference,
     selectedPart: string | null,
     openScore: boolean,
-  ): Promise<void> {
-    if (request !== this.contextRequest) return;
+  ): Promise<boolean> {
+    if (request !== this.contextRequest) return false;
     if (openScore && this.score) {
-      await this.score.open(reference, selectedPart);
-      if (request !== this.contextRequest) return;
+      const opened = await this.score.open(reference, selectedPart);
+      if (!opened || request !== this.contextRequest) return false;
     }
-    if (request !== this.contextRequest) return;
     if (this.practice) {
-      await this.practice.open(reference, selectedPart);
-      if (request !== this.contextRequest) return;
+      const opened = await this.practice.open(reference, selectedPart);
+      if (!opened || request !== this.contextRequest) return false;
     }
-    if (request !== this.contextRequest) return;
     if (this.coach) {
       await this.coach.setContext(reference, selectedPart);
-      if (request !== this.contextRequest) return;
+      if (request !== this.contextRequest) return false;
     }
+    return true;
   }
 
   private libraryReference(id: string): StudioReference | undefined {
@@ -722,7 +742,6 @@ export class StudioShell {
     this.ui.render(this.state);
     const checkpoint = this.assistantCheckpoint();
     let applied = 0;
-    let proposalExport: PreparedExport | undefined;
     let outcome: { ok: boolean; state?: "partial"; message: string } = {
       ok: false,
       message: "The confirmed proposal could not be applied.",
@@ -730,10 +749,7 @@ export class StudioShell {
     try {
       outcome = { ok: true, message: "" };
       for (const action of proposal.actions) {
-        const actionOutcome = await this.applyAssistantAction(action, proposalExport);
-        if ("prepared" in actionOutcome && actionOutcome.prepared !== undefined) {
-          proposalExport = actionOutcome.prepared;
-        }
+        const actionOutcome = await this.applyAssistantAction(action);
         if (!actionOutcome.ok) {
           outcome = {
             ok: false,
@@ -773,9 +789,9 @@ export class StudioShell {
     const message = [
       prefix,
       outcome.message,
-      rollback
+      rollback.ok
         ? "Earlier local settings were restored."
-        : "Some earlier local settings could not be restored; the host reported no rollback guarantee.",
+        : rollback.message,
     ].join(" ");
     this.state = studioReducer(this.state, {
       type: "assistant/resolved",
@@ -788,7 +804,6 @@ export class StudioShell {
 
   private async applyAssistantAction(
     action: ProposedAction,
-    prepared: PreparedExport | undefined,
   ): Promise<{
     ok: boolean;
     partial?: boolean;
@@ -850,24 +865,32 @@ export class StudioShell {
         return { ok: true, message: "" };
       }
       case "prepare_export": {
-        const result = await this.exports.prepare({
-          format: action.variant,
-          score: active,
-          counterpart: this.state.transient.library.counterpart ?? undefined,
-          filteredMusicXml: this.score?.filteredMusicXml(active),
-          capabilities: this.state.transient.capabilities,
-          audio: this.practice?.audioOptions(),
-        });
-        this.ui.showExportPreparation(result);
+        const result = await this.prepareExportOutcome(action.variant);
         return result.ok
           ? { ok: true, message: "", prepared: result }
           : { ok: false, message: result.error.error };
       }
       case "download_export": {
+        const prepared = this.currentPreparedExport();
         if (prepared === undefined) {
           return { ok: false, message: "No prepared export belongs to this proposal." };
         }
-        const delivered = await this.exports.deliver(prepared);
+        const request = this.exportRequest;
+        const contextVersion = this.preparedExportContextVersion;
+        const delivered = await this.exports.deliver(
+          prepared,
+          { signal: this.exportAbort?.signal },
+        );
+        if (
+          request !== this.exportRequest ||
+          contextVersion !== this.assistantContextVersion()
+        ) {
+          this.invalidateExportPreparation();
+          return {
+            ok: false,
+            message: "The Studio context changed while the export was being downloaded.",
+          };
+        }
         this.ui.showExportDelivery(delivered);
         if (delivered.ok) return { ok: true, message: "" };
         return {
@@ -896,12 +919,20 @@ export class StudioShell {
     });
     this.ui.render(this.state);
     await this.savePreferences();
-    if (request === this.contextRequest) {
-      await this.openContext(
-        request,
-        reference,
-        this.state.preferences.selectedPart,
-        true,
+    if (request !== this.contextRequest) {
+      throw new Error(
+        "The assistant edit created a score version, but the Studio context changed before it opened.",
+      );
+    }
+    const opened = await this.openContext(
+      request,
+      reference,
+      this.state.preferences.selectedPart,
+      true,
+    );
+    if (!opened) {
+      throw new Error(
+        "The assistant edit created a score version, but the new practice context could not be opened.",
       );
     }
   }
@@ -911,51 +942,125 @@ export class StudioShell {
     activeScore: StudioReference | null;
     practice: StudioPracticeSnapshot | undefined;
   } {
+    const practice = this.practice?.snapshot?.();
     return {
       selectedPart: this.state.preferences.selectedPart,
       activeScore: this.state.preferences.activeScore,
-      practice: this.practice?.snapshot?.(),
+      practice: practice === undefined ? undefined : structuredClone(practice),
     };
   }
 
   private async rollbackAssistant(
     checkpoint: ReturnType<StudioShell["assistantCheckpoint"]>,
-  ): Promise<boolean> {
-    let restored = true;
-    const active = this.state.preferences.activeScore;
-    if (
-      checkpoint.activeScore !== null &&
-      sameReference(checkpoint.activeScore, active)
-    ) {
-      if (this.state.preferences.selectedPart !== checkpoint.selectedPart) {
-        const opened = await this.practice?.open(
-          checkpoint.activeScore,
-          checkpoint.selectedPart,
-        );
-        const pane = this.score?.setPartFilter(checkpoint.selectedPart) ?? true;
-        if (opened !== true || !pane) restored = false;
-        this.state = studioReducer(this.state, {
-          type: "score/part-selected",
-          part: checkpoint.selectedPart,
-        });
-        await this.coach?.setContext(checkpoint.activeScore, checkpoint.selectedPart);
-        await this.savePreferences();
+  ): Promise<{ ok: true } | { ok: false; message: string }> {
+    this.invalidateExportPreparation();
+    const failures: string[] = [];
+    const checkpointScore = checkpoint.activeScore;
+    const currentScore = this.state.preferences.activeScore;
+    const scoreChanged = checkpointScore === null
+      ? currentScore !== null
+      : !sameReference(checkpointScore, currentScore);
+    let scoreRestored = checkpointScore !== null &&
+      sameReference(checkpointScore, currentScore);
+    if (checkpointScore !== null && !scoreRestored) {
+      ++this.contextRequest;
+      this.state = studioReducer(this.state, {
+        type: "library/added",
+        references: [checkpointScore],
+      });
+      this.state = studioReducer(this.state, {
+        type: "score/selected",
+        reference: checkpointScore,
+      });
+      try {
+        if (this.score) {
+          scoreRestored = await this.score.open(
+            checkpointScore,
+            checkpoint.selectedPart,
+          );
+        } else {
+          scoreRestored = true;
+        }
+      } catch (error) {
+        scoreRestored = false;
+        failures.push(error instanceof Error
+          ? error.message
+          : "The original active score could not be reopened.");
       }
-    } else {
-      restored = false;
+      if (!scoreRestored) failures.push("The original active score could not be restored.");
+    } else if (checkpointScore === null && currentScore !== null) {
+      failures.push("The original empty-score state could not be restored.");
     }
+
+    const partChanged =
+      this.state.preferences.selectedPart !== checkpoint.selectedPart;
+    if (partChanged) {
+      const pane = this.score?.setPartFilter(checkpoint.selectedPart) ?? true;
+      if (!pane) failures.push("The original score part could not be restored in the score pane.");
+      this.state = studioReducer(this.state, {
+        type: "score/part-selected",
+        part: checkpoint.selectedPart,
+      });
+    }
+
     if (
+      checkpointScore !== null &&
       checkpoint.practice !== undefined &&
-      this.practice?.restoreAssistantSnapshot !== undefined
+      (scoreChanged || partChanged || !scoreRestored)
     ) {
       try {
-        await this.practice.restoreAssistantSnapshot(checkpoint.practice);
-      } catch {
-        restored = false;
+        const opened = await this.practice?.open(
+          checkpointScore,
+          checkpoint.selectedPart,
+        );
+        if (opened !== true) failures.push("The original practice track could not be reopened.");
+      } catch (error) {
+        failures.push(error instanceof Error
+          ? error.message
+          : "The original practice track could not be reopened.");
       }
     }
+
+    if (checkpointScore !== null && this.coach && (scoreChanged || partChanged)) {
+      try {
+        await this.coach.setContext(checkpointScore, checkpoint.selectedPart);
+      } catch (error) {
+        failures.push(error instanceof Error
+          ? error.message
+          : "The original coaching context could not be restored.");
+      }
+    }
+
+    if (this.practice?.restoreAssistantSnapshot !== undefined) {
+      try {
+        await this.practice.restoreAssistantSnapshot(checkpoint.practice);
+        const restored = this.practice.snapshot?.();
+        if (!samePracticeSnapshot(checkpoint.practice, restored)) {
+          failures.push("The practice snapshot did not match after rollback.");
+        }
+      } catch (error) {
+        failures.push(error instanceof Error
+          ? error.message
+          : "The original practice settings could not be restored.");
+      }
+    } else if (
+      checkpoint.practice !== undefined ||
+      this.practice?.snapshot?.() !== undefined
+    ) {
+      failures.push("This Studio practice adapter cannot restore its checkpoint.");
+    }
+
+    try {
+      await this.savePreferences();
+    } catch (error) {
+      failures.push(error instanceof Error
+        ? error.message
+        : "The restored Studio preferences could not be saved.");
+    }
     this.ui.render(this.state);
-    return restored;
+    return failures.length === 0
+      ? { ok: true }
+      : { ok: false, message: `Rollback failed: ${failures.join(" ")}` };
   }
 
   private async validAssistantProposal(
@@ -1028,23 +1133,46 @@ export class StudioShell {
     const score = this.state.preferences.activeScore;
     const counterpart = this.state.transient.library.counterpart;
     const practice = this.practice?.snapshot?.();
-    return JSON.stringify({
-      score: score === null
-        ? null
-        : [score.id, score.lineage, score.version],
+    const evidence = this.assistantEvidence();
+    const material = {
+      schema: 2,
+      score: referenceIdentity(score),
       part: this.state.preferences.selectedPart,
-      counterpart: counterpart === null
-        ? null
-        : [counterpart.id, counterpart.lineage, counterpart.version],
+      counterpart: referenceIdentity(counterpart),
       practice: practice === undefined
-        ? null
-        : [
-            practice.tempo,
-            practice.loop,
-            practice.playing,
-            practice.measures ?? null,
-          ],
-    });
+        ? { present: false }
+        : {
+            present: true,
+            trackId: practice.trackId,
+            duration: practice.duration,
+            position: practice.position,
+            mixer: practice.mixer,
+            partGains: practice.partGains,
+            tempo: practice.tempo,
+            loop: practice.loop,
+            measures: practice.measures ?? null,
+            countInBars: practice.countInBars,
+            timbre: practice.timbre,
+            playing: practice.playing,
+          },
+      evidence: {
+        summary: evidence.summary,
+        references: evidence.references.map(referenceIdentity),
+        generation: fingerprint(JSON.stringify({
+          summary: evidence.summary,
+          references: evidence.references.map(referenceIdentity),
+        })),
+      },
+      capabilities: capabilityIdentity(this.state.transient.capabilities),
+      comparison: {
+        filters: this.state.preferences.comparisonFilters,
+        context: this.comparison?.assistantContext?.() ?? null,
+      },
+      edit: this.editor?.assistantContext?.() ?? null,
+      export: { format: this.exportFormat ?? null },
+      coach: this.coach?.assistantContext?.() ?? null,
+    };
+    return `studio-context-v2-${fingerprint(JSON.stringify(material))}`;
   }
 
   private async runComparison(): Promise<void> {
@@ -1083,7 +1211,16 @@ export class StudioShell {
   }
 
   private async prepareExport(format: string): Promise<void> {
+    this.exportFormat = format;
+    await this.prepareExportOutcome(format);
+  }
+
+  private async prepareExportOutcome(
+    format: string,
+  ): Promise<PrepareExportOutcome> {
+    this.exportFormat = format;
     const request = this.invalidateExportPreparation();
+    const contextVersion = this.assistantContextVersion();
     const signal = this.exportAbort?.signal;
     const score = this.state.preferences.activeScore ?? undefined;
     const outcome = await this.exports.prepare({
@@ -1094,14 +1231,39 @@ export class StudioShell {
       capabilities: this.state.transient.capabilities,
       audio: this.practice?.audioOptions(),
     }, { signal });
-    if (request !== this.exportRequest) return;
+    if (request !== this.exportRequest) {
+      return {
+        ok: false,
+        state: "failed",
+        error: studioError(
+          "CANCELED",
+          "The export was superseded by a newer Studio context.",
+        ),
+      };
+    }
+    if (contextVersion !== this.assistantContextVersion()) {
+      this.invalidateExportPreparation();
+      const superseded: PrepareExportOutcome = {
+        ok: false,
+        state: "failed",
+        error: studioError(
+          "CANCELED",
+          "The export context changed while it was being prepared.",
+        ),
+      };
+      this.ui.showExportPreparation(superseded);
+      return superseded;
+    }
     this.preparedExport = outcome.ok ? outcome : undefined;
+    this.preparedExportContextVersion = outcome.ok ? contextVersion : undefined;
     this.ui.showExportPreparation(outcome);
+    return outcome;
   }
 
   private async deliverExport(): Promise<void> {
-    const prepared = this.preparedExport;
+    const prepared = this.currentPreparedExport();
     if (prepared === undefined) {
+      this.invalidateExportPreparation();
       this.ui.showOperationStatus("No export is ready to download.");
       return;
     }
@@ -1109,7 +1271,24 @@ export class StudioShell {
     const signal = this.exportAbort?.signal;
     const outcome = await this.exports.deliver(prepared, { signal });
     if (request !== this.exportRequest) return;
+    if (this.preparedExportContextVersion !== this.assistantContextVersion()) {
+      this.invalidateExportPreparation();
+      this.ui.showOperationStatus(
+        "No export is ready because the Studio context changed during delivery.",
+      );
+      return;
+    }
     this.ui.showExportDelivery(outcome);
+  }
+
+  private currentPreparedExport(): PreparedExport | undefined {
+    if (
+      this.preparedExport === undefined ||
+      this.preparedExportContextVersion !== this.assistantContextVersion()
+    ) {
+      return undefined;
+    }
+    return this.preparedExport;
   }
 
   private invalidateExportPreparation(): number {
@@ -1117,6 +1296,7 @@ export class StudioShell {
     this.exportAbort = new AbortController();
     this.exports.invalidate();
     this.preparedExport = undefined;
+    this.preparedExportContextVersion = undefined;
     const request = ++this.exportRequest;
     this.ui.clearExportPreparation();
     return request;
@@ -1167,6 +1347,67 @@ function sameReference(
     left.id === right.id &&
     left.lineage === right.lineage &&
     left.version === right.version;
+}
+
+function samePracticeSnapshot(
+  left: StudioPracticeSnapshot | undefined,
+  right: StudioPracticeSnapshot | undefined,
+): boolean {
+  if (left === undefined || right === undefined) return left === right;
+  return JSON.stringify(left.mixer) === JSON.stringify(right.mixer) &&
+    left.tempo === right.tempo &&
+    left.loop === right.loop &&
+    JSON.stringify(left.measures ?? null) === JSON.stringify(right.measures ?? null) &&
+    left.countInBars === right.countInBars &&
+    left.timbre === right.timbre &&
+    left.playing === right.playing &&
+    left.duration === right.duration &&
+    JSON.stringify(left.partGains) === JSON.stringify(right.partGains) &&
+    Math.abs(left.position - right.position) <= 0.25;
+}
+
+function referenceIdentity(reference: StudioReference | null): readonly unknown[] | null {
+  return reference === null
+    ? null
+    : [
+        reference.id,
+        reference.kind,
+        reference.lineage,
+        reference.version,
+        reference.mediaType,
+        reference.provenance,
+      ];
+}
+
+function capabilityIdentity(
+  capabilities: CapabilitySnapshot | undefined,
+): unknown {
+  if (capabilities === undefined) return null;
+  return {
+    assistant: capabilities.assistant,
+    observedAt: capabilities.observedAt,
+    servers: Object.fromEntries(
+      Object.entries(capabilities.servers).map(([server, status]) => [
+        server,
+        {
+          availability: status.availability,
+          tools: [...status.tools],
+          features: status.features === undefined ? null : [...status.features],
+        },
+      ]),
+    ),
+  };
+}
+
+function fingerprint(value: string): string {
+  let first = 0x811c9dc5;
+  let second = 0x9e3779b9;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    first = Math.imul(first ^ code, 0x01000193);
+    second = Math.imul(second ^ code, 0x85ebca6b);
+  }
+  return `${(first >>> 0).toString(36)}${(second >>> 0).toString(36)}`;
 }
 
 const unavailable = async (): Promise<never> => {

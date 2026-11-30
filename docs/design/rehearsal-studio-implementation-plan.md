@@ -22,9 +22,9 @@ Status is assessed against the repository on 2026-11-30.
 | Six independent MCP servers | Implemented | Reuse their tool and reference contracts through adapters. Do not introduce a seventh aggregate MCP server. |
 | Seven focused MCP Apps plus Studio shell | Implemented | Reuse tested controllers, models and UI modules where their package boundaries permit it; the shell is an additional page, not a seventh server. |
 | Phase 2 visual mock-up | Implemented prototype | The Copilot extension demonstrates navigation, responsive layout and a local reducer. Its actions are simulated. |
-| Cross-server Studio host | Not started | Required for capability discovery, invocation, progress and reference hand-off. |
-| Production Studio shell and typed state | Implemented | `ui/apps/rehearsal-studio/` owns the responsive shell, accessible boundaries, strict runtime validation, safe preference migration and explicit persistence outcomes. Each configured server serves its own `ui://<server>/rehearsal-studio` copy. |
-| Tasks 1-10 below | In progress | Tasks 1-2 are merged in #240 and #241. Tasks 3-7 are implemented on `feat/rehearsal-studio-workflows`; the combined PR for those branch tasks is still pending. Tasks 8-10 remain. No task is marked complete by the mock-up alone. |
+| Cross-server Studio host | Not started | Required for capability discovery, invocation, progress and reference hand-off. The production app intentionally remains degraded behind `UnavailableStudioHost` until this separate host exists. |
+| Production Studio shell and typed state | Implemented behind StudioHost | `ui/apps/rehearsal-studio/` owns the responsive shell, accessible boundaries, strict runtime validation, safe preference migration and explicit persistence outcomes. Its production entry remains explicitly degraded because the cross-server host is unfinished. |
+| Tasks 1-10 below | In progress | Tasks 1-2 are merged in #240 and #241. Tasks 3-6 are implemented on `feat/rehearsal-studio-workflows`; Task 7 is implemented behind `StudioHost`, but production cross-server wiring is pending. Tasks 8-10 remain. No task is marked released or complete by the mock-up or fixture host alone. |
 
 ## Critical assessment
 
@@ -538,7 +538,7 @@ tests `415 passed, 7 deselected`.
 ### Task 7: Implement Kratt proposals
 
 **Complexity:** High · **Model:** MAI Code 2
-**Status:** Implemented (integration branch; combined PR pending)
+**Status:** Implemented behind `StudioHost`; production cross-server wiring pending
 
 1. Define a proposal schema containing:
    - title and explanation;
@@ -563,8 +563,12 @@ typed-action union. The Studio rejects unknown fields and actions at runtime, re
 active score/version, evidence, part IDs, expiry, session, context and every `PHASE2_ACTIONS`
 outcome before opening its confirmation dialog. The dialog lists exact ordered playback, loop,
 part, edit and export effects. Rejection makes no workflow call; confirmation applies through
-existing Studio ports and the real `StudioHost.ask`/server methods, stops on the first failure,
-restores earlier local settings when possible and reports partial host delivery explicitly.
+existing Studio ports and the `StudioHost.ask`/server methods exposed by the seam, stops on the
+first failure, restores the complete practice checkpoint or reports the exact rollback failure,
+and reports partial host delivery explicitly. These paths are implemented and tested against the
+deterministic and Playwright test hosts. The production entry still constructs
+`UnavailableStudioHost`; no fixture or fake success is bundled into production, and Task 7 is not
+released until the separate cross-server host is connected.
 Conversation history, proposal counts and settled IDs are bounded in transient state and never
 persisted.
 
@@ -573,10 +577,10 @@ summary to the assistant request. A repeated, expired, malformed, unavailable, s
 foreign-session proposal cannot run. Applied edit actions must be last because they mint a score
 version, and export actions must prepare through `StudioHost` before delivery.
 
-Validation on 2026-11-30: focused Studio and contract Vitest `329 passed`; full UI Vitest
-`1232 passed`; `npm run typecheck` passed; `npm run build` produced all eight self-contained pages
-and passed AC-R1; Task 7 Playwright `2 passed`; full Playwright `395 passed`. No Python contract
-changed.
+Validation on 2026-11-30: focused Task 7 Studio and contract Vitest `74 passed`; full UI Vitest
+`1245 passed`; `npm run typecheck` passed; `npm run build` produced all eight self-contained pages
+and passed AC-R1; full Playwright `397 passed`, including production-degradation and test-host
+proposal coverage. No Python contract changed.
 
 ### Task 8: Add Setup and capability degradation
 
@@ -677,7 +681,7 @@ gantt
   Task 4 - Import and recognition [branch]     :done, crit, t4, 2026-11-30, 1d
   Task 5 - Playback and coaching [branch]      :done, crit, t5, 2026-11-30, 1d
   Task 6 - Editing and comparison [branch]     :done, t6, 2026-11-30, 1d
-  Task 7 - Kratt proposals [branch]           :done, crit, t7, 2026-11-30, 1d
+  Task 7 - Kratt proposals [behind host]      :active, crit, t7, 2026-11-30, 1d
   Task 8 - Capability degradation            :t8, 2026-12-01, 6d
 
   section Release hardening
@@ -685,8 +689,9 @@ gantt
   Task 10 - Documentation and validation      :t10, after t9, 5d
 ```
 
-Tasks 3-7 above are complete on `feat/rehearsal-studio-workflows` and await one combined PR.
-Tasks 1-2 are the only Tasks shown as merged.
+Tasks 3-6 above are implemented on `feat/rehearsal-studio-workflows`. Task 7 is implemented behind
+`StudioHost`, but remains active and unreleased while the separate production cross-server wiring
+is pending. Tasks 1-2 are the only Tasks shown as merged.
 
 ## Test strategy
 

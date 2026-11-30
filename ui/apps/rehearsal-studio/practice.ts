@@ -4,21 +4,20 @@ import type { ProposedAction } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import type { Controls as PlayerControls } from "../practice-player/dom.ts";
 import { effectiveGains } from "../practice-player/mixer.ts";
-import { PracticePlayer } from "../practice-player/player.ts";
+import {
+  PracticePlayer,
+  type PlayerSnapshot,
+} from "../practice-player/player.ts";
 import type {
   AudioPort,
   FrameClock,
   PlayerUi,
 } from "../practice-player/ports.ts";
 import type { ScoreEngine } from "../practice-player/follower.ts";
-import type { PlayerState } from "../practice-player/track.ts";
 import type { Timbre } from "../practice-player/track.ts";
 import { StudioHostBridge } from "./hostBridge.ts";
 
-export interface StudioPracticeSnapshot extends PlayerState {
-  timbre: Timbre;
-  playing: boolean;
-}
+export type StudioPracticeSnapshot = PlayerSnapshot;
 
 export interface StudioAudioOptions {
   tempo: number;
@@ -38,6 +37,7 @@ export class StudioPracticeAdapter {
   private readonly player: PracticePlayer;
   private request = 0;
   private abort: AbortController | undefined;
+  private readonly contextListeners = new Set<() => void>();
 
   constructor(
     host: StudioHost,
@@ -52,18 +52,51 @@ export class StudioPracticeAdapter {
 
   async start(): Promise<void> {
     this.ui.bind({
-      togglePlay: () => this.player.togglePlay(),
-      restart: () => this.player.restart(),
-      seek: (seconds) => this.player.seek(seconds),
-      setTempo: (factor) => this.player.setTempo(factor),
+      togglePlay: async () => {
+        await this.player.togglePlay();
+        this.contextChanged();
+      },
+      restart: () => {
+        this.player.restart();
+        this.contextChanged();
+      },
+      seek: (seconds) => {
+        this.player.seek(seconds);
+        this.contextChanged();
+      },
+      setTempo: (factor) => {
+        this.player.setTempo(factor);
+        this.contextChanged();
+      },
       commitTempo: () => this.player.commitTempo(),
-      toggleLoop: () => this.player.toggleLoop(),
-      toggleCountIn: () => this.player.toggleCountIn(),
-      setTimbre: (timbre) => this.player.setTimbre(timbre),
-      toggleMute: (id) => this.player.toggleMute(id),
-      toggleSolo: (id) => this.player.toggleSolo(id),
-      setVolume: (id, volume) => this.player.setVolume(id, volume),
-      applyPreset: (preset, focus) => this.player.applyPreset(preset, focus),
+      toggleLoop: () => {
+        this.player.toggleLoop();
+        this.contextChanged();
+      },
+      toggleCountIn: () => {
+        this.player.toggleCountIn();
+        this.contextChanged();
+      },
+      setTimbre: (timbre) => {
+        this.player.setTimbre(timbre);
+        this.contextChanged();
+      },
+      toggleMute: (id) => {
+        this.player.toggleMute(id);
+        this.contextChanged();
+      },
+      toggleSolo: (id) => {
+        this.player.toggleSolo(id);
+        this.contextChanged();
+      },
+      setVolume: (id, volume) => {
+        this.player.setVolume(id, volume);
+        this.contextChanged();
+      },
+      applyPreset: (preset, focus) => {
+        this.player.applyPreset(preset, focus);
+        this.contextChanged();
+      },
       startingPitches: () => this.player.startingPitches(),
       resize: (width) => this.player.resize(width),
     });
@@ -93,7 +126,9 @@ export class StudioPracticeAdapter {
     if (request !== this.request || abort.signal.aborted) return false;
     this.bridge.open(args, result);
     await this.player.idle();
-    return true;
+    const opened = this.player.lastOpenSucceeded() && this.player.stateSnapshot() !== undefined;
+    this.contextChanged();
+    return opened;
   }
 
   applyHostContext(context: HostContext): void {
@@ -117,29 +152,48 @@ export class StudioPracticeAdapter {
     return this.player.stateSnapshot();
   }
 
+  onContextChange(listener: () => void): () => void {
+    this.contextListeners.add(listener);
+    return () => this.contextListeners.delete(listener);
+  }
+
   async applyAssistantAction(
     action: Extract<ProposedAction, {
       action: "set_playing" | "set_tempo" | "set_loop"
     }>,
   ): Promise<boolean> {
-    switch (action.action) {
-      case "set_playing":
-        return this.player.setPlaying(action.params.playing);
-      case "set_tempo":
-        this.player.setTempo(action.params.factor);
-        this.player.commitTempo();
-        return true;
-      case "set_loop":
-        this.player.setLoop(action.params.enabled);
-        return true;
+    try {
+      switch (action.action) {
+        case "set_playing":
+          return await this.player.setPlaying(action.params.playing);
+        case "set_tempo":
+          this.player.setTempo(action.params.factor);
+          this.player.commitTempo();
+          return true;
+        case "set_loop":
+          this.player.setLoop(action.params.enabled);
+          return true;
+      }
+    } finally {
+      this.contextChanged();
     }
   }
 
-  async restoreAssistantSnapshot(snapshot: StudioPracticeSnapshot): Promise<void> {
-    await this.player.restoreAssistantSnapshot(snapshot);
+  async restoreAssistantSnapshot(
+    snapshot: StudioPracticeSnapshot | undefined,
+  ): Promise<void> {
+    try {
+      await this.player.restoreAssistantSnapshot(snapshot);
+    } finally {
+      this.contextChanged();
+    }
   }
 
   modelContext(): string {
     return this.bridge.modelContext();
+  }
+
+  private contextChanged(): void {
+    for (const listener of this.contextListeners) listener();
   }
 }

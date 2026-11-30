@@ -214,7 +214,7 @@ export interface AssistantRequest {
   text: string;
   /** One bounded Studio session; proposals from another session are invalid. */
   sessionId: string;
-  /** An exact snapshot token covering score, part, counterpart and current playback settings. */
+  /** An exact snapshot token for score, part, practice, evidence, edit, comparison and export context. */
   contextVersion: string;
   /** Bounded prior turns, newest last. The Studio retains at most twelve messages. */
   history: readonly AssistantHistoryMessage[];

@@ -70,6 +70,7 @@ export class StudioComparison {
   private request = 0;
   private requestAbort: AbortController | undefined;
   private references: readonly StudioReference[] = [];
+  private readonly contextListeners = new Set<() => void>();
 
   constructor(
     private readonly host: StudioHost,
@@ -168,6 +169,33 @@ export class StudioComparison {
     this.references = [];
     this.panes.clear?.();
     this.paint();
+  }
+
+  onContextChange(listener: () => void): () => void {
+    this.contextListeners.add(listener);
+    return () => this.contextListeners.delete(listener);
+  }
+
+  assistantContext(): unknown {
+    return {
+      status: this.status,
+      message: this.message,
+      similarity: this.similarity ?? null,
+      filters: [...this.filters],
+      references: this.references.map((reference) => ({
+        id: reference.id,
+        lineage: reference.lineage,
+        version: reference.version,
+      })),
+      selected: this.selected === undefined ? null : {
+        part: this.selected.part_name,
+        measure: this.selected.measure_number,
+        operation: this.selected.operation,
+        reference: this.selected.reference,
+        target: this.selected.target,
+      },
+      changes: this.changes,
+    };
   }
 
   assistantEvidence(): StudioAssistantEvidence {
@@ -293,6 +321,7 @@ export class StudioComparison {
       selected: selected === undefined || selected < 0 ? undefined : selected,
       identical: this.status === "ready" && this.changes.length === 0,
     });
+    for (const listener of this.contextListeners) listener();
   }
 }
 

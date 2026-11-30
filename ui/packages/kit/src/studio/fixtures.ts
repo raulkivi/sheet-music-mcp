@@ -287,6 +287,16 @@ const ANSWERS: readonly Answer[] = [
       timed_out: false,
     },
   },
+  {
+    server: "musicxml-abc-mcp",
+    tool: "musicxml_to_abc",
+    data: {
+      abc: "X:1\nK:C\nL:1/4\nA B c d|\n",
+      abc_id: "abc-fixture-1",
+      parts_included: ["P2"],
+      warnings: [],
+    },
+  },
   { server: "musicxml-abc-mcp", tool: "validate_abc", data: { errors: [], valid: true, warnings: [] } },
   {
     server: "musicxml-abc-mcp",

@@ -128,6 +128,44 @@ describe("assistant proposal schema", () => {
     }))).toMatchObject({ ok: false, code: "CAPABILITY_UNAVAILABLE" });
   });
 
+  it.each(["musicxml_to_abc", "validate_abc", "apply_abc_edit"] as const)(
+    "preflights apply_edit against %s",
+    async (missing) => {
+      const score = new FakeStudioHost().seed("score", "Ave verum");
+      const parsed = readAssistantReply({
+        reply: "Correct this phrase.",
+        proposals: [proposal(score, [{
+          action: "apply_edit",
+          params: {
+            part: "P2",
+            measures: [2, 2],
+            abc: "A2 B2|",
+          },
+        }])],
+      });
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) return;
+      const host = new FakeStudioHost();
+      const available = (await host.discover()).servers["musicxml-abc-mcp"].tools;
+      const capabilities = await new FakeStudioHost({
+        servers: {
+          "musicxml-abc-mcp": {
+            tools: available.filter((tool) => tool !== missing),
+          },
+        },
+      }).discover();
+
+      expect(validateAssistantProposal(
+        parsed.proposals[0]!,
+        await context(score, { capabilities }),
+      )).toMatchObject({
+        ok: false,
+        code: "CAPABILITY_UNAVAILABLE",
+        reason: { code: "TOOL_UNAVAILABLE", tool: missing },
+      });
+    },
+  );
+
   it("requires exact known evidence and score-local parts", async () => {
     const score = new FakeStudioHost().seed("score", "Ave verum");
     const parsed = readAssistantReply({

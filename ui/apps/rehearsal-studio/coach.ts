@@ -35,6 +35,7 @@ export class StudioCoachAdapter {
   private contextRequest = 0;
   private prepared = false;
   private starting = false;
+  private readonly contextListeners = new Set<() => void>();
   private readonly assistantSession = createAssistantSessionId("coach");
 
   constructor(
@@ -60,6 +61,7 @@ export class StudioCoachAdapter {
         this.findings = studioFindings(this.part, view);
         this.ui.showFindings(this.findings);
         this.prepared = false;
+        this.contextChanged();
       },
       ask: async (_report, context) => {
         const playback = this.practice.modelContext() ||
@@ -141,6 +143,7 @@ export class StudioCoachAdapter {
     if (this.part === undefined) {
       this.ui.showMode("empty");
       this.ui.showNotice("Choose a score part before starting a coached take.");
+      this.contextChanged();
       return;
     }
     this.ui.showSession({
@@ -151,6 +154,7 @@ export class StudioCoachAdapter {
     });
     this.ui.showMode("ready");
     this.ui.showNotice(undefined);
+    this.contextChanged();
   }
 
   async clearContext(): Promise<void> {
@@ -161,10 +165,16 @@ export class StudioCoachAdapter {
     this.prepared = false;
     this.findings = [];
     this.ui.showFindings([]);
+    this.contextChanged();
   }
 
   currentFindings(): readonly StudioFinding[] {
     return this.findings;
+  }
+
+  onContextChange(listener: () => void): () => void {
+    this.contextListeners.add(listener);
+    return () => this.contextListeners.delete(listener);
   }
 
   assistantEvidence(): StudioAssistantEvidence {
@@ -178,6 +188,21 @@ export class StudioCoachAdapter {
           `${Math.round(finding.confidence * 100)}% confidence`
         ).join("; ");
     return { summary, references: [this.score] };
+  }
+
+  assistantContext(): unknown {
+    return {
+      score: this.score === undefined
+        ? null
+        : {
+            id: this.score.id,
+            lineage: this.score.lineage,
+            version: this.score.version,
+          },
+      part: this.part?.id ?? null,
+      prepared: this.prepared,
+      findings: this.findings,
+    };
   }
 
   private async startListening(): Promise<void> {
@@ -242,5 +267,9 @@ export class StudioCoachAdapter {
     await this.bridge.callTool("stop_monitoring", {
       session_id: read.session.sessionId,
     });
+  }
+
+  private contextChanged(): void {
+    for (const listener of this.contextListeners) listener();
   }
 }

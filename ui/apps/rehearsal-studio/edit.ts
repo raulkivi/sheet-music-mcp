@@ -78,6 +78,7 @@ export class StudioEditor {
   private revision = 0;
   private request = 0;
   private requestAbort: AbortController | undefined;
+  private readonly contextListeners = new Set<() => void>();
   private readonly validator: LiveValidator;
 
   constructor(
@@ -142,6 +143,32 @@ export class StudioEditor {
     this.mode = mode;
     if (mode === "full") this.revision += 1;
     this.paint();
+  }
+
+  onContextChange(listener: () => void): () => void {
+    this.contextListeners.add(listener);
+    return () => this.contextListeners.delete(listener);
+  }
+
+  assistantContext(): unknown {
+    const snapshot = this.snapshot();
+    return {
+      source: snapshot.source === undefined
+        ? null
+        : {
+            reference: snapshot.source.parent,
+            part: snapshot.source.part,
+            measures: snapshot.source.measures,
+          },
+      mode: snapshot.mode,
+      layout: snapshot.layout,
+      status: snapshot.status,
+      revision: snapshot.revision,
+      original: snapshot.review.original,
+      proposed: snapshot.review.proposed,
+      kept: [...acceptedIds(snapshot.review)],
+      validation: snapshot.validation,
+    };
   }
 
   setLayout(layout: Layout): void {
@@ -354,6 +381,7 @@ export class StudioEditor {
       status: this.status,
       message: this.message,
     });
+    for (const listener of this.contextListeners) listener();
   }
 
   private snapshot(): EditorSnapshot {

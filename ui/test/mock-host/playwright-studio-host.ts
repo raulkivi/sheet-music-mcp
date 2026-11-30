@@ -53,7 +53,7 @@ declare global {
       holdNextApply(): void;
       releaseHeldApply(): void;
       noPartsRecognition(): void;
-      assistant(mode: "failure" | "proposal" | "malformed"): void;
+      assistant(mode: "failure" | "proposal" | "export" | "malformed"): void;
     };
   }
 }
@@ -74,7 +74,7 @@ export class PlaywrightStudioHost implements StudioHost {
   readonly #imageSeeds: readonly StudioReference[];
   #applyGate: Promise<void> | undefined;
   #releaseApply: (() => void) | undefined;
-  #assistantMode: "failure" | "proposal" | "malformed" = "failure";
+  #assistantMode: "failure" | "proposal" | "export" | "malformed" = "failure";
   #assistantProposal = 0;
 
   constructor(private readonly bridge: HostBridge) {
@@ -326,29 +326,44 @@ export class PlaywrightStudioHost implements StudioHost {
     const canceled = this.#canceled(options);
     if (canceled !== undefined) return { ok: false, error: canceled };
     const score = request.context.score;
-    if (this.#assistantMode === "proposal" && score !== undefined) {
-      const actions = [
-        { action: "set_tempo", params: { factor: 0.65 } },
-        { action: "set_loop", params: { enabled: true } },
-      ] as const;
+    if (
+      (this.#assistantMode === "proposal" || this.#assistantMode === "export") &&
+      score !== undefined
+    ) {
+      const actions = this.#assistantMode === "export"
+        ? [
+            { action: "prepare_export", variant: "musicxml", params: {} },
+            { action: "download_export", params: {} },
+          ] as const
+        : [
+            { action: "set_tempo", params: { factor: 0.65 } },
+            { action: "set_loop", params: { enabled: true } },
+          ] as const;
       const evidence = [...new Map([
         score,
         ...(request.context.evidence ?? []),
       ].map((reference) => [reference.id, reference])).values()];
       return {
         ok: true,
-        reply: "Slow the current phrase and keep it looping for focused repetition.",
+        reply: this.#assistantMode === "export"
+          ? "Prepare and download the exact current MusicXML."
+          : "Slow the current phrase and keep it looping for focused repetition.",
         proposals: [{
           schemaVersion: 1,
           id: `playwright-focus-phrase-${++this.#assistantProposal}`,
           sessionId: request.sessionId,
           contextVersion: request.contextVersion,
           score,
-          title: "Focus the phrase",
-          explanation: "Set the exact practice tempo and loop setting shown below.",
+          title: this.#assistantMode === "export" ? "Download this score" : "Focus the phrase",
+          explanation: this.#assistantMode === "export"
+            ? "Prepare and offer the exact MusicXML export shown below."
+            : "Set the exact practice tempo and loop setting shown below.",
           evidence,
           actions,
-          requiredCapabilities: actions.map((action) => ({ action: action.action })),
+          requiredCapabilities: actions.map((action) => ({
+            action: action.action,
+            ...("variant" in action ? { variant: action.variant } : {}),
+          })),
           expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
         }],
       };

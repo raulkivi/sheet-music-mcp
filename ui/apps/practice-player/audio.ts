@@ -53,6 +53,14 @@ export class AudioElementPort implements AudioPort {
     throw new Error("The browser could not decode the practice track.");
   }
 
+  clear(): void {
+    this.element.pause();
+    this.releaseBlobUrl();
+    this.element.src = "";
+    this.element.currentTime = 0;
+    this.element.load();
+  }
+
   play(): Promise<void> {
     return this.element.play();
   }

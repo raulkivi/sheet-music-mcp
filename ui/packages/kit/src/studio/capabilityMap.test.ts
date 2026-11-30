@@ -108,6 +108,28 @@ describe("Phase 2 capability map", () => {
     expect(annotated?.kind === "tool" && annotated.steps.map((step) => step.tool)).toEqual(["compare_scores", "get_diff_scores"]);
   });
 
+  it("requires the complete ABC proposal tool chain for edits", () => {
+    const edit = outcomeOf("apply_edit");
+    expect(edit?.kind === "tool" && edit.steps.map((step) => step.tool)).toEqual([
+      "musicxml_to_abc",
+      "validate_abc",
+      "apply_abc_edit",
+    ]);
+    for (const missing of ["musicxml_to_abc", "validate_abc", "apply_abc_edit"]) {
+      const tools = snapshot()["servers"]["musicxml-abc-mcp"].tools.filter(
+        (tool) => tool !== missing,
+      );
+      expect(resolveCapability(
+        "apply_edit",
+        undefined,
+        snapshot({ "musicxml-abc-mcp": { tools } }),
+      )).toMatchObject({
+        capability: "unsupported",
+        reason: { code: "TOOL_UNAVAILABLE", tool: missing },
+      });
+    }
+  });
+
   it("keeps navigation, review and edit selections in the host", () => {
     for (const action of ["set_mode", "select_score", "toggle_hunk", "select_diff", "resolve_issue"] as const) {
       expect(outcomeOf(action)?.kind, action).toBe("host");

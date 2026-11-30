@@ -77,6 +77,20 @@ describe("AudioElementPort", () => {
     expect(revoked).toEqual(["blob:fake"]);
   });
 
+  it("clears the loaded audio and playback progress", async () => {
+    const element = new FakeElement();
+    const { instance, revoked } = port(element);
+    await instance.load(BLOB);
+    instance.seek(3.5);
+
+    instance.clear();
+
+    expect(element.src).toBe("");
+    expect(element.currentTime).toBe(0);
+    expect(element.paused).toBe(1);
+    expect(revoked).toEqual(["blob:fake"]);
+  });
+
   it("passes play, pause, position, seek and rate through to the element", async () => {
     const element = new FakeElement();
     const { instance } = port(element);

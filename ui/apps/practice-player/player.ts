@@ -11,6 +11,7 @@ import { errorEnvelope } from "@sheet-music-mcp/ui-kit/host/toolErrors";
 import { ScoreFollower, type ScoreEngine } from "./follower.ts";
 import {
   applyPreset,
+  effectiveGains,
   fromTrackParts,
   setVolume,
   toggleMute,
@@ -51,6 +52,15 @@ interface Applied {
   timbre: Timbre;
 }
 
+export interface PlayerSnapshot extends PlayerState {
+  timbre: Timbre;
+  playing: boolean;
+  position: number;
+  partGains: Record<string, number>;
+  trackId: string;
+  duration: number;
+}
+
 export interface PlayerDeps {
   ui: PlayerUi;
   audio: AudioPort;
@@ -81,6 +91,7 @@ export class PracticePlayer {
   private renderQueued = false;
   private work: Promise<void> = Promise.resolve();
   private ticking = false;
+  private openSucceeded = false;
 
   constructor(
     private readonly bridge: HostBridge,
@@ -98,7 +109,7 @@ export class PracticePlayer {
   }
 
   /** A copy of the local controls for Studio export and assistant context. */
-  stateSnapshot(): PlayerState & { timbre: Timbre; playing: boolean } | undefined {
+  stateSnapshot(): PlayerSnapshot | undefined {
     if (!this.track) return undefined;
     return {
       mixer: {
@@ -111,7 +122,15 @@ export class PracticePlayer {
       countInBars: this.countInBars,
       timbre: this.timbre,
       playing: this.playing,
+      position: this.deps.audio.position,
+      partGains: effectiveGains(this.mixer),
+      trackId: this.track.audioId,
+      duration: this.track.duration,
     };
+  }
+
+  lastOpenSucceeded(): boolean {
+    return this.openSucceeded;
   }
 
   /** Resolves when queued work, including work it queued, has finished. */
@@ -184,12 +203,67 @@ export class PracticePlayer {
     this.show();
   }
 
-  async restoreAssistantSnapshot(
-    snapshot: Pick<PlayerState, "tempo" | "loop"> & { playing: boolean },
-  ): Promise<void> {
+  async restoreAssistantSnapshot(snapshot: PlayerSnapshot | undefined): Promise<void> {
+    await this.idle();
+    if (snapshot === undefined) {
+      this.clear();
+      return;
+    }
+    if (!this.track) {
+      throw new Error("The original practice track could not be prepared for rollback.");
+    }
+    const mixer = {
+      parts: snapshot.mixer.parts.map((part) => ({ ...part })),
+      solo: [...snapshot.mixer.solo],
+    };
+    const measures = snapshot.measures === undefined
+      ? undefined
+      : [...snapshot.measures] as [number, number];
+    const needsRender =
+      !sameMixer(this.mixer, mixer) ||
+      this.countInBars !== snapshot.countInBars ||
+      this.timbre !== snapshot.timbre ||
+      !sameMeasures(this.request.measures, measures);
+    this.deps.audio.pause();
+    this.playing = false;
+    this.mixer = mixer;
+    this.preset = "";
+    this.focus = mixer.parts.find((part) => !part.muted)?.id ?? mixer.parts[0]?.id ?? "";
+    this.countInBars = snapshot.countInBars;
+    this.timbre = snapshot.timbre;
+    this.request = {
+      ...this.request,
+      measures,
+      carried: {
+        ...this.request.carried,
+        ...(measures === undefined ? {} : { measures }),
+      },
+    };
+    if (measures === undefined) delete this.request.carried.measures;
     this.setTempo(snapshot.tempo);
     this.setLoop(snapshot.loop);
-    await this.setPlaying(snapshot.playing);
+    if (needsRender && !await this.render()) {
+      throw new Error("The original practice mix, count-in or timbre could not be restored.");
+    }
+    if (!this.track) {
+      throw new Error("The original practice track was cleared during rollback.");
+    }
+    this.deps.audio.setRate(playbackRate(this.tempo, this.track.tempoFactor));
+    this.deps.audio.seek(Math.max(0, Math.min(snapshot.position, this.track.duration)));
+    if (!await this.setPlaying(snapshot.playing)) {
+      throw new Error(
+        snapshot.playing
+          ? "The original playing state could not be restored."
+          : "The practice track could not be paused during rollback.",
+      );
+    }
+    const current = this.stateSnapshot();
+    const mismatch = snapshotMismatch(snapshot, current);
+    if (mismatch !== undefined) {
+      throw new Error(`The original practice ${mismatch} could not be restored.`);
+    }
+    this.updatePosition(true);
+    this.show();
   }
 
   /** The user let go of the slider: announce it and tell the model. */
@@ -265,9 +339,14 @@ export class PracticePlayer {
   }
 
   private async open(result: ToolResult): Promise<void> {
+    this.openSucceeded = false;
     this.deps.audio.pause();
+    this.deps.audio.clear?.();
     this.playing = false;
     this.deps.audio.seek(0);
+    this.track = undefined;
+    this.follower = undefined;
+    this.applied = undefined;
     this.phase = "loading";
     this.show();
     const parsed = readTrack(result);
@@ -298,6 +377,7 @@ export class PracticePlayer {
     this.phase = "ready";
     this.notice = undefined;
     await this.openScore(track);
+    this.openSucceeded = true;
     this.show();
     this.updatePosition(true);
   }
@@ -337,13 +417,13 @@ export class PracticePlayer {
     this.show();
     if (this.renderQueued || !this.track) return;
     this.renderQueued = true;
-    this.enqueue(() => this.render());
+    this.enqueue(async () => { await this.render(); });
   }
 
-  private async render(): Promise<void> {
+  private async render(): Promise<boolean> {
     this.renderQueued = false;
     const old = this.track;
-    if (!old) return;
+    if (!old) return false;
     this.busy = true;
     this.deps.ui.announce("Rendering the new mix");
     this.show();
@@ -362,13 +442,16 @@ export class PracticePlayer {
       this.snapshot();
       this.deps.ui.announce("Mix updated");
       this.tellModel();
+      return true;
     } catch (error) {
       this.restore();
       this.notice =
         error instanceof AudioLoadError ? NOTICES.renderFailed(error.code, error.message) : NOTICES.cannotPlay;
+      return false;
+    } finally {
+      this.busy = false;
+      this.show();
     }
-    this.busy = false;
-    this.show();
   }
 
   /** Replaces the audio, keeping the place in the music and whether it plays. */
@@ -396,6 +479,35 @@ export class PracticePlayer {
   private restore(): void {
     if (!this.applied) return;
     ({ mixer: this.mixer, preset: this.preset, focus: this.focus, countInBars: this.countInBars, timbre: this.timbre } = this.applied);
+  }
+
+  private clear(): void {
+    this.deps.audio.pause();
+    this.deps.audio.clear?.();
+    this.deps.audio.seek(0);
+    this.deps.audio.setRate(1);
+    this.openSucceeded = false;
+    this.track = undefined;
+    this.follower = undefined;
+    this.applied = undefined;
+    this.request = readRequest({});
+    this.mixer = { parts: [], solo: [] };
+    this.preset = "";
+    this.focus = "";
+    this.tempo = 1;
+    this.loop = false;
+    this.countInBars = 0;
+    this.timbre = "score";
+    this.playing = false;
+    this.busy = false;
+    this.notice = undefined;
+    this.phase = "empty";
+    this.startingPitchesText = undefined;
+    this.xml = "";
+    this.preRoll = 0;
+    this.deps.ui.showPosition({ seconds: 0, duration: 0, label: "" });
+    this.deps.ui.showPage("");
+    this.show();
   }
 
   // --- following the audio -----------------------------------------------------------------
@@ -486,4 +598,34 @@ export class PracticePlayer {
   private enqueue(task: () => Promise<void>): void {
     this.work = this.work.then(task).catch(() => {});
   }
+}
+
+function sameMixer(left: MixerState, right: MixerState): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function sameMeasures(
+  left: [number, number] | undefined,
+  right: [number, number] | undefined,
+): boolean {
+  return left?.[0] === right?.[0] && left?.[1] === right?.[1];
+}
+
+function snapshotMismatch(
+  expected: PlayerSnapshot,
+  actual: PlayerSnapshot | undefined,
+): string | undefined {
+  if (actual === undefined) return "track";
+  if (!sameMixer(expected.mixer, actual.mixer)) return "mixer and gains";
+  if (expected.tempo !== actual.tempo) return "tempo";
+  if (expected.loop !== actual.loop) return "loop";
+  if (!sameMeasures(expected.measures, actual.measures)) return "measure range";
+  if (expected.countInBars !== actual.countInBars) return "count-in";
+  if (expected.timbre !== actual.timbre) return "timbre";
+  if (expected.playing !== actual.playing) return "playing state";
+  if (Math.abs(expected.position - actual.position) > 0.05) return "playback progress";
+  const expectedGains = effectiveGains(expected.mixer);
+  const actualGains = effectiveGains(actual.mixer);
+  if (JSON.stringify(expectedGains) !== JSON.stringify(actualGains)) return "part gains";
+  return undefined;
 }

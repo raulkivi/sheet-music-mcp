@@ -208,6 +208,51 @@ test("Task 5 keeps practice state while coaching and delivers synthesized audio"
   ]));
 });
 
+test("Task 7 invalidates prepared exports when practice context changes", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await frame.getByRole("tab", { name: "Export" }).click();
+  await frame.locator("#export-format").selectOption("musicxml");
+  await frame.getByRole("button", { name: "Prepare export" }).click();
+  await expect(frame.getByRole("button", { name: "Download" })).toBeEnabled();
+
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await frame.locator("#practice-tempo").fill("80");
+  await frame.getByRole("tab", { name: "Export" }).click();
+
+  await expect(frame.getByRole("button", { name: "Download" })).toBeDisabled();
+  await expect(frame.locator("#export-status")).not.toContainText("ready");
+});
+
+test("Task 7 keeps assistant preparation and the export UI on one artifact", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await appFrame(frame, page).evaluate(() =>
+    window.__studioTestHost?.assistant("export")
+  );
+  await frame.locator("#assistant-prompt").fill("Download the current MusicXML.");
+  await frame.getByRole("button", { name: "Ask Kratt" }).click();
+  await frame.getByRole("button", { name: "Review changes" }).click();
+  await frame.locator("#assistant-proposal-confirm").evaluate(
+    (button) => (button as HTMLButtonElement).click(),
+  );
+
+  await frame.getByRole("tab", { name: "Export" }).click();
+  await expect(frame.locator("#export-format")).toHaveValue("musicxml");
+  await expect(frame.getByRole("button", { name: "Download" })).toBeEnabled();
+  await expect(frame.locator("#export-status")).toContainText("Download offered");
+  await frame.getByRole("button", { name: "Download" }).click();
+
+  const deliveries = await appFrame(frame, page).evaluate(() =>
+    window.__studioTestHost?.calls.filter((call) => call.method === "deliver").length
+  );
+  expect(deliveries).toBe(2);
+});
+
 test("Task 7 previews, rejects and applies Kratt changes with focus and live status", async ({
   page,
 }) => {

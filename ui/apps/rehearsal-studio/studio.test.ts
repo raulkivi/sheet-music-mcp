@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { FakeStudioHost } from "@sheet-music-mcp/ui-kit/studio/FakeStudioHost";
 import { fixtureFor } from "@sheet-music-mcp/ui-kit/studio/fixtures";
+import type { AssistantRequest } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import type { PreferenceStore, StudioState } from "./model.ts";
 import type {
@@ -141,18 +142,34 @@ class TrackingRecognition {
 
 class TrackingPractice {
   state = {
-    mixer: { parts: [], solo: [] },
+    mixer: {
+      parts: [] as Array<{
+        id: string;
+        name: string;
+        volume: number;
+        muted: boolean;
+      }>,
+      solo: [] as string[],
+    },
     tempo: 1,
     loop: false,
-    measures: undefined,
+    measures: undefined as [number, number] | undefined,
     countInBars: 0,
-    timbre: "score" as const,
+    timbre: "score" as "score" | "piano" | "choir" | "organ",
     playing: false,
+    position: 0,
+    partGains: {} as Record<string, number>,
+    trackId: "track-1",
+    duration: 10,
   };
   applied: readonly unknown[] = [];
   restores = 0;
+  private readonly listeners = new Set<() => void>();
 
-  async open(): Promise<boolean> {
+  async open(
+    _reference?: StudioReference,
+    _part?: string | null,
+  ): Promise<boolean> {
     return true;
   }
   audioOptions() {
@@ -167,6 +184,13 @@ class TrackingPractice {
       },
       measures: this.state.measures,
     };
+  }
+  onContextChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  notifyContextChange(): void {
+    for (const listener of this.listeners) listener();
   }
   async applyAssistantAction(action: never): Promise<boolean> {
     this.applied = [...this.applied, action];
@@ -185,11 +209,36 @@ class TrackingPractice {
     }
     return true;
   }
-  async restoreAssistantSnapshot(snapshot: ReturnType<TrackingPractice["snapshot"]>): Promise<void> {
+  async restoreAssistantSnapshot(
+    snapshot: ReturnType<TrackingPractice["snapshot"]> | undefined,
+  ): Promise<void> {
     this.restores += 1;
-    this.state.tempo = snapshot.tempo;
-    this.state.loop = snapshot.loop;
-    this.state.playing = snapshot.playing;
+    if (snapshot === undefined) {
+      this.state = {
+        mixer: { parts: [], solo: [] },
+        tempo: 1,
+        loop: false,
+        measures: undefined,
+        countInBars: 0,
+        timbre: "score",
+        playing: false,
+        position: 0,
+        partGains: {},
+        trackId: "",
+        duration: 0,
+      };
+    } else {
+      this.state = structuredClone(snapshot);
+    }
+  }
+}
+
+class RecordingStudioHost extends FakeStudioHost {
+  readonly requests: AssistantRequest[] = [];
+
+  override async ask(request: AssistantRequest) {
+    this.requests.push(structuredClone(request));
+    return super.ask(request);
   }
 }
 
@@ -351,6 +400,270 @@ describe("Studio shell host boundary", () => {
     expect(ui.state?.transient.liveMessage).toContain("Earlier local settings were restored");
     expect(ui.state?.transient.assistant.resolvedProposalIds)
       .toContain("slow-audio-export");
+  });
+
+  it("publishes an assistant-prepared export as the same UI download", async () => {
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Ave verum" }],
+      replies: {
+        chat: {
+          reply: "Prepare and download the score.",
+          proposals: [{
+            id: "download-score",
+            title: "Download score",
+            explanation: "Prepare and offer the current MusicXML.",
+            actions: [
+              { action: "prepare_export", variant: "musicxml", params: {} },
+              { action: "download_export", params: {} },
+            ],
+          }],
+        },
+      },
+    });
+    const ui = new MemoryUi();
+    await new StudioShell(host, new MemoryPreferences(), ui).start();
+    await ui.controls!.importScores();
+    await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+    await ui.controls!.sendAssistantMessage("Download this score.");
+    await ui.controls!.reviewAssistantProposal("download-score");
+
+    await ui.controls!.confirmAssistantProposal();
+    await ui.controls!.deliverExport();
+
+    expect(ui.preparations.at(-1)).toMatchObject({
+      ok: true,
+      format: "musicxml",
+    });
+    expect(ui.deliveries).toHaveLength(2);
+    expect(host.calls.filter((call) => call.method === "deliver")).toHaveLength(2);
+  });
+
+  it("reports exact rollback failure without claiming restored settings", async () => {
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Ave verum" }],
+      replies: {
+        chat: {
+          reply: "Prepare a slower score.",
+          proposals: [{
+            id: "rollback-failure",
+            title: "Slow score",
+            explanation: "Slow the track, then fail delivery.",
+            actions: [
+              { action: "set_tempo", params: { factor: 0.6 } },
+              { action: "prepare_export", variant: "audio", params: {} },
+              { action: "download_export", params: {} },
+            ],
+          }],
+        },
+      },
+    });
+    host.deliver = async () => ({
+      ok: false,
+      error: {
+        code: "UNKNOWN_ERROR",
+        error: "The host canceled download delivery.",
+        recoverable: false,
+      },
+    });
+    class FailingRestorePractice extends TrackingPractice {
+      override async restoreAssistantSnapshot(
+        snapshot: ReturnType<TrackingPractice["snapshot"]> | undefined,
+      ): Promise<void> {
+        void snapshot;
+        throw new Error("audio position 1.25 seconds could not be restored");
+      }
+    }
+    const ui = new MemoryUi();
+    const practice = new FailingRestorePractice();
+    practice.state.position = 1.25;
+    await new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      undefined,
+      undefined,
+      practice,
+    ).start();
+    await ui.controls!.importScores();
+    await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+    await ui.controls!.sendAssistantMessage("Prepare this track.");
+    await ui.controls!.reviewAssistantProposal("rollback-failure");
+
+    await ui.controls!.confirmAssistantProposal();
+
+    expect(ui.state?.transient.liveMessage).toContain(
+      "audio position 1.25 seconds could not be restored",
+    );
+    expect(ui.state?.transient.liveMessage).not.toContain(
+      "Earlier local settings were restored",
+    );
+  });
+
+  it("clears a track created from an unprepared assistant checkpoint", async () => {
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Ave verum" }],
+      replies: {
+        chat: {
+          reply: "Start playback and export it.",
+          proposals: [{
+            id: "clear-created-track",
+            title: "Start and export",
+            explanation: "Prepare playback, then export the score.",
+            actions: [
+              {
+                action: "set_playing",
+                variant: "unprepared",
+                params: { playing: true },
+              },
+              { action: "prepare_export", variant: "musicxml", params: {} },
+              { action: "download_export", params: {} },
+            ],
+          }],
+        },
+      },
+    });
+    host.deliver = async () => ({
+      ok: false,
+      error: {
+        code: "UNKNOWN_ERROR",
+        error: "Download failed.",
+        recoverable: false,
+      },
+    });
+    class UnpreparedPractice {
+      present = false;
+      playing = false;
+      opens = 0;
+      async open(): Promise<boolean> {
+        this.opens += 1;
+        this.present = this.opens > 1;
+        return this.present;
+      }
+      audioOptions() {
+        return undefined;
+      }
+      snapshot() {
+        return this.present
+          ? {
+              mixer: { parts: [], solo: [] },
+              tempo: 1,
+              loop: false,
+              measures: undefined,
+              countInBars: 0,
+              timbre: "score" as const,
+              playing: this.playing,
+              position: 0,
+              partGains: {},
+              trackId: "created-track",
+              duration: 10,
+            }
+          : undefined;
+      }
+      async applyAssistantAction(action: never): Promise<boolean> {
+        this.playing =
+          (action as { params: { playing?: boolean } }).params.playing ?? this.playing;
+        return true;
+      }
+      async restoreAssistantSnapshot(
+        snapshot: ReturnType<UnpreparedPractice["snapshot"]> | undefined,
+      ): Promise<void> {
+        this.present = snapshot !== undefined;
+        this.playing = snapshot?.playing ?? false;
+      }
+    }
+    const ui = new MemoryUi();
+    const practice = new UnpreparedPractice();
+    await new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      undefined,
+      undefined,
+      practice,
+    ).start();
+    await ui.controls!.importScores();
+    await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+    await ui.controls!.sendAssistantMessage("Start and export.");
+    await ui.controls!.reviewAssistantProposal("clear-created-track");
+
+    await ui.controls!.confirmAssistantProposal();
+
+    expect(practice.present).toBe(false);
+    expect(practice.playing).toBe(false);
+    expect(ui.state?.transient.liveMessage).toContain(
+      "Earlier local settings were restored",
+    );
+  });
+
+  it("rolls back an applied edit when its new practice context cannot open", async () => {
+    const host = new FakeStudioHost({
+      imports: [{
+        kind: "score",
+        label: "Ave verum",
+        content: {
+          encoding: "text",
+          text: '<score-partwise version="4.0"><part-list><score-part id="P2"><part-name>Alto</part-name></score-part></part-list><part id="P2"><measure number="1"/></part></score-partwise>',
+        },
+      }],
+      replies: {
+        chat: {
+          reply: "Correct the phrase.",
+          proposals: [{
+            id: "edit-open-failure",
+            title: "Correct phrase",
+            explanation: "Apply the confirmed ABC edit.",
+            actions: [{
+              action: "apply_edit",
+              params: { part: "P2", measures: [2, 2], abc: "A2 B2|" },
+            }],
+          }],
+        },
+      },
+    });
+    const edited = host.seed("score", "Ave verum edited");
+    class FailingOpenPractice extends TrackingPractice {
+      async open(reference?: StudioReference): Promise<boolean> {
+        if (reference === undefined) return true;
+        return reference.id !== edited.id;
+      }
+    }
+    class ApplyingEditor extends TrackingEditor {
+      async applyAssistantProposal() {
+        return {
+          ok: true as const,
+          reference: edited,
+          accepted: 1,
+          total: 1,
+        };
+      }
+    }
+    const ui = new MemoryUi();
+    const practice = new FailingOpenPractice();
+    await new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      undefined,
+      undefined,
+      practice,
+      undefined,
+      new ApplyingEditor(),
+    ).start();
+    await ui.controls!.importScores();
+    const original = ui.state!.transient.library.scores[0]!;
+    await ui.controls!.selectScore(original.id);
+    await ui.controls!.sendAssistantMessage("Correct this phrase.");
+    await ui.controls!.reviewAssistantProposal("edit-open-failure");
+
+    await ui.controls!.confirmAssistantProposal();
+
+    expect(ui.state?.preferences.activeScore).toEqual(original);
+    expect(ui.state?.transient.liveMessage).toContain(
+      "new practice context could not be opened",
+    );
+    expect(ui.state?.transient.liveMessage).toContain(
+      "Earlier local settings were restored",
+    );
   });
 
   it("persists only preferences when shell controls change", async () => {
@@ -683,6 +996,122 @@ describe("Studio shell host boundary", () => {
     expect(host.calls.filter((call) => call.method === "deliver").map((call) => call.target)).toEqual([
       score.id,
     ]);
+  });
+
+  it("clears prepared export when a practice context change supersedes it", async () => {
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Ave verum" }],
+    });
+    const ui = new MemoryUi();
+    const practice = new TrackingPractice();
+    await new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      undefined,
+      undefined,
+      practice,
+    ).start();
+    await ui.controls!.importScores();
+    await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+    await ui.controls!.prepareExport("musicxml");
+
+    practice.state.tempo = 0.8;
+    practice.notifyContextChange();
+    await ui.controls!.deliverExport();
+
+    expect(ui.operations.at(-1)).toContain("No export is ready");
+    expect(host.calls.filter((call) => call.method === "deliver")).toEqual([]);
+  });
+
+  it("versions every action-relevant Studio context component", async () => {
+    const host = new RecordingStudioHost({
+      imports: [{ kind: "score", label: "Ave verum" }],
+    });
+    const ui = new MemoryUi();
+    const practice = new TrackingPractice();
+    let evidenceSummary = "Coach has no finding yet.";
+    let editorContext = { revision: 1, status: "idle" };
+    let comparisonContext = { status: "idle", selected: undefined as number | undefined };
+    class ContextEditor extends TrackingEditor {
+      assistantContext(): unknown {
+        return editorContext;
+      }
+    }
+    const editor = new ContextEditor();
+    const comparison: StudioComparisonPort & { assistantContext(): unknown } = {
+      compare: async () => ({
+        ok: true as const,
+        count: 0,
+        identical: true,
+        filters: [],
+      }),
+      setFilters() {},
+      select() {},
+      clear() {},
+      assistantEvidence: () => ({
+        summary: evidenceSummary,
+        references: ui.state?.preferences.activeScore === null ||
+            ui.state?.preferences.activeScore === undefined
+          ? []
+          : [ui.state.preferences.activeScore],
+      }),
+      assistantContext: () => comparisonContext,
+    };
+    await new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      undefined,
+      undefined,
+      practice,
+      comparison,
+      editor,
+      comparison,
+    ).start();
+    await ui.controls!.importScores();
+    await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+
+    const ask = async () => {
+      await ui.controls!.sendAssistantMessage("Read the current context.");
+      return host.requests.at(-1)!.contextVersion;
+    };
+    let previous = await ask();
+    const mutations: Array<[string, () => void | Promise<void>]> = [
+      ["mixer and gains", () => {
+        practice.state.mixer.parts = [{
+          id: "P1",
+          name: "Soprano",
+          volume: 1.4,
+          muted: false,
+        }];
+        practice.state.partGains = { P1: 1.4 };
+      }],
+      ["position", () => { practice.state.position = 3.5; }],
+      ["playing", () => { practice.state.playing = true; }],
+      ["tempo", () => { practice.state.tempo = 0.65; }],
+      ["loop", () => { practice.state.loop = true; }],
+      ["count-in", () => { practice.state.countInBars = 2; }],
+      ["timbre", () => { practice.state.timbre = "choir"; }],
+      ["measures", () => { practice.state.measures = [3, 4]; }],
+      ["evidence generation", () => {
+        evidenceSummary = "Soprano, bar 3: sharp 18 cents, 90% confidence";
+      }],
+      ["edit context", () => {
+        editorContext = { revision: 2, status: "ready" };
+      }],
+      ["comparison context", () => {
+        comparisonContext = { status: "ready", selected: 1 };
+      }],
+      ["export format", () => ui.controls!.selectExportFormat("annotated")],
+      ["selected part", () => ui.controls!.selectPart("P2")],
+    ];
+    for (const [label, mutate] of mutations) {
+      await mutate();
+      const current = await ask();
+      expect(current, label).not.toBe(previous);
+      previous = current;
+    }
   });
 
   it("does not open a score in later workflow adapters after a newer score wins", async () => {

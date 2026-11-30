@@ -10,6 +10,8 @@ import type { Timbre } from "./track.ts";
 export interface AudioPort {
   /** Resolves when the audio can play; rejects if the browser cannot decode or is not allowed to. */
   load(blob: Blob): Promise<void>;
+  /** Removes the current source when no practice track should remain available. */
+  clear?(): void;
   play(): Promise<void>;
   pause(): void;
   /** Seconds into the track, whatever the playback rate. */

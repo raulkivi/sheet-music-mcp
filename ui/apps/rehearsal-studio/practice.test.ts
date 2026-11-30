@@ -35,8 +35,11 @@ class FakeUi implements StudioPlayerUi {
 
 class FakeAudio implements AudioPort {
   position = 0;
+  failLoad = false;
   private ended: (() => void) | undefined;
-  async load() {}
+  async load() {
+    if (this.failLoad) throw new Error("audio decoder rejected the track");
+  }
   async play() {}
   pause() {}
   seek(seconds: number) { this.position = seconds; }
@@ -104,15 +107,23 @@ describe("Studio practice adapter", () => {
       encoding: "text",
       text: MUSICXML,
     });
+    const ui = new FakeUi();
+    const audio = new FakeAudio();
     const adapter = new StudioPracticeAdapter(
       host,
-      new FakeUi(),
-      new FakeAudio(),
+      ui,
+      audio,
       { request() {} },
       async () => new FakeScore(),
     );
     await adapter.start();
     await adapter.open(score, "P2");
+    ui.controls?.setVolume("P1", 1.4);
+    ui.controls?.toggleMute("P2");
+    ui.controls?.toggleCountIn();
+    ui.controls?.setTimbre("choir");
+    ui.controls?.seek(2.75);
+    await adapter.idle();
     const before = adapter.snapshot()!;
 
     expect(await adapter.applyAssistantAction({
@@ -130,7 +141,88 @@ describe("Studio practice adapter", () => {
     expect(adapter.snapshot()).toMatchObject({
       tempo: before.tempo,
       loop: before.loop,
+      measures: before.measures,
+      countInBars: before.countInBars,
+      timbre: before.timbre,
+      mixer: before.mixer,
+      partGains: before.partGains,
       playing: before.playing,
+      position: before.position,
     });
+  });
+
+  it("does not report open success when synthesis or audio loading fails", async () => {
+    const failureHost = new FakeStudioHost({
+      answers: {
+        "synth-mcp/synthesize": {
+          failure: {
+            error: "The synthesis worker failed.",
+            code: "PROCESSING_FAILED",
+          },
+        },
+      },
+    });
+    const failedScore = failureHost.seed("score", "Ave verum", {
+      encoding: "text",
+      text: MUSICXML,
+    });
+    const failedUi = new FakeUi();
+    const failed = new StudioPracticeAdapter(
+      failureHost,
+      failedUi,
+      new FakeAudio(),
+      { request() {} },
+      async () => new FakeScore(),
+    );
+    await failed.start();
+
+    await expect(failed.open(failedScore, "P2")).resolves.toBe(false);
+    expect(failedUi.view).toMatchObject({ phase: "error" });
+    expect(failed.snapshot()).toBeUndefined();
+
+    const audioHost = new FakeStudioHost();
+    const audioScore = audioHost.seed("score", "Ave verum", {
+      encoding: "text",
+      text: MUSICXML,
+    });
+    const audio = new FakeAudio();
+    audio.failLoad = true;
+    const audioUi = new FakeUi();
+    const audioAdapter = new StudioPracticeAdapter(
+      audioHost,
+      audioUi,
+      audio,
+      { request() {} },
+      async () => new FakeScore(),
+    );
+    await audioAdapter.start();
+
+    await expect(audioAdapter.open(audioScore, "P2")).resolves.toBe(false);
+    expect(audioUi.view).toMatchObject({ phase: "error" });
+    expect(audioAdapter.snapshot()).toBeUndefined();
+  });
+
+  it("clears an unprepared checkpoint instead of leaving a later track active", async () => {
+    const host = new FakeStudioHost();
+    const score = host.seed("score", "Ave verum", {
+      encoding: "text",
+      text: MUSICXML,
+    });
+    const audio = new FakeAudio();
+    const adapter = new StudioPracticeAdapter(
+      host,
+      new FakeUi(),
+      audio,
+      { request() {} },
+      async () => new FakeScore(),
+    );
+    await adapter.start();
+    await expect(adapter.open(score, "P2")).resolves.toBe(true);
+    audio.seek(4);
+
+    await adapter.restoreAssistantSnapshot(undefined);
+
+    expect(adapter.snapshot()).toBeUndefined();
+    expect(audio.position).toBe(0);
   });
 });
