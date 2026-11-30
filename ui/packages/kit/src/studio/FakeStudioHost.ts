@@ -229,7 +229,18 @@ export class FakeStudioHost implements StudioHost {
     }
     if (signal?.aborted) return canceled();
 
-    const source = this.#script.answers?.[key] ?? fixtureFor(request.server, request.tool);
+    const source = this.#script.answers?.[key]
+      ?? (request.tool === "health_check"
+        ? {
+            id: `health-${request.server}`,
+            server: request.server,
+            tool: request.tool,
+            data: {
+              status: "ready",
+              checks: [{ name: `${request.server} connected`, status: "ok" }],
+            },
+          }
+        : fixtureFor(request.server, request.tool));
     if (source === undefined) return fail("UNKNOWN_ERROR", `FakeStudioHost has no fixture for ${key}.`);
     let settled: { value: FakeAnswer } | undefined;
     try {

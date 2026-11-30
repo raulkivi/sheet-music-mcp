@@ -153,7 +153,7 @@ async function diffResult(name: ScenarioName): Promise<CallToolResult> {
 
 /** `model` runs the opening tool for real; without it the canned result stands in. */
 export async function openingCall(name: ScenarioName, model?: ToolBackend): Promise<OpeningCall> {
-  if (name === "studio-seeded") {
+  if (name.startsWith("studio-")) {
     return {
       tool: HEALTH_TOOL,
       input: {},

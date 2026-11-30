@@ -24,7 +24,7 @@ Status is assessed against the repository on 2026-11-30.
 | Phase 2 visual mock-up | Implemented prototype | The Copilot extension demonstrates navigation, responsive layout and a local reducer. Its actions are simulated. |
 | Cross-server Studio host | Not started | Required for capability discovery, invocation, progress and reference hand-off. The production app intentionally remains degraded behind `UnavailableStudioHost` until this separate host exists. |
 | Production Studio shell and typed state | Implemented behind StudioHost | `ui/apps/rehearsal-studio/` owns the responsive shell, accessible boundaries, strict runtime validation, safe preference migration and explicit persistence outcomes. Its production entry remains explicitly degraded because the cross-server host is unfinished. |
-| Tasks 1-10 below | In progress | Tasks 1-2 are merged in #240 and #241. Tasks 3-7 are implemented and validated as one combined change; Task 7 remains behind `StudioHost` until the separate production cross-server wiring is delivered. Tasks 8-10 remain. No task is marked released or complete by the mock-up or fixture host alone. |
+| Tasks 1-10 below | In progress | Tasks 1-2 are merged in #240 and #241. Tasks 3-8 are implemented and validated behind `StudioHost`; Tasks 7-8 remain pending the separate production cross-server wiring. Tasks 9-10 remain. No task is marked released or complete by the mock-up or fixture host alone. |
 
 ## Critical assessment
 
@@ -583,7 +583,7 @@ proposal coverage. No Python contract changed.
 ### Task 8: Add Setup and capability degradation
 
 **Complexity:** Medium · **Model:** MAI Code 2
-**Status:** Not started
+**Status:** Implemented behind `StudioHost`; production cross-server wiring pending
 
 1. Reuse Setup Doctor models for each server's `health_check`.
 2. Aggregate six independent reports without hiding which server failed.
@@ -595,6 +595,31 @@ proposal coverage. No Python contract changed.
 
 **Acceptance:** One failed server produces a precise degraded state; it never makes unrelated
 workflows unusable.
+
+The Studio now invokes each configured server's `health_check` independently and reuses Setup
+Doctor's strict report parser, status presentation, plain-text diagnostics and repair links.
+Health readiness is carried beside discovery availability, so workflow capability resolution
+blocks only actions backed by a failed server. A score already delivered by the host remains
+renderable when synthesis or pitch health is unavailable. The Setup panel preserves the server
+name for every report, provides copyable combined diagnostics and rechecks all six servers so
+recovered capabilities become usable without reloading. Empty reports are explicit and do not
+invent failures; a total host failure leaves zero reports rather than claiming six successful
+checks, while its zero-report diagnostic remains copyable. Rechecks leave unchanged practice and
+coach contexts in place; only recovered capabilities reopen their context. A pitch capability
+loss stops the active capture and server session. Host or server blocking applies to start and new
+operations while safe playback pause and existing stop controls remain available.
+
+Evidence: `setup.test.ts` covers mixed readiness, total host failure, empty reports, copied repair
+guidance and capability recovery. Rehearsal Studio Playwright coverage verifies that synthesis and
+pitch failures do not hide an already delivered score, while unrelated comparison remains
+available, that unchanged setup checks preserve active sessions, that capability recovery reopens
+only the recovered context, that pause and safe shutdown remain available, that active pitch is
+stopped on loss, and that total-host zero-report diagnostics can be copied.
+
+Validation on 2026-11-30: full UI Vitest `1265 passed`; `npm run typecheck` passed;
+`npm run build` built all eight self-contained pages and passed AC-R1; the complete Studio
+Playwright spec `32 passed`. Production still constructs `UnavailableStudioHost`; no fixture or
+fake health success is bundled into the production entry.
 
 ### Task 9: Complete responsive and accessibility behavior
 
@@ -680,16 +705,16 @@ gantt
   Task 5 - Playback and coaching               :done, crit, t5, 2026-11-30, 1d
   Task 6 - Editing and comparison              :done, t6, 2026-11-30, 1d
   Task 7 - Kratt proposals [behind host]      :active, crit, t7, 2026-11-30, 1d
-  Task 8 - Capability degradation            :t8, 2026-12-01, 6d
+  Task 8 - Capability degradation [behind host] :done, crit, t8, 2026-11-30, 1d
 
   section Release hardening
   Task 9 - Responsive and accessibility      :t9, after t7, 7d
   Task 10 - Documentation and validation      :t10, after t9, 5d
 ```
 
-Tasks 3-6 are implemented and included in the combined workflow change. Task 7 is implemented
-behind `StudioHost`, but remains active and unreleased while the separate production cross-server
-wiring is pending. Tasks 1-2 are already merged.
+Tasks 3-6 are implemented and included in the combined workflow change. Tasks 7-8 are implemented
+behind `StudioHost`, but remain unreleased while the separate production cross-server wiring is
+pending. Tasks 1-2 are already merged.
 
 ## Test strategy
 

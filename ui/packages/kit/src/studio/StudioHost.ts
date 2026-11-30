@@ -7,11 +7,14 @@ import type { ServerErrorCode, ServerId } from "./serverInventory.ts";
 
 /** Whether a server or the assistant can be used right now. */
 export type Availability = "reachable" | "unreachable" | "not_configured";
+export type ServerReadiness = "ready" | "degraded" | "not_ready" | "unavailable";
 
 /** What discovery observed for one server. */
 export interface ServerStatus {
   server: ServerId;
   availability: Availability;
+  /** Last health report, when the Studio has checked this server. */
+  readiness?: ServerReadiness;
   /** Tool names the server listed. A reachable server can still lack a workflow's tools. */
   tools: readonly string[];
   /** Optional engine features, such as "engine:audiveris"; undefined when not reported yet. */

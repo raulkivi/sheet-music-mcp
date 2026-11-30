@@ -62,6 +62,121 @@ test("opens every workflow mode without simulating a successful backend result",
   expect(await messages(page, "tools/call")).toEqual([]);
 });
 
+test("Task 8 degrades synth and pitch without hiding a delivered score", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const frame = await openStudio(page, { scenario: "studio-health-mixed" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+
+  await frame.getByRole("tab", { name: "View", exact: true }).click();
+  await expect(frame.locator("#score-page > svg")).toBeVisible();
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-capability")).toContainText(
+    "synth-mcp",
+  );
+  await expect(frame.locator("#practice-play")).toBeDisabled();
+  await frame.getByRole("tab", { name: "Coach" }).click();
+  await expect(frame.locator("#coach-capability")).toContainText("pitch-mcp");
+  await expect(frame.locator("#coach-start")).toBeDisabled();
+  await frame.getByRole("tab", { name: "Compare" }).click();
+  await expect(frame.locator("#compare-capability")).toBeHidden();
+  await frame.getByRole("tab", { name: "Export" }).click();
+  await frame.locator("#export-format").selectOption("audio");
+  await expect(frame.getByRole("button", { name: "Prepare export" })).toBeDisabled();
+  await frame.locator("#export-format").selectOption("pdf");
+  await expect(frame.getByRole("button", { name: "Prepare export" })).toBeEnabled();
+
+  await frame.getByRole("tab", { name: "Setup" }).click();
+  await expect(frame.locator("#setup-reports > li")).toHaveCount(6);
+  await expect(frame.locator('#setup-reports > li[data-server="synth-mcp"]'))
+    .toContainText("unavailable");
+  await expect(frame.locator('#setup-reports > li[data-server="pitch-mcp"]'))
+    .toContainText("The pitch monitor is not ready");
+  await expect(frame.getByRole("link", { name: "Read the setup notes for pitch-mcp connected" }))
+    .toHaveAttribute("href", "https://example.test/pitch-repair");
+  await frame.getByRole("button", { name: "Copy diagnostics" }).click();
+  await expect(frame.locator("#studio-status")).toHaveText(
+    /Studio diagnostics copied|Copying is unavailable/,
+  );
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  const diagnostics = copied || await frame.locator("#setup-manual").inputValue();
+  expect(diagnostics)
+    .toMatch(/synth-mcp[\s\S]*pitch-mcp[\s\S]*uv sync --extra pitch/);
+});
+
+test("Task 8 recovers unavailable capabilities on a fresh check", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-health-mixed" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-play")).toBeDisabled();
+
+  await appFrame(frame, page).evaluate(() =>
+    window.__studioTestHost?.health("ready")
+  );
+  await frame.getByRole("tab", { name: "Setup" }).click();
+  await frame.getByRole("button", { name: "Check again" }).click();
+  await expect(frame.locator("#connection-status")).toContainText("6 servers ready");
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-capability")).toBeHidden();
+  await expect(frame.locator("#practice-play")).toBeEnabled();
+});
+
+test("Task 8 preserves pause but stops active pitch when pitch becomes unavailable", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await frame.getByRole("tab", { name: "View", exact: true }).click();
+  await frame.locator("#score-part").selectOption("P2");
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await frame.locator("#practice-play").click();
+  await expect(frame.locator("#practice-play")).toHaveText("Pause");
+  await frame.getByRole("tab", { name: "Coach" }).click();
+  await frame.locator("#coach-start").click();
+  await expect(frame.locator("#coach-listen-badge")).toHaveText("Listening");
+
+  await appFrame(frame, page).evaluate(() =>
+    window.__studioTestHost?.health("mixed")
+  );
+  await frame.getByRole("tab", { name: "Setup" }).click();
+  await frame.getByRole("button", { name: "Check again" }).click();
+
+  const calls = await messages(page, "tools/call");
+  expect(calls.map((message) => (message.params as { name: string }).name))
+    .toContain("stop_monitoring");
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-play")).toHaveText("Pause");
+  await expect(frame.locator("#practice-play")).toBeEnabled();
+  await frame.locator("#practice-play").click();
+  await expect(frame.locator("#practice-play")).toHaveText("Play");
+  await expect(frame.locator("#practice-play")).toBeDisabled();
+});
+
+test("Task 8 keeps zero-report diagnostics copyable after total host failure", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const frame = await openStudio(page, { scenario: "studio-health-error" });
+  await frame.getByRole("tab", { name: "Setup" }).click();
+
+  await expect(frame.locator("#setup-summary")).toContainText(
+    "Studio host is not connected",
+  );
+  await expect(frame.getByRole("button", { name: "Copy diagnostics" })).toBeEnabled();
+  await frame.getByRole("button", { name: "Copy diagnostics" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText()))
+    .toContain("Studio setup report: The Studio host is unavailable.");
+});
+
 test("the production app ignores the old seeded-host query switch", async ({ page }) => {
   const frame = await openStudio(page, { studio: "seeded" });
 
@@ -100,8 +215,10 @@ test("Task 3 exposes an empty library and explicit export prerequisites", async 
 
   await frame.getByRole("tab", { name: "Export" }).click();
   await frame.locator("#export-format").selectOption("audio");
-  await frame.getByRole("button", { name: "Prepare export" }).click();
-  await expect(frame.locator("#export-status")).toContainText("Choose a score");
+  await expect(frame.getByRole("button", { name: "Prepare export" })).toBeDisabled();
+  await expect(frame.locator("#export-capability")).toContainText(
+    "Studio host is unavailable",
+  );
   await expect(frame.getByRole("button", { name: "Download" })).toBeDisabled();
   expect(await messages(page, "tools/call")).toEqual([]);
 });

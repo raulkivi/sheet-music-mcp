@@ -11,6 +11,7 @@ import {
 } from "@sheet-music-mcp/ui-kit/studio/references";
 import { SERVER_IDS } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { readAssistantReply } from "./assistant.ts";
+import { isStudioHealthReport, type StudioHealthReport } from "./setup.ts";
 
 export const STUDIO_WORKFLOWS = [
   "library",
@@ -64,6 +65,11 @@ export interface StudioAssistantState {
 export interface StudioTransientState {
   connection: "connecting" | "ready" | "unavailable";
   capabilities: CapabilitySnapshot | undefined;
+  setup: {
+    status: "idle" | "checking" | "complete" | "unavailable";
+    reports: readonly StudioHealthReport[];
+    message: string;
+  };
   jobs: Readonly<Record<string, StudioJob>>;
   library: {
     scores: readonly StudioReference[];
@@ -97,6 +103,8 @@ export type StudioAction =
   | { type: "dialog/closed" }
   | { type: "host/connected"; capabilities: CapabilitySnapshot }
   | { type: "host/unavailable"; message: string }
+  | { type: "setup/checking" }
+  | { type: "setup/checked"; reports: readonly StudioHealthReport[] }
   | { type: "library/added"; references: readonly StudioReference[] }
   | { type: "score/selected"; reference: StudioReference }
   | { type: "score/part-selected"; part: string | null }
@@ -263,7 +271,11 @@ function validCapabilitySnapshot(value: unknown): value is CapabilitySnapshot {
       status.tools.every((tool) => typeof tool === "string") &&
       (status.features === undefined ||
         (Array.isArray(status.features) &&
-          status.features.every((feature) => typeof feature === "string")))
+          status.features.every((feature) => typeof feature === "string"))) &&
+      (status.readiness === undefined ||
+        ["ready", "degraded", "not_ready", "unavailable"].includes(
+          String(status.readiness),
+        ))
     );
   });
 }
@@ -323,6 +335,13 @@ function validTransient(value: unknown): value is StudioTransientState {
   if (!record(value)) return false;
   if (
     !enumMember(CONNECTION_STATUSES, value.connection) ||
+    !record(value.setup) ||
+    typeof value.setup.status !== "string" ||
+    !["idle", "checking", "complete", "unavailable"].includes(value.setup.status) ||
+    !Array.isArray(value.setup.reports) ||
+    !value.setup.reports.every(isStudioHealthReport) ||
+    typeof value.setup.message !== "string" ||
+    value.setup.message.length > 500 ||
     !record(value.jobs) ||
     Object.entries(value.jobs).some(([id, job]) => !validJob(job) || job.id !== id) ||
     !record(value.library) ||
@@ -372,6 +391,11 @@ export function createInitialState(
     transient: {
       connection: "connecting",
       capabilities: undefined,
+      setup: {
+        status: "idle",
+        reports: [],
+        message: "Checking each configured server.",
+      },
       jobs: {},
       library: {
         scores: uniqueScores([
@@ -667,7 +691,49 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
           ...state.transient,
           connection: "unavailable",
           capabilities: undefined,
+          setup: {
+            status: "unavailable",
+            reports: [],
+            message: action.message,
+          },
           liveMessage: action.message,
+        },
+      };
+      break;
+    case "setup/checking":
+      next = {
+        ...state,
+        transient: {
+          ...state.transient,
+          setup: {
+            status: "checking",
+            reports: state.transient.setup.reports,
+            message: "Checking each configured server.",
+          },
+          liveMessage: "Checking Studio setup.",
+        },
+      };
+      break;
+    case "setup/checked":
+      if (
+        !Array.isArray(action.reports) ||
+        action.reports.length !== SERVER_IDS.length ||
+        !SERVER_IDS.every((server) =>
+          action.reports.filter((report) => report.server === server).length === 1
+        )
+      ) {
+        throw new Error("Invalid Studio setup reports.");
+      }
+      next = {
+        ...state,
+        transient: {
+          ...state.transient,
+          setup: {
+            status: "complete",
+            reports: action.reports,
+            message: "All configured servers were checked independently.",
+          },
+          liveMessage: "Studio setup checked.",
         },
       };
       break;

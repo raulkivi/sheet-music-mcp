@@ -29,7 +29,7 @@ import {
 import "./style.css";
 
 export function mountStudio(bridge: HostBridge, host: StudioHost): void {
-  const ui = new StudioDom(document);
+  const ui = new StudioDom(document, (url) => bridge.openLink(url));
   const preferences = new LocalPreferenceStore({
     getItem: (key) => window.localStorage.getItem(key),
     setItem: (key, value) => window.localStorage.setItem(key, value),

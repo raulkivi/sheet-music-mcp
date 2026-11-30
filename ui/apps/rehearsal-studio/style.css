@@ -1303,6 +1303,102 @@ dialog::backdrop {
   padding: 6px 12px;
 }
 
+.capability-notice {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--studio-warning) 45%, var(--studio-line));
+  border-radius: var(--border-radius-md, 6px);
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+}
+
+.setup-actions,
+.setup-report-heading,
+.setup-fix {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setup-actions {
+  margin-top: 14px;
+}
+
+.setup-reports {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-report,
+.setup-check {
+  padding: 12px;
+  border: 1px solid var(--studio-line);
+  border-radius: var(--border-radius-md, 6px);
+  background: var(--studio-canvas);
+}
+
+.setup-report[data-status="not_ready"],
+.setup-report[data-status="unavailable"],
+.setup-check.fail {
+  border-color: color-mix(in srgb, #b42318 55%, var(--studio-line));
+}
+
+.setup-report-heading {
+  justify-content: space-between;
+}
+
+.setup-report-heading h4,
+.setup-headline {
+  margin: 0;
+}
+
+.setup-checks {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-check strong {
+  display: block;
+}
+
+.setup-check.warn {
+  border-color: color-mix(in srgb, var(--studio-warning) 45%, var(--studio-line));
+}
+
+.setup-fix {
+  align-items: flex-start;
+  margin-top: 8px;
+}
+
+.setup-fix pre {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  overflow-x: auto;
+  padding: 8px;
+  background: var(--studio-surface);
+  white-space: pre-wrap;
+}
+
+.setup-manual {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.setup-manual textarea {
+  width: 100%;
+  padding: 10px;
+  resize: vertical;
+  font-family: ui-monospace, monospace;
+}
+
 [hidden] {
   display: none !important;
 }

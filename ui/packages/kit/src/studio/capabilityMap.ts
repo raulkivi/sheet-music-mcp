@@ -414,6 +414,13 @@ function resolveTools(outcome: ToolActionOutcome, snapshot: CapabilitySnapshot):
     if (status.availability !== "reachable") {
       return rejected({ code: "SERVER_UNAVAILABLE", message: `${server} is ${status.availability.replace("_", " ")}.`, server });
     }
+    if (status.readiness === "not_ready" || status.readiness === "unavailable") {
+      return rejected({
+        code: "SERVER_UNAVAILABLE",
+        message: `${server} health is ${status.readiness.replace("_", " ")}.`,
+        server,
+      });
+    }
     if (!status.tools.includes(tool) || findTool(server, tool) === undefined) {
       return rejected({ code: "TOOL_UNAVAILABLE", message: `${server} does not list ${tool}.`, server, tool });
     }

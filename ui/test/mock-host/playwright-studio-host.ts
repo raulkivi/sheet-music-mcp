@@ -54,6 +54,7 @@ declare global {
       releaseHeldApply(): void;
       noPartsRecognition(): void;
       assistant(mode: "failure" | "proposal" | "export" | "malformed"): void;
+      health(mode: "ready" | "mixed" | "empty" | "error"): void;
     };
   }
 }
@@ -76,8 +77,14 @@ export class PlaywrightStudioHost implements StudioHost {
   #releaseApply: (() => void) | undefined;
   #assistantMode: "failure" | "proposal" | "export" | "malformed" = "failure";
   #assistantProposal = 0;
+  #healthMode: "ready" | "mixed" | "empty" | "error";
 
   constructor(private readonly bridge: HostBridge) {
+    const health = new URLSearchParams(window.location.search).get("studioHealth");
+    this.#healthMode =
+      health === "mixed" || health === "empty" || health === "error"
+        ? health
+        : "ready";
     const seeds: StudioReference[] = [
       {
         id: "studio-ave-verum-old",
@@ -158,12 +165,18 @@ export class PlaywrightStudioHost implements StudioHost {
       assistant: (mode) => {
         this.#assistantMode = mode;
       },
+      health: (mode) => {
+        this.#healthMode = mode;
+      },
     };
   }
 
   async discover(options: RequestOptions = {}): Promise<CapabilitySnapshot> {
     this.calls.push({ method: "discover", target: "studio" });
     this.#cancel(options);
+    if (this.#healthMode === "error") {
+      throw new Error("The Playwright Studio host is unavailable.");
+    }
     return {
       servers: Object.fromEntries(
         SERVER_IDS.map((server) => [
@@ -191,6 +204,48 @@ export class PlaywrightStudioHost implements StudioHost {
         `Version ${request.parent.version} of ${request.parent.label ?? request.parent.kind} has been superseded.`,
         "Select the latest score version and prepare the export again.",
       ));
+    }
+    if (request.tool === "health_check") {
+      if (
+        this.#healthMode === "mixed" &&
+        request.server === "synth-mcp"
+      ) {
+        return failure(studioError(
+          "SERVER_UNAVAILABLE",
+          "synth-mcp health check failed.",
+        ));
+      }
+      const checks = this.#healthMode === "empty"
+        ? []
+        : [{
+            name: `${request.server} connected`,
+            status: this.#healthMode === "mixed" &&
+              request.server === "pitch-mcp"
+              ? "fail"
+              : "ok",
+            ...(
+              this.#healthMode === "mixed" &&
+              request.server === "pitch-mcp"
+                ? {
+                    hint: "The pitch monitor is not ready.",
+                    fix_snippet: "uv sync --extra pitch",
+                    doc_url: "https://example.test/pitch-repair",
+                  }
+                : {}
+            ),
+          }];
+      return {
+        ok: true,
+        state: "succeeded",
+        data: {
+          status: this.#healthMode === "mixed" &&
+            request.server === "pitch-mcp"
+            ? "not_ready"
+            : "ready",
+          checks,
+        },
+        references: [],
+      };
     }
     if (
       request.tool === "apply_abc_edit" &&
