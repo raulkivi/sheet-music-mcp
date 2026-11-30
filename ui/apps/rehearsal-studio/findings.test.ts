@@ -55,4 +55,19 @@ describe("Studio coaching findings", () => {
     )).toEqual([]);
     expect(studioFindings(undefined, report)).toEqual([]);
   });
+
+  it("bases fallback confidence on graded samples, not silent or uncertain samples", () => {
+    const fallback: ReportView = {
+      ...report,
+      bars: [{
+        measure: 8,
+        status: "sharp",
+        avgCents: 41,
+        samples: 19,
+        gradedSamples: 2,
+      }],
+    };
+
+    expect(studioFindings({ id: "P2", name: "Alto" }, fallback)[0]?.confidence).toBe(0.2);
+  });
 });

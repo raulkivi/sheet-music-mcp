@@ -30,7 +30,7 @@ export function studioFindings(
       barStart: bar.measure,
       barEnd: bar.measure,
       deviationCents: bar.avgCents,
-      confidence: bar.confidence ?? Math.min(1, bar.samples / 10),
+      confidence: bar.confidence ?? Math.min(1, (bar.gradedSamples ?? bar.samples) / 10),
       status: bar.status,
     }];
   });

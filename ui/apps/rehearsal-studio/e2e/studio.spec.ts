@@ -21,7 +21,11 @@ async function openStudio(
   page: Parameters<typeof openHost>[0],
   options: Record<string, string> = {},
 ): Promise<FrameLocator> {
-  return openHost(page, { app: "rehearsal-studio", ...options });
+  const testHost = options.scenario === "studio-seeded";
+  return openHost(page, {
+    app: testHost ? "rehearsal-studio-test" : "rehearsal-studio",
+    ...options,
+  });
 }
 
 function appFrame(frame: FrameLocator, page: Parameters<typeof openHost>[0]): Frame {
@@ -44,6 +48,17 @@ test("opens every workflow mode without simulating a successful backend result",
     );
     await expect(frame.locator("#connection-status")).toContainText("No workflow operation has run");
   }
+  expect(await messages(page, "tools/call")).toEqual([]);
+});
+
+test("the production app ignores the old seeded-host query switch", async ({ page }) => {
+  const frame = await openStudio(page, { studio: "seeded" });
+
+  await expect(frame.locator("#connection-status")).toContainText(
+    "No workflow operation has run",
+  );
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await expect(frame.locator("#library-empty")).toBeVisible();
   expect(await messages(page, "tools/call")).toEqual([]);
 });
 

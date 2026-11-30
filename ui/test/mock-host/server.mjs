@@ -41,6 +41,14 @@ const routes = {
 // /app.html serves a registered app: ?app=<name>, the Score Viewer when absent.
 const DEFAULT_APP = "score-viewer";
 function appRoute(name) {
+  if (name === "rehearsal-studio-test") {
+    return {
+      file: "dist/rehearsal-studio.test.html",
+      type: "text/html; charset=utf-8",
+      app: true,
+      missing: "run npm run build -- rehearsal-studio",
+    };
+  }
   if (!Object.hasOwn(APPS, name)) return null;
   return { file: distFile(name), type: "text/html; charset=utf-8", app: true, missing: `run npm run build -- ${name}` };
 }

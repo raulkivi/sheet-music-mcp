@@ -3,6 +3,7 @@ import { listParts } from "@sheet-music-mcp/ui-kit/score/parts";
 import type { StudioHost } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import { AudioWorkletCapture, type BrowserAudioCapture } from "../practice-coach/audioCapture.ts";
+import { readSession } from "../practice-coach/messages.ts";
 import {
   PracticeCoach,
   type ReportView,
@@ -31,6 +32,7 @@ export class StudioCoachAdapter {
   private findings: StudioFinding[] = [];
   private contextRequest = 0;
   private prepared = false;
+  private starting = false;
 
   constructor(
     private readonly host: StudioHost,
@@ -158,26 +160,64 @@ export class StudioCoachAdapter {
   }
 
   private async startListening(): Promise<void> {
-    if (this.score === undefined || this.part === undefined) {
+    if (this.starting) return;
+    const request = this.contextRequest;
+    const score = this.score;
+    const part = this.part;
+    if (score === undefined || part === undefined) {
       this.ui.showNotice("Choose a score and part before starting a coached take.");
       return;
     }
-    if (!this.prepared) {
-      const playback = this.practice.snapshot();
-      const result = await this.bridge.callTool("load_score", {
-        part: this.part.id,
-        ...(playback?.measures === undefined ? {} : { measures: playback.measures }),
-      });
-      if (result.isError) {
-        this.bridge.open({ part: this.part.id }, result);
+    this.starting = true;
+    try {
+      if (!this.prepared) {
+        const playback = this.practice.snapshot();
+        const args = {
+          part: part.id,
+          ...(playback?.measures === undefined ? {} : { measures: playback.measures }),
+        };
+        const result = await this.bridge.callTool("load_score", args);
+        if (!this.contextIsCurrent(request, score, part)) {
+          await this.rejectLateSession(args, result);
+          return;
+        }
+        this.bridge.open(args, result);
         await this.coach.idle();
-        this.prepared = false;
-        return;
+        if (!this.contextIsCurrent(request, score, part)) {
+          await this.coach.discard();
+          return;
+        }
+        this.prepared = !result.isError && readSession(args, result).kind === "session";
+        if (!this.prepared) return;
       }
-      this.bridge.open({ part: this.part.id }, result);
-      await this.coach.idle();
-      this.prepared = true;
+      if (!this.contextIsCurrent(request, score, part)) return;
+      await this.coach.startListening();
+      if (!this.contextIsCurrent(request, score, part)) await this.coach.discard();
+    } finally {
+      this.starting = false;
     }
-    await this.coach.startListening();
+  }
+
+  private contextIsCurrent(
+    request: number,
+    score: StudioReference,
+    part: CoachPart,
+  ): boolean {
+    return request === this.contextRequest
+      && this.score?.id === score.id
+      && this.score.lineage === score.lineage
+      && this.score.version === score.version
+      && this.part?.id === part.id;
+  }
+
+  private async rejectLateSession(
+    args: Record<string, unknown>,
+    result: Awaited<ReturnType<StudioHostBridge["callTool"]>>,
+  ): Promise<void> {
+    const read = readSession(args, result);
+    if (read.kind !== "session") return;
+    await this.bridge.callTool("stop_monitoring", {
+      session_id: read.session.sessionId,
+    });
   }
 }

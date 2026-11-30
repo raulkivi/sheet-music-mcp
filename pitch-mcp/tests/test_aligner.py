@@ -343,5 +343,9 @@ class TestSummarizeUncertain:
         s = summarize([self._result("on_pitch", 10), self._result("uncertain", 900)])
         assert s["avg_accuracy_cents"] == 10
 
+    def test_no_signal_cents_never_reach_average_even_if_present(self):
+        s = summarize([self._result("flat", -40), self._result("no_signal", 900)])
+        assert s["avg_accuracy_cents"] == 40
+
     def test_histogram_always_has_uncertain_key(self):
         assert summarize([])["accuracy_histogram"]["uncertain"] == 0

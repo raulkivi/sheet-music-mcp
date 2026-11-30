@@ -71,6 +71,7 @@ export class StudioShell {
   private preparedExport: PreparedExport | undefined;
   private exportRequest = 0;
   private exportAbort: AbortController | undefined;
+  private contextRequest = 0;
   private readonly exports: StudioExportCoordinator;
 
   constructor(
@@ -178,18 +179,24 @@ export class StudioShell {
       this.ui.showOperationStatus("That score reference is no longer in the Studio library.");
       return;
     }
+    const request = ++this.contextRequest;
     this.invalidateExportPreparation();
     this.state = studioReducer(this.state, {
       type: "score/selected",
       reference,
     });
     this.ui.render(this.state);
+    const selectedPart = this.state.preferences.selectedPart;
     await this.savePreferences();
+    if (request !== this.contextRequest) return;
     if (this.score) {
-      await this.score.open(reference, this.state.preferences.selectedPart);
+      await this.score.open(reference, selectedPart);
+      if (request !== this.contextRequest) return;
     }
-    await this.practice?.open(reference, this.state.preferences.selectedPart);
-    await this.coach?.setContext(reference, this.state.preferences.selectedPart);
+    await this.practice?.open(reference, selectedPart);
+    if (request !== this.contextRequest) return;
+    await this.coach?.setContext(reference, selectedPart);
+    if (request !== this.contextRequest) return;
   }
 
   private async selectCounterpart(id: string | null): Promise<void> {
@@ -224,6 +231,7 @@ export class StudioShell {
       this.ui.showOperationStatus("That part is not available in the selected score.");
       return;
     }
+    const request = ++this.contextRequest;
     this.invalidateExportPreparation();
     this.state = studioReducer(this.state, {
       type: "score/part-selected",
@@ -231,10 +239,13 @@ export class StudioShell {
     });
     this.ui.render(this.state);
     await this.savePreferences();
+    if (request !== this.contextRequest) return;
     const score = this.state.preferences.activeScore;
     if (score !== null) {
       await this.practice?.open(score, id);
+      if (request !== this.contextRequest) return;
       await this.coach?.setContext(score, id);
+      if (request !== this.contextRequest) return;
     }
   }
 

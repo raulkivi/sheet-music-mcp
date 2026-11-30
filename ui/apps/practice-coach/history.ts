@@ -23,6 +23,8 @@ export interface BarSummary {
   avgCents: number | null;
   /** Every sample in the bar, graded or not. */
   samples: number;
+  /** Samples that contributed to the grade in this bar. */
+  gradedSamples?: number;
   /** Optional observation confidence supplied by a host adapter. */
   confidence?: number;
 }
@@ -70,9 +72,21 @@ function summarize(measure: number, samples: Sample[]): BarSummary {
   const cents = samples.flatMap((s) => (GRADED.has(s.status) && s.accuracy_cents !== null ? [s.accuracy_cents] : []));
   if (cents.length === 0) {
     const status: BarStatus = samples.some((s) => s.status === "uncertain") ? "uncertain" : "no_signal";
-    return { measure, status, avgCents: null, samples: samples.length };
+    return {
+      measure,
+      status,
+      avgCents: null,
+      samples: samples.length,
+      gradedSamples: 0,
+    };
   }
   const avgCents = Math.round(cents.reduce((sum, c) => sum + c, 0) / cents.length);
   const status: BarStatus = Math.abs(avgCents) <= IN_TUNE_CENTS ? "on_pitch" : avgCents > 0 ? "sharp" : "flat";
-  return { measure, status, avgCents, samples: samples.length };
+  return {
+    measure,
+    status,
+    avgCents,
+    samples: samples.length,
+    gradedSamples: cents.length,
+  };
 }

@@ -272,6 +272,7 @@ export class PracticeCoach {
     this.ui.showHistory([]);
     const drawn = this.drawScore(read.session.sessionId);
     const listing = await this.call("list_sessions", {});
+    if (this.session?.sessionId !== read.session.sessionId) return;
     if (readSessionState(listing, read.session.sessionId) === "monitoring") {
       if (this.ui.microphoneSource() === "browser") await this.beginWithSource("browser");
       else this.beginListening("server");
@@ -296,41 +297,65 @@ export class PracticeCoach {
     if (!session) return;
     this.microphoneStarting = true;
     this.ui.showMode("starting");
-    if (source === "browser") {
-      if (!capture?.supported()) return await this.fallbackToServer("unsupported");
-      const started = await this.call("start_monitoring", { session_id: session.sessionId, source: "pushed" });
-      if (started.isError) return await this.fallbackToServer(errorCode(started));
-      try {
-        await capture.start(
-          (chunk) => this.queueChunk(session.sessionId, chunk),
-          () => this.enqueue(async () => {
-            if (this.session?.sessionId === session.sessionId &&
-                this.listeningSource === "browser") {
-              await this.fallbackToServer("capture");
-            }
-          }),
-        );
-      } catch (error) {
-        const reason = error instanceof AudioCaptureError ? error.code : "capture";
-        return await this.fallbackToServer(reason);
+    try {
+      if (source === "browser") {
+        if (!capture?.supported()) {
+          await this.fallbackToServer("unsupported");
+          return;
+        }
+        const started = await this.call("start_monitoring", { session_id: session.sessionId, source: "pushed" });
+        if (this.session?.sessionId !== session.sessionId) {
+          if (!started.isError) await this.call("stop_monitoring", { session_id: session.sessionId });
+          return;
+        }
+        if (started.isError) {
+          await this.fallbackToServer(errorCode(started));
+          return;
+        }
+        try {
+          await capture.start(
+            (chunk) => this.queueChunk(session.sessionId, chunk),
+            () => this.enqueue(async () => {
+              if (this.session?.sessionId === session.sessionId &&
+                  this.listeningSource === "browser") {
+                await this.fallbackToServer("capture");
+              }
+            }),
+          );
+        } catch (error) {
+          await capture.stop();
+          if (this.session?.sessionId !== session.sessionId) return;
+          const reason = error instanceof AudioCaptureError ? error.code : "capture";
+          await this.fallbackToServer(reason);
+          return;
+        }
+        if (this.session?.sessionId !== session.sessionId) {
+          await capture.stop();
+          await this.call("stop_monitoring", { session_id: session.sessionId });
+          return;
+        }
+        this.ui.showNotice(undefined);
+        this.beginListening("browser");
+        return;
+      }
+      await capture?.stop();
+      await this.pushWork;
+      if (this.session?.sessionId !== session.sessionId) return;
+      const started = await this.call("start_monitoring", { session_id: session.sessionId });
+      if (this.session?.sessionId !== session.sessionId) {
+        if (!started.isError) await this.call("stop_monitoring", { session_id: session.sessionId });
+        return;
+      }
+      if (started.isError) {
+        this.ui.showNotice(NOTICES.startFailed(errorCode(started)));
+        this.ui.showMode("ready");
+        return;
       }
       this.ui.showNotice(undefined);
-      this.beginListening("browser");
+      this.beginListening("server");
+    } finally {
       this.microphoneStarting = false;
-      return;
     }
-    await capture?.stop();
-    await this.pushWork;
-    const started = await this.call("start_monitoring", { session_id: session.sessionId });
-    if (started.isError) {
-      this.ui.showNotice(NOTICES.startFailed(errorCode(started)));
-      this.ui.showMode("ready");
-      this.microphoneStarting = false;
-      return;
-    }
-    this.ui.showNotice(undefined);
-    this.beginListening("server");
-    this.microphoneStarting = false;
   }
 
   private beginListening(source: MicrophoneSource): void {
@@ -348,14 +373,13 @@ export class PracticeCoach {
     await this.options.capture?.stop();
     await this.pushWork;
     this.ui.setMicrophoneSource("server");
-    this.listeningSource = "server";
     const session = this.session;
-    if (!session) {
-      this.microphoneStarting = false;
+    if (!session) return;
+    const started = await this.call("start_monitoring", { session_id: session.sessionId });
+    if (this.session?.sessionId !== session.sessionId) {
+      if (!started.isError) await this.call("stop_monitoring", { session_id: session.sessionId });
       return;
     }
-    const started = await this.call("start_monitoring", { session_id: session.sessionId });
-    this.microphoneStarting = false;
     if (started.isError) {
       this.ui.showNotice(NOTICES.browserFallbackFailed(errorCode(started)));
       this.ui.showMode("ready");

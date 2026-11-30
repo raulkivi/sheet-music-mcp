@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FakeBridge, type FakeScript } from "@sheet-music-mcp/ui-kit/host/FakeBridge";
 import type { ToolResult } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import {
@@ -76,6 +76,7 @@ class FakeCapture implements BrowserAudioCapture {
   starts = 0;
   stops = 0;
   failure: Error | undefined;
+  startGate: Promise<void> | undefined;
   onChunk: ((chunk: AudioChunk) => void) | undefined;
   onInterrupted: (() => void) | undefined;
   supported() { return this.available; }
@@ -84,6 +85,7 @@ class FakeCapture implements BrowserAudioCapture {
     if (this.failure) throw this.failure;
     this.onChunk = onChunk;
     this.onInterrupted = onInterrupted;
+    await this.startGate;
   }
   async stop() { this.stops++; }
   emit(chunk: AudioChunk = { pcmB64: "AgA=", sampleRate: 16_000 }) { this.onChunk?.(chunk); }
@@ -342,6 +344,30 @@ describe("Start and Stop", () => {
       { name: "start_monitoring", arguments: { session_id: "s1", source: "pushed" } },
       { name: "start_monitoring", arguments: { session_id: "s1" } },
     ]);
+  });
+
+  it("does not resume listening when a session is discarded during browser capture startup", async () => {
+    const capture = new FakeCapture();
+    let releaseGate = () => {};
+    capture.startGate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const h = await open({
+      ...practiceScript({
+        list_sessions: json({ sessions: [{ session_id: "s1", state: "loaded" }] }),
+      }),
+      capture,
+    });
+    h.ui.source = "browser";
+    const starting = h.coach.startListening();
+    await vi.waitFor(() => expect(capture.starts).toBe(1));
+    await h.coach.discard();
+    releaseGate();
+    await starting;
+
+    expect(capture.starts).toBe(1);
+    expect(capture.stops).toBeGreaterThan(0);
+    expect(h.ui.mode).toBe("empty");
   });
 
   it("falls back to server capture when the browser stream is interrupted", async () => {

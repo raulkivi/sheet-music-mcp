@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FakeStudioHost } from "@sheet-music-mcp/ui-kit/studio/FakeStudioHost";
 import { fixtureFor } from "@sheet-music-mcp/ui-kit/studio/fixtures";
+import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import type { PreferenceStore, StudioState } from "./model.ts";
 import type {
   DeliverExportOutcome,
@@ -330,5 +331,106 @@ describe("Studio shell host boundary", () => {
     expect(host.calls.filter((call) => call.method === "deliver").map((call) => call.target)).toEqual([
       score.id,
     ]);
+  });
+
+  it("does not open a score in later workflow adapters after a newer score wins", async () => {
+    const viewer = deferred<boolean>();
+    const host = new FakeStudioHost({
+      imports: [
+        { kind: "score", label: "Score A" },
+        { kind: "score", label: "Score B" },
+      ],
+    });
+    const ui = new MemoryUi();
+    let pendingId = "";
+    const scoreOpen = vi.fn((reference: StudioReference) =>
+      reference.id === pendingId ? viewer.promise : Promise.resolve(true)
+    );
+    const score = {
+      open: scoreOpen,
+      setPartFilter: () => true,
+      next: () => {},
+      prev: () => {},
+      zoomIn: () => {},
+      zoomOut: () => {},
+      resize: () => {},
+      filteredMusicXml: () => undefined,
+    };
+    const practiceOpen = vi.fn(
+      (_reference: StudioReference, _part: string | null) => Promise.resolve(true),
+    );
+    const practice = { open: practiceOpen, audioOptions: () => undefined };
+    const coachContext = vi.fn(
+      (_reference: StudioReference, _part: string | null) => Promise.resolve(),
+    );
+    await new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      score,
+      undefined,
+      practice,
+      { setContext: coachContext },
+    ).start();
+    await ui.controls?.importScores();
+    const [scoreA, scoreB] = ui.state!.transient.library.scores;
+    pendingId = scoreA!.id;
+
+    const oldSelection = ui.controls!.selectScore(scoreA!.id);
+    await vi.waitFor(() => expect(scoreOpen).toHaveBeenCalledTimes(1));
+    await ui.controls!.selectScore(scoreB!.id);
+    viewer.resolve(true);
+    await oldSelection;
+
+    expect(practiceOpen).toHaveBeenCalledTimes(1);
+    expect(practiceOpen.mock.calls[0]?.[0].id).toBe(scoreB!.id);
+    expect(coachContext).toHaveBeenCalledTimes(1);
+    expect(coachContext.mock.calls[0]?.[0].id).toBe(scoreB!.id);
+  });
+
+  it("does not send a stale part to the coach after its practice open finishes late", async () => {
+    const oldPart = deferred<boolean>();
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Score A" }],
+    });
+    const ui = new MemoryUi();
+    const score = {
+      open: vi.fn(() => Promise.resolve(true)),
+      setPartFilter: () => true,
+      next: () => {},
+      prev: () => {},
+      zoomIn: () => {},
+      zoomOut: () => {},
+      resize: () => {},
+      filteredMusicXml: () => undefined,
+    };
+    const practiceOpen = vi.fn(
+      (_reference: StudioReference, part: string | null) =>
+        part === "P1" ? oldPart.promise : Promise.resolve(true),
+    );
+    const coachContext = vi.fn(
+      (_reference: StudioReference, _part: string | null) => Promise.resolve(),
+    );
+    await new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      score,
+      undefined,
+      { open: practiceOpen, audioOptions: () => undefined },
+      { setContext: coachContext },
+    ).start();
+    await ui.controls?.importScores();
+    await ui.controls?.selectScore(ui.state!.transient.library.scores[0]!.id);
+    coachContext.mockClear();
+
+    const stale = ui.controls!.selectPart("P1");
+    await vi.waitFor(() => expect(practiceOpen).toHaveBeenCalledTimes(2));
+    await ui.controls!.selectPart("P2");
+    oldPart.resolve(true);
+    await stale;
+
+    expect(coachContext).toHaveBeenCalledTimes(1);
+    expect(coachContext.mock.calls[0]?.[1]).toBe("P2");
   });
 });

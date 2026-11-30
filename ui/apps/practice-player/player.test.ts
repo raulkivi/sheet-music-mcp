@@ -99,6 +99,21 @@ class FakeFrames implements FrameClock {
   }
 }
 
+class ControlledBridge extends FakeBridge {
+  private resultListener: ((result: ToolResult) => void) | undefined;
+
+  override onToolResult(listener: (result: ToolResult) => void): () => void {
+    this.resultListener = listener;
+    return () => {
+      if (this.resultListener === listener) this.resultListener = undefined;
+    };
+  }
+
+  emitResult(result: ToolResult): void {
+    this.resultListener?.(result);
+  }
+}
+
 class FakeUi implements PlayerUi {
   views: PlayerView[] = [];
   positions: PlayerPosition[] = [];
@@ -259,6 +274,36 @@ describe("opening", () => {
     const { ui, audio } = await open({ result: track({ tempo_factor: 0.75 }) });
     expect(ui.view.tempoPercent).toBe(75);
     expect(audio.rate).toBe(1);
+  });
+
+  it("resets transport state when a full tool result replaces the current track", async () => {
+    const bridge = new ControlledBridge({
+      toolInput: { arguments: { musicxml: XML, count_in_bars: 1 } },
+      toolAnswers: {
+        read_audio_chunk: chunk(),
+        get_score_xml: { structuredContent: { musicxml: XML } },
+      },
+    });
+    const ui = new FakeUi();
+    const audio = new FakeAudio();
+    const player = new PracticePlayer(bridge, {
+      ui,
+      audio,
+      frames: new FakeFrames(),
+      openScore: async () => new FakeEngine(),
+    });
+    await player.start();
+    bridge.emitResult(track());
+    await player.idle();
+    await player.togglePlay();
+    audio.position = 2;
+
+    bridge.emitResult(track({ audio_id: "a2", duration_seconds: 5 }));
+    await player.idle();
+
+    expect(audio.playing).toBe(false);
+    expect(audio.position).toBe(0);
+    expect(ui.view).toMatchObject({ phase: "ready", playing: false });
   });
 });
 

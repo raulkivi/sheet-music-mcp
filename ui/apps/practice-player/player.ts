@@ -245,6 +245,9 @@ export class PracticePlayer {
   }
 
   private async open(result: ToolResult): Promise<void> {
+    this.deps.audio.pause();
+    this.playing = false;
+    this.deps.audio.seek(0);
     this.phase = "loading";
     this.show();
     const parsed = readTrack(result);
