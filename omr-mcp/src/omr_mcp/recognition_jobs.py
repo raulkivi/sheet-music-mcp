@@ -13,6 +13,8 @@ from sheet_music_mcp_core.artifacts import DEFAULT_TTL_SECONDS
 from sheet_music_mcp_core.errors import ProcessingError
 from sheet_music_mcp_core.expiring import EntryNotFound, ExpiringTable
 
+from .recognition_metadata import public_recognition_metadata
+
 logger = logging.getLogger(__name__)
 
 JobResult = dict[str, Any]
@@ -156,6 +158,10 @@ class RecognitionJobs:
                     job.message = job.error
                 return
             published = self._publisher(job_id, result)
+            if "metadata" in published:
+                published["metadata"] = public_recognition_metadata(
+                    published["metadata"]
+                )
             with job.lock:
                 if job.state == "canceled":
                     self._discard(job_id)
@@ -207,13 +213,12 @@ class RecognitionJobs:
             snapshot["error"] = job.error
             snapshot["error_code"] = job.error_code or "PROCESSING_FAILED"
         if job.result is not None:
-            snapshot.update(
-                {
-                    key: job.result[key]
-                    for key in ("metadata", "warnings")
-                    if key in job.result
-                }
-            )
+            if "metadata" in job.result:
+                snapshot["metadata"] = public_recognition_metadata(
+                    job.result["metadata"]
+                )
+            if "warnings" in job.result:
+                snapshot["warnings"] = job.result["warnings"]
             if "pages" in job.result:
                 snapshot["pages"] = job.result["pages"]
             elif "_pages" in job.result:

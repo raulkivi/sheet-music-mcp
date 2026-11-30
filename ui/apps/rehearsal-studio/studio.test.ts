@@ -377,12 +377,11 @@ describe("Studio shell host boundary", () => {
           proposals: [{
             id: "slow-audio-export",
             title: "Export a practice track",
-            explanation: "Slow the local tempo, prepare audio, deliver it, then enable loop.",
+            explanation: "Slow the local tempo, prepare audio and deliver it.",
             actions: [
               { action: "set_tempo", params: { factor: 0.6 } },
               { action: "prepare_export", variant: "audio", params: {} },
               { action: "download_export", params: {} },
-              { action: "set_loop", params: { enabled: true } },
             ],
           }],
         },
@@ -418,7 +417,7 @@ describe("Studio shell host boundary", () => {
     expect(practice.applied.map((action) => (action as { action: string }).action))
       .toEqual(["set_tempo"]);
     expect(practice.restores).toBe(1);
-    expect(ui.state?.transient.liveMessage).toContain("Proposal partially applied (2 of 4");
+    expect(ui.state?.transient.liveMessage).toContain("Proposal partially applied (2 of 3");
     expect(ui.state?.transient.liveMessage).toContain("Earlier local settings were restored");
     expect(ui.state?.transient.assistant.resolvedProposalIds)
       .toContain("slow-audio-export");
@@ -680,7 +679,7 @@ describe("Studio shell host boundary", () => {
     );
   });
 
-  it("rolls back an applied edit when its new practice context cannot open", async () => {
+  it("retains a committed edit when its new practice context cannot open", async () => {
     const host = new FakeStudioHost({
       imports: [{
         kind: "score",
@@ -707,8 +706,10 @@ describe("Studio shell host boundary", () => {
     });
     const edited = host.seed("score", "Ave verum edited");
     class FailingOpenPractice extends TrackingPractice {
+      opened: StudioReference[] = [];
       async open(reference?: StudioReference): Promise<boolean> {
         if (reference === undefined) return true;
+        this.opened.push(reference);
         return reference.id !== edited.id;
       }
     }
@@ -742,12 +743,12 @@ describe("Studio shell host boundary", () => {
 
     await ui.controls!.confirmAssistantProposal();
 
-    expect(ui.state?.preferences.activeScore).toEqual(original);
+    expect(ui.state?.preferences.activeScore).toEqual(edited);
     expect(ui.state?.transient.liveMessage).toContain(
       "new practice context could not be opened",
     );
     expect(ui.state?.transient.liveMessage).toContain(
-      "Earlier local settings were restored",
+      "was retained and selected",
     );
     expect(ui.state?.transient.liveMessage).toContain(
       `reference ${edited.id}`,
@@ -761,6 +762,26 @@ describe("Studio shell host boundary", () => {
     expect(ui.state?.transient.liveMessage).not.toContain(
       "Proposal not applied (0 of 1 actions completed)",
     );
+    expect(practice.opened).toEqual([original, edited]);
+    expect(practice.state.trackId).toBe("");
+
+    await ui.controls!.prepareExport("musicxml");
+    expect(ui.preparations.at(-1)).toMatchObject({
+      ok: true,
+      references: [edited],
+    });
+    await ui.controls!.deliverExport();
+    expect(host.calls.filter((call) => call.method === "deliver").at(-1)).toMatchObject({
+      target: edited.id,
+      outcome: "succeeded",
+    });
+
+    await ui.controls!.sendAssistantMessage("What should I do next with this score?");
+    expect(host.calls.filter((call) => call.method === "ask").at(-1)).toMatchObject({
+      refs: { score: edited.id },
+      outcome: "succeeded",
+    });
+    expect(host.calls.some((call) => call.code === "STALE_REFERENCE")).toBe(false);
   });
 
   it.each(["absent", "different"] as const)(

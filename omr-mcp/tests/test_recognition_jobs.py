@@ -68,6 +68,93 @@ def test_job_reports_queued_running_and_partial_without_overwriting_request():
     assert request == ["page-1.png", "page-2.png"]
 
 
+@pytest.mark.parametrize("page_count", [1, 2])
+def test_job_status_publishes_only_allowlisted_metadata(page_count):
+    images = [f"page-{index}.png" for index in range(1, page_count + 1)]
+    allowed = {
+        "page_count": page_count,
+        "engine": "oemer",
+        "staves_detected": 4,
+        "measures": 8 * page_count,
+        "processing_time_ms": 4,
+        "staff_systems_estimate": 4,
+    }
+
+    def runner(request, engine, canceled, progress):
+        return {
+            "musicxml": XML,
+            "metadata": {
+                **allowed,
+                "source": "/home/performer/private/score.png",
+                "input_path": "/home/performer/private/score.png",
+                "diagnostics": {"cache": "C:\\performer\\private\\cache.json"},
+            },
+            "_pages": [
+                {"index": index, "staves_detected": 4, "measures": 8}
+                for index in range(1, page_count + 1)
+            ],
+        }
+
+    jobs = RecognitionJobs(runner, lambda job_id, result: result)
+    job_id = jobs.start(images, "oemer")
+
+    completed = _wait_for(lambda: jobs.status(job_id), "succeeded")
+
+    assert completed["metadata"] == allowed
+    assert len(completed["pages"]) == page_count
+
+
+@pytest.mark.parametrize(
+    ("metadata", "expected"),
+    [
+        (None, {}),
+        ("/home/performer/private/score.png", {}),
+        (["C:\\performer\\private\\score.png"], {}),
+        (
+            {
+                "engine": ["/home/performer/private/engine"],
+                "page_count": 0,
+                "staves_detected": True,
+                "measures": "8",
+                "processing_time_ms": -1,
+                "source": "/home/performer/private/score.png",
+            },
+            {},
+        ),
+        (
+            {
+                "engine": "audiveris",
+                "page_count": 2,
+                "staves_detected": 1,
+                "measures": 9,
+                "processing_time_ms": 5,
+                "cache_path": "/home/performer/private/cache",
+            },
+            {
+                "engine": "audiveris",
+                "page_count": 2,
+                "staves_detected": 1,
+                "measures": 9,
+                "processing_time_ms": 5,
+            },
+        ),
+    ],
+)
+def test_job_status_discards_malformed_or_path_bearing_metadata(metadata, expected):
+    jobs = RecognitionJobs(
+        lambda images, engine, canceled, progress: {
+            "musicxml": XML,
+            "metadata": metadata,
+        },
+        lambda job_id, result: result,
+    )
+    job_id = jobs.start(["page.png"], "oemer")
+
+    completed = _wait_for(lambda: jobs.status(job_id), "succeeded")
+
+    assert completed["metadata"] == expected
+
+
 def test_cancel_rejects_late_worker_publication():
     started = threading.Event()
     release = threading.Event()

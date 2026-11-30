@@ -409,6 +409,12 @@ export function validateAssistantProposal(
     );
   }
   let preparedExport = false;
+  const downloadCount = proposal.actions.filter(
+    (action) => action.action === "download_export",
+  ).length;
+  if (downloadCount > 1) {
+    return failure("INVALID_ACTION", "A proposal may download an export only once.");
+  }
   for (const [index, action] of proposal.actions.entries()) {
     if (action.action === "set_playing" &&
         action.variant !== (context.practicePrepared ? "prepared" : "unprepared")) {
@@ -434,8 +440,16 @@ export function validateAssistantProposal(
       return failure("INVALID_ACTION", "Annotated export needs an active comparison score.");
     }
     if (action.action === "prepare_export") preparedExport = true;
-    if (action.action === "download_export" && !preparedExport) {
-      return failure("INVALID_ACTION", "A download action must follow a prepared export.");
+    if (action.action === "download_export") {
+      if (!preparedExport) {
+        return failure("INVALID_ACTION", "A download action must follow a prepared export.");
+      }
+      if (index !== proposal.actions.length - 1) {
+        return failure(
+          "INVALID_ACTION",
+          "Downloading an export must be the final proposal action.",
+        );
+      }
     }
     const resolution = resolveCapability(
       action.action as StudioActionId,

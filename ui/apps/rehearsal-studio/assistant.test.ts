@@ -88,6 +88,25 @@ describe("assistant proposal schema", () => {
   });
 
   it.each([
+    { extra: true },
+    { params: undefined },
+    { params: { target: "desktop" } },
+    { variant: "pdf", params: {} },
+  ])("rejects a malformed download_export action: %j", (patch) => {
+    const score = new FakeStudioHost().seed("score", "Ave verum");
+    const candidate = { action: "download_export", params: {}, ...patch };
+    const malformed = readAssistantReply({
+      reply: "Download this export.",
+      proposals: [{
+        ...proposal(score),
+        actions: [candidate],
+      }],
+    });
+
+    expect(malformed).toMatchObject({ ok: false, code: "MALFORMED_PROPOSAL" });
+  });
+
+  it.each([
     ["expired", { expiresAt: "2026-11-30T11:59:59.000Z" }, "EXPIRED_PROPOSAL"],
     ["wrong session", { sessionId: "another-session" }, "SESSION_MISMATCH"],
     ["wrong context", { contextVersion: "studio-context-v0" }, "STALE_CONTEXT"],
@@ -186,6 +205,34 @@ describe("assistant proposal schema", () => {
     expect(validateAssistantProposal(proposal(score), await context(score, {
       evidence: [score, other],
     }))).toMatchObject({ ok: true });
+  });
+
+  it("requires one download_export after preparation and rejects later actions", async () => {
+    const score = new FakeStudioHost().seed("score", "Ave verum");
+    const validationContext = await context(score);
+    const prepare = {
+      action: "prepare_export",
+      variant: "pdf",
+      params: {},
+    } as const;
+    const download = { action: "download_export", params: {} } as const;
+    const tempo = { action: "set_tempo", params: { factor: 0.8 } } as const;
+
+    expect(validateAssistantProposal(
+      proposal(score, [prepare, download]),
+      validationContext,
+    )).toEqual({ ok: true });
+    for (const actions of [
+      [download],
+      [download, prepare],
+      [prepare, download, tempo],
+      [prepare, download, download],
+    ]) {
+      expect(validateAssistantProposal(
+        proposal(score, actions),
+        validationContext,
+      )).toMatchObject({ ok: false, code: "INVALID_ACTION" });
+    }
   });
 
   it("describes exact action effects for the confirmation dialog", () => {

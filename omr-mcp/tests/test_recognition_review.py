@@ -711,6 +711,15 @@ class TestRecognitionJobTools:
 
         assert started.structured_content["state"] in {"queued", "running"}
         assert status.structured_content["metadata"]["engine"] == "oemer"
+        assert "source" not in status.structured_content["metadata"]
+        assert set(status.structured_content["metadata"]) <= {
+            "engine",
+            "page_count",
+            "staves_detected",
+            "measures",
+            "processing_time_ms",
+            "staff_systems_estimate",
+        }
 
     def test_status_exposes_partial_pages_and_blocks_acceptance_of_no_parts(
         self, tmp_path, monkeypatch
@@ -727,6 +736,8 @@ class TestRecognitionJobTools:
                     "measures": 8,
                     "processing_time_ms": 1,
                     "engine": kwargs["engine"],
+                    "source": "/home/performer/private/page-1.png",
+                    "input_path": "/home/performer/private/page-2.png",
                 },
                 "_pages": [
                     {"index": 1, "staves_detected": 1, "measures": 8},
@@ -755,6 +766,14 @@ class TestRecognitionJobTools:
 
         assert status["state"] == "partial"
         assert status["metadata"]["engine"] == "audiveris"
+        assert status["metadata"].keys() == {
+            "page_count",
+            "staves_detected",
+            "measures",
+            "processing_time_ms",
+            "engine",
+            "staff_systems_estimate",
+        }
         assert status["pages"][1]["staves_detected"] is None
         assert status["warnings"][-1]["code"] == "PAGE_RECOGNITION_FAILED"
         jsonschema.validate(status, _tools()["get_recognition_job"].output_schema)

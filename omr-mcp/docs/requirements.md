@@ -159,6 +159,11 @@ with `PAGE_RECOGNITION_FAILED` warnings when at least one valid part remains. A 
 recognized parts fails. Preview artifacts and the recognized score become readable only after the
 job reaches `succeeded` or `partial`.
 
+Published job metadata is an explicit allowlist of `engine`, `page_count`, `staves_detected`,
+`measures`, `processing_time_ms` and `staff_systems_estimate`. Values with malformed types or
+ranges are omitted. Engine metadata never includes `source`, local paths, or other unrecognized
+keys for single-page or multi-page jobs.
+
 ## Non-Functional Requirements
 
 ### NFR-1 — Accuracy

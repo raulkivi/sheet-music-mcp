@@ -743,7 +743,12 @@ export class StudioShell {
     this.ui.render(this.state);
     const checkpoint = this.assistantCheckpoint();
     let applied = 0;
-    let outcome: { ok: boolean; state?: "partial"; message: string } = {
+    let outcome: {
+      ok: boolean;
+      state?: "partial";
+      message: string;
+      committedReference?: StudioReference;
+    } = {
       ok: false,
       message: "The confirmed proposal could not be applied.",
     };
@@ -757,6 +762,7 @@ export class StudioShell {
             ok: false,
             state: actionOutcome.partial || applied > 0 ? "partial" : undefined,
             message: actionOutcome.message,
+            committedReference: actionOutcome.committedReference,
           };
           break;
         }
@@ -784,7 +790,10 @@ export class StudioShell {
       this.ui.render(this.state);
       return;
     }
-    const rollback = await this.rollbackAssistant(checkpoint);
+    const rollback = await this.rollbackAssistant(
+      checkpoint,
+      outcome.committedReference,
+    );
     const prefix = outcome.state === "partial"
       ? `Proposal partially applied (${applied} of ${proposal.actions.length} actions completed).`
       : `Proposal not applied (${applied} of ${proposal.actions.length} actions completed).`;
@@ -792,7 +801,10 @@ export class StudioShell {
       prefix,
       outcome.message,
       rollback.ok
-        ? "Earlier local settings were restored."
+        ? outcome.committedReference === undefined
+          ? "Earlier local settings were restored."
+          : `Committed reference ${outcome.committedReference.id}, ` +
+            `version ${outcome.committedReference.version}, was retained and selected.`
         : rollback.message,
     ].join(" ");
     this.state = studioReducer(this.state, {
@@ -980,18 +992,28 @@ export class StudioShell {
 
   private async rollbackAssistant(
     checkpoint: ReturnType<StudioShell["assistantCheckpoint"]>,
+    committedReference?: StudioReference,
   ): Promise<{ ok: true } | { ok: false; message: string }> {
     this.invalidateExportPreparation();
     const failures: string[] = [];
-    const checkpointScore = checkpoint.activeScore;
+    const rollbackCheckpoint = committedReference === undefined
+      ? checkpoint
+      : {
+          ...checkpoint,
+          activeScore: committedReference,
+          practice: undefined,
+          preparedExport: undefined,
+          preparedExportContextVersion: undefined,
+        };
+    const checkpointScore = rollbackCheckpoint.activeScore;
     const currentScore = this.state.preferences.activeScore;
     const currentPractice = this.practice?.snapshot?.();
     const scoreChanged = checkpointScore === null
       ? currentScore !== null
       : !sameReference(checkpointScore, currentScore);
-    const trackChanged = checkpoint.practice !== undefined &&
+    const trackChanged = rollbackCheckpoint.practice !== undefined &&
       (currentPractice === undefined ||
-        checkpoint.practice.trackId !== currentPractice.trackId);
+        rollbackCheckpoint.practice.trackId !== currentPractice.trackId);
     let scoreRestored = checkpointScore !== null &&
       sameReference(checkpointScore, currentScore);
     if (checkpointScore !== null && !scoreRestored) {
@@ -1008,7 +1030,7 @@ export class StudioShell {
         if (this.score) {
           scoreRestored = await this.score.open(
             checkpointScore,
-            checkpoint.selectedPart,
+            rollbackCheckpoint.selectedPart,
           );
         } else {
           scoreRestored = true;
@@ -1025,25 +1047,27 @@ export class StudioShell {
     }
 
     const partChanged =
-      this.state.preferences.selectedPart !== checkpoint.selectedPart;
+      this.state.preferences.selectedPart !== rollbackCheckpoint.selectedPart;
     if (partChanged) {
-      const pane = this.score?.setPartFilter(checkpoint.selectedPart) ?? true;
+      const pane = this.score?.setPartFilter(
+        rollbackCheckpoint.selectedPart,
+      ) ?? true;
       if (!pane) failures.push("The original score part could not be restored in the score pane.");
       this.state = studioReducer(this.state, {
         type: "score/part-selected",
-        part: checkpoint.selectedPart,
+        part: rollbackCheckpoint.selectedPart,
       });
     }
 
     if (
       checkpointScore !== null &&
-      checkpoint.practice !== undefined &&
+      rollbackCheckpoint.practice !== undefined &&
       (scoreChanged || partChanged || trackChanged || !scoreRestored)
     ) {
       try {
         const opened = await this.practice?.open(
           checkpointScore,
-          checkpoint.selectedPart,
+          rollbackCheckpoint.selectedPart,
         );
         if (opened !== true) failures.push("The original practice track could not be reopened.");
       } catch (error) {
@@ -1055,7 +1079,10 @@ export class StudioShell {
 
     if (checkpointScore !== null && this.coach && (scoreChanged || partChanged)) {
       try {
-        await this.coach.setContext(checkpointScore, checkpoint.selectedPart);
+        await this.coach.setContext(
+          checkpointScore,
+          rollbackCheckpoint.selectedPart,
+        );
       } catch (error) {
         failures.push(error instanceof Error
           ? error.message
@@ -1065,9 +1092,14 @@ export class StudioShell {
 
     if (this.practice?.restoreAssistantSnapshot !== undefined) {
       try {
-        await this.practice.restoreAssistantSnapshot(checkpoint.practice);
+        await this.practice.restoreAssistantSnapshot(
+          rollbackCheckpoint.practice,
+        );
         const restored = this.practice.snapshot?.();
-        if (!samePracticeSnapshot(checkpoint.practice, restored)) {
+        if (
+          rollbackCheckpoint.practice !== undefined &&
+          !samePracticeSnapshot(rollbackCheckpoint.practice, restored)
+        ) {
           failures.push("The practice snapshot did not match after rollback.");
         }
       } catch (error) {
@@ -1076,19 +1108,23 @@ export class StudioShell {
           : "The original practice settings could not be restored.");
       }
     } else if (
-      checkpoint.practice !== undefined ||
+      rollbackCheckpoint.practice !== undefined ||
       this.practice?.snapshot?.() !== undefined
     ) {
       failures.push("This Studio practice adapter cannot restore its checkpoint.");
     }
 
-    this.exportFormat = checkpoint.exportFormat;
-    this.ui.showExportFormat?.(checkpoint.exportFormat);
-    if (checkpoint.preparedExport !== undefined) {
-      this.preparedExport = structuredClone(checkpoint.preparedExport);
-      this.preparedExportContextVersion = checkpoint.preparedExportContextVersion;
+    this.exportFormat = rollbackCheckpoint.exportFormat;
+    this.ui.showExportFormat?.(rollbackCheckpoint.exportFormat);
+    if (rollbackCheckpoint.preparedExport !== undefined) {
+      this.preparedExport = structuredClone(
+        rollbackCheckpoint.preparedExport,
+      );
+      this.preparedExportContextVersion =
+        rollbackCheckpoint.preparedExportContextVersion;
       if (
-        checkpoint.preparedExportContextVersion === this.assistantContextVersion()
+        rollbackCheckpoint.preparedExportContextVersion ===
+        this.assistantContextVersion()
       ) {
         this.ui.showExportPreparation(this.preparedExport);
       } else {

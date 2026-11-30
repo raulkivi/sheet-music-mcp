@@ -78,6 +78,10 @@ gate; terminal transition and reference publication are checked as one race with
 Eviction removes queued work, while canceled active work is publication-blocked. Canceled and
 expired identities discard review artifacts.
 
+`recognition_metadata.py` is the MCP-independent publication boundary for recognition summaries.
+It validates the explicit metadata allowlist and removes malformed values before presenter output
+or terminal job status can retain engine source paths.
+
 Audiveris jobs use a process group so cancellation can terminate the JVM. oemer is in-process and
 cannot be force-stopped safely; cancellation marks its event and blocks the returned result from
 being registered or read.
@@ -120,6 +124,12 @@ and allow the configured Audiveris concurrency without creating one waiting thre
 Cancellation is atomic with status publication; late worker completion cannot create a readable
 score or preview reference. Owned decoded inputs are cleaned when queued work is canceled or
 evicted, and when active work finishes.
+
+### `recognition_metadata.py`
+
+MCP-independent allowlist validator for the metadata exposed by recognition results and job status.
+It accepts only the documented engine/count/timing fields with their expected types and ranges;
+unknown path-bearing diagnostics, including `source`, cannot cross the publication boundary.
 
 **Format detection heuristic in `_detect_input_format`:**
 - If the string starts with `data:` → `"base64"`

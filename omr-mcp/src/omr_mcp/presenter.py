@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from mcp.types import TextContent
 
+from .recognition_metadata import public_recognition_metadata
 from .recognition_warnings import WARNINGS_SCHEMA
 
 _PAGE = {
@@ -47,6 +48,7 @@ RECOGNITION_OUTPUT_SCHEMA = {
                     "description": "Staves in the largest system on the busiest page image, for clients that show the app; more than staves_detected hints at a flattened choir score",
                 },
             },
+            "additionalProperties": False,
         },
         "pages": {"type": "array", "items": _PAGE},
         "warnings": WARNINGS_SCHEMA,
@@ -125,7 +127,7 @@ def present_recognition(
     when ``job_id`` is None: the id, per-page ``has_preview`` (``previews``, per input page) and
     ``staff_systems_estimate`` (the busiest of ``staff_estimates``, None for an unreadable image).
     """
-    metadata = dict(result["metadata"])
+    metadata = public_recognition_metadata(result.get("metadata"))
     counted = [n for n in staff_estimates or [] if n is not None]
     if counted:
         metadata["staff_systems_estimate"] = max(counted)
