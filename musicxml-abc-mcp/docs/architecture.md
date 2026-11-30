@@ -1,10 +1,13 @@
 # musicxml-abc-mcp — Technical Architecture
 
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Overview
 
 musicxml-abc-mcp is a stateless MCP server that converts between MusicXML and ABC notation. It uses music21 to parse both formats and a custom ABC serializer to produce ABC output (music21 9.x has no built-in ABC writer). The primary use case is enabling an LLM (Claude) to read and edit scores without handling verbose MusicXML directly.
+
+Its MCP Apps registry serves ABC Workbench, the shared Rehearsal Studio
+(`ui://abc/rehearsal-studio`) and Setup Doctor from this server's own packaged assets.
 
 ---
 
@@ -346,7 +349,7 @@ C2 D2 E2 F2 | G2 A2 B2 c2 | ...
 | `music21` ≥9.0 | MusicXML parsing, ABC parsing, MusicXML export |
 | `fractions.Fraction` | Duration arithmetic (stdlib) |
 | `mcp` | MCP protocol SDK |
-| `sheet-music-mcp-core` | Shared error envelope, `ProcessingError`, handler wiring (input validation, error results) and score references (`load_score`, `deliver_score`, `describe_score`; 0.2.x); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
+| `sheet-music-mcp-core>=0.3.2,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, score references and MCP Apps UI resources (`rehearsal_studio_resource` included); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
 
 No system libraries required. Pure Python.
 

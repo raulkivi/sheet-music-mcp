@@ -21,7 +21,12 @@ from sheet_music_mcp_core.references import (
     load_score,
     score_input_properties,
 )
-from sheet_music_mcp_core.ui import PackageAssetSource, UiRegistry, UiResource
+from sheet_music_mcp_core.ui import (
+    PackageAssetSource,
+    UiRegistry,
+    UiResource,
+    rehearsal_studio_resource,
+)
 from sheet_music_mcp_core.wiring import make_handlers, make_resource_handlers
 
 from . import __version__
@@ -77,10 +82,14 @@ PRACTICE_PLAYER = UiResource(
 # The standard Setup Doctor app every server ships (docs/conventions.md, Health Reports):
 # health_check links to it so the report's fixes are one copy away.
 SETUP_DOCTOR = setup_doctor_resource("synth")
+REHEARSAL_STUDIO = rehearsal_studio_resource("synth")
 
 # Reads the HTML packaged under synth_mcp/ui/assets/; tests replace ui_registry with in-memory
 # assets. Without a UI build the apps are hidden and the tools carry no _meta.ui link.
-DEFAULT_UI_REGISTRY = UiRegistry([PRACTICE_PLAYER, SETUP_DOCTOR], PackageAssetSource("synth_mcp"))
+DEFAULT_UI_REGISTRY = UiRegistry(
+    [PRACTICE_PLAYER, REHEARSAL_STUDIO, SETUP_DOCTOR],
+    PackageAssetSource("synth_mcp"),
+)
 ui_registry = DEFAULT_UI_REGISTRY
 
 # One store per process: the WAVs synthesize wrote, read back in chunks by the app (the iframe

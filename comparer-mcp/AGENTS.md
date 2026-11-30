@@ -1,6 +1,6 @@
 # comparer-mcp — Agent Instructions
 
-**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 Shared rules for all servers: [../AGENTS.md](../AGENTS.md).
 
@@ -14,7 +14,7 @@ version/arrangement comparison, OMR quality evaluation, round-trip fidelity test
 - UX Wave 2 (score references) complete.
 - UX Wave 3: `options.measure_range` renamed to `options.measures` (and `list_changes`'s `measure_range` to `measures`); old names kept as deprecated aliases.
 - `compare_scores` (C24) consolidates the five compare tools (`detail`: summary, changes, report, full); the old names are deprecated aliases for one minor release.
-- MCP Apps Diff Viewer done (`ui://comparer/diff-viewer`, `structuredContent`, output schemas, `diff_id`, two app-only tools; page in `ui/apps/diff-viewer/`).
+- MCP Apps Diff Viewer done (`ui://comparer/diff-viewer`, `structuredContent`, output schemas, `diff_id`, two app-only tools; page in `ui/apps/diff-viewer/`); the shared Rehearsal Studio is also served as `ui://comparer/rehearsal-studio`.
 - 413 unit tests (+7 integration, which need the omr-mcp `.mxl` samples). `server.py` exposes all 12 tools (two app-only).
 - `engine.py`, `models.py`, `part_matcher.py`, `note_aligner.py`, `measure_comparator.py`, `report.py`, `annotator.py` and `utils.py` are implemented and independently usable.
 

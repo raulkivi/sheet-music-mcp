@@ -1,6 +1,6 @@
 # pitch-mcp — Technical Architecture
 
-**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 > The Practice Coach page lives in `ui/apps/practice-coach/` (not in this package): `coach.ts`
 > (behavior over ports), `audioCapture.ts` (AudioWorklet PCM capture), `polling.ts` (adaptive
@@ -8,6 +8,8 @@
 > (score and cursor), `dom.ts` / `scoreDom.ts` (markup).
 > See requirements IR-5b. The Setup Doctor page (`ui://pitch/setup-doctor`) is the shared one from
 > `ui/apps/setup-doctor/`; `health_check` links it.
+> The Rehearsal Studio page (`ui://pitch/rehearsal-studio`) is served from this package's own
+> packaged `rehearsal-studio.html`.
 
 ## Overview
 
@@ -576,7 +578,7 @@ queues chunks. The reaper takes the registry lock briefly and stops sessions out
 | `numpy` ≥1.24 | Audio buffers, DSP arithmetic |
 | `scipy` ≥1.10 | WAV file reading (crepe backend) |
 | `mcp` | MCP protocol SDK |
-| `sheet-music-mcp-core` | Shared error envelope, `ProcessingError` and handler wiring (input validation, error results); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
+| `sheet-music-mcp-core>=0.3.2,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, score references and MCP Apps UI resources (`rehearsal_studio_resource` included); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
 
 `crepe` (optional): CNN pitch detection. Manual install only. Requires TensorFlow.
 

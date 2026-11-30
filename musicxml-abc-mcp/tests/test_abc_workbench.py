@@ -9,20 +9,22 @@ import pytest
 from mcp import Client, MCPError
 from mcp.client import advertise
 from mcp.types import INTERNAL_ERROR, INVALID_PARAMS
-from sheet_music_mcp_core.ui import UI_EXTENSION, UI_MIME, is_app_only
+from sheet_music_mcp_core.ui import UI_EXTENSION, UI_MIME, InMemoryAssetSource, is_app_only
 
 from musicxml_abc_mcp.presenter import (
     ABC_OUTPUT_SCHEMA,
     CONVERSION_OUTPUT_SCHEMA,
     VALIDATION_OUTPUT_SCHEMA,
 )
+import musicxml_abc_mcp.server as server
 from musicxml_abc_mcp.server import app, call_tool_result, list_tools
 
-from .conftest import WORKBENCH_HTML
+from .conftest import REHEARSAL_HTML, WORKBENCH_HTML
 from .test_measures import SATB_SIX_BARS
 from .test_server import MINIMAL_ABC, MINIMAL_MUSICXML
 
 WORKBENCH_URI = "ui://abc/workbench"
+REHEARSAL_STUDIO_URI = "ui://abc/rehearsal-studio"
 LINKED = ("musicxml_to_abc", "abc_to_musicxml")
 UI_CLIENT = {"extensions": [advertise(UI_EXTENSION, {"mimeTypes": [UI_MIME]})]}
 
@@ -72,11 +74,27 @@ class TestToolLinking:
 
 
 class TestResources:
+    def test_production_registry_lists_and_reads_the_rehearsal_studio(self, monkeypatch):
+        monkeypatch.setattr(
+            server.DEFAULT_UI_REGISTRY,
+            "_source",
+            InMemoryAssetSource({server.REHEARSAL_STUDIO.asset: REHEARSAL_HTML}),
+        )
+        monkeypatch.setattr(server.DEFAULT_UI_REGISTRY, "_packaged_uris", {})
+        monkeypatch.setattr(server, "ui_registry", server.DEFAULT_UI_REGISTRY)
+
+        result = _with_client(lambda c: c.list_resources())
+        [contents] = _with_client(lambda c: c.read_resource(REHEARSAL_STUDIO_URI)).contents
+
+        assert [resource.uri for resource in result.resources] == [REHEARSAL_STUDIO_URI]
+        assert contents.text == REHEARSAL_HTML
+
     def test_lists_the_workbench_when_packaged(self, packaged_ui):
         result = _with_client(lambda c: c.list_resources())
 
         assert [(r.uri, r.name, r.mime_type) for r in result.resources] == [
             (WORKBENCH_URI, "ABC Workbench", UI_MIME),
+            (REHEARSAL_STUDIO_URI, "Rehearsal Studio", UI_MIME),
             ("ui://abc/setup-doctor", "Setup Doctor", UI_MIME),
         ]
 
@@ -87,6 +105,15 @@ class TestResources:
         [contents] = _with_client(lambda c: c.read_resource(WORKBENCH_URI)).contents
 
         assert (contents.uri, contents.mime_type, contents.text) == (WORKBENCH_URI, UI_MIME, WORKBENCH_HTML)
+
+    def test_reads_the_rehearsal_studio_html(self, packaged_ui):
+        [contents] = _with_client(lambda c: c.read_resource(REHEARSAL_STUDIO_URI)).contents
+
+        assert (contents.uri, contents.mime_type, contents.text) == (
+            REHEARSAL_STUDIO_URI,
+            UI_MIME,
+            REHEARSAL_HTML,
+        )
 
     def test_missing_build_is_an_error_naming_the_fix(self):
         async def read(client):

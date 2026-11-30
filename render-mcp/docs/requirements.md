@@ -1,6 +1,6 @@
 # render-mcp Requirements
 
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Purpose
 
@@ -101,6 +101,13 @@ rules as FR-5) and link it from `health_check` (`_meta.ui.resourceUri`). The pag
 `health_check` report and a copyable fix for each failing check; it asks only for
 `clipboardWrite`. `health_check` declares `HEALTH_OUTPUT_SCHEMA` and returns the report as
 `structuredContent`; its text `content` is unchanged.
+
+### FR-9 — Rehearsal Studio UI resource (MCP Apps)
+
+The server MUST serve the shared Rehearsal Studio page as
+`ui://render/rehearsal-studio` from `render_mcp/ui/assets/rehearsal-studio.html`.
+`resources/list` and `resources/read` use the same packaged-asset and `UI_ASSET_MISSING`
+behavior as FR-5; this server remains independently deployable.
 
 ---
 

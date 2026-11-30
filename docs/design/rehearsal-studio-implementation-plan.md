@@ -20,11 +20,11 @@ Status is assessed against the repository on 2026-11-30.
 | Area | Status | Evidence and consequence |
 |---|---|---|
 | Six independent MCP servers | Implemented | Reuse their tool and reference contracts through adapters. Do not introduce a seventh aggregate MCP server. |
-| Seven focused MCP Apps | Implemented | Reuse tested controllers, models and UI modules where their package boundaries permit it. |
+| Seven focused MCP Apps plus Studio shell | Implemented | Reuse tested controllers, models and UI modules where their package boundaries permit it; the shell is an additional page, not a seventh server. |
 | Phase 2 visual mock-up | Implemented prototype | The Copilot extension demonstrates navigation, responsive layout and a local reducer. Its actions are simulated. |
 | Cross-server Studio host | Not started | Required for capability discovery, invocation, progress and reference hand-off. |
-| Production Studio shell and typed state | Not started | The prototype is reference material, not a production dependency. |
-| Tasks 1-10 below | Not started | All ten tasks remain delivery work. No task can be marked complete by the mock-up alone. |
+| Production Studio shell and typed state | Implemented | `ui/apps/rehearsal-studio/` owns the responsive shell, accessible boundaries, strict runtime validation, safe preference migration and explicit persistence outcomes. Each configured server serves its own `ui://<server>/rehearsal-studio` copy. |
+| Tasks 1-10 below | In progress | Tasks 1 and 2 are implemented; Tasks 3-10 remain delivery work. No task can be marked complete by the mock-up alone. |
 
 ## Critical assessment
 
@@ -383,7 +383,7 @@ state. No UI code imports server implementation modules or nests existing app pa
 ### Task 2: Create the Studio shell and typed state
 
 **Complexity:** Medium · **Model:** MAI Code 2
-**Status:** Not started; visual prototype is available as a reference
+**Status:** Implemented
 
 1. Create `ui/apps/rehearsal-studio/`.
 2. Register it in `apps.config.mjs`.
@@ -398,6 +398,11 @@ state. No UI code imports server implementation modules or nests existing app pa
 **Acceptance:** The shell opens in every mock-up mode; the reducer rejects unknown actions and
 invalid state; no simulated server call reports success; keyboard and screen-reader contracts
 are testable at the shell boundary.
+
+The implementation is in `ui/apps/rehearsal-studio/`. Its reducer tests cover schema migration,
+safe preference serialization, invalid state and unknown actions, and stale or duplicate job
+results. Focused Playwright coverage verifies every tab, keyboard navigation, dialog focus,
+live-region semantics, Claude themes, 360 px layout and axe.
 
 ### Task 3: Integrate score library, viewer and export
 

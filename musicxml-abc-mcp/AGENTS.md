@@ -1,6 +1,6 @@
 # musicxml-abc-mcp — Agent Instructions
 
-**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## What This Server Does
 
@@ -8,6 +8,7 @@ Converts between MusicXML and ABC notation. ABC is compact and text-based, so an
 
 **Status:** Phase 1 + UX Wave 1 + UX Wave 2 (score references) + UX Wave 3 (`measures`) complete.
 313 unit tests pass (`-m "not integration"`) + 6 integration. MCP Apps ABC Workbench server side done (`structuredContent`, output schemas, app-only `get_abc`); the page is built (`ui/apps/abc-workbench/`: hunk review, live `validate_abc`, accept via `abc_to_musicxml`). `apply_abc_edit` (C16) replaces bars of one part and keeps the rest of the score byte-identical.
+The shared Rehearsal Studio is served as `ui://abc/rehearsal-studio`.
 
 ---
 

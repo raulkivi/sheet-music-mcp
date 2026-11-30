@@ -13,14 +13,14 @@ import pytest
 from mcp import Client
 from mcp.client import advertise
 from PIL import Image
-from sheet_music_mcp_core.ui import UI_EXTENSION, UI_MIME, is_app_only
+from sheet_music_mcp_core.ui import UI_EXTENSION, UI_MIME, InMemoryAssetSource, is_app_only
 
 import omr_mcp.server as srv
 from omr_mcp.previews import MAX_PREVIEW_SIDE
 from omr_mcp.server import app, list_tools
 from omr_mcp.server import call_tool_result as _call_tool_result
 
-from .conftest import REVIEW_HTML
+from .conftest import REHEARSAL_HTML, REVIEW_HTML
 
 UI_CLIENT = {"extensions": [advertise(UI_EXTENSION, {"mimeTypes": [UI_MIME]})]}
 
@@ -38,6 +38,7 @@ async def call_tool_result(name, arguments, ctx=_ctx(ui=True)):
 
 
 REVIEW_URI = "ui://omr/recognition-review"
+REHEARSAL_STUDIO_URI = "ui://omr/rehearsal-studio"
 LINKED = ("recognize_sheet", "recognize_sheets")
 XML = "<score-partwise><part id='P1'/></score-partwise>"
 
@@ -161,6 +162,25 @@ class TestResources:
 
         return asyncio.run(go())
 
+    def test_production_registry_lists_and_reads_the_rehearsal_studio(self, monkeypatch):
+        monkeypatch.setattr(
+            srv.DEFAULT_UI_REGISTRY,
+            "_source",
+            InMemoryAssetSource({srv.REHEARSAL_STUDIO.asset: REHEARSAL_HTML}),
+        )
+        monkeypatch.setattr(srv.DEFAULT_UI_REGISTRY, "_packaged_uris", {})
+        monkeypatch.setattr(srv, "ui_registry", srv.DEFAULT_UI_REGISTRY)
+
+        async def call(client):
+            listed = await client.list_resources()
+            read = await client.read_resource(REHEARSAL_STUDIO_URI)
+            return listed, read
+
+        listed, read = self._with_client(call)
+
+        assert [resource.uri for resource in listed.resources] == [REHEARSAL_STUDIO_URI]
+        assert read.contents[0].text == REHEARSAL_HTML
+
     def test_the_app_is_listed_and_read_when_packaged(self, packaged_ui):
         async def call(client):
             listed = await client.list_resources()
@@ -169,9 +189,22 @@ class TestResources:
 
         listed, read = self._with_client(call)
 
-        assert [r.uri for r in listed.resources] == [REVIEW_URI, "ui://omr/setup-doctor"]
+        assert [r.uri for r in listed.resources] == [
+            REVIEW_URI,
+            REHEARSAL_STUDIO_URI,
+            "ui://omr/setup-doctor",
+        ]
         assert listed.resources[0].mime_type == UI_MIME
         assert read.contents[0].text == REVIEW_HTML
+
+        [studio] = self._with_client(
+            lambda client: client.read_resource(REHEARSAL_STUDIO_URI)
+        ).contents
+        assert (studio.uri, studio.mime_type, studio.text) == (
+            REHEARSAL_STUDIO_URI,
+            UI_MIME,
+            REHEARSAL_HTML,
+        )
 
     def test_nothing_is_listed_without_a_ui_build(self):
         listed = self._with_client(lambda client: client.list_resources())

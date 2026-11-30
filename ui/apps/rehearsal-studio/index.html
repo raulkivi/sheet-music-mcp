@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kannel Rehearsal Studio</title>
+  </head>
+  <body>
+    <a class="skip-link" href="#studio-main">Skip to Studio workspace</a>
+    <div id="studio-shell" class="studio-shell">
+      <header class="studio-header">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 28">
+              <path d="M5 3v17.5M12 3v17.5M19 3v17.5M26 3v17.5M5 9h21M5 17h21" />
+              <circle cx="9" cy="12.5" r="2.5" />
+              <circle cx="22.5" cy="5.5" r="2.5" />
+            </svg>
+          </span>
+          <div>
+            <h1>Kannel</h1>
+            <p>Rehearsal Studio</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <span id="connection-status" class="connection-status">Connecting to the Studio host…</span>
+          <button id="capabilities-button" type="button">Studio capabilities</button>
+          <button
+            id="assistant-toggle"
+            type="button"
+            aria-controls="studio-assistant"
+            aria-expanded="true"
+          >Hide assistant</button>
+        </div>
+      </header>
+
+      <div class="studio-body">
+        <main id="studio-main" class="workspace" tabindex="-1">
+          <div class="workspace-heading">
+            <div>
+              <span class="eyebrow">Your rehearsal workspace</span>
+              <h2 id="studio-title">Practice</h2>
+            </div>
+            <p id="workspace-summary">Choose a workflow. Workflows connect to their hosts as they are integrated.</p>
+          </div>
+
+          <nav id="workflow-tabs" class="workflow-tabs" role="tablist" aria-label="Studio workflows">
+            <button id="tab-library" role="tab" type="button" data-workflow="library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Library</button>
+            <button id="tab-import" role="tab" type="button" data-workflow="import" aria-controls="panel-import" aria-selected="false" tabindex="-1">Import</button>
+            <button id="tab-review" role="tab" type="button" data-workflow="review" aria-controls="panel-review" aria-selected="false" tabindex="-1">Review</button>
+            <button id="tab-view" role="tab" type="button" data-workflow="view" aria-controls="panel-view" aria-selected="false" tabindex="-1">View</button>
+            <button id="tab-practice" role="tab" type="button" data-workflow="practice" aria-controls="panel-practice" aria-selected="true" tabindex="0">Practice</button>
+            <button id="tab-coach" role="tab" type="button" data-workflow="coach" aria-controls="panel-coach" aria-selected="false" tabindex="-1">Coach</button>
+            <button id="tab-edit" role="tab" type="button" data-workflow="edit" aria-controls="panel-edit" aria-selected="false" tabindex="-1">Edit</button>
+            <button id="tab-compare" role="tab" type="button" data-workflow="compare" aria-controls="panel-compare" aria-selected="false" tabindex="-1">Compare</button>
+            <button id="tab-export" role="tab" type="button" data-workflow="export" aria-controls="panel-export" aria-selected="false" tabindex="-1">Export</button>
+            <button id="tab-setup" role="tab" type="button" data-workflow="setup" aria-controls="panel-setup" aria-selected="false" tabindex="-1">Setup</button>
+          </nav>
+
+          <div class="workflow-panels">
+            <section id="panel-library" class="workflow-panel" role="tabpanel" data-workflow="library" aria-labelledby="tab-library" tabindex="0" hidden>
+              <span class="panel-icon" aria-hidden="true">▤</span>
+              <h3>Score library</h3>
+              <p>Select and version scores here. No score is loaded by the shell boundary.</p>
+            </section>
+            <section id="panel-import" class="workflow-panel" role="tabpanel" data-workflow="import" aria-labelledby="tab-import" tabindex="0" hidden>
+              <span class="panel-icon" aria-hidden="true">＋</span>
+              <h3>Import sheet music</h3>
+              <p>The import workflow will own file picking and durable recognition jobs.</p>
+            </section>
+            <section id="panel-review" class="workflow-panel" role="tabpanel" data-workflow="review" aria-labelledby="tab-review" tabindex="0" hidden>
+              <span class="panel-icon" aria-hidden="true">✓</span>
+              <h3>Review recognition</h3>
+              <p>Recognition warnings and acceptance remain explicit before a score enters Practice.</p>
+            </section>
+            <section id="panel-view" class="workflow-panel" role="tabpanel" data-workflow="view" aria-labelledby="tab-view" tabindex="0" hidden>
+              <span class="panel-icon" aria-hidden="true">♫</span>
+              <h3>View the score</h3>
+              <p>The score viewer connects an opaque score reference without exposing a local path.</p>
+            </section>
+            <section id="panel-practice" class="workflow-panel" role="tabpanel" data-workflow="practice" aria-labelledby="tab-practice" tabindex="0">
+              <span class="panel-icon" aria-hidden="true">▶</span>
+              <h3>Practice the score</h3>
+              <p>The mixer, tempo, loop and playhead remain transient and are owned by the practice adapter.</p>
+            </section>
+            <section id="panel-coach" class="workflow-panel" role="tabpanel" data-workflow="coach" aria-labelledby="tab-coach" tabindex="0" hidden>
+              <span class="panel-icon" aria-hidden="true">●</span>
+              <h3>Coach a take</h3>
+              <p>Microphone permission, audio chunks and analysis remain runtime-only data.</p>
+            </section>
+            <section id="panel-edit" class="workflow-panel" role="tabpanel" data-workflow="edit" aria-labelledby="tab-edit" tabindex="0" hidden>
+              <span class="panel-icon" aria-hidden="true">✎</span>
+              <h3>Edit a new version</h3>
+              <p>Accepted edits create a new score reference instead of mutating the source.</p>
+            </section>
+            <section id="panel-compare" class="workflow-panel" role="tabpanel" data-workflow="compare" aria-labelledby="tab-compare" tabindex="0" hidden>
+              <span class="panel-icon" aria-hidden="true">⇄</span>
+              <h3>Compare editions</h3>
+              <p>Comparison jobs and linked selections are transient until the compare adapter is connected.</p>
+            </section>
+            <section id="panel-export" class="workflow-panel" role="tabpanel" data-workflow="export" aria-labelledby="tab-export" tabindex="0" hidden>
+              <span class="panel-icon" aria-hidden="true">↧</span>
+              <h3>Export an artifact</h3>
+              <p>Delivery reports a receipt only after a real StudioHost operation succeeds.</p>
+            </section>
+            <section id="panel-setup" class="workflow-panel" role="tabpanel" data-workflow="setup" aria-labelledby="tab-setup" tabindex="0" hidden>
+              <span class="panel-icon" aria-hidden="true">⚙</span>
+              <h3>Check Studio setup</h3>
+              <p>Setup distinguishes server availability, workflow support and job state.</p>
+            </section>
+          </div>
+          <p id="preference-error" class="preference-error" role="status" hidden></p>
+          <p id="persistence-status" class="preference-error" role="status" aria-live="polite" hidden></p>
+          <p id="studio-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true">Connecting to the Studio host.</p>
+        </main>
+
+        <aside id="studio-assistant" class="assistant" aria-labelledby="assistant-title">
+          <div class="assistant-head">
+            <span class="assistant-avatar" aria-hidden="true">K</span>
+            <div>
+              <span class="eyebrow">Coach companion</span>
+              <h2 id="assistant-title">Kratt</h2>
+            </div>
+          </div>
+          <div class="assistant-copy">
+            <p>Kratt can propose a typed action after the workflow adapter supplies evidence.</p>
+            <p class="muted">The shell never treats a proposal as a completed server operation.</p>
+          </div>
+          <div class="assistant-note">
+            <strong>No action is running</strong>
+            <span>Workflow integrations are added in Tasks 3–8.</span>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <dialog id="capabilities-dialog" aria-labelledby="capabilities-title">
+      <div class="dialog-heading">
+        <div>
+          <span class="eyebrow">Studio host</span>
+          <h2 id="capabilities-title">Studio capabilities</h2>
+        </div>
+        <button id="capabilities-close" type="button" aria-label="Close" autofocus>Close</button>
+      </div>
+      <p id="capabilities-summary">Checking configured Studio capabilities…</p>
+      <ul id="capabilities-list" class="capabilities-list"></ul>
+    </dialog>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

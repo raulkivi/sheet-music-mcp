@@ -16,6 +16,7 @@ describe("hostOptions", () => {
       take: "steady",
       latencyMs: 0,
       clipboard: true,
+      storage: false,
     });
   });
 
@@ -26,7 +27,7 @@ describe("hostOptions", () => {
 
   it("reads every query parameter", () => {
     expect(
-      hostOptions("?scenario=path-only&theme=dark&csp=spec&downloads=0&modes=inline,fullscreen&width=360&server=real"),
+      hostOptions("?scenario=path-only&theme=dark&csp=spec&downloads=0&modes=inline,fullscreen&width=360&server=real&storage=1"),
     ).toEqual({
       scenario: "path-only",
       theme: "dark",
@@ -40,6 +41,7 @@ describe("hostOptions", () => {
       take: "steady",
       latencyMs: 0,
       clipboard: true,
+      storage: true,
     });
   });
 

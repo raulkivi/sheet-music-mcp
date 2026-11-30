@@ -1,6 +1,6 @@
 # omr-mcp — Agent Instructions
 
-**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## What This Server Does
 
@@ -11,7 +11,7 @@ Converts sheet music images (PNG/JPEG) to MusicXML. Two selectable OMR backends:
 
 Entry point of the choir pipeline: all other servers consume the MusicXML produced here.
 
-**Status:** Phases 1–4 code complete, including the Audiveris backend option (shipped 2026-08-16). UX Wave 2 (score references) done. 344 unit tests pass (+48 skipped; all mocked, no real oemer/Audiveris invocation).
+**Status:** Phases 1–4 code complete, including the Audiveris backend option (shipped 2026-08-16). UX Wave 2 (score references) done. The package serves the shared Rehearsal Studio as `ui://omr/rehearsal-studio`. 344 unit tests pass (+48 skipped; all mocked, no real oemer/Audiveris invocation).
 
 - MCP Apps Recognition Review server side done: `structuredContent`, app-only `get_recognized_score` and `get_source_preview`, `staff_systems_estimate` (staves per system, checked on 60 real sample pages). The page is built (`ui/apps/recognition-review/`).
 - Integration tests ran against real oemer for the first time on 2026-08-15. Fixing a 100%-blocking API bug and pinning `onnxruntime` and `opencv-python-headless` took the suite from 0/41 to 20/41 passing.

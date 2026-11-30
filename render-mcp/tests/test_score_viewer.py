@@ -8,18 +8,19 @@ from pathlib import Path
 import pytest
 from mcp import Client, MCPError
 from mcp.types import INTERNAL_ERROR, INVALID_PARAMS
-from sheet_music_mcp_core.ui import UI_MIME, is_app_only
+from sheet_music_mcp_core.ui import UI_MIME, InMemoryAssetSource, is_app_only
 
 import render_mcp.server as server
 from render_mcp.engine import ProcessingError
 from render_mcp.server import app, call_tool_result, list_tools
 
-from .conftest import VIEWER_HTML
+from .conftest import REHEARSAL_HTML, VIEWER_HTML
 from .test_result_content import TINY_PNG, _fake_render_to_image, _fake_render_to_pdf
 from .test_server import VALID_MUSICXML
 
 VIEWER_URI = "ui://render/score-viewer"
 SETUP_DOCTOR_URI = "ui://render/setup-doctor"
+REHEARSAL_STUDIO_URI = "ui://render/rehearsal-studio"
 LINKED = ("render_to_pdf", "render_to_image")
 
 
@@ -94,11 +95,27 @@ class TestToolLinking:
 
 
 class TestResources:
+    def test_production_registry_lists_and_reads_the_rehearsal_studio(self, monkeypatch):
+        monkeypatch.setattr(
+            server.DEFAULT_UI_REGISTRY,
+            "_source",
+            InMemoryAssetSource({server.REHEARSAL_STUDIO.asset: REHEARSAL_HTML}),
+        )
+        monkeypatch.setattr(server.DEFAULT_UI_REGISTRY, "_packaged_uris", {})
+        monkeypatch.setattr(server, "ui_registry", server.DEFAULT_UI_REGISTRY)
+
+        result = _with_client(lambda c: c.list_resources())
+        [contents] = _with_client(lambda c: c.read_resource(REHEARSAL_STUDIO_URI)).contents
+
+        assert [resource.uri for resource in result.resources] == [REHEARSAL_STUDIO_URI]
+        assert contents.text == REHEARSAL_HTML
+
     def test_lists_the_viewer_when_packaged(self, packaged_ui):
         result = _with_client(lambda c: c.list_resources())
 
         assert [(r.uri, r.name, r.mime_type) for r in result.resources] == [
             (VIEWER_URI, "Score Viewer", UI_MIME),
+            (REHEARSAL_STUDIO_URI, "Rehearsal Studio", UI_MIME),
             (SETUP_DOCTOR_URI, "Setup Doctor", UI_MIME),
         ]
 
@@ -110,6 +127,15 @@ class TestResources:
 
         [contents] = result.contents
         assert (contents.uri, contents.mime_type, contents.text) == (VIEWER_URI, UI_MIME, VIEWER_HTML)
+
+    def test_reads_the_rehearsal_studio_html(self, packaged_ui):
+        [contents] = _with_client(lambda c: c.read_resource(REHEARSAL_STUDIO_URI)).contents
+
+        assert (contents.uri, contents.mime_type, contents.text) == (
+            REHEARSAL_STUDIO_URI,
+            UI_MIME,
+            REHEARSAL_HTML,
+        )
 
     def test_missing_build_is_an_error_naming_the_fix(self):
         error = _read_error(VIEWER_URI)

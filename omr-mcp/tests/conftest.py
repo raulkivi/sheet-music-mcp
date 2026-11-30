@@ -8,6 +8,7 @@ import omr_mcp.server as server
 from omr_mcp.previews import ReviewJobs
 
 REVIEW_HTML = "<!doctype html><title>Recognition Review</title>"
+REHEARSAL_HTML = "<!doctype html><title>Rehearsal Studio</title>"
 SETUP_HTML = "<!doctype html><title>Setup Doctor</title>"
 
 
@@ -16,12 +17,16 @@ def registry(*, packaged: bool) -> UiRegistry:
     assets = (
         {
             server.RECOGNITION_REVIEW.asset: REVIEW_HTML,
+            server.REHEARSAL_STUDIO.asset: REHEARSAL_HTML,
             server.SETUP_DOCTOR.asset: SETUP_HTML,
         }
         if packaged
         else {}
     )
-    return UiRegistry([server.RECOGNITION_REVIEW, server.SETUP_DOCTOR], InMemoryAssetSource(assets))
+    return UiRegistry(
+        [server.RECOGNITION_REVIEW, server.REHEARSAL_STUDIO, server.SETUP_DOCTOR],
+        InMemoryAssetSource(assets),
+    )
 
 
 @pytest.fixture(autouse=True)

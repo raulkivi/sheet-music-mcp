@@ -1,6 +1,6 @@
 # render-mcp — Technical Architecture
 
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Overview
 
@@ -10,7 +10,8 @@ Hosts that support MCP Apps also get the **Score Viewer** (`ui://render/score-vi
 page built in `ui/` and packaged with the server. It pages and zooms the score inline. It renders
 with Verovio WebAssembly in the page where the host allows it, and otherwise asks the app-only
 `render_page_svg` tool for each page ([Score Viewer](#score-viewer-mcp-apps)). `health_check` links
-a second page, the Setup Doctor (`ui://render/setup-doctor`). The only server state is the cache of
+the Setup Doctor (`ui://render/setup-doctor`), and the same independent registry serves the shared
+Rehearsal Studio (`ui://render/rehearsal-studio`). The only server state is the cache of
 the last score `render_page_svg` parsed and the table of PDFs `get_pdf` wrote (lost on restart).
 
 ---
@@ -84,7 +85,8 @@ MCP protocol layer. Contains no rendering logic.
 - Registers eight tools: `render_to_pdf`, `render_to_image`, `list_capabilities`, `health_check`,
   the shared `describe_score` (`sheet_music_mcp_core.references.DESCRIBE_SCORE_TOOL`) and the
   app-only `render_page_svg`, `get_pdf` and `read_pdf_chunk`
-- Registers the Score Viewer (`SCORE_VIEWER`) and the Setup Doctor (`SETUP_DOCTOR`, core
+- Registers the Score Viewer (`SCORE_VIEWER`), Rehearsal Studio (`REHEARSAL_STUDIO`, core
+  `rehearsal_studio_resource("render")`) and Setup Doctor (`SETUP_DOCTOR`, core
   `setup_doctor_resource("render")`) in `ui_registry`, a `UiRegistry` over
   `PackageAssetSource("render_mcp")` (tests swap in `InMemoryAssetSource`). `render_to_pdf` and
   `render_to_image` carry `meta=ui_registry.meta_for(SCORE_VIEWER)` and `health_check` carries
@@ -431,7 +433,7 @@ Render-tool errors are `isError` results; their `content` is the error JSON and 
 | `pypdf` ≥4.0 | PDF page count reading, multi-page PDF assembly |
 | `Pillow` | PNG dimension reading |
 | `mcp` | MCP protocol SDK |
-| `sheet-music-mcp-core` ≥0.3 | Shared error envelope, `ProcessingError`, handler wiring (input validation, error results, app-only tool visibility), MCP Apps UI resources (`ui`, `make_resource_handlers`; 0.3.1), score references (`load_score`, `describe_score`) and output path confinement; see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
+| `sheet-music-mcp-core>=0.3.2,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, MCP Apps UI resources (`rehearsal_studio_resource` included), score references (`load_score`, `describe_score`) and output path confinement; see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
 
 **System library:** `libcairo2` must be installed. Standard on Ubuntu desktop; no sudo required.
 

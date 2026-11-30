@@ -5,4 +5,4 @@ Import submodules directly. ``errors``, ``parts``, ``params``, ``annotations``, 
 music21), so engines may use them; ``content``, ``references``, ``ui`` and ``wiring`` do.
 """
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"

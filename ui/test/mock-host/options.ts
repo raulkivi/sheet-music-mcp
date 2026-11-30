@@ -10,6 +10,7 @@
 //   theme     light | dark                                 (default light)
 //   csp       spec | spec-wasm                             (default spec-wasm; see server.mjs)
 //   downloads 1 | 0   adds allow-downloads to the sandbox  (default 1)
+//   storage   1 | 0   adds allow-same-origin so the app can use localStorage (default 0)
 //   modes     comma list of display modes the host offers  (default inline)
 //   width     container width in CSS pixels                (default 1000)
 //   server    1 | 0 | real   who answers the view's tools/call (default 1):
@@ -72,6 +73,7 @@ export interface HostOptions {
   /** Delay of every pitch-tool answer, in ms. */
   latencyMs: number;
   clipboard: boolean;
+  storage: boolean;
 }
 
 // Only the shape is checked here (this module is bundled for the browser); server.mjs checks the registry.
@@ -108,5 +110,6 @@ export function hostOptions(search: string): HostOptions {
     take: take as TakeName,
     latencyMs: latency,
     clipboard: params.get("clipboard") !== "0",
+    storage: params.get("storage") === "1",
   };
 }

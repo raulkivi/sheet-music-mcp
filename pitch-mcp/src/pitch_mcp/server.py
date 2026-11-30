@@ -18,7 +18,12 @@ from sheet_music_mcp_core.references import (
     score_input_properties,
 )
 from sheet_music_mcp_core.references import load_score as read_score
-from sheet_music_mcp_core.ui import PackageAssetSource, UiRegistry, UiResource
+from sheet_music_mcp_core.ui import (
+    PackageAssetSource,
+    UiRegistry,
+    UiResource,
+    rehearsal_studio_resource,
+)
 from sheet_music_mcp_core.wiring import make_handlers, make_resource_handlers
 
 from . import __version__
@@ -83,10 +88,14 @@ PRACTICE_COACH = UiResource(
 )
 
 SETUP_DOCTOR = setup_doctor_resource("pitch")
+REHEARSAL_STUDIO = rehearsal_studio_resource("pitch")
 
 # Reads the HTML packaged under pitch_mcp/ui/assets/; tests replace ui_registry with in-memory
 # assets. Without a UI build the coach is hidden and the tools carry no _meta.ui.
-DEFAULT_UI_REGISTRY = UiRegistry([PRACTICE_COACH, SETUP_DOCTOR], PackageAssetSource("pitch_mcp"))
+DEFAULT_UI_REGISTRY = UiRegistry(
+    [PRACTICE_COACH, REHEARSAL_STUDIO, SETUP_DOCTOR],
+    PackageAssetSource("pitch_mcp"),
+)
 ui_registry = DEFAULT_UI_REGISTRY
 
 

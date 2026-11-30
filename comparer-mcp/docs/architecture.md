@@ -1,6 +1,6 @@
 # MusicXML Comparer — Vision & Architecture
 
-**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 Created: 2026-03-26
 Status: Implemented — Phases 1-4 complete (see `docs/HANDOVER.md`/`docs/PLAN.md` for current
@@ -15,8 +15,9 @@ Parent research: [../../docs/musicxml-comparison-research.md](../../docs/musicxm
 An independent MCP server (`comparer-mcp`) for **music-aware comparison** of two
 MusicXML files. Like all servers in this project, it follows the conventions in
 [../../docs/conventions.md](../../docs/conventions.md) and separates MCP protocol (`server.py`) from
-business logic (`engine.py`). It provides a structured, multi-level diff report
-that answers:
+business logic (`engine.py`). Its MCP Apps registry serves Diff Viewer, Setup Doctor and the
+shared Rehearsal Studio (`ui://comparer/rehearsal-studio`) from the package's own assets. It
+provides a structured, multi-level diff report that answers:
 
 - **Are these the same piece?** (global similarity score)
 - **What is the scale of difference?** (missing parts, measures, voices)
@@ -492,7 +493,7 @@ result = compare_files("version_a.musicxml", "version_b.musicxml")
 | Package | Purpose | License |
 |---------|---------|---------|
 | `mcp>=2.2.0,<3.0.0` | MCP server framework | MIT |
-| `sheet-music-mcp-core>=0.3.0,<0.4.0` | Shared error envelope, `ProcessingError` and handler wiring (input validation, error results); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) | MIT |
+| `sheet-music-mcp-core>=0.3.2,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, score references and MCP Apps UI resources (`rehearsal_studio_resource` included); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) | MIT |
 | `music21` | MusicXML parsing, score object model, stream alignment | BSD-3 |
 | `numpy` | Distance matrix in alignment (transitive via music21) | BSD-3 |
 

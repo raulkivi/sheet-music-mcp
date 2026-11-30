@@ -6,6 +6,7 @@ from sheet_music_mcp_core.ui import InMemoryAssetSource, UiRegistry
 import pitch_mcp.server as server
 
 COACH_HTML = "<!doctype html><title>Practice Coach</title>"
+REHEARSAL_HTML = "<!doctype html><title>Rehearsal Studio</title>"
 DOCTOR_HTML = "<!doctype html><title>Setup Doctor</title>"
 
 
@@ -14,9 +15,11 @@ def registry(*, packaged: bool) -> UiRegistry:
     assets = {}
     if packaged:
         assets[server.PRACTICE_COACH.asset] = COACH_HTML
+        assets[server.REHEARSAL_STUDIO.asset] = REHEARSAL_HTML
         assets[server.SETUP_DOCTOR.asset] = DOCTOR_HTML
     return UiRegistry(
-        [server.PRACTICE_COACH, server.SETUP_DOCTOR], InMemoryAssetSource(assets)
+        [server.PRACTICE_COACH, server.REHEARSAL_STUDIO, server.SETUP_DOCTOR],
+        InMemoryAssetSource(assets),
     )
 
 

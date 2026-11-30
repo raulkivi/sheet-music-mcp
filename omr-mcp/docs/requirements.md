@@ -1,6 +1,6 @@
 # omr-mcp Requirements
 
-**Last changed:** 2026-11-25 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Purpose
 
@@ -121,6 +121,13 @@ Error results (the engine returns error dicts) are returned inline unchanged in 
 both tools may write a file, they use the `WRITES_FILE_DOWNLOADS` annotation preset (plan decision
 W2-5). The server takes no score input, so it has no `musicxml_path` parameters and no
 `describe_score` tool.
+
+### FR-8 — Rehearsal Studio UI resource (MCP Apps)
+
+The server MUST serve the shared Rehearsal Studio page as
+`ui://omr/rehearsal-studio` from `omr_mcp/ui/assets/rehearsal-studio.html`.
+`resources/list` and `resources/read` use the same packaged-asset and
+`UI_ASSET_MISSING` behavior as the other UI resources, with no cross-server dependency.
 
 ## Non-Functional Requirements
 

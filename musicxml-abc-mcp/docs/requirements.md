@@ -1,6 +1,6 @@
 # musicxml-abc-mcp Requirements
 
-**Last changed:** 2026-11-25 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Purpose
 
@@ -108,6 +108,13 @@ The server MUST expose a tool that returns:
 - Backend name and version
 - ABC standard version (2.1)
 - List of available tools
+
+### FR-5 — Rehearsal Studio UI resource (MCP Apps)
+
+The server MUST serve the shared Rehearsal Studio page as
+`ui://abc/rehearsal-studio` from `musicxml_abc_mcp/ui/assets/rehearsal-studio.html`.
+`resources/list` and `resources/read` apply the standard packaged-asset and
+`UI_ASSET_MISSING` behavior without depending on another MCP server.
 
 ---
 

@@ -29,6 +29,10 @@
 #   only), then
 #   push a tag matching the server prefix, one tag per push, e.g.:
 #     git tag omr-mcp/v0.2.1 && git push origin omr-mcp/v0.2.1
+#   When a server starts importing a new shared-core API, first publish the next
+#   sheet-music-mcp-core patch/minor version, then require that exact minimum in
+#   every consuming server. Publish the core tag before any dependent server tag;
+#   a wheel must never permit a published core version lacking its imports.
 
 name: Publish
 
