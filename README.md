@@ -1,6 +1,6 @@
 # sheet-music-mcp
 
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 [![Tests](https://github.com/raulkivi/sheet-music-mcp/actions/workflows/tests.yml/badge.svg)](https://github.com/raulkivi/sheet-music-mcp/actions/workflows/tests.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/raulkivi/sheet-music-mcp/badge)](https://scorecard.dev/viewer/?uri=github.com/raulkivi/sheet-music-mcp)
@@ -66,8 +66,15 @@ Hosts that support MCP Apps show these pages inline. Other clients keep using th
 | Practice Coach | pitch-mcp | Position and pitch feedback, "Ask Claude for tips" |
 | Recognition Review | omr-mcp | Recognized score next to the source image, with warnings |
 | Setup Doctor | all six servers | The `health_check` report |
+| Rehearsal Studio | all six servers | Packaged Studio shell for library, score, practice, coaching, recognition, editing, comparison, export and setup workflows |
 
 The pages live in [ui/](ui/README.md); `ui/apps.config.mjs` lists them.
+
+The six servers each make the Studio available as a packaged `ui://.../rehearsal-studio`
+resource when the UI assets are present. Its production entry intentionally uses
+`UnavailableStudioHost` because the cross-server production host is not implemented. The complete
+workflows are validated only through the deterministic test and Playwright hosts; those fixtures
+are not shipped in the production entry and do not provide live six-server orchestration.
 
 ## Security
 
@@ -101,7 +108,7 @@ The project started as a choir assistant: help singers digitize, practice with, 
 |-------|-------------|--------|
 | **Phase 1 — MCP servers** | Six independent MCP servers, each covering one capability | ✅ All six released on PyPI; see known limitation below |
 | **Phase 1.5 — MCP Apps** | Seven host-rendered pages served by the six MCP servers | ✅ Shipped: Score Viewer, Setup Doctor, Diff Viewer, Practice Coach, ABC Workbench, Practice Player, Recognition Review |
-| **Phase 2 — Web PoC** | A separate web application orchestrating the MCP servers for full end-to-end UX validation | Planned; the MCP Apps pages are not this orchestrator |
+| **Phase 2 — Web PoC** | A separate web application orchestrating the MCP servers for full end-to-end UX validation | Studio shell, workflows and validation implemented; production cross-server host remains unfinished, so the production page stays degraded |
 | **Phase 3 — Android app** | Native Kotlin app for rehearsal use on phones | Planned |
 
 Known limitation: `omr-mcp`'s default engine (oemer) flattens multi-staff SATB scores into one part. Pass `engine="audiveris"` for choir scores; it needs 300+ DPI images.

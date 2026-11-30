@@ -62,6 +62,121 @@ test("opens every workflow mode without simulating a successful backend result",
   expect(await messages(page, "tools/call")).toEqual([]);
 });
 
+test("Task 8 degrades synth and pitch without hiding a delivered score", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const frame = await openStudio(page, { scenario: "studio-health-mixed" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+
+  await frame.getByRole("tab", { name: "View", exact: true }).click();
+  await expect(frame.locator("#score-page > svg")).toBeVisible();
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-capability")).toContainText(
+    "synth-mcp",
+  );
+  await expect(frame.locator("#practice-play")).toBeDisabled();
+  await frame.getByRole("tab", { name: "Coach" }).click();
+  await expect(frame.locator("#coach-capability")).toContainText("pitch-mcp");
+  await expect(frame.locator("#coach-start")).toBeDisabled();
+  await frame.getByRole("tab", { name: "Compare" }).click();
+  await expect(frame.locator("#compare-capability")).toBeHidden();
+  await frame.getByRole("tab", { name: "Export" }).click();
+  await frame.locator("#export-format").selectOption("audio");
+  await expect(frame.getByRole("button", { name: "Prepare export" })).toBeDisabled();
+  await frame.locator("#export-format").selectOption("pdf");
+  await expect(frame.getByRole("button", { name: "Prepare export" })).toBeEnabled();
+
+  await frame.getByRole("tab", { name: "Setup" }).click();
+  await expect(frame.locator("#setup-reports > li")).toHaveCount(6);
+  await expect(frame.locator('#setup-reports > li[data-server="synth-mcp"]'))
+    .toContainText("unavailable");
+  await expect(frame.locator('#setup-reports > li[data-server="pitch-mcp"]'))
+    .toContainText("The pitch monitor is not ready");
+  await expect(frame.getByRole("link", { name: "Read the setup notes for pitch-mcp connected" }))
+    .toHaveAttribute("href", "https://example.test/pitch-repair");
+  await frame.getByRole("button", { name: "Copy diagnostics" }).click();
+  await expect(frame.locator("#studio-status")).toHaveText(
+    /Studio diagnostics copied|Copying is unavailable/,
+  );
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  const diagnostics = copied || await frame.locator("#setup-manual").inputValue();
+  expect(diagnostics)
+    .toMatch(/synth-mcp[\s\S]*pitch-mcp[\s\S]*uv sync --extra pitch/);
+});
+
+test("Task 8 recovers unavailable capabilities on a fresh check", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-health-mixed" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-play")).toBeDisabled();
+
+  await appFrame(frame, page).evaluate(() =>
+    window.__studioTestHost?.health("ready")
+  );
+  await frame.getByRole("tab", { name: "Setup" }).click();
+  await frame.getByRole("button", { name: "Check again" }).click();
+  await expect(frame.locator("#connection-status")).toContainText("6 servers ready");
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-capability")).toBeHidden();
+  await expect(frame.locator("#practice-play")).toBeEnabled();
+});
+
+test("Task 8 preserves pause but stops active pitch when pitch becomes unavailable", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await frame.getByRole("tab", { name: "View", exact: true }).click();
+  await frame.locator("#score-part").selectOption("P2");
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await frame.locator("#practice-play").click();
+  await expect(frame.locator("#practice-play")).toHaveText("Pause");
+  await frame.getByRole("tab", { name: "Coach" }).click();
+  await frame.locator("#coach-start").click();
+  await expect(frame.locator("#coach-listen-badge")).toHaveText("Listening");
+
+  await appFrame(frame, page).evaluate(() =>
+    window.__studioTestHost?.health("mixed")
+  );
+  await frame.getByRole("tab", { name: "Setup" }).click();
+  await frame.getByRole("button", { name: "Check again" }).click();
+
+  const calls = await messages(page, "tools/call");
+  expect(calls.map((message) => (message.params as { name: string }).name))
+    .toContain("stop_monitoring");
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-play")).toHaveText("Pause");
+  await expect(frame.locator("#practice-play")).toBeEnabled();
+  await frame.locator("#practice-play").click();
+  await expect(frame.locator("#practice-play")).toHaveText("Play");
+  await expect(frame.locator("#practice-play")).toBeDisabled();
+});
+
+test("Task 8 keeps zero-report diagnostics copyable after total host failure", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const frame = await openStudio(page, { scenario: "studio-health-error" });
+  await frame.getByRole("tab", { name: "Setup" }).click();
+
+  await expect(frame.locator("#setup-summary")).toContainText(
+    "Studio host is not connected",
+  );
+  await expect(frame.getByRole("button", { name: "Copy diagnostics" })).toBeEnabled();
+  await frame.getByRole("button", { name: "Copy diagnostics" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText()))
+    .toContain("Studio setup report: The Studio host is unavailable.");
+});
+
 test("the production app ignores the old seeded-host query switch", async ({ page }) => {
   const frame = await openStudio(page, { studio: "seeded" });
 
@@ -100,8 +215,10 @@ test("Task 3 exposes an empty library and explicit export prerequisites", async 
 
   await frame.getByRole("tab", { name: "Export" }).click();
   await frame.locator("#export-format").selectOption("audio");
-  await frame.getByRole("button", { name: "Prepare export" }).click();
-  await expect(frame.locator("#export-status")).toContainText("Choose a score");
+  await expect(frame.getByRole("button", { name: "Prepare export" })).toBeDisabled();
+  await expect(frame.locator("#export-capability")).toContainText(
+    "Studio host is unavailable",
+  );
   await expect(frame.getByRole("button", { name: "Download" })).toBeDisabled();
   expect(await messages(page, "tools/call")).toEqual([]);
 });
@@ -655,12 +772,173 @@ for (const theme of ["light", "dark"] as const) {
       await expect(frame.locator("html")).toHaveAttribute("data-theme", theme);
 
       const frameObject = appFrame(frame, page);
-      expect(await axeViolations(frameObject)).toEqual([]);
-      expect(await scrollsSideways(frameObject)).toBe(false);
+      for (const workflow of WORKFLOWS) {
+        await frame.locator(`[role="tab"][data-workflow="${workflow}"]`).click();
+        await expect(frame.locator(`[role="tabpanel"][data-workflow="${workflow}"]`)).toBeVisible();
+        expect(await axeViolations(frameObject), `${theme} ${width}px ${workflow}`).toEqual([]);
+        expect(await scrollsSideways(frameObject), `${theme} ${width}px ${workflow}`).toBe(false);
+      }
       expect(await frameWidth(frameObject)).toBeLessThanOrEqual(width);
 
-      await frame.getByRole("tab", { name: "Practice" }).focus();
-      expect(await focusStop(frameObject)).toMatchObject({ name: "Practice", ringVisible: true });
+      await frame.getByRole("tab", { name: "Setup" }).focus();
+      await page.keyboard.press("Home");
+      await expect(frame.getByRole("tab", { name: "Library" })).toBeFocused();
+      expect(await focusStop(frameObject)).toMatchObject({ name: "Library", ringVisible: true });
     });
   }
+}
+
+test("mobile Kratt is a focus-contained drawer that restores score context and its opener", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await frame.getByRole("tab", { name: "View", exact: true }).click();
+  await frame.locator("#score-part").selectOption("P2");
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await frame.locator("#practice-loop").click();
+  await frame.getByRole("tab", { name: "View", exact: true }).click();
+
+  const opener = frame.getByRole("button", { name: "Show assistant" });
+  await expect(frame.getByRole("dialog", { name: "Kratt" })).toBeHidden();
+  await opener.click();
+  const drawer = frame.getByRole("dialog", { name: "Kratt" });
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Close Kratt" })).toBeFocused();
+
+  for (let index = 0; index < 6; index += 1) {
+    await page.keyboard.press("Tab");
+    expect(await appFrame(frame, page).evaluate(
+      () => document.activeElement?.closest("#studio-assistant") !== null,
+    )).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+
+  await expect(drawer).toBeHidden();
+  await expect(opener).toBeFocused();
+  await expect(frame.locator("#score-part")).toHaveValue("P2");
+  await expect(frame.locator("#active-score")).toContainText("Ave verum current");
+  await expect(frame.getByRole("tab", { name: "View", exact: true }))
+    .toHaveAttribute("aria-selected", "true");
+  expect(await scrollsSideways(appFrame(frame, page))).toBe(false);
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-loop")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("score, finding and assistant controls support directional keyboard navigation", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+
+  await frame.getByRole("tab", { name: "View", exact: true }).click();
+  await frame.locator("#score-zoom-out").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(frame.locator("#score-zoom-in")).toBeFocused();
+
+  await frame.getByRole("tab", { name: "Import" }).click();
+  await frame.getByRole("button", { name: "Choose page images" }).click();
+  await frame.getByRole("button", { name: "Recognize pages" }).click();
+  await expect(frame.locator("#recognition-status")).toContainText("completed with warnings");
+  await frame.getByRole("tab", { name: "Review", exact: true }).click();
+  await frame.locator("#recognition-issues button").first().focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(frame.locator("#recognition-issues button").nth(1)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(frame.locator("#recognition-issues button").nth(1)).toBeFocused();
+
+  await frame.getByRole("tab", { name: "Compare" }).click();
+  await frame.locator("#compare-counterpart").selectOption("studio-salve-regina");
+  await frame.getByRole("button", { name: "Compare editions" }).click();
+  await expect(frame.locator("#compare-differences button")).toHaveCount(2);
+  await frame.locator("#compare-differences button").first().focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(frame.locator("#compare-differences button").nth(1)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(frame.locator("#compare-differences button").nth(1)).toBeFocused();
+
+  await appFrame(frame, page).evaluate(() =>
+    window.__studioTestHost?.assistant("proposal")
+  );
+  await frame.locator("#assistant-prompt").fill("Suggest a focused passage.");
+  await frame.getByRole("button", { name: "Ask Kratt" }).click();
+  await expect(frame.locator("#assistant-proposals button")).toHaveCount(1);
+  await frame.locator("#assistant-proposals button").focus();
+  await page.keyboard.press("Enter");
+  await expect(frame.locator("#assistant-proposal-dialog")).toBeVisible();
+});
+
+test("all Studio controls meet touch targets and reduced motion removes transitions", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const frame = await openStudio(page, { scenario: "studio-seeded", width: "360" });
+  await expect(frame.locator("#studio-shell")).toBeVisible();
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+
+  const undersized = [];
+  for (const workflow of WORKFLOWS) {
+    await frame.locator(`[role="tab"][data-workflow="${workflow}"]`).click();
+    undersized.push(...await appFrame(frame, page).evaluate(() => {
+      const selectors = [
+        "button:not([hidden])",
+        "select:not([hidden])",
+        "textarea:not([hidden])",
+        "input:not([type=\"checkbox\"]):not([type=\"radio\"]):not([hidden])",
+      ].join(",");
+      return [...document.querySelectorAll<HTMLElement>(selectors)]
+        .filter((element) => element.getClientRects().length > 0 && !element.closest("[hidden]"))
+        .map((element) => ({
+          workflow: element.closest<HTMLElement>("[data-workflow]")?.dataset.workflow,
+          name: element.getAttribute("aria-label") ?? element.textContent?.trim() ?? element.id,
+          width: element.getBoundingClientRect().width,
+          height: element.getBoundingClientRect().height,
+        }))
+        .filter(({ width, height }) => width < 40 || height < 40);
+    }));
+    expect(await scrollsSideways(appFrame(frame, page))).toBe(false);
+  }
+  expect(undersized).toEqual([]);
+  for (const selector of [
+    "#studio-status",
+    "#recognition-status",
+    "#score-status",
+    "#edit-status",
+    "#compare-status",
+    "#export-status",
+    "#assistant-state",
+  ]) {
+    await expect(frame.locator(selector)).toHaveAttribute("aria-live", "polite");
+  }
+  await expect(frame.locator("#tab-practice")).toHaveCSS("transition-duration", "0s");
+});
+
+for (const theme of ["light", "dark"] as const) {
+  test(`Claude ${theme} fullscreen keeps Studio accessible and returns to inline mode`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const frame = await openStudio(page, {
+      scenario: "studio-seeded",
+      modes: "inline,fullscreen",
+      host: "claude",
+      theme,
+    });
+    await frame.getByRole("button", { name: "Fullscreen", exact: true }).click();
+    await expect(frame.getByRole("button", { name: "Exit fullscreen", exact: true })).toBeVisible();
+    await expect.poll(() => frameWidth(appFrame(frame, page))).toBeGreaterThanOrEqual(1260);
+    expect(await axeViolations(appFrame(frame, page))).toEqual([]);
+    expect(await scrollsSideways(appFrame(frame, page))).toBe(false);
+
+    await frame.getByRole("button", { name: "Exit fullscreen", exact: true }).click();
+    await expect(frame.getByRole("button", { name: "Fullscreen", exact: true })).toBeVisible();
+  });
 }

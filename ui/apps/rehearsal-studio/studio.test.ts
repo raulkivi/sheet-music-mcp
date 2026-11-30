@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { FakeStudioHost } from "@sheet-music-mcp/ui-kit/studio/FakeStudioHost";
 import { fixtureFor } from "@sheet-music-mcp/ui-kit/studio/fixtures";
+import { SERVER_IDS } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import type { AssistantRequest } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import type { PreferenceStore, StudioState } from "./model.ts";
@@ -116,6 +117,19 @@ class ReconcilingComparison implements StudioComparisonPort {
   clear() {}
 }
 
+class TrackingCoach {
+  contexts = 0;
+  suspended = 0;
+
+  async setContext(): Promise<void> {
+    this.contexts += 1;
+  }
+
+  async suspendUnavailable(): Promise<void> {
+    this.suspended += 1;
+  }
+}
+
 class TrackingRecognition {
   accepted: StudioReference | undefined;
   starts = 0;
@@ -186,12 +200,14 @@ class TrackingPractice {
   };
   applied: readonly unknown[] = [];
   restores = 0;
+  opens = 0;
   private readonly listeners = new Set<() => void>();
 
   async open(
     _reference?: StudioReference,
     _part?: string | null,
   ): Promise<boolean> {
+    this.opens += 1;
     return true;
   }
   audioOptions() {
@@ -273,6 +289,101 @@ function deferred<T>() {
 }
 
 describe("Studio shell host boundary", () => {
+  it("preserves active contexts during an unchanged setup recheck", async () => {
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Ave verum" }],
+    });
+    const ui = new MemoryUi();
+    const practice = new TrackingPractice();
+    const coach = new TrackingCoach();
+    const shell = new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      undefined,
+      undefined,
+      practice,
+      coach,
+    );
+    await shell.start();
+    await ui.controls!.importScores();
+    await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+    const opens = practice.opens;
+    const contexts = coach.contexts;
+
+    await ui.controls!.checkSetup();
+
+    expect(practice.opens).toBe(opens);
+    expect(coach.contexts).toBe(contexts);
+  });
+
+  it("reopens only recovered capabilities and suspends unavailable pitch", async () => {
+    let pitchReady = true;
+    let synthReady = true;
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Ave verum" }],
+      answers: {
+        "synth-mcp/health_check": () => synthReady
+          ? {
+              id: "synth-ready",
+              server: "synth-mcp",
+              tool: "health_check",
+              data: { status: "ready", checks: [] },
+            }
+          : {
+              failure: {
+                code: "SERVER_UNAVAILABLE" as const,
+                error: "Synth is offline.",
+              },
+            },
+        "pitch-mcp/health_check": () => pitchReady
+          ? {
+              id: "pitch-ready",
+              server: "pitch-mcp",
+              tool: "health_check",
+              data: { status: "ready", checks: [] },
+            }
+          : {
+              failure: {
+                code: "SERVER_UNAVAILABLE" as const,
+                error: "Pitch is offline.",
+              },
+            },
+      },
+    });
+    const ui = new MemoryUi();
+    const practice = new TrackingPractice();
+    const coach = new TrackingCoach();
+    const shell = new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      undefined,
+      undefined,
+      practice,
+      coach,
+    );
+    await shell.start();
+    await ui.controls!.importScores();
+    await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+    const opens = practice.opens;
+    const contexts = coach.contexts;
+
+    pitchReady = false;
+    synthReady = false;
+    await ui.controls!.checkSetup();
+
+    expect(coach.suspended).toBe(1);
+    expect(practice.opens).toBe(opens);
+    expect(coach.contexts).toBe(contexts);
+
+    pitchReady = true;
+    await ui.controls!.checkSetup();
+
+    expect(coach.contexts).toBe(contexts + 1);
+    expect(practice.opens).toBe(opens);
+  });
+
   it("uses the deterministic StudioHost seam and discovers without simulating workflow success", async () => {
     const host = new FakeStudioHost();
     const preferences = new MemoryPreferences();
@@ -281,7 +392,19 @@ describe("Studio shell host boundary", () => {
 
     await shell.start();
 
-    expect(host.calls.map((call) => call.method)).toEqual(["discover"]);
+    expect(host.calls.map((call) => call.method)).toEqual([
+      "discover",
+      "invoke",
+      "invoke",
+      "invoke",
+      "invoke",
+      "invoke",
+      "invoke",
+    ]);
+    expect(host.calls.slice(1).map((call) => call.target))
+      .toEqual(expect.arrayContaining(
+        SERVER_IDS.map((server) => `${server}/health_check`),
+      ));
     expect(ui.state?.transient.connection).toBe("ready");
     expect(ui.state?.transient.capabilities?.servers).toHaveProperty("render-mcp");
     expect(ui.state?.transient.jobs).toEqual({});
@@ -815,12 +938,10 @@ describe("Studio shell host boundary", () => {
       });
       class ReplacingTrackPractice extends TrackingPractice {
         present = true;
-        opens = 0;
         override async open(
           reference: StudioReference,
           part: string | null,
         ): Promise<boolean> {
-          this.opens += 1;
           this.present = true;
           this.state.trackId = "track-1";
           return super.open(reference, part);
@@ -999,7 +1120,9 @@ describe("Studio shell host boundary", () => {
       ok: true,
       format: "audio",
     });
-    expect(host.calls.filter((call) => call.method === "invoke").map((call) => call.target)).toEqual([
+    expect(host.calls
+      .filter((call) => call.method === "invoke" && !call.target.endsWith("/health_check"))
+      .map((call) => call.target)).toEqual([
       "synth-mcp/synthesize",
     ]);
     expect(host.calls.filter((call) => call.method === "deliver")).toHaveLength(1);

@@ -24,7 +24,7 @@ Status is assessed against the repository on 2026-11-30.
 | Phase 2 visual mock-up | Implemented prototype | The Copilot extension demonstrates navigation, responsive layout and a local reducer. Its actions are simulated. |
 | Cross-server Studio host | Not started | Required for capability discovery, invocation, progress and reference hand-off. The production app intentionally remains degraded behind `UnavailableStudioHost` until this separate host exists. |
 | Production Studio shell and typed state | Implemented behind StudioHost | `ui/apps/rehearsal-studio/` owns the responsive shell, accessible boundaries, strict runtime validation, safe preference migration and explicit persistence outcomes. Its production entry remains explicitly degraded because the cross-server host is unfinished. |
-| Tasks 1-10 below | In progress | Tasks 1-2 are merged in #240 and #241. Tasks 3-7 are implemented and validated as one combined change; Task 7 remains behind `StudioHost` until the separate production cross-server wiring is delivered. Tasks 8-10 remain. No task is marked released or complete by the mock-up or fixture host alone. |
+| Tasks 1-10 below | Implemented; release blocked | Tasks 1-2 are merged in #240 and #241. Tasks 3-9 are implemented and validated behind `StudioHost`; Task 10 is complete. The Studio is not release-ready until a separate production cross-server host replaces `UnavailableStudioHost`; the fixture host is evidence only. |
 
 ## Critical assessment
 
@@ -166,36 +166,23 @@ flowchart TB
 
 ## Gaps
 
-### Cross-server composition
+### Open release gap
 
-- There is no common UI shell that owns navigation across the seven existing apps.
-- There is no host-level registry for the six configured servers and their capabilities.
-- A tool result from one server does not automatically become the active reference in another.
-- The mock-up assumes a shared score, edition, voice and session when the current apps mostly
-  own one focused result.
+- The production cross-server host is not implemented. It still needs to discover and invoke
+  the six independently configured servers, propagate progress and cancellation, and hand
+  opaque references between them. The production entry intentionally remains behind
+  `UnavailableStudioHost`; the deterministic `FakeStudioHost` and Playwright host do not
+  substitute for this missing integration.
 
-### Persistent Studio state
+### Closed implementation gaps
 
-- The product needs a score library and recent-session history.
-- Working outputs need versioned references so edits, recognition and comparisons do not
-  overwrite the source silently.
-- UI preferences can persist locally, but running audio, microphone capture, uploads and
-  cancellable jobs must remain transient.
-- The assistant thread must be bounded and associated with a score and session.
-
-### Assistant actions
-
-- Natural-language answers cannot be applied directly to the UI.
-- Assistant suggestions need typed evidence, proposed settings and allowed actions.
-- Every applied proposal needs a preview and an explicit user confirmation.
-- Unsupported or stale actions must fail visibly rather than become no-ops.
-
-### Operational behavior
-
-- The prototype does not represent queued, canceled, partial-success or retry states.
-- It does not define how the Studio behaves when one of six servers is unavailable.
-- Export currently assumes every requested format is possible.
-- Microphone permission, downloads and iframe capabilities depend on the host.
+- Tasks 2-9 added the shared shell, typed state, library, score continuity, versioned opaque
+  references, durable recognition jobs, playback, coaching, editing, comparison, export,
+  confirmed assistant proposals, setup degradation and responsive accessibility behavior.
+- Public OMR job-control and UI-resource interfaces, plus the Studio integration notes for all
+  six servers, are covered in the relevant component requirements and architecture documents.
+- Simulated fixture success is isolated to tests. The production page contains neither the
+  seeded query switch nor a fake host.
 
 ## Target architecture
 
@@ -583,7 +570,7 @@ proposal coverage. No Python contract changed.
 ### Task 8: Add Setup and capability degradation
 
 **Complexity:** Medium · **Model:** MAI Code 2
-**Status:** Not started
+**Status:** Implemented behind `StudioHost`; production cross-server wiring pending
 
 1. Reuse Setup Doctor models for each server's `health_check`.
 2. Aggregate six independent reports without hiding which server failed.
@@ -596,10 +583,35 @@ proposal coverage. No Python contract changed.
 **Acceptance:** One failed server produces a precise degraded state; it never makes unrelated
 workflows unusable.
 
+The Studio now invokes each configured server's `health_check` independently and reuses Setup
+Doctor's strict report parser, status presentation, plain-text diagnostics and repair links.
+Health readiness is carried beside discovery availability, so workflow capability resolution
+blocks only actions backed by a failed server. A score already delivered by the host remains
+renderable when synthesis or pitch health is unavailable. The Setup panel preserves the server
+name for every report, provides copyable combined diagnostics and rechecks all six servers so
+recovered capabilities become usable without reloading. Empty reports are explicit and do not
+invent failures; a total host failure leaves zero reports rather than claiming six successful
+checks, while its zero-report diagnostic remains copyable. Rechecks leave unchanged practice and
+coach contexts in place; only recovered capabilities reopen their context. A pitch capability
+loss stops the active capture and server session. Host or server blocking applies to start and new
+operations while safe playback pause and existing stop controls remain available.
+
+Evidence: `setup.test.ts` covers mixed readiness, total host failure, empty reports, copied repair
+guidance and capability recovery. Rehearsal Studio Playwright coverage verifies that synthesis and
+pitch failures do not hide an already delivered score, while unrelated comparison remains
+available, that unchanged setup checks preserve active sessions, that capability recovery reopens
+only the recovered context, that pause and safe shutdown remain available, that active pitch is
+stopped on loss, and that total-host zero-report diagnostics can be copied.
+
+Validation on 2026-11-30: full UI Vitest `1265 passed`; `npm run typecheck` passed;
+`npm run build` built all eight self-contained pages and passed AC-R1; the complete Studio
+Playwright spec `32 passed`. Production still constructs `UnavailableStudioHost`; no fixture or
+fake health success is bundled into the production entry.
+
 ### Task 9: Complete responsive and accessibility behavior
 
 **Complexity:** Low · **Model:** MAI Code 2
-**Status:** Not started
+**Status:** Implemented on 2026-11-30
 
 Run this as a local-model task only after the exact selectors and tests exist.
 It closes cross-workflow accessibility gaps; it must not be the point at which accessibility
@@ -615,10 +627,16 @@ is first introduced.
 
 **Acceptance:** The existing U8 browser standards pass for the Studio in light and dark hosts.
 
+**Validation:** 154 focused Studio Vitest tests and 37 Studio Playwright tests pass. The browser
+coverage includes 1280 px, 360 px, Claude light and dark, fullscreen, mobile drawer focus
+containment and return, passage-context preservation, directional keyboard controls, live-region
+contracts, reduced motion, 40 px targets, axe contrast and no sideways scrolling. The production
+page still uses `UnavailableStudioHost`; the Playwright host remains test-only.
+
 ### Task 10: Document and validate the release
 
 **Complexity:** Medium · **Model:** MAI Code 2
-**Status:** Not started
+**Status:** Implemented on 2026-11-30; production release blocked by the missing cross-server host
 
 1. Update this plan as gaps close; keep unresolved decisions visible.
 2. Update component requirements when Studio integration changes a public interface.
@@ -628,8 +646,31 @@ is first introduced.
 6. Update `[Unreleased]` when the repository has a changelog.
 7. Run focused Vitest, type-check, build, Playwright and affected Python tests.
 
-**Acceptance:** Documentation names the shipped surface, exact validation commands pass, and no
-simulated Phase 2 behavior is presented as live.
+**Acceptance:** Documentation names the implemented surface and remaining blocker, exact
+validation commands pass, and no simulated Phase 2 behavior is presented as live.
+
+**Evidence:** The plan, `ui/README.md`, component requirements/architecture and root
+`README.md` now distinguish packaged Studio resource availability from production orchestration.
+The component requirements and architecture already document the public Studio resource URIs and
+the OMR, render, synthesis, pitch, edit and comparison adapters; Tasks 8-9 introduced no new
+server interface, Python module or AGENTS command/environment fact requiring another component
+document change. There is no tracked `CHANGELOG.md`.
+
+Validation on 2026-11-30:
+
+- `ui`: `npm test -- apps/rehearsal-studio packages/kit/src/studio` — 19 files and 284 tests passed.
+- `ui`: `npm run typecheck` — passed.
+- `ui`: `npm run build` — all eight apps built and all AC-R1 checks passed.
+- `ui`: `npm run test:e2e -- apps/rehearsal-studio/e2e/studio.spec.ts` — 37 passed.
+- `omr-mcp`: `VIRTUAL_ENV= .venv/bin/pytest -q tests/test_recognition_review.py tests/test_recognition_jobs.py` — 88 passed.
+- `render-mcp`: `VIRTUAL_ENV= .venv/bin/pytest -q tests/test_score_viewer.py` — 23 passed.
+- `synth-mcp`: `VIRTUAL_ENV= .venv/bin/pytest -q tests/test_practice_player.py` — 63 passed.
+- `musicxml-abc-mcp`: `VIRTUAL_ENV= .venv/bin/pytest -q tests/test_abc_workbench.py` — 41 passed.
+- `pitch-mcp`: `VIRTUAL_ENV= .venv/bin/pytest -q tests/test_practice_coach.py` — 49 passed.
+- `comparer-mcp`: `VIRTUAL_ENV= .venv/bin/pytest -q tests/test_diff_viewer.py tests/test_diff_viewer_tools.py` — 51 passed.
+
+These checks validate the Studio shell, adapters and packaged server resources. They do not
+validate live six-server orchestration because that production host is still unresolved.
 
 ## Dependency order
 
@@ -679,17 +720,17 @@ gantt
   Task 4 - Import and recognition              :done, crit, t4, 2026-11-30, 1d
   Task 5 - Playback and coaching               :done, crit, t5, 2026-11-30, 1d
   Task 6 - Editing and comparison              :done, t6, 2026-11-30, 1d
-  Task 7 - Kratt proposals [behind host]      :active, crit, t7, 2026-11-30, 1d
-  Task 8 - Capability degradation            :t8, 2026-12-01, 6d
+  Task 7 - Kratt proposals [behind host]      :done, crit, t7, 2026-11-30, 1d
+  Task 8 - Capability degradation [behind host] :done, crit, t8, 2026-11-30, 1d
 
   section Release hardening
-  Task 9 - Responsive and accessibility      :t9, after t7, 7d
-  Task 10 - Documentation and validation      :t10, after t9, 5d
+  Task 9 - Responsive and accessibility       :done, t9, 2026-11-30, 1d
+  Task 10 - Documentation and validation      :done, t10, 2026-11-30, 1d
 ```
 
-Tasks 3-6 are implemented and included in the combined workflow change. Task 7 is implemented
-behind `StudioHost`, but remains active and unreleased while the separate production cross-server
-wiring is pending. Tasks 1-2 are already merged.
+Tasks 3-9 are implemented behind `StudioHost`, and Task 10 is complete. Tasks 3-9 remain
+unreleased while the separate production cross-server wiring is pending. Tasks 1-2 are already
+merged.
 
 ## Test strategy
 
@@ -760,6 +801,8 @@ Additional scenarios cover:
 - Required architecture and public documentation is updated with the release.
 - The Gantt chart and task statuses are updated at each delivery checkpoint.
 - No task is labeled implemented only because the Phase 2 mock-up demonstrates it.
+- The production cross-server `StudioHost` must replace `UnavailableStudioHost` before Phase 2
+  can be released. A fake, seeded or Playwright host cannot satisfy this gate.
 
 ## Phase boundaries
 

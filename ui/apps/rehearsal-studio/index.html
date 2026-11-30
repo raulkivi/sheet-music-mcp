@@ -24,6 +24,7 @@
         </div>
         <div class="header-actions">
           <span id="connection-status" class="connection-status">Connecting to the Studio host…</span>
+          <button id="studio-fullscreen" type="button" aria-pressed="false" hidden>Fullscreen</button>
           <button id="capabilities-button" type="button">Studio capabilities</button>
           <button
             id="assistant-toggle"
@@ -85,6 +86,7 @@
                 <button id="recognition-cancel" type="button" disabled>Cancel recognition</button>
               </div>
               <p id="recognition-sources" class="muted">No page images selected.</p>
+              <p id="import-capability" class="capability-notice" role="status" hidden></p>
               <p id="recognition-status" class="operation-state" role="status" aria-live="polite">Choose page images to begin.</p>
             </section>
             <section id="panel-review" class="workflow-panel" role="tabpanel" data-workflow="review" aria-labelledby="tab-review" tabindex="0" hidden>
@@ -116,9 +118,9 @@
             <section id="panel-view" class="workflow-panel" role="tabpanel" data-workflow="view" aria-labelledby="tab-view" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">♫</span>
               <h3>View the score</h3>
-              <div id="score-toolbar" class="score-toolbar" aria-label="Score navigation">
+              <div id="score-toolbar" class="score-toolbar" role="toolbar" aria-label="Score navigation">
                 <button id="score-previous" type="button" aria-label="Previous score page">Previous</button>
-                <span id="score-page-label">No page</span>
+                <span id="score-page-label" role="status" aria-live="polite" aria-atomic="true">No page</span>
                 <button id="score-next" type="button" aria-label="Next score page">Next</button>
                 <button id="score-zoom-out" type="button" aria-label="Zoom out">−</button>
                 <span id="score-zoom-label">100%</span>
@@ -139,6 +141,7 @@
               <span class="panel-icon" aria-hidden="true">▶</span>
               <h3>Practice the score</h3>
               <p id="practice-state" class="studio-badge" data-state="loading">Loading</p>
+              <p id="practice-capability" class="capability-notice" role="status" hidden></p>
               <div class="practice-toolbar" role="toolbar" aria-label="Playback controls">
                 <button id="practice-play" type="button" class="primary" disabled>Play</button>
                 <button id="practice-restart" type="button" disabled>Restart</button>
@@ -190,6 +193,7 @@
             <section id="panel-coach" class="workflow-panel" role="tabpanel" data-workflow="coach" aria-labelledby="tab-coach" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">●</span>
               <h3>Coach a take</h3>
+              <p id="coach-capability" class="capability-notice" role="status" hidden></p>
               <div class="coach-top">
                 <span id="coach-session-label" class="muted"></span>
                 <span id="coach-listen-badge" class="pill tone-neutral">Not listening</span>
@@ -263,6 +267,7 @@
               <span class="panel-icon" aria-hidden="true">✎</span>
               <h3>Edit a new version</h3>
               <p>Accepted edits create a new score reference instead of mutating the source.</p>
+              <p id="edit-capability" class="capability-notice" role="status" hidden></p>
               <div class="edit-source" aria-label="ABC edit source">
                 <label>
                   <span>Part</span>
@@ -291,7 +296,7 @@
                 <label for="edit-abc">ABC text</label>
                 <textarea id="edit-abc" rows="14" spellcheck="false"></textarea>
               </div>
-              <p id="edit-validation" class="validation-state" data-status="idle" role="status">Nothing to check yet</p>
+              <p id="edit-validation" class="validation-state" data-status="idle" role="status" aria-live="polite" aria-atomic="true">Nothing to check yet</p>
               <p id="edit-status" class="operation-state" role="status" aria-live="polite">Load ABC from the active score to begin.</p>
               <div class="edit-actions">
                 <button id="edit-accept" type="button" disabled>Accept selected hunks</button>
@@ -301,6 +306,7 @@
               <span class="panel-icon" aria-hidden="true">⇄</span>
               <h3>Compare editions</h3>
               <p>Filters live in Studio state. Selecting a difference marks its bar range in both scores.</p>
+              <p id="compare-capability" class="capability-notice" role="status" hidden></p>
               <div class="compare-source">
                 <label>
                   <span>Comparison score</span>
@@ -309,7 +315,7 @@
                 <button id="compare-run" type="button">Compare editions</button>
               </div>
               <p id="compare-status" class="operation-state" role="status" aria-live="polite">Choose a counterpart, then compare the editions.</p>
-              <div id="compare-filters" class="compare-filters" aria-label="Difference filters"></div>
+              <div id="compare-filters" class="compare-filters" role="group" aria-label="Difference filters"></div>
               <p id="compare-summary" class="compare-summary"></p>
               <ol id="compare-differences" class="difference-list" aria-label="Score differences"></ol>
               <p id="compare-selection" class="sr-only" role="status" aria-live="polite"></p>
@@ -348,40 +354,52 @@
                 </div>
               </div>
               <p id="export-status" class="export-status" role="status" aria-live="polite">No export prepared.</p>
+              <p id="export-capability" class="capability-notice" role="status" hidden></p>
             </section>
             <section id="panel-setup" class="workflow-panel" role="tabpanel" data-workflow="setup" aria-labelledby="tab-setup" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">⚙</span>
               <h3>Check Studio setup</h3>
               <p>Setup distinguishes server availability, workflow support and job state.</p>
+              <div class="setup-actions">
+                <button id="setup-check" type="button">Check again</button>
+                <button id="setup-copy" type="button" disabled>Copy diagnostics</button>
+              </div>
+              <p id="setup-summary" class="operation-state" role="status" aria-live="polite">Checking each configured server.</p>
+              <ul id="setup-reports" class="setup-reports" aria-label="Server health reports"></ul>
+              <label id="setup-manual-label" class="setup-manual" hidden>
+                <span>Copy the diagnostics manually</span>
+                <textarea id="setup-manual" rows="12" readonly></textarea>
+              </label>
             </section>
           </div>
-          <p id="operation-status" class="preference-error" role="status" aria-live="polite" hidden></p>
+          <p id="operation-status" class="preference-error" role="status" aria-live="polite" aria-atomic="true" hidden></p>
           <p id="preference-error" class="preference-error" role="status" hidden></p>
           <p id="persistence-status" class="preference-error" role="status" aria-live="polite" hidden></p>
           <p id="studio-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true">Connecting to the Studio host.</p>
         </main>
 
-        <aside id="studio-assistant" class="assistant" aria-labelledby="assistant-title">
+        <dialog id="studio-assistant" class="assistant" aria-labelledby="assistant-title">
           <div class="assistant-head">
             <span class="assistant-avatar" aria-hidden="true">K</span>
             <div>
               <span class="eyebrow">Coach companion</span>
               <h2 id="assistant-title">Kratt</h2>
             </div>
+            <button id="assistant-close" class="assistant-close" type="button" aria-label="Close Kratt">Close</button>
           </div>
           <div class="assistant-copy">
             <p>Kratt proposes typed changes from the current score, coach findings and edition comparison.</p>
             <p class="muted">Nothing changes until you review the exact effects and confirm.</p>
           </div>
-          <ol id="assistant-messages" class="assistant-messages" aria-label="Kratt conversation"></ol>
+          <ol id="assistant-messages" class="assistant-messages" role="log" aria-label="Kratt conversation" aria-live="polite" aria-relevant="additions text"></ol>
           <section id="assistant-proposals" class="assistant-proposals" aria-label="Kratt proposals"></section>
-          <p id="assistant-state" class="assistant-state" role="status" aria-live="polite">No action is running.</p>
+          <p id="assistant-state" class="assistant-state" role="status" aria-live="polite" aria-atomic="true">No action is running.</p>
           <form id="assistant-form" class="assistant-form">
             <label for="assistant-prompt">Ask Kratt</label>
             <textarea id="assistant-prompt" rows="4" maxlength="4000" required placeholder="How should I rehearse this phrase?"></textarea>
             <button id="assistant-send" type="button" class="primary">Ask Kratt</button>
           </form>
-        </aside>
+        </dialog>
       </div>
     </div>
 

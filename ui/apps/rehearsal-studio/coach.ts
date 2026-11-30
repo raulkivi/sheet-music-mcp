@@ -168,6 +168,14 @@ export class StudioCoachAdapter {
     this.contextChanged();
   }
 
+  async suspendUnavailable(message: string): Promise<void> {
+    this.contextRequest += 1;
+    await this.coach.discard();
+    this.prepared = false;
+    this.ui.showNotice(message);
+    this.contextChanged();
+  }
+
   currentFindings(): readonly StudioFinding[] {
     return this.findings;
   }

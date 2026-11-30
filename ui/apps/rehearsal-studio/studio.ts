@@ -13,6 +13,7 @@ import {
   type PreparedExport,
   type PrepareExportOutcome,
 } from "./export.ts";
+import { loadStudioReadiness } from "./setup.ts";
 import type {
   PreferenceStore,
   JobStatus,
@@ -46,6 +47,7 @@ export interface StudioUi {
     toggleAssistant(): Promise<void>;
     openCapabilities(): void;
     closeCapabilities(): void;
+    checkSetup(): Promise<void>;
     importScores(): Promise<void>;
     selectScore(id: string): Promise<void>;
     selectCounterpart(id: string | null): Promise<void>;
@@ -117,6 +119,7 @@ export interface StudioPracticePort {
 
 export interface StudioCoachPort {
   setContext(reference: StudioReference, selectedPart: string | null): Promise<void>;
+  suspendUnavailable?(message: string): Promise<void>;
   assistantEvidence?(): StudioAssistantEvidence;
   onContextChange?(listener: () => void): () => void;
   assistantContext?(): unknown;
@@ -176,6 +179,7 @@ export class StudioShell {
   private exportRequest = 0;
   private exportAbort: AbortController | undefined;
   private contextRequest = 0;
+  private setupRequest = 0;
   private workflowRequest = 0;
   private recognitionJobToken = 0;
   private recognitionRequest = 0;
@@ -239,6 +243,7 @@ export class StudioShell {
         this.state = studioReducer(this.state, { type: "dialog/closed" });
         this.ui.render(this.state);
       },
+      checkSetup: () => this.checkSetup(),
       importScores: () => this.importScores(),
       selectScore: (id) => this.selectScore(id),
       selectCounterpart: (id) => this.selectCounterpart(id),
@@ -299,15 +304,7 @@ export class StudioShell {
     this.comparison?.setFilters(this.state.preferences.comparisonFilters);
     if (this.recognition) void this.recognition.restore();
 
-    try {
-      const capabilities = await this.host.discover();
-      this.state = studioReducer(this.state, { type: "host/connected", capabilities });
-    } catch {
-      this.state = studioReducer(this.state, {
-        type: "host/unavailable",
-        message: "Studio host is not connected. No workflow operation has run.",
-      });
-    }
+    await this.checkSetup();
     this.ui.render(this.state);
     if (request !== this.contextRequest) return;
     const active = this.state.preferences.activeScore;
@@ -319,6 +316,156 @@ export class StudioShell {
         true,
       );
     }
+  }
+
+  async checkSetup(): Promise<void> {
+    if (this.state.transient.setup.status === "checking") return;
+    const previousConnection = this.state.transient.connection;
+    const previousCapabilities = this.state.transient.capabilities;
+    const canRecover = previousConnection !== "connecting";
+    this.state = studioReducer(this.state, { type: "setup/checking" });
+    this.ui.render(this.state);
+    const request = ++this.setupRequest;
+    let readiness: Awaited<ReturnType<typeof loadStudioReadiness>>;
+    try {
+      readiness = await loadStudioReadiness(this.host);
+    } catch {
+      if (request !== this.setupRequest) return;
+      this.state = studioReducer(this.state, {
+        type: "host/unavailable",
+        message: "Studio host is not connected. No workflow operation has run.",
+      });
+      this.ui.render(this.state);
+      if (
+        this.actionAvailable(
+          "toggle_coaching",
+          previousCapabilities,
+          "start_monitoring",
+        )
+      ) {
+        await this.suspendUnavailableCoach(
+          "The Studio host became unavailable and the active take was stopped.",
+        );
+      }
+      return;
+    }
+    if (request !== this.setupRequest) return;
+    const practiceRecovered =
+      canRecover &&
+      !this.actionAvailable(
+        "set_playing",
+        previousCapabilities,
+        "unprepared",
+      ) &&
+      this.actionAvailable(
+        "set_playing",
+        readiness.capabilities,
+        "unprepared",
+      );
+    const coachRecovered =
+      canRecover &&
+      !this.actionAvailable(
+        "toggle_coaching",
+        previousCapabilities,
+        "start_monitoring",
+      ) &&
+      this.actionAvailable(
+        "toggle_coaching",
+        readiness.capabilities,
+        "start_monitoring",
+      );
+    const coachLost =
+      this.actionAvailable(
+        "toggle_coaching",
+        previousCapabilities,
+        "start_monitoring",
+      ) &&
+      !this.actionAvailable(
+        "toggle_coaching",
+        readiness.capabilities,
+        "start_monitoring",
+      );
+    try {
+      this.state = studioReducer(this.state, {
+        type: "host/connected",
+        capabilities: readiness.capabilities,
+      });
+      this.state = studioReducer(this.state, {
+        type: "setup/checked",
+        reports: readiness.reports,
+      });
+    } catch {
+      this.state = studioReducer(this.state, {
+        type: "host/unavailable",
+        message: "Studio host is not connected. No workflow operation has run.",
+      });
+      this.ui.render(this.state);
+      return;
+    }
+    this.ui.render(this.state);
+    if (coachLost) {
+      await this.suspendUnavailableCoach(
+        "Pitch monitoring became unavailable and the active take was stopped.",
+      );
+    }
+    const active = this.state.preferences.activeScore;
+    if (active !== null && practiceRecovered && request === this.setupRequest) {
+      try {
+        await this.practice?.open(
+          active,
+          this.state.preferences.selectedPart,
+        );
+      } catch (error) {
+        this.ui.showOperationStatus(
+          error instanceof Error
+            ? error.message
+            : "Recovered practice could not be opened.",
+        );
+      }
+    }
+    if (
+      active !== null &&
+      coachRecovered &&
+      request === this.setupRequest
+    ) {
+      try {
+        await this.coach?.setContext(
+          active,
+          this.state.preferences.selectedPart,
+        );
+      } catch (error) {
+        this.ui.showOperationStatus(
+          error instanceof Error
+            ? error.message
+            : "Recovered coaching could not be opened.",
+        );
+      }
+    }
+    if (request === this.setupRequest) this.ui.render(this.state);
+  }
+
+  private async suspendUnavailableCoach(message: string): Promise<void> {
+    try {
+      await this.coach?.suspendUnavailable?.(message);
+    } catch (error) {
+      this.ui.showOperationStatus(
+        error instanceof Error
+          ? error.message
+          : "The active pitch session could not be stopped.",
+      );
+    }
+  }
+
+  private actionAvailable(
+    action: Extract<
+      Parameters<typeof resolveCapability>[0],
+      "set_playing" | "toggle_coaching"
+    >,
+    capabilities: CapabilitySnapshot | undefined,
+    variant: string,
+  ): boolean {
+    return capabilities !== undefined &&
+      resolveCapability(action, variant, capabilities).capability === "supported";
   }
 
   recognitionState(jobId: string, status: JobStatus): void {
@@ -467,11 +614,22 @@ export class StudioShell {
       const opened = await this.score.open(reference, selectedPart);
       if (!opened || request !== this.contextRequest) return false;
     }
-    if (this.practice) {
+    const capabilities = this.state.transient.capabilities;
+    const practice = resolveCapability(
+      "set_playing",
+      "unprepared",
+      capabilities,
+    );
+    if (this.practice && practice.capability !== "unsupported") {
       const opened = await this.practice.open(reference, selectedPart);
       if (!opened || request !== this.contextRequest) return false;
     }
-    if (this.coach) {
+    const coach = resolveCapability(
+      "toggle_coaching",
+      "start_monitoring",
+      capabilities,
+    );
+    if (this.coach && coach.capability !== "unsupported") {
       await this.coach.setContext(reference, selectedPart);
       if (request !== this.contextRequest) return false;
     }

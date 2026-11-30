@@ -1,14 +1,33 @@
 const TAB_KEYS = new Set(["ArrowLeft", "ArrowRight", "Home", "End"]);
+export type ControlOrientation = "horizontal" | "vertical" | "both";
 
 export function shouldActivateTab(key: string): boolean {
   return TAB_KEYS.has(key);
 }
 
 export function nextTabIndex(key: string, current: number, count: number): number | null {
-  if (!shouldActivateTab(key) || count < 1) return null;
+  return nextControlIndex(key, current, count, "horizontal");
+}
+
+export function nextControlIndex(
+  key: string,
+  current: number,
+  count: number,
+  orientation: ControlOrientation = "both",
+): number | null {
+  if (count < 1) return null;
   if (key === "Home") return 0;
   if (key === "End") return count - 1;
-  const delta = key === "ArrowRight" ? 1 : -1;
+  const horizontal = orientation !== "vertical";
+  const vertical = orientation !== "horizontal";
+  const forward =
+    (horizontal && key === "ArrowRight") ||
+    (vertical && key === "ArrowDown");
+  const backward =
+    (horizontal && key === "ArrowLeft") ||
+    (vertical && key === "ArrowUp");
+  if (!forward && !backward) return null;
+  const delta = forward ? 1 : -1;
   return (current + delta + count) % count;
 }
 
@@ -36,7 +55,11 @@ export class FocusReturn {
 export class DialogBoundary {
   private readonly returnFocus = new FocusReturn();
 
-  constructor(private readonly dialog: HTMLDialogElement) {}
+  constructor(private readonly dialog: HTMLDialogElement) {
+    this.dialog.addEventListener("keydown", (event) => {
+      containDialogFocus(this.dialog, event);
+    });
+  }
 
   open(): void {
     if (this.dialog.open) return;
@@ -49,6 +72,67 @@ export class DialogBoundary {
     this.dialog.close();
     this.returnFocus.restore();
   }
+}
+
+export class ResponsiveDialogBoundary {
+  private readonly returnFocus = new FocusReturn();
+  private mode: "modal" | "nonmodal" | undefined;
+
+  constructor(
+    private readonly dialog: HTMLDialogElement,
+    private readonly modal: () => boolean,
+    private readonly opener: () => HTMLElement | null,
+  ) {
+    this.dialog.addEventListener("keydown", (event) => {
+      if (this.mode === "modal") containDialogFocus(this.dialog, event);
+    });
+  }
+
+  sync(open: boolean): void {
+    const mode = this.modal() ? "modal" : "nonmodal";
+    if (!open) {
+      this.close();
+      return;
+    }
+    if (this.dialog.open && this.mode === mode) return;
+    if (this.dialog.open) {
+      this.dialog.close();
+      if (this.mode === "modal") this.returnFocus.restore();
+    }
+    if (mode === "modal") {
+      this.returnFocus.capture(this.opener());
+      this.dialog.showModal();
+    } else {
+      this.dialog.show();
+    }
+    this.mode = mode;
+  }
+
+  private close(): void {
+    if (!this.dialog.open) return;
+    const restore = this.mode === "modal";
+    this.dialog.close();
+    this.mode = undefined;
+    if (restore) this.returnFocus.restore();
+  }
+}
+
+export function focusControlGroup(
+  root: HTMLElement,
+  orientation: ControlOrientation,
+  selector = "button:not(:disabled)",
+): void {
+  root.addEventListener("keydown", (event) => {
+    const controls = [...root.querySelectorAll<HTMLButtonElement>(selector)]
+      .filter((control) => control.getClientRects().length > 0);
+    const active = (event.target as Element).closest<HTMLElement>(selector);
+    const current = controls.findIndex((control) => control === active);
+    if (current < 0) return;
+    const next = nextControlIndex(event.key, current, controls.length, orientation);
+    if (next === null) return;
+    event.preventDefault();
+    controls[next]?.focus();
+  });
 }
 
 export function focusWorkflowTabs(
@@ -65,4 +149,31 @@ export function focusWorkflowTabs(
     if (!target) return;
     void activate(target).then(() => target.focus());
   });
+}
+
+function containDialogFocus(
+  dialog: HTMLDialogElement,
+  event: KeyboardEvent,
+): void {
+  if (event.key !== "Tab") return;
+  const controls = [
+    ...dialog.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), ' +
+      'textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+    ),
+  ].filter((control) => control.getClientRects().length > 0);
+  if (controls.length === 0) {
+    event.preventDefault();
+    dialog.focus();
+    return;
+  }
+  const first = controls[0]!;
+  const last = controls[controls.length - 1]!;
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }

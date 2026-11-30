@@ -1,8 +1,21 @@
-import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
+import type {
+  DisplayMode,
+  HostContext,
+} from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import type { RendererEngine } from "@sheet-music-mcp/ui-kit/score/ScoreRenderer";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
+import {
+  resolveCapability,
+  type StudioActionId,
+} from "@sheet-music-mcp/ui-kit/studio/capabilityMap";
 import { applyTheme } from "@sheet-music-mcp/ui-kit/theme";
-import { DialogBoundary, focusWorkflowTabs, LiveRegion } from "./a11y.ts";
+import {
+  DialogBoundary,
+  focusControlGroup,
+  focusWorkflowTabs,
+  LiveRegion,
+  ResponsiveDialogBoundary,
+} from "./a11y.ts";
 import type {
   DeliverExportOutcome,
   PrepareExportOutcome,
@@ -24,6 +37,18 @@ import type {
   RecognitionView,
 } from "./recognition.ts";
 import { describeAssistantAction } from "./assistant.ts";
+import {
+  browserClipboard,
+  copyText,
+} from "../setup-doctor/clipboard.ts";
+import {
+  viewModel,
+  type Row,
+} from "../setup-doctor/report.ts";
+import {
+  setupDiagnosticsText,
+  type StudioHealthReport,
+} from "./setup.ts";
 
 function required<T extends HTMLElement>(root: ParentNode, selector: string): T {
   const element = root.querySelector<T>(selector);
@@ -48,8 +73,9 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly tablist: HTMLElement;
   private readonly tabs: readonly HTMLButtonElement[];
   private readonly panels: readonly HTMLElement[];
-  private readonly assistant: HTMLElement;
+  private readonly assistant: HTMLDialogElement;
   private readonly assistantToggle: HTMLButtonElement;
+  private readonly assistantBoundary: ResponsiveDialogBoundary;
   private readonly assistantForm: HTMLFormElement;
   private readonly assistantPrompt: HTMLTextAreaElement;
   private readonly assistantSend: HTMLButtonElement;
@@ -75,6 +101,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly summary: HTMLElement;
   private readonly capabilitiesSummary: HTMLElement;
   private readonly capabilitiesList: HTMLElement;
+  private readonly fullscreen: HTMLButtonElement;
   private readonly preferenceError: HTMLElement;
   private readonly persistenceStatus: HTMLElement;
   private readonly persistenceLive: LiveRegion;
@@ -136,18 +163,48 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly recognitionIssues: HTMLOListElement;
   private readonly recognitionPhoto: HTMLImageElement;
   private readonly recognitionScore: HTMLElement;
+  private readonly setupCheck: HTMLButtonElement;
+  private readonly setupCopy: HTMLButtonElement;
+  private readonly setupSummary: HTMLElement;
+  private readonly setupReports: HTMLElement;
+  private readonly setupManualLabel: HTMLElement;
+  private readonly setupManual: HTMLTextAreaElement;
   private editRevision = -1;
   private assistantContentKey = "";
+  private setupReportsState: readonly StudioHealthReport[] | undefined;
+  private renderedState: StudioState | undefined;
+  private practiceBlock: string | undefined;
+  private coachBlock: string | undefined;
+  private assistantOpen = false;
+  private displayMode: DisplayMode = "inline";
+  private fullscreenAvailable = false;
+  private requestDisplayMode:
+    | ((mode: DisplayMode) => Promise<void>)
+    | undefined;
   private controls:
     | Parameters<StudioUi["bind"]>[0]
     | undefined;
 
-  constructor(private readonly doc: Document) {
+  constructor(
+    private readonly doc: Document,
+    private readonly openExternal: (url: string) => Promise<void> = async () => {
+      throw new Error("The host cannot open links.");
+    },
+  ) {
     this.tablist = required(doc, "#workflow-tabs");
     this.tabs = [...doc.querySelectorAll<HTMLButtonElement>('[role="tab"][data-workflow]')];
     this.panels = [...doc.querySelectorAll<HTMLElement>('[role="tabpanel"][data-workflow]')];
     this.assistant = required(doc, "#studio-assistant");
     this.assistantToggle = required(doc, "#assistant-toggle");
+    const mobileAssistant = matchMedia("(max-width: 900px)");
+    this.assistantBoundary = new ResponsiveDialogBoundary(
+      this.assistant,
+      () => mobileAssistant.matches,
+      () => this.assistantToggle,
+    );
+    mobileAssistant.addEventListener("change", () => {
+      this.assistantBoundary.sync(this.assistantOpen);
+    });
     this.assistantForm = required(doc, "#assistant-form");
     this.assistantPrompt = required(doc, "#assistant-prompt");
     this.assistantSend = required(doc, "#assistant-send");
@@ -173,6 +230,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.summary = required(doc, "#workspace-summary");
     this.capabilitiesSummary = required(doc, "#capabilities-summary");
     this.capabilitiesList = required(doc, "#capabilities-list");
+    this.fullscreen = required(doc, "#studio-fullscreen");
     this.preferenceError = required(doc, "#preference-error");
     this.persistenceStatus = required(doc, "#persistence-status");
     this.persistenceLive = new LiveRegion(this.persistenceStatus);
@@ -234,6 +292,12 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.recognitionIssues = required(doc, "#recognition-issues");
     this.recognitionPhoto = required(doc, "#recognition-photo");
     this.recognitionScore = required(doc, "#recognition-score");
+    this.setupCheck = required(doc, "#setup-check");
+    this.setupCopy = required(doc, "#setup-copy");
+    this.setupSummary = required(doc, "#setup-summary");
+    this.setupReports = required(doc, "#setup-reports");
+    this.setupManualLabel = required(doc, "#setup-manual-label");
+    this.setupManual = required(doc, "#setup-manual");
   }
 
   bind(controls: Parameters<StudioUi["bind"]>[0]): void {
@@ -249,6 +313,24 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       if (isStudioWorkflow(workflow)) await controls.selectWorkflow(workflow);
     });
     this.assistantToggle.addEventListener("click", () => void controls.toggleAssistant());
+    required<HTMLButtonElement>(this.doc, "#assistant-close").addEventListener(
+      "click",
+      () => void controls.toggleAssistant(),
+    );
+    this.assistant.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      void controls.toggleAssistant();
+    });
+    this.fullscreen.addEventListener("click", () => {
+      const target = this.displayMode === "fullscreen" ? "inline" : "fullscreen";
+      void this.requestDisplayMode?.(target);
+    });
+    focusControlGroup(required(this.doc, "#score-toolbar"), "horizontal");
+    focusControlGroup(this.recognitionIssues, "vertical");
+    focusControlGroup(this.compareFilters, "horizontal");
+    focusControlGroup(this.compareDifferences, "vertical");
+    focusControlGroup(this.assistantProposals, "vertical");
+    focusControlGroup(this.assistantDialog, "horizontal");
     const sendAssistant = () => {
       const text = this.assistantPrompt.value.trim();
       if (text === "") return;
@@ -293,6 +375,12 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       event.preventDefault();
       controls.closeCapabilities();
     });
+    this.setupCheck.addEventListener("click", () => void controls.checkSetup());
+    this.setupCopy.addEventListener("click", () => {
+      if (this.setupReportsState !== undefined) {
+        void this.copyDiagnostics(this.setupReportsState);
+      }
+    });
     this.addScores.addEventListener("click", () => void controls.importScores());
     const selectFromList = (event: Event) => {
       const button = (event.target as Element).closest<HTMLButtonElement>(
@@ -321,6 +409,9 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.exportFormat.addEventListener("change", () => {
       this.exportCounterpartLabel.hidden = this.exportFormat.value !== "annotated";
       controls.selectExportFormat(this.exportFormat.value);
+      if (this.renderedState !== undefined) {
+        this.renderCapabilities(this.renderedState);
+      }
     });
     this.prepareExport.addEventListener("click", () => {
       this.deliverExport.disabled = true;
@@ -406,9 +497,19 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => controls.resizeScore(this.scoreContainerWidth()));
     }).observe(this.scorePage);
+    new MutationObserver(() => {
+      this.applyOperationalBlocks();
+    }).observe(this.doc.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["disabled"],
+    });
   }
 
   render(state: StudioState): void {
+    this.renderedState = state;
     for (const tab of this.tabs) {
       const selected = tab.dataset.workflow === state.preferences.activeWorkflow;
       tab.setAttribute("aria-selected", String(selected));
@@ -420,7 +521,12 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
 
     this.title.textContent = workflowLabel(state.preferences.activeWorkflow);
     this.summary.textContent = WORKFLOW_SUMMARIES[state.preferences.activeWorkflow];
-    this.assistant.hidden = !state.preferences.assistantOpen;
+    this.assistantOpen = state.preferences.assistantOpen;
+    this.assistantBoundary.sync(this.assistantOpen);
+    this.assistant.parentElement?.classList.toggle(
+      "assistant-open",
+      this.assistantOpen,
+    );
     this.assistantToggle.textContent = state.preferences.assistantOpen
       ? "Hide assistant"
       : "Show assistant";
@@ -429,7 +535,8 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.renderExportContext(state);
     this.renderConnection(state);
     this.renderAssistant(state);
-    this.recognitionBrowse.disabled = state.transient.connection !== "ready";
+    this.renderCapabilities(state);
+    this.renderSetup(state);
     this.live.announce(state.transient.liveMessage);
 
     if (state.transient.dialog === "capabilities") this.dialogBoundary.open();
@@ -479,6 +586,8 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     if (active) {
       this.recognitionAccept.disabled = true;
       this.recognitionReviewWarnings.disabled = true;
+      this.recognitionAccept.dataset.canAccept = "false";
+      this.recognitionRerun.dataset.canRun = "false";
       this.recognitionReviewWarnings.checked = false;
       this.recognitionIssues.replaceChildren();
       this.recognitionScore.hidden = true;
@@ -488,6 +597,9 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   }
 
   showRecognitionResult(result: RecognitionView): void {
+    const focusedIssue = this.recognitionIssues.contains(this.doc.activeElement)
+      ? (this.doc.activeElement as HTMLElement).dataset.recognitionIssue
+      : undefined;
     this.recognitionHeadline.textContent = result.headline;
     this.recognitionAdvice.textContent = result.advice ?? "";
     this.recognitionAdvice.hidden = !result.advice;
@@ -505,11 +617,20 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
         return item;
       }),
     );
+    if (focusedIssue !== undefined) {
+      this.recognitionIssues
+        .querySelector<HTMLButtonElement>(
+          `[data-recognition-issue="${focusedIssue}"]`,
+        )
+        ?.focus();
+    }
     this.recognitionReviewWarnings.disabled =
       result.issues.length === 0 || !result.canRerun;
     this.recognitionReviewWarnings.checked = result.warningsReviewed;
     this.recognitionAccept.disabled = !result.canAccept;
     this.recognitionRerun.disabled = !result.canRerun;
+    this.recognitionAccept.dataset.canAccept = String(result.canAccept);
+    this.recognitionRerun.dataset.canRun = String(result.canRerun);
     this.recognitionRerun.textContent = `Recognize with ${result.otherEngine === "audiveris" ? "Audiveris" : "oemer"}`;
     this.recognitionScore.hidden = !result.scoreReady;
   }
@@ -524,6 +645,8 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.recognitionAccept.disabled = true;
     this.recognitionRerun.disabled = true;
     this.recognitionReviewWarnings.disabled = true;
+    this.recognitionAccept.dataset.canAccept = "false";
+    this.recognitionRerun.dataset.canRun = "false";
   }
 
   clearExportPreparation(): void {
@@ -621,6 +744,28 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
 
   applyHostContext(context: HostContext): void {
     applyTheme(this.doc.documentElement, context);
+    this.displayMode = context.displayMode ?? this.displayMode;
+    this.fullscreenAvailable =
+      context.availableDisplayModes?.includes("fullscreen") ??
+      this.fullscreenAvailable;
+    this.showDisplayMode(this.displayMode);
+  }
+
+  showDisplayMode(mode: DisplayMode): void {
+    this.displayMode = mode;
+    this.fullscreen.hidden = !this.fullscreenAvailable;
+    this.fullscreen.textContent =
+      this.displayMode === "fullscreen" ? "Exit fullscreen" : "Fullscreen";
+    this.fullscreen.setAttribute(
+      "aria-pressed",
+      String(this.displayMode === "fullscreen"),
+    );
+  }
+
+  bindDisplayModeRequest(
+    request: (mode: DisplayMode) => Promise<void>,
+  ): void {
+    this.requestDisplayMode = request;
   }
 
   renderEdit(view: StudioEditView): void {
@@ -640,6 +785,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.editStatus.textContent = view.message;
     this.editStatus.dataset.status = view.status;
     this.editAccept.disabled = !view.canAccept;
+    this.editAccept.dataset.canAccept = String(view.canAccept);
     this.editAccept.textContent = view.status === "working"
       ? "Applying ABC edit…"
       : "Accept selected hunks";
@@ -679,6 +825,9 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   }
 
   renderComparison(view: ComparisonView): void {
+    const focusedDifference = this.compareDifferences.contains(this.doc.activeElement)
+      ? (this.doc.activeElement as HTMLElement).dataset.difference
+      : undefined;
     this.compareStatus.textContent = view.message;
     this.compareStatus.dataset.status = view.status;
     this.compareSummary.textContent =
@@ -714,6 +863,13 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
         return item;
       }),
     );
+    if (focusedDifference !== undefined) {
+      this.compareDifferences
+        .querySelector<HTMLButtonElement>(
+          `[data-difference="${focusedDifference}"]`,
+        )
+        ?.focus();
+    }
     const current = view.selected === undefined
       ? undefined
       : view.differences[view.selected];
@@ -738,6 +894,302 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       ...recentScores.map((reference) =>
         this.scoreItem(reference, reference.id === activeScore?.id),
       ),
+    );
+  }
+
+  private renderCapabilities(state: StudioState): void {
+    const importCapability = this.workflowCapability(state, "run_import", "photo");
+    const practiceCapability = this.workflowCapability(
+      state,
+      "set_playing",
+      "unprepared",
+    );
+    const coachCapability = this.workflowCapability(
+      state,
+      "toggle_coaching",
+      "start_monitoring",
+    );
+    const editCapability = this.workflowCapability(state, "apply_edit");
+    const compareCapability = this.workflowCapability(state, "open_report");
+    const assistantCapability = this.workflowCapability(state, "send_message");
+    const exportCapability = this.workflowCapability(
+      state,
+      "prepare_export",
+      this.exportFormat.value,
+    );
+
+    this.capabilityNotice(
+      "#import-capability",
+      importCapability,
+      "Import is unavailable",
+    );
+    this.capabilityNotice(
+      "#practice-capability",
+      practiceCapability,
+      "Practice playback is unavailable",
+    );
+    this.capabilityNotice(
+      "#coach-capability",
+      coachCapability,
+      "Coaching is unavailable",
+    );
+    this.capabilityNotice(
+      "#edit-capability",
+      editCapability,
+      "Editing is unavailable",
+    );
+    this.capabilityNotice(
+      "#compare-capability",
+      compareCapability,
+      "Comparison is unavailable",
+    );
+    this.capabilityNotice(
+      "#export-capability",
+      exportCapability,
+      "This export format is unavailable",
+    );
+    this.recognitionBrowse.disabled = importCapability !== undefined;
+    this.recognitionStart.disabled =
+      importCapability !== undefined ||
+      this.recognitionSources.textContent === "No page images selected.";
+    this.recognitionAccept.disabled =
+      importCapability !== undefined ||
+      this.recognitionAccept.dataset.canAccept !== "true";
+    this.recognitionRerun.disabled =
+      importCapability !== undefined ||
+      this.recognitionRerun.dataset.canRun !== "true";
+    this.editLoad.disabled = editCapability !== undefined;
+    this.editAccept.disabled =
+      editCapability !== undefined ||
+      this.editAccept.dataset.canAccept !== "true";
+    this.compareRun.disabled = compareCapability !== undefined;
+    const exportBlocked = exportCapability !== undefined;
+    this.prepareExport.disabled = exportBlocked;
+    if (exportBlocked) this.deliverExport.disabled = true;
+    this.assistantSend.disabled =
+      assistantCapability !== undefined ||
+      ["asking", "applying"].includes(
+        state.transient.assistant.status,
+      );
+    this.assistantPrompt.disabled =
+      assistantCapability !== undefined ||
+      ["asking", "applying"].includes(
+        state.transient.assistant.status,
+      );
+    this.practiceBlock = practiceCapability;
+    this.coachBlock = coachCapability;
+    this.applyOperationalBlocks();
+  }
+
+  private renderSetup(state: StudioState): void {
+    const setup = state.transient.setup;
+    this.setupReportsState =
+      setup.status === "complete" || setup.status === "unavailable"
+        ? setup.reports
+        : undefined;
+    this.setupCheck.setAttribute(
+      "aria-disabled",
+      String(setup.status === "checking"),
+    );
+    this.setupCheck.textContent =
+      setup.status === "checking" ? "Checking…" : "Check again";
+    this.setupCopy.disabled = this.setupReportsState === undefined;
+    this.setupSummary.textContent = setup.message;
+    this.setupSummary.dataset.status = setup.status;
+    this.setupReports.replaceChildren(
+      ...setup.reports.map((entry) => this.healthReportElement(entry)),
+    );
+  }
+
+  private workflowCapability(
+    state: StudioState,
+    action: StudioActionId,
+    variant?: string,
+  ): string | undefined {
+    if (state.transient.connection !== "ready") {
+      return state.transient.connection === "connecting"
+        ? "The Studio host is still connecting."
+        : "The Studio host is unavailable. Open Setup for diagnostics.";
+    }
+    const resolution = resolveCapability(
+      action,
+      variant,
+      state.transient.capabilities,
+    );
+    return resolution.capability === "unsupported"
+      ? resolution.reason.message
+      : resolution.capability === "unknown"
+        ? "This capability has not been reported by the Studio host."
+        : undefined;
+  }
+
+  private capabilityNotice(
+    selector: string,
+    message: string | undefined,
+    prefix: string,
+  ): void {
+    const notice = required<HTMLElement>(this.doc, selector);
+    notice.hidden = message === undefined;
+    notice.textContent =
+      message === undefined ? "" : `${prefix}: ${message}`;
+  }
+
+  private applyOperationalBlocks(): void {
+    this.disableNewOperations(
+      "#panel-practice",
+      this.practiceBlock,
+      (control) =>
+        control.id === "practice-play" &&
+        control.textContent?.trim() === "Pause",
+    );
+    this.disableNewOperations(
+      "#panel-coach",
+      this.coachBlock,
+      (control) =>
+        control.id === "coach-stop" &&
+        !(control as HTMLButtonElement).disabled,
+    );
+  }
+
+  private disableNewOperations(
+    selector: string,
+    reason: string | undefined,
+    safe: (control: HTMLInputElement | HTMLButtonElement | HTMLSelectElement) => boolean,
+  ): void {
+    const controls = required<HTMLElement>(this.doc, selector)
+      .querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>(
+        "button, input, select",
+      );
+    if (reason === undefined) {
+      for (const control of controls) {
+        if (control.dataset.studioCapabilityBlocked === "true") {
+          delete control.dataset.studioCapabilityBlocked;
+          control.disabled = false;
+        }
+      }
+      return;
+    }
+    for (const control of controls) {
+      if (safe(control)) continue;
+      if (!control.disabled) {
+        control.dataset.studioCapabilityBlocked = "true";
+        control.disabled = true;
+      }
+    }
+  }
+
+  private healthReportElement(entry: StudioHealthReport): HTMLLIElement {
+    const item = this.doc.createElement("li");
+    item.className = "setup-report";
+    item.dataset.server = entry.server;
+    item.dataset.status = entry.readiness;
+    const heading = this.doc.createElement("div");
+    heading.className = "setup-report-heading";
+    const title = this.doc.createElement("h4");
+    title.textContent = entry.server;
+    const status = this.doc.createElement("span");
+    status.className = "pill";
+    status.textContent = entry.state === "checked"
+      ? entry.report?.status.replaceAll("_", " ") ?? entry.readiness
+      : "unavailable";
+    heading.append(title, status);
+    item.append(heading);
+
+    if (entry.report === undefined) {
+      const message = this.doc.createElement("p");
+      message.textContent =
+        entry.message ?? "The health check could not be run.";
+      item.append(message);
+      return item;
+    }
+    const model = viewModel(entry.report);
+    const headline = this.doc.createElement("p");
+    headline.className = "setup-headline";
+    headline.textContent = model.headline;
+    item.append(headline);
+    if (model.empty) {
+      const empty = this.doc.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "No checks were reported.";
+      item.append(empty);
+    } else {
+      const checks = this.doc.createElement("ul");
+      checks.className = "setup-checks";
+      checks.append(...model.rows.map((row) => this.healthRowElement(row)));
+      item.append(checks);
+    }
+    return item;
+  }
+
+  private healthRowElement(row: Row): HTMLLIElement {
+    const item = this.doc.createElement("li");
+    item.className = `setup-check ${row.status}`;
+    const title = this.doc.createElement("strong");
+    title.textContent = `${row.label}: ${row.name}`;
+    if (row.version) title.append(` (version ${row.version})`);
+    item.append(title);
+    if (row.hint) {
+      const hint = this.doc.createElement("p");
+      hint.textContent = row.hint;
+      item.append(hint);
+    }
+    if (row.fixSnippet) {
+      const fix = this.doc.createElement("div");
+      fix.className = "setup-fix";
+      const command = this.doc.createElement("pre");
+      command.textContent = row.fixSnippet;
+      const copy = this.doc.createElement("button");
+      copy.type = "button";
+      copy.textContent = "Copy fix";
+      copy.setAttribute("aria-label", `Copy fix for ${row.name}`);
+      copy.addEventListener(
+        "click",
+        () => void this.copyManual(
+          row.fixSnippet!,
+          `Fix for ${row.name} copied to the clipboard.`,
+        ),
+      );
+      fix.append(command, copy);
+      item.append(fix);
+    }
+    if (row.docUrl) {
+      const link = this.doc.createElement("a");
+      link.href = row.docUrl;
+      link.textContent = "Read the setup notes";
+      link.setAttribute("aria-label", `Read the setup notes for ${row.name}`);
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        void this.openExternal(row.docUrl!).catch(() => {
+          this.live.announce(`The host did not open the link. Address: ${row.docUrl}`);
+        });
+      });
+      item.append(link);
+    }
+    return item;
+  }
+
+  private async copyDiagnostics(
+    reports: readonly StudioHealthReport[],
+  ): Promise<void> {
+    await this.copyManual(
+      setupDiagnosticsText(reports),
+      "Studio diagnostics copied to the clipboard.",
+    );
+  }
+
+  private async copyManual(text: string, copied: string): Promise<void> {
+    const result = await copyText(text, browserClipboard(this.doc));
+    if (result === "copied") {
+      this.setupManualLabel.hidden = true;
+      this.setupManual.value = "";
+      this.live.announce(copied);
+      return;
+    }
+    this.setupManual.value = text;
+    this.setupManualLabel.hidden = false;
+    this.setupManual.select();
+    this.live.announce(
+      "Copying is unavailable here. Select the diagnostics below and copy them.",
     );
   }
 
@@ -884,16 +1336,26 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     const { capabilities, connection } = state.transient;
     if (connection === "ready" && capabilities) {
       const count = Object.keys(capabilities.servers).length;
-      this.connection.textContent = `${count} servers discovered. No workflow operation has run.`;
+      const unavailable = Object.values(capabilities.servers).filter((server) =>
+        server.availability !== "reachable" ||
+        server.readiness === "not_ready" ||
+        server.readiness === "unavailable"
+      ).length;
+      this.connection.textContent = unavailable === 0
+        ? `${count} servers ready. No workflow operation has run.`
+        : `${unavailable} of ${count} servers need attention. Unrelated workflows remain available.`;
       this.capabilitiesSummary.textContent =
-        "Configured server availability was discovered through StudioHost.";
+        "Configured servers were discovered and checked independently through StudioHost.";
       this.capabilitiesList.replaceChildren(
         ...Object.values(capabilities.servers).map((server) => {
           const item = this.doc.createElement("li");
           const name = this.doc.createElement("strong");
           const availability = this.doc.createElement("span");
           name.textContent = server.server;
-          availability.textContent = server.availability.replaceAll("_", " ");
+          availability.textContent = [
+            server.availability.replaceAll("_", " "),
+            server.readiness?.replaceAll("_", " "),
+          ].filter(Boolean).join(" · ");
           item.append(name, availability);
           return item;
         }),

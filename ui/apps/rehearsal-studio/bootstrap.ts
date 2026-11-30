@@ -7,6 +7,7 @@ export function bootstrapStudio(createHost: (bridge: HostBridge) => StudioHost):
   const bridge = createExtAppsBridge({
     name: "kannel-rehearsal-studio",
     version: "0.1.0",
+    displayModes: ["inline", "fullscreen"],
   });
   const host = createHost(bridge);
   mountStudio(bridge, host);
