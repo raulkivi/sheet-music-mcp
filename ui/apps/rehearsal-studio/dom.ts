@@ -1,4 +1,7 @@
-import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
+import type {
+  DisplayMode,
+  HostContext,
+} from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import type { RendererEngine } from "@sheet-music-mcp/ui-kit/score/ScoreRenderer";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import {
@@ -6,7 +9,13 @@ import {
   type StudioActionId,
 } from "@sheet-music-mcp/ui-kit/studio/capabilityMap";
 import { applyTheme } from "@sheet-music-mcp/ui-kit/theme";
-import { DialogBoundary, focusWorkflowTabs, LiveRegion } from "./a11y.ts";
+import {
+  DialogBoundary,
+  focusControlGroup,
+  focusWorkflowTabs,
+  LiveRegion,
+  ResponsiveDialogBoundary,
+} from "./a11y.ts";
 import type {
   DeliverExportOutcome,
   PrepareExportOutcome,
@@ -64,8 +73,9 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly tablist: HTMLElement;
   private readonly tabs: readonly HTMLButtonElement[];
   private readonly panels: readonly HTMLElement[];
-  private readonly assistant: HTMLElement;
+  private readonly assistant: HTMLDialogElement;
   private readonly assistantToggle: HTMLButtonElement;
+  private readonly assistantBoundary: ResponsiveDialogBoundary;
   private readonly assistantForm: HTMLFormElement;
   private readonly assistantPrompt: HTMLTextAreaElement;
   private readonly assistantSend: HTMLButtonElement;
@@ -91,6 +101,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly summary: HTMLElement;
   private readonly capabilitiesSummary: HTMLElement;
   private readonly capabilitiesList: HTMLElement;
+  private readonly fullscreen: HTMLButtonElement;
   private readonly preferenceError: HTMLElement;
   private readonly persistenceStatus: HTMLElement;
   private readonly persistenceLive: LiveRegion;
@@ -164,6 +175,12 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private renderedState: StudioState | undefined;
   private practiceBlock: string | undefined;
   private coachBlock: string | undefined;
+  private assistantOpen = false;
+  private displayMode: DisplayMode = "inline";
+  private fullscreenAvailable = false;
+  private requestDisplayMode:
+    | ((mode: DisplayMode) => Promise<void>)
+    | undefined;
   private controls:
     | Parameters<StudioUi["bind"]>[0]
     | undefined;
@@ -179,6 +196,15 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.panels = [...doc.querySelectorAll<HTMLElement>('[role="tabpanel"][data-workflow]')];
     this.assistant = required(doc, "#studio-assistant");
     this.assistantToggle = required(doc, "#assistant-toggle");
+    const mobileAssistant = matchMedia("(max-width: 900px)");
+    this.assistantBoundary = new ResponsiveDialogBoundary(
+      this.assistant,
+      () => mobileAssistant.matches,
+      () => this.assistantToggle,
+    );
+    mobileAssistant.addEventListener("change", () => {
+      this.assistantBoundary.sync(this.assistantOpen);
+    });
     this.assistantForm = required(doc, "#assistant-form");
     this.assistantPrompt = required(doc, "#assistant-prompt");
     this.assistantSend = required(doc, "#assistant-send");
@@ -204,6 +230,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.summary = required(doc, "#workspace-summary");
     this.capabilitiesSummary = required(doc, "#capabilities-summary");
     this.capabilitiesList = required(doc, "#capabilities-list");
+    this.fullscreen = required(doc, "#studio-fullscreen");
     this.preferenceError = required(doc, "#preference-error");
     this.persistenceStatus = required(doc, "#persistence-status");
     this.persistenceLive = new LiveRegion(this.persistenceStatus);
@@ -286,6 +313,24 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       if (isStudioWorkflow(workflow)) await controls.selectWorkflow(workflow);
     });
     this.assistantToggle.addEventListener("click", () => void controls.toggleAssistant());
+    required<HTMLButtonElement>(this.doc, "#assistant-close").addEventListener(
+      "click",
+      () => void controls.toggleAssistant(),
+    );
+    this.assistant.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      void controls.toggleAssistant();
+    });
+    this.fullscreen.addEventListener("click", () => {
+      const target = this.displayMode === "fullscreen" ? "inline" : "fullscreen";
+      void this.requestDisplayMode?.(target);
+    });
+    focusControlGroup(required(this.doc, "#score-toolbar"), "horizontal");
+    focusControlGroup(this.recognitionIssues, "vertical");
+    focusControlGroup(this.compareFilters, "horizontal");
+    focusControlGroup(this.compareDifferences, "vertical");
+    focusControlGroup(this.assistantProposals, "vertical");
+    focusControlGroup(this.assistantDialog, "horizontal");
     const sendAssistant = () => {
       const text = this.assistantPrompt.value.trim();
       if (text === "") return;
@@ -476,7 +521,12 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
 
     this.title.textContent = workflowLabel(state.preferences.activeWorkflow);
     this.summary.textContent = WORKFLOW_SUMMARIES[state.preferences.activeWorkflow];
-    this.assistant.hidden = !state.preferences.assistantOpen;
+    this.assistantOpen = state.preferences.assistantOpen;
+    this.assistantBoundary.sync(this.assistantOpen);
+    this.assistant.parentElement?.classList.toggle(
+      "assistant-open",
+      this.assistantOpen,
+    );
     this.assistantToggle.textContent = state.preferences.assistantOpen
       ? "Hide assistant"
       : "Show assistant";
@@ -547,6 +597,9 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   }
 
   showRecognitionResult(result: RecognitionView): void {
+    const focusedIssue = this.recognitionIssues.contains(this.doc.activeElement)
+      ? (this.doc.activeElement as HTMLElement).dataset.recognitionIssue
+      : undefined;
     this.recognitionHeadline.textContent = result.headline;
     this.recognitionAdvice.textContent = result.advice ?? "";
     this.recognitionAdvice.hidden = !result.advice;
@@ -564,6 +617,13 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
         return item;
       }),
     );
+    if (focusedIssue !== undefined) {
+      this.recognitionIssues
+        .querySelector<HTMLButtonElement>(
+          `[data-recognition-issue="${focusedIssue}"]`,
+        )
+        ?.focus();
+    }
     this.recognitionReviewWarnings.disabled =
       result.issues.length === 0 || !result.canRerun;
     this.recognitionReviewWarnings.checked = result.warningsReviewed;
@@ -684,6 +744,28 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
 
   applyHostContext(context: HostContext): void {
     applyTheme(this.doc.documentElement, context);
+    this.displayMode = context.displayMode ?? this.displayMode;
+    this.fullscreenAvailable =
+      context.availableDisplayModes?.includes("fullscreen") ??
+      this.fullscreenAvailable;
+    this.showDisplayMode(this.displayMode);
+  }
+
+  showDisplayMode(mode: DisplayMode): void {
+    this.displayMode = mode;
+    this.fullscreen.hidden = !this.fullscreenAvailable;
+    this.fullscreen.textContent =
+      this.displayMode === "fullscreen" ? "Exit fullscreen" : "Fullscreen";
+    this.fullscreen.setAttribute(
+      "aria-pressed",
+      String(this.displayMode === "fullscreen"),
+    );
+  }
+
+  bindDisplayModeRequest(
+    request: (mode: DisplayMode) => Promise<void>,
+  ): void {
+    this.requestDisplayMode = request;
   }
 
   renderEdit(view: StudioEditView): void {
@@ -743,6 +825,9 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   }
 
   renderComparison(view: ComparisonView): void {
+    const focusedDifference = this.compareDifferences.contains(this.doc.activeElement)
+      ? (this.doc.activeElement as HTMLElement).dataset.difference
+      : undefined;
     this.compareStatus.textContent = view.message;
     this.compareStatus.dataset.status = view.status;
     this.compareSummary.textContent =
@@ -778,6 +863,13 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
         return item;
       }),
     );
+    if (focusedDifference !== undefined) {
+      this.compareDifferences
+        .querySelector<HTMLButtonElement>(
+          `[data-difference="${focusedDifference}"]`,
+        )
+        ?.focus();
+    }
     const current = view.selected === undefined
       ? undefined
       : view.differences[view.selected];

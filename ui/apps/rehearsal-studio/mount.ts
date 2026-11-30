@@ -30,6 +30,9 @@ import "./style.css";
 
 export function mountStudio(bridge: HostBridge, host: StudioHost): void {
   const ui = new StudioDom(document, (url) => bridge.openLink(url));
+  ui.bindDisplayModeRequest(async (mode) => {
+    ui.showDisplayMode(await bridge.requestDisplayMode(mode));
+  });
   const preferences = new LocalPreferenceStore({
     getItem: (key) => window.localStorage.getItem(key),
     setItem: (key, value) => window.localStorage.setItem(key, value),
@@ -118,8 +121,14 @@ export function mountStudio(bridge: HostBridge, host: StudioHost): void {
   });
 
   const requested = new URLSearchParams(window.location.search).get("mode");
-  const preferred: Partial<StudioPreferences> =
-    requested && isStudioWorkflow(requested) ? { activeWorkflow: requested } : {};
+  const preferred: Partial<StudioPreferences> = {
+    ...(requested && isStudioWorkflow(requested)
+      ? { activeWorkflow: requested }
+      : {}),
+    ...(matchMedia("(max-width: 900px)").matches
+      ? { assistantOpen: false }
+      : {}),
+  };
 
   void Promise.all([
     practice.start(),

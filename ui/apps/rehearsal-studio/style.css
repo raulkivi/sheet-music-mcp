@@ -52,6 +52,7 @@ body {
 }
 
 button {
+  min-width: 40px;
   min-height: 40px;
   border: 1px solid var(--studio-line);
   border-radius: var(--border-radius-md, 6px);
@@ -62,6 +63,9 @@ button {
 }
 
 button:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+input:focus-visible,
 [tabindex]:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--color-ring-primary, #0072ce);
@@ -197,8 +201,12 @@ button[aria-selected="true"] {
 
 .studio-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr);
   min-height: calc(100vh - 64px);
+}
+
+.studio-body.assistant-open {
+  grid-template-columns: minmax(0, 1fr) 300px;
 }
 
 .workspace {
@@ -373,7 +381,7 @@ button[aria-selected="true"] {
 }
 
 .score-list.compact button {
-  min-height: 36px;
+  min-height: 40px;
 }
 
 .score-toolbar {
@@ -393,6 +401,7 @@ button[aria-selected="true"] {
 }
 
 select {
+  max-width: 100%;
   min-height: 40px;
   border: 1px solid var(--studio-line);
   border-radius: var(--border-radius-md, 6px);
@@ -452,8 +461,10 @@ select {
   border-block: 1px solid var(--studio-line);
 }
 
-.practice-toolbar input[type="range"] {
+.practice-toolbar input[type="range"],
+.practice-seek input[type="range"] {
   width: min(160px, 30vw);
+  min-height: 40px;
 }
 
 .practice-layout,
@@ -628,6 +639,11 @@ select {
   gap: 8px;
   align-items: center;
   margin-bottom: 12px;
+}
+
+.recognition-confirm,
+.coach-mic label {
+  min-height: 40px;
 }
 
 .edit-source,
@@ -825,6 +841,7 @@ select {
 
 .practice-parts .part .volume input {
   flex: 1;
+  min-height: 40px;
 }
 
 .coach-top {
@@ -1033,14 +1050,30 @@ select {
 }
 
 .assistant {
+  position: static;
+  inset: auto;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
   min-width: 0;
   padding: 22px 18px;
+  overflow-y: auto;
+  border: 0;
   border-left: 1px solid var(--studio-line);
   background: var(--studio-surface);
+  color: var(--studio-ink);
+  box-shadow: none;
 }
 
 .assistant-head {
   gap: 10px;
+}
+
+.assistant-close {
+  display: none;
+  margin-left: auto;
 }
 
 .assistant-avatar {
@@ -1215,6 +1248,10 @@ dialog {
 
 dialog::backdrop {
   background: rgb(15 19 27 / 48%);
+}
+
+#studio-assistant::backdrop {
+  background: rgb(15 19 27 / 62%);
 }
 
 .dialog-heading {
@@ -1422,7 +1459,8 @@ dialog::backdrop {
     flex: 1 1 100%;
   }
 
-  .studio-body {
+  .studio-body,
+  .studio-body.assistant-open {
     display: block;
   }
 
@@ -1431,8 +1469,20 @@ dialog::backdrop {
   }
 
   .assistant {
-    border-top: 1px solid var(--studio-line);
-    border-left: 0;
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(420px, 100vw);
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    overflow-x: hidden;
+    border-top: 0;
+    border-left: 1px solid var(--studio-line);
+    box-shadow: -18px 0 48px rgb(0 0 0 / 24%);
+  }
+
+  .assistant-close {
+    display: inline-block;
   }
 
   .assistant-messages,
@@ -1497,6 +1547,21 @@ dialog::backdrop {
 
   .compare-pane {
     min-height: 280px;
+  }
+
+  input[type="text"],
+  input[type="number"],
+  select,
+  textarea {
+    min-height: 40px;
+  }
+
+  .proposal-dialog-actions {
+    flex-direction: column-reverse;
+  }
+
+  .proposal-dialog-actions button {
+    width: 100%;
   }
 }
 
