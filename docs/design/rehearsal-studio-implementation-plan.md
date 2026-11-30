@@ -24,7 +24,7 @@ Status is assessed against the repository on 2026-11-30.
 | Phase 2 visual mock-up | Implemented prototype | The Copilot extension demonstrates navigation, responsive layout and a local reducer. Its actions are simulated. |
 | Cross-server Studio host | Not started | Required for capability discovery, invocation, progress and reference hand-off. The production app intentionally remains degraded behind `UnavailableStudioHost` until this separate host exists. |
 | Production Studio shell and typed state | Implemented behind StudioHost | `ui/apps/rehearsal-studio/` owns the responsive shell, accessible boundaries, strict runtime validation, safe preference migration and explicit persistence outcomes. Its production entry remains explicitly degraded because the cross-server host is unfinished. |
-| Tasks 1-10 below | In progress | Tasks 1-2 are merged in #240 and #241. Tasks 3-6 are implemented on `feat/rehearsal-studio-workflows`; Task 7 is implemented behind `StudioHost`, but production cross-server wiring is pending. Tasks 8-10 remain. No task is marked released or complete by the mock-up or fixture host alone. |
+| Tasks 1-10 below | In progress | Tasks 1-2 are merged in #240 and #241. Tasks 3-7 are implemented and validated as one combined change; Task 7 remains behind `StudioHost` until the separate production cross-server wiring is delivered. Tasks 8-10 remain. No task is marked released or complete by the mock-up or fixture host alone. |
 
 ## Critical assessment
 
@@ -407,7 +407,7 @@ live-region semantics, Claude themes, 360 px layout and axe.
 ### Task 3: Integrate score library, viewer and export
 
 **Complexity:** Medium · **Model:** MAI Code 2
-**Status:** Implemented (integration branch; combined PR pending)
+**Status:** Implemented
 
 1. Add score library selection and recently used state.
 2. Reuse Score Viewer rendering, paging, zoom, part filtering and fallback behavior.
@@ -425,14 +425,14 @@ The implementation is in `ui/apps/rehearsal-studio/`. The shell owns opaque scor
 bounded recent history and the active part. A Studio-only score controller reuses the Score
 Viewer's renderer interface, `openScore` fallback, paging, zoom and part-filter modules without
 embedding the focused page. The typed export coordinator delivers PDF, MusicXML and annotated
-comparison references through `StudioHost`; audio remains explicitly blocked on Task 5. Vitest
-coverage includes empty state, renderer fallback and failure, stale references, unavailable
-delivery and unsupported formats.
+comparison references through `StudioHost`; Task 5 supplies the audio adapter and now completes
+the audio format. Vitest coverage includes empty state, renderer fallback and failure, stale
+references, unavailable delivery and unsupported formats.
 
 ### Task 4: Integrate import and recognition review
 
 **Complexity:** Medium · **Model:** MAI Code 2
-**Status:** Implemented (integration branch; combined PR pending)
+**Status:** Implemented
 
 1. Replace simulated import progress with an actual OMR job state.
 2. Support queued, processing, partial-success, failed and canceled states.
@@ -458,15 +458,14 @@ states, terminates Audiveris and publication-blocks late oemer output. A host-mi
 is validated for recognized parts before the user can accept it, and acceptance alone adds it to
 the library and opens Practice.
 
-Validation on 2026-11-30 after the Task 4 review fixes: the full default OMR suite
-`425 passed, 102 skipped`; focused Studio and reference tests `75 passed`; the full UI Vitest suite
-`1214 passed`; `npm run typecheck` passed; `npm run build` built all eight self-contained pages and
-passed AC-R1; focused Studio Playwright `24 passed`; the full Playwright suite `393 passed`.
+Validation on 2026-11-30 after the review fixes: the full default OMR suite `435 passed,
+102 skipped`; the full UI Vitest suite `1258 passed`; `npm run typecheck` passed; `npm run build`
+built all eight self-contained pages and passed AC-R1; the full Playwright suite `397 passed`.
 
 ### Task 5: Integrate practice playback and coaching
 
 **Complexity:** High · **Model:** MAI Code 2
-**Status:** Implemented (integration branch; combined PR pending)
+**Status:** Implemented
 
 1. Reuse the Practice Player mixer, tempo, playhead, count-in and loop logic.
 2. Synchronize playhead bar selection with the score view.
@@ -498,20 +497,19 @@ audio delivery in the packaged Studio against the protocol mock host.
 
 Validation evidence (2026-11-30):
 
-- `ui`: `npm test` — 84 files passed, 1169 tests passed and 1 skipped.
+- `ui`: `npm test` — 89 files passed, 1258 tests passed.
 - `ui`: `npm run typecheck` — passed.
 - `ui`: `npm run build` — passed for all eight registered apps with AC-R1 self-containment checks.
-- `ui`: `MOCK_HOST_PORT=4174 npm run test:e2e -- apps/rehearsal-studio/e2e/studio.spec.ts`
-  — 13 Playwright tests passed.
+- `ui`: `npm run test:e2e` — 397 Playwright tests passed.
 - `synth-mcp`: `VIRTUAL_ENV= .venv/bin/pytest tests/ -q`
   — 503 passed and 21 integration tests deselected.
 - `pitch-mcp`: `VIRTUAL_ENV= .venv/bin/pytest tests/ -q`
-  — 513 passed and 18 integration/manual tests skipped.
+  — 514 passed and 18 integration/manual tests skipped.
 
 ### Task 6: Integrate editing and comparison
 
 **Complexity:** Medium · **Model:** MAI Code 2
-**Status:** Implemented (integration branch; combined PR pending)
+**Status:** Implemented
 
 1. Reuse ABC Workbench hunk selection, full-text mode and validation.
 2. Create a new score version when selected hunks are accepted.
@@ -530,9 +528,9 @@ Vitest covers partial and invalid edits, no-path calls, identical editions, filt
 references; Playwright covers partial acceptance, version creation, invalid input, linked
 two-pane ranges and stale-counterpart rejection.
 
-Validation on 2026-11-30: focused Studio Vitest `23 passed`; full UI Vitest `1168 passed`;
-`npm run typecheck` passed; `npm run build` produced all eight self-contained pages and passed
-AC-R1; focused Playwright `3 passed`; ABC unit tests `315 passed, 6 deselected`; comparer unit
+Validation on 2026-11-30: full UI Vitest `1258 passed`; `npm run typecheck` passed; `npm run build`
+produced all eight self-contained pages and passed AC-R1; full Playwright `397 passed`; ABC unit
+tests `315 passed, 6 deselected`; comparer unit
 tests `415 passed, 7 deselected`.
 
 ### Task 7: Implement Kratt proposals
@@ -577,8 +575,8 @@ summary to the assistant request. A repeated, expired, malformed, unavailable, s
 foreign-session proposal cannot run. Applied edit actions must be last because they mint a score
 version, and export actions must prepare through `StudioHost` before delivery.
 
-Validation on 2026-11-30: focused Task 7 Studio and contract Vitest `74 passed`; full UI Vitest
-`1245 passed`; `npm run typecheck` passed; `npm run build` produced all eight self-contained pages
+Validation on 2026-11-30: full UI Vitest
+`1258 passed`; `npm run typecheck` passed; `npm run build` produced all eight self-contained pages
 and passed AC-R1; full Playwright `397 passed`, including production-degradation and test-host
 proposal coverage. No Python contract changed.
 
@@ -675,12 +673,12 @@ gantt
   section Delivered foundation
   Task 1 - Cross-server contracts (#240)       :done, crit, t1, 2026-11-30, 1d
   Task 2 - Studio shell and state (#241)       :done, t2, 2026-11-30, 1d
-  Task 3 - Library, viewer and export [branch] :done, t3, 2026-11-30, 1d
+  Task 3 - Library, viewer and export           :done, t3, 2026-11-30, 1d
 
   section Domain workflows
-  Task 4 - Import and recognition [branch]     :done, crit, t4, 2026-11-30, 1d
-  Task 5 - Playback and coaching [branch]      :done, crit, t5, 2026-11-30, 1d
-  Task 6 - Editing and comparison [branch]     :done, t6, 2026-11-30, 1d
+  Task 4 - Import and recognition              :done, crit, t4, 2026-11-30, 1d
+  Task 5 - Playback and coaching               :done, crit, t5, 2026-11-30, 1d
+  Task 6 - Editing and comparison              :done, t6, 2026-11-30, 1d
   Task 7 - Kratt proposals [behind host]      :active, crit, t7, 2026-11-30, 1d
   Task 8 - Capability degradation            :t8, 2026-12-01, 6d
 
@@ -689,9 +687,9 @@ gantt
   Task 10 - Documentation and validation      :t10, after t9, 5d
 ```
 
-Tasks 3-6 above are implemented on `feat/rehearsal-studio-workflows`. Task 7 is implemented behind
-`StudioHost`, but remains active and unreleased while the separate production cross-server wiring
-is pending. Tasks 1-2 are the only Tasks shown as merged.
+Tasks 3-6 are implemented and included in the combined workflow change. Task 7 is implemented
+behind `StudioHost`, but remains active and unreleased while the separate production cross-server
+wiring is pending. Tasks 1-2 are already merged.
 
 ## Test strategy
 
