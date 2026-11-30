@@ -24,7 +24,7 @@ Status is assessed against the repository on 2026-11-30.
 | Phase 2 visual mock-up | Implemented prototype | The Copilot extension demonstrates navigation, responsive layout and a local reducer. Its actions are simulated. |
 | Cross-server Studio host | Not started | Required for capability discovery, invocation, progress and reference hand-off. |
 | Production Studio shell and typed state | Implemented | `ui/apps/rehearsal-studio/` owns the responsive shell, accessible boundaries, strict runtime validation, safe preference migration and explicit persistence outcomes. Each configured server serves its own `ui://<server>/rehearsal-studio` copy. |
-| Tasks 1-10 below | In progress | Tasks 1-2 are merged in #240 and #241. Task 3 is implemented on the Tasks 3-7 integration branch and is awaiting that combined PR; Tasks 4-10 remain delivery work. No task can be marked complete by the mock-up alone. |
+| Tasks 1-10 below | In progress | Tasks 1-2 are merged in #240 and #241. Task 3 and Task 6 are implemented on the Tasks 3-7 integration branch; the remaining delivery work is not complete. No task is marked complete by the mock-up alone. |
 
 ## Critical assessment
 
@@ -497,7 +497,7 @@ Validation evidence (2026-11-30):
 ### Task 6: Integrate editing and comparison
 
 **Complexity:** Medium · **Model:** MAI Code 2
-**Status:** Not started
+**Status:** Implemented
 
 1. Reuse ABC Workbench hunk selection, full-text mode and validation.
 2. Create a new score version when selected hunks are accepted.
@@ -508,6 +508,18 @@ Validation evidence (2026-11-30):
 
 **Acceptance:** Selecting a difference highlights the relevant bar in both score panes; accepted
 edits create a version without mutating the original reference.
+
+**Evidence:** `StudioEditor` composes ABC Workbench hunk and validation modules, while
+`StudioComparison` composes Diff Viewer changes and panes without an iframe. The host mints a
+new score lineage version only for accepted edits and rejects stale parents/counterparts. Focused
+Vitest covers partial and invalid edits, no-path calls, identical editions, filtering and stale
+references; Playwright covers partial acceptance, version creation, invalid input, linked
+two-pane ranges and stale-counterpart rejection.
+
+Validation on 2026-11-30: focused Studio Vitest `23 passed`; full UI Vitest `1168 passed`;
+`npm run typecheck` passed; `npm run build` produced all eight self-contained pages and passed
+AC-R1; focused Playwright `3 passed`; ABC unit tests `315 passed, 6 deselected`; comparer unit
+tests `415 passed, 7 deselected`.
 
 ### Task 7: Implement Kratt proposals
 
@@ -629,7 +641,7 @@ gantt
   section Domain workflows
   Task 4 - Import and recognition review     :crit, t4, 2026-12-01, 7d
   Task 5 - Practice playback and coaching     :crit, t5, 2026-12-01, 10d
-  Task 6 - Editing and comparison             :t6, 2026-12-01, 8d
+  Task 6 - Editing and comparison             :done, t6, 2026-11-30, 1d
   Task 7 - Kratt proposals                    :crit, t7, after t5 t6, 8d
   Task 8 - Capability degradation            :t8, 2026-12-01, 6d
 

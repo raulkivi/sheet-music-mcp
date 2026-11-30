@@ -197,6 +197,81 @@ test("Task 5 keeps practice state while coaching and delivers synthesized audio"
   ]));
 });
 
+test("Task 6 reviews partial ABC hunks into an immutable score version", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await frame.getByRole("tab", { name: "Edit" }).click();
+  await frame.getByRole("button", { name: "Load ABC" }).click();
+  await frame.getByRole("button", { name: "Full text" }).click();
+  const abc = frame.locator("#edit-abc");
+  const original = await abc.inputValue();
+  await abc.fill(original.replace("B4", "G4").replace("d4", "e4"));
+  await expect(frame.locator("#edit-validation")).toHaveText("Valid ABC");
+  await frame.getByRole("button", { name: "Review hunks" }).click();
+  await frame.locator('input[aria-label="Keep change 1 of 2"]').uncheck();
+  await expect(frame.locator("#edit-validation")).toHaveText("Valid ABC");
+  await frame.getByRole("button", { name: "Accept selected hunks" }).click();
+
+  await expect(frame.locator("#edit-status")).toContainText("Accepted 1 of 2");
+  await expect(frame.locator("#active-score")).toContainText(
+    "Ave verum current (version 3)",
+  );
+  const calls = await messages(page, "tools/call");
+  expect(calls.map((message) => (message.params as { name: string }).name)).toContain(
+    "apply_abc_edit",
+  );
+  expect(JSON.stringify(calls)).not.toMatch(/musicxml_path|\/home\//);
+});
+
+test("Task 6 blocks invalid ABC and links filtered differences to both score panes", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+
+  await frame.getByRole("tab", { name: "Edit" }).click();
+  await frame.getByRole("button", { name: "Load ABC" }).click();
+  await frame.getByRole("button", { name: "Full text" }).click();
+  await frame.locator("#edit-abc").fill("X:1\nK:D\n?\n");
+  await expect(frame.locator("#edit-validation")).toContainText('unexpected "?"');
+  await expect(frame.getByRole("button", { name: "Accept selected hunks" })).toBeDisabled();
+
+  await frame.getByRole("tab", { name: "Compare" }).click();
+  await frame.locator("#compare-counterpart").selectOption("studio-salve-regina");
+  await frame.getByRole("button", { name: "Compare editions" }).click();
+  await expect(frame.locator("#compare-differences > li")).toHaveCount(2);
+  await frame.locator("#compare-filters button").filter({ hasText: "Pitch changed" }).click();
+  await expect(frame.locator("#compare-differences > li")).toHaveCount(1);
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("tab", { name: "Compare" }).click();
+  await expect(frame.locator("#compare-filters button").filter({ hasText: "Pitch changed" }))
+    .toHaveAttribute("aria-pressed", "true");
+  await frame.locator("#compare-differences button").click();
+  await expect(frame.locator("#compare-reference .measure-highlight")).toHaveCount(1);
+  await expect(frame.locator("#compare-target .measure-highlight")).toHaveCount(1);
+});
+
+test("Task 6 rejects a stale comparison counterpart with no server comparison call", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Salve Regina/ }).click();
+  await frame.getByRole("tab", { name: "Compare" }).click();
+  await frame.locator("#compare-counterpart").selectOption("studio-ave-verum-old");
+  await frame.getByRole("button", { name: "Compare editions" }).click();
+
+  await expect(frame.locator("#compare-status")).toContainText("superseded");
+  const calls = await messages(page, "tools/call");
+  expect(calls.map((message) => (message.params as { name: string }).name))
+    .not.toContain("compare_scores");
+});
+
 test("workflow tabs follow the arrow, Home and End keyboard contract", async ({ page }) => {
   const frame = await openStudio(page, { mode: "library" });
   const library = frame.getByRole("tab", { name: "Library" });

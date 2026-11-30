@@ -320,13 +320,14 @@ describe("Studio persisted preferences", () => {
       }),
     ).toEqual({
       format: "kannel-rehearsal-studio-preferences",
-      schemaVersion: 3,
+      schemaVersion: 4,
       preferences: {
         activeWorkflow: "coach",
         assistantOpen: false,
         activeScore: null,
         recentScores: [],
         selectedPart: null,
+        comparisonFilters: [],
       },
     });
   });
@@ -383,6 +384,7 @@ describe("Studio persisted preferences", () => {
       "activeScore",
       "activeWorkflow",
       "assistantOpen",
+      "comparisonFilters",
       "recentScores",
       "selectedPart",
     ]);
@@ -409,6 +411,29 @@ describe("Studio persisted preferences", () => {
     expect(state.preferences.activeScore).toEqual(score);
     expect(state.preferences.selectedPart).toBe("P2");
     expect(state.preferences.recentScores).toEqual([score]);
+  });
+
+  it("keeps comparison filters across workflow changes and toggles them immutably", () => {
+    const state = studioReducer(
+      createInitialState({ comparisonFilters: ["PITCH_CHANGE"] }),
+      { type: "workflow/selected", workflow: "edit" },
+    );
+    const filtered = studioReducer(state, {
+      type: "comparison/filter-toggled",
+      category: "DURATION_CHANGE",
+    });
+
+    expect(state.preferences.comparisonFilters).toEqual(["PITCH_CHANGE"]);
+    expect(filtered.preferences.comparisonFilters).toEqual([
+      "PITCH_CHANGE",
+      "DURATION_CHANGE",
+    ]);
+    expect(
+      studioReducer(filtered, {
+        type: "comparison/filter-toggled",
+        category: "PITCH_CHANGE",
+      }).preferences.comparisonFilters,
+    ).toEqual(["DURATION_CHANGE"]);
   });
 
   it("rejects malformed and path-bearing references and bounds recent scores", () => {
@@ -451,12 +476,13 @@ describe("Studio persisted preferences", () => {
         preferences: { activeWorkflow: "view", assistantOpen: true },
       }),
     ).toMatchObject({
-      schemaVersion: 3,
+      schemaVersion: 4,
       preferences: {
         activeWorkflow: "view",
         assistantOpen: true,
         recentScores: [],
         selectedPart: null,
+        comparisonFilters: [],
       },
     });
   });

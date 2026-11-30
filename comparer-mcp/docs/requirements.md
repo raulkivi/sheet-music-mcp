@@ -184,6 +184,17 @@ on another MCP server. The Studio annotated-comparison export MUST run `compare_
 through the host. The UI MUST NOT expose `diff_id`, generated paths or inline tool output as a
 download location.
 
+For the Studio Compare workflow, `compare_scores(detail="full")` MUST be called with opaque
+reference and target score references. The UI MUST reuse the Diff Viewer's change model and keep
+category filters in validated Studio state. Each displayed difference MUST identify its part,
+inclusive bar range, category, before value and after value. Selecting it MUST mark that range in
+both score panes.
+
+An identical result MUST be successful and show no differences. A superseded counterpart MUST
+fail with `STALE_REFERENCE`; a counterpart that exists but cannot yield both score panes MUST be
+reported as unavailable rather than showing a partial comparison. No generated path or inline
+server artifact is a Studio download location.
+
 ### Input formats
 
 - MusicXML string (`<score-partwise>` or `<score-timewise>`)

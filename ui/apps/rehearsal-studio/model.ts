@@ -31,6 +31,7 @@ export interface StudioPreferences {
   activeScore: StudioReference | null;
   recentScores: readonly StudioReference[];
   selectedPart: string | null;
+  comparisonFilters: readonly string[];
 }
 
 export interface StudioJob {
@@ -68,6 +69,7 @@ export type StudioAction =
   | { type: "score/selected"; reference: StudioReference }
   | { type: "score/part-selected"; part: string | null }
   | { type: "counterpart/selected"; reference: StudioReference | null }
+  | { type: "comparison/filter-toggled"; category: string }
   | { type: "job/started"; id: string; requestToken: number; workflow: StudioWorkflow }
   | { type: "job/progress"; id: string; requestToken: number; status: "queued" | "running" }
   | {
@@ -94,12 +96,12 @@ export interface PreferenceStore {
 
 export interface PersistedPreferences {
   format: "kannel-rehearsal-studio-preferences";
-  schemaVersion: 3;
+  schemaVersion: 4;
   preferences: StudioPreferences;
 }
 
 const PREFERENCE_FORMAT = "kannel-rehearsal-studio-preferences";
-const PREFERENCE_SCHEMA_VERSION = 3;
+const PREFERENCE_SCHEMA_VERSION = 4;
 const MAX_RECENT_SCORES = 6;
 const WORKFLOW_SET = new Set<string>(STUDIO_WORKFLOWS);
 const JOB_STATUSES = new Set<JobStatus>([
@@ -157,6 +159,14 @@ function validPreferences(value: unknown): value is StudioPreferences {
         value.selectedPart.length > 0 &&
         value.selectedPart.length <= 200)) &&
     (value.activeScore !== null || value.selectedPart === null)
+    && Array.isArray(value.comparisonFilters)
+    && value.comparisonFilters.length <= 24
+    && value.comparisonFilters.every(
+      (category) =>
+        typeof category === "string" &&
+        category.length > 0 &&
+        category.length <= 80,
+    )
   );
 }
 
@@ -260,6 +270,7 @@ export function createInitialState(
       activeScore: preferences.activeScore ?? null,
       recentScores: preferences.recentScores ?? [],
       selectedPart: preferences.selectedPart ?? null,
+      comparisonFilters: preferences.comparisonFilters ?? [],
     },
     transient: {
       connection: "connecting",
@@ -394,7 +405,9 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       if (!validScoreReference(action.reference)) {
         throw new Error("Invalid Studio score reference.");
       }
-      const sameScore = state.preferences.activeScore?.id === action.reference.id;
+      const sameScore =
+        state.preferences.activeScore?.id === action.reference.id ||
+        state.preferences.activeScore?.lineage === action.reference.lineage;
       const recentScores = [
         action.reference,
         ...state.preferences.recentScores.filter(
@@ -475,6 +488,29 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
             action.reference === null
               ? "Comparison score cleared."
               : `${action.reference.label ?? "Comparison score"} selected.`,
+        },
+      };
+      break;
+    }
+    case "comparison/filter-toggled": {
+      if (
+        typeof action.category !== "string" ||
+        action.category.length === 0 ||
+        action.category.length > 80
+      ) {
+        throw new Error("Invalid comparison filter.");
+      }
+      const selected = new Set(state.preferences.comparisonFilters);
+      if (!selected.delete(action.category)) selected.add(action.category);
+      next = {
+        ...state,
+        preferences: {
+          ...state.preferences,
+          comparisonFilters: [...selected],
+        },
+        transient: {
+          ...state.transient,
+          liveMessage: `${action.category.replaceAll("_", " ").toLowerCase()} filter toggled.`,
         },
       };
       break;
@@ -564,6 +600,7 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
   if (
     "schemaVersion" in value &&
     value.schemaVersion !== 2 &&
+    value.schemaVersion !== 3 &&
     value.schemaVersion !== PREFERENCE_SCHEMA_VERSION
   ) {
     throw new Error("Unsupported Studio preferences schema.");
@@ -578,6 +615,7 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
       activeScore: null,
       recentScores: [],
       selectedPart: null,
+      comparisonFilters: [],
     };
     return {
       format: PREFERENCE_FORMAT,
@@ -587,7 +625,9 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
   }
   if (
     value.format !== PREFERENCE_FORMAT ||
-    (value.schemaVersion !== 2 && value.schemaVersion !== PREFERENCE_SCHEMA_VERSION)
+    (value.schemaVersion !== 2 &&
+      value.schemaVersion !== 3 &&
+      value.schemaVersion !== PREFERENCE_SCHEMA_VERSION)
   ) {
     throw new Error("Invalid Studio preferences.");
   }
@@ -609,6 +649,37 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
         activeScore: null,
         recentScores: [],
         selectedPart: null,
+        comparisonFilters: [],
+      },
+    };
+  }
+  if (value.schemaVersion === 3) {
+    const old = value.preferences;
+    if (
+      !record(old) ||
+      !isStudioWorkflow(old.activeWorkflow) ||
+      typeof old.assistantOpen !== "boolean" ||
+      (old.activeScore !== null && !validScoreReference(old.activeScore)) ||
+      !Array.isArray(old.recentScores) ||
+      old.recentScores.length > MAX_RECENT_SCORES ||
+      !old.recentScores.every(validScoreReference) ||
+      (old.selectedPart !== null &&
+        (typeof old.selectedPart !== "string" ||
+          old.selectedPart.length === 0 ||
+          old.selectedPart.length > 200))
+    ) {
+      throw new Error("Invalid Studio preferences.");
+    }
+    return {
+      format: PREFERENCE_FORMAT,
+      schemaVersion: PREFERENCE_SCHEMA_VERSION,
+      preferences: {
+        activeWorkflow: old.activeWorkflow,
+        assistantOpen: old.assistantOpen,
+        activeScore: old.activeScore,
+        recentScores: [...old.recentScores],
+        selectedPart: old.selectedPart,
+        comparisonFilters: [],
       },
     };
   }
@@ -624,6 +695,7 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
       activeScore: value.preferences.activeScore,
       recentScores: [...value.preferences.recentScores],
       selectedPart: value.preferences.selectedPart,
+      comparisonFilters: [...value.preferences.comparisonFilters],
     },
   };
 }
@@ -639,6 +711,7 @@ export function persistedPreferences(state: StudioState): PersistedPreferences {
       activeScore: state.preferences.activeScore,
       recentScores: [...state.preferences.recentScores],
       selectedPart: state.preferences.selectedPart,
+      comparisonFilters: [...state.preferences.comparisonFilters],
     },
   };
 }

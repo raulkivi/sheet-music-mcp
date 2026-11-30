@@ -17,6 +17,12 @@ import {
   migratePersistedPreferences,
   studioReducer,
 } from "./model.ts";
+import type {
+  StudioEditMode,
+  StudioEditOutcome,
+} from "./edit.ts";
+import type { ComparisonOutcome } from "./comparison.ts";
+import type { Layout } from "../abc-workbench/review.ts";
 
 export interface StudioUi {
   bind(controls: {
@@ -36,6 +42,15 @@ export interface StudioUi {
     selectExportFormat(format: string): void;
     prepareExport(format: string): Promise<void>;
     deliverExport(): Promise<void>;
+    loadEdit(part: string, start: number, end: number): Promise<void>;
+    setEditMode(mode: StudioEditMode): void;
+    setEditLayout(layout: Layout): void;
+    editText(text: string): void;
+    toggleEditHunk(id: number): void;
+    acceptEdit(): Promise<void>;
+    runComparison(): Promise<void>;
+    toggleComparisonFilter(category: string): Promise<void>;
+    selectComparison(index: number): void;
   }): void;
   render(state: StudioState): void;
   showPreferenceError(message: string): void;
@@ -66,6 +81,26 @@ export interface StudioCoachPort {
   setContext(reference: StudioReference, selectedPart: string | null): Promise<void>;
 }
 
+export interface StudioEditPort {
+  load(parent: StudioReference, part: string, measures: [number, number]): Promise<boolean>;
+  setMode(mode: StudioEditMode): void;
+  setLayout(layout: Layout): void;
+  edit(text: string): void;
+  toggleHunk(id: number): void;
+  acceptSelected(): Promise<StudioEditOutcome>;
+}
+
+export interface StudioComparisonPort {
+  compare(
+    reference: StudioReference,
+    counterpart: StudioReference,
+    filters: readonly string[],
+  ): Promise<ComparisonOutcome>;
+  setFilters(filters: readonly string[]): void;
+  select(index: number): void;
+  clear(): void;
+}
+
 export class StudioShell {
   private state = createInitialState();
   private preparedExport: PreparedExport | undefined;
@@ -82,6 +117,8 @@ export class StudioShell {
     exports?: StudioExportCoordinator,
     private readonly practice?: StudioPracticePort,
     private readonly coach?: StudioCoachPort,
+    private readonly editor?: StudioEditPort,
+    private readonly comparison?: StudioComparisonPort,
   ) {
     this.exports = exports ?? new StudioExportCoordinator(host);
   }
@@ -114,6 +151,15 @@ export class StudioShell {
       selectExportFormat: () => this.invalidateExportPreparation(),
       prepareExport: (format) => this.prepareExport(format),
       deliverExport: () => this.deliverExport(),
+      loadEdit: (part, start, end) => this.loadEdit(part, start, end),
+      setEditMode: (mode) => this.editor?.setMode(mode),
+      setEditLayout: (layout) => this.editor?.setLayout(layout),
+      editText: (text) => this.editor?.edit(text),
+      toggleEditHunk: (id) => this.editor?.toggleHunk(id),
+      acceptEdit: () => this.acceptEdit(),
+      runComparison: () => this.runComparison(),
+      toggleComparisonFilter: (category) => this.toggleComparisonFilter(category),
+      selectComparison: (index) => this.comparison?.select(index),
     });
 
     try {
@@ -135,6 +181,7 @@ export class StudioShell {
       this.ui.showPreferenceError(error instanceof Error ? error.message : "Stored Studio preferences are invalid.");
     }
     this.ui.render(this.state);
+    this.comparison?.setFilters(this.state.preferences.comparisonFilters);
 
     try {
       const capabilities = await this.host.discover();
@@ -190,6 +237,7 @@ export class StudioShell {
     }
     const request = ++this.contextRequest;
     this.invalidateExportPreparation();
+    this.comparison?.clear();
     this.state = studioReducer(this.state, {
       type: "score/selected",
       reference,
@@ -208,6 +256,7 @@ export class StudioShell {
         reference: null,
       });
       this.invalidateExportPreparation();
+      this.comparison?.clear();
       this.ui.render(this.state);
       return;
     }
@@ -217,6 +266,7 @@ export class StudioShell {
       return;
     }
     this.invalidateExportPreparation();
+    this.comparison?.clear();
     this.state = studioReducer(this.state, {
       type: "counterpart/selected",
       reference,
@@ -274,6 +324,66 @@ export class StudioShell {
   private libraryReference(id: string): StudioReference | undefined {
     return this.state.transient.library.scores.find((reference) => reference.id === id) ??
       this.state.preferences.recentScores.find((reference) => reference.id === id);
+  }
+
+  private async loadEdit(part: string, start: number, end: number): Promise<void> {
+    const parent = this.state.preferences.activeScore;
+    if (parent === null || this.editor === undefined) {
+      this.ui.showOperationStatus("Choose a score before loading an ABC edit.");
+      return;
+    }
+    await this.editor.load(parent, part, [start, end]);
+  }
+
+  private async acceptEdit(): Promise<void> {
+    if (this.editor === undefined) {
+      this.ui.showOperationStatus("The edit adapter is unavailable in this Studio host.");
+      return;
+    }
+    const outcome = await this.editor.acceptSelected();
+    if (!outcome.ok) return;
+    this.invalidateExportPreparation();
+    this.comparison?.clear();
+    this.state = studioReducer(this.state, {
+      type: "library/added",
+      references: [outcome.reference],
+    });
+    this.state = studioReducer(this.state, {
+      type: "score/selected",
+      reference: outcome.reference,
+    });
+    this.ui.render(this.state);
+    await this.savePreferences();
+    if (this.score) {
+      await this.score.open(
+        outcome.reference,
+        this.state.preferences.selectedPart,
+      );
+    }
+  }
+
+  private async runComparison(): Promise<void> {
+    const reference = this.state.preferences.activeScore;
+    const counterpart = this.state.transient.library.counterpart;
+    if (reference === null || counterpart === null || this.comparison === undefined) {
+      this.ui.showOperationStatus("Choose two score editions before comparing.");
+      return;
+    }
+    await this.comparison.compare(
+      reference,
+      counterpart,
+      this.state.preferences.comparisonFilters,
+    );
+  }
+
+  private async toggleComparisonFilter(category: string): Promise<void> {
+    this.state = studioReducer(this.state, {
+      type: "comparison/filter-toggled",
+      category,
+    });
+    this.comparison?.setFilters(this.state.preferences.comparisonFilters);
+    this.ui.render(this.state);
+    await this.savePreferences();
   }
 
   private async prepareExport(format: string): Promise<void> {

@@ -1,6 +1,6 @@
 # comparer-mcp
 
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 <!-- mcp-name: io.github.raulkivi/comparer-mcp -->
 
@@ -43,6 +43,12 @@ In clients that support MCP Apps, `compare_scores` and the other compare tools o
 (`ui://comparer/diff-viewer`): both scores side by side with the differences colored. `compare_scores` adds a
 `diff_id`; the page reads the scores through the app-only `get_diff_scores` and `export_diff_scores` tools,
 which models do not see.
+
+The shared Rehearsal Studio reuses the Diff Viewer's change model and two-pane score primitive
+directly. It keeps category filters in Studio state, identifies each difference by part, bar range,
+category and before/after values, and marks that range in both editions. Comparison inputs and
+the `diff_id` stay behind opaque `StudioReference` and host-tool boundaries; the page receives no
+filesystem path.
 
 Each score can be passed inline (`reference_xml`, `target_xml`) or as a file path
 (`reference_path`, `target_path`; `.musicxml`, `.xml` or `.mxl`), exactly one of each pair. Paths

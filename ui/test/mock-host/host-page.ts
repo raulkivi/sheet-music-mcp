@@ -17,6 +17,7 @@ import { isAbcScenario, abcTools } from "./abc-tools.ts";
 import { diffTools } from "./diff-backend.ts";
 import { isOmrScenario, omrTools } from "./omr-tools.ts";
 import { pitchTools } from "./pitch-backend.ts";
+import { createStudioTools } from "./studio-tools.ts";
 import { openingCall } from "./scenarios.ts";
 import { composeTools, noTools, placeholderTools, relayedTools, type Relay, type ToolBackend } from "./tool-backends.ts";
 
@@ -41,15 +42,16 @@ const options = hostOptions(location.search);
 function viewTools(): ToolBackend {
   if (options.tools === "none") return noTools;
   if (options.tools === "placeholder") {
-    if (isAbcScenario(options.scenario)) return abcTools(options.scenario);
-    if (options.app === "diff-viewer") return diffTools;
-    if (isOmrScenario(options.scenario)) return omrTools;
     if (options.scenario === "studio-seeded") {
       return composeTools(
+        createStudioTools(),
         pitchTools({ xml: scoreXml, take: options.take, state: "loaded", latencyMs: options.latencyMs }),
         placeholderTools,
       );
     }
+    if (isAbcScenario(options.scenario)) return abcTools(options.scenario);
+    if (options.app === "diff-viewer") return diffTools;
+    if (isOmrScenario(options.scenario)) return omrTools;
     // The coach scenarios add pitch-mcp's session tools to the placeholder pages.
     if (!options.scenario.startsWith("coach")) return placeholderTools;
     const state = options.scenario === "coach-loaded" ? "loaded" : "monitoring";

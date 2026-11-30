@@ -1,0 +1,140 @@
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FakeStudioHost } from "@sheet-music-mcp/ui-kit/studio/FakeStudioHost";
+import type { StudioFixture } from "@sheet-music-mcp/ui-kit/studio/fixtures";
+import { StudioEditor, type StudioEditUi, type StudioEditView } from "./edit.ts";
+
+const SCORE = readFileSync(
+  new URL("../../test/fixtures/satb-4bars.musicxml", import.meta.url),
+  "utf8",
+);
+const ORIGINAL = [
+  "X:1",
+  "T:Alto",
+  "M:4/4",
+  "L:1/4",
+  "K:D",
+  "A4 |",
+  "B4 |",
+  "c4 |",
+  "d4 |",
+].join("\n");
+const PROPOSED = ORIGINAL.replace("B4", "G4").replace("d4", "e4");
+
+class MemoryEditUi implements StudioEditUi {
+  view: StudioEditView | undefined;
+  renderEdit(view: StudioEditView): void {
+    this.view = view;
+  }
+}
+
+function fixture(
+  tool: "musicxml_to_abc" | "validate_abc",
+  data: Record<string, unknown>,
+): StudioFixture {
+  return {
+    id: `test/musicxml-abc-mcp/${tool}`,
+    server: "musicxml-abc-mcp",
+    tool,
+    data,
+  };
+}
+
+function setup(valid = true) {
+  const host = new FakeStudioHost({
+    answers: {
+      "musicxml-abc-mcp/musicxml_to_abc": fixture("musicxml_to_abc", {
+        abc: ORIGINAL,
+        parts_included: ["P2"],
+        warnings: [],
+      }),
+      "musicxml-abc-mcp/validate_abc": fixture("validate_abc", {
+        valid,
+        errors: valid ? [] : ['Line 7: unexpected "?"'],
+        warnings: [],
+      }),
+    },
+  });
+  const parent = host.seed(
+    "score",
+    "Ave verum",
+    { encoding: "text", text: SCORE },
+  );
+  const ui = new MemoryEditUi();
+  return { editor: new StudioEditor(host, ui), host, parent, ui };
+}
+
+afterEach(() => vi.useRealTimers());
+
+describe("Studio score editor", () => {
+  it("reuses hunk review and validates a partial acceptance through opaque references", async () => {
+    vi.useFakeTimers();
+    const { editor, host, parent, ui } = setup();
+    await editor.load(parent, "P2", [1, 4]);
+
+    editor.edit(PROPOSED);
+    await vi.runAllTimersAsync();
+    editor.toggleHunk(0);
+    await vi.runAllTimersAsync();
+    const outcome = await editor.acceptSelected();
+
+    expect(outcome.ok).toBe(true);
+    expect(ui.view).toMatchObject({ canAccept: true });
+    const call = host.calls.find((item) => item.target.endsWith("/apply_abc_edit"));
+    expect(call).toMatchObject({
+      refs: { musicxml: parent.id },
+      args: {
+        part: "P2",
+        measures: [1, 4],
+        abc: ORIGINAL.replace("d4", "e4"),
+        return: "inline",
+      },
+    });
+    expect(JSON.stringify(call)).not.toMatch(/musicxml_path|\/home\//);
+    expect(outcome.ok && outcome.reference).toMatchObject({
+      kind: "score",
+      lineage: parent.lineage,
+      version: 2,
+      provenance: { parent: parent.id },
+    });
+    expect(host.reference(parent.id)).toEqual(parent);
+  });
+
+  it("blocks invalid edits before applying them", async () => {
+    vi.useFakeTimers();
+    const { editor, host, parent, ui } = setup(false);
+    await editor.load(parent, "P2", [1, 4]);
+
+    editor.setMode("full");
+    editor.edit(`${PROPOSED}\n?`);
+    await vi.runAllTimersAsync();
+    const outcome = await editor.acceptSelected();
+
+    expect(outcome.ok).toBe(false);
+    expect(ui.view).toMatchObject({
+      mode: "full",
+      validation: { status: "invalid" },
+      canAccept: false,
+    });
+    expect(host.calls.some((item) => item.target.endsWith("/apply_abc_edit"))).toBe(false);
+  });
+
+  it("rejects a stale parent without publishing a second version", async () => {
+    vi.useFakeTimers();
+    const { editor, host, parent } = setup();
+    await editor.load(parent, "P2", [1, 4]);
+    editor.edit(PROPOSED);
+    await vi.runAllTimersAsync();
+    expect((await editor.acceptSelected()).ok).toBe(true);
+
+    const staleEditor = new StudioEditor(host, new MemoryEditUi());
+    await staleEditor.load(parent, "P2", [1, 4]);
+    staleEditor.edit(PROPOSED);
+    await vi.runAllTimersAsync();
+    const outcome = await staleEditor.acceptSelected();
+
+    expect(outcome).toMatchObject({ ok: false, code: "STALE_REFERENCE" });
+    expect(host.references().filter((reference) => reference.lineage === parent.lineage))
+      .toHaveLength(2);
+  });
+});

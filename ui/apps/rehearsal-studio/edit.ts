@@ -1,0 +1,263 @@
+import type { ToolResult } from "@sheet-music-mcp/ui-kit/host/HostBridge";
+import type {
+  InvokeOutcome,
+  StudioHost,
+} from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
+import {
+  acceptedIds,
+  mergedText,
+  newReview,
+  reviewRows,
+  toggleHunk,
+  withProposed,
+  type Layout,
+  type Review,
+  type Row,
+} from "../abc-workbench/review.ts";
+import {
+  LiveValidator,
+  type ValidationState,
+} from "../abc-workbench/validation.ts";
+
+export type StudioEditMode = "review" | "full";
+
+export interface StudioEditView {
+  mode: StudioEditMode;
+  layout: Layout;
+  rows: readonly Row[];
+  text: string;
+  revision: number;
+  validation: ValidationState;
+  kept: number;
+  total: number;
+  canAccept: boolean;
+  status: "idle" | "loading" | "ready" | "working" | "accepted" | "failed";
+  message: string;
+}
+
+export interface StudioEditUi {
+  renderEdit(view: StudioEditView): void;
+}
+
+export type StudioEditOutcome =
+  | { ok: true; reference: StudioReference; accepted: number; total: number }
+  | { ok: false; code: string; message: string };
+
+interface EditSource {
+  parent: StudioReference;
+  part: string;
+  measures: [number, number];
+}
+
+export class StudioEditor {
+  private review: Review = newReview("", "");
+  private source: EditSource | undefined;
+  private mode: StudioEditMode = "review";
+  private layout: Layout = "changes";
+  private validation: ValidationState = { status: "idle" };
+  private status: StudioEditView["status"] = "idle";
+  private message = "Load ABC from the active score to begin.";
+  private revision = 0;
+  private readonly validator: LiveValidator;
+
+  constructor(
+    private readonly host: StudioHost,
+    private readonly ui: StudioEditUi,
+  ) {
+    this.validator = new LiveValidator(
+      (abc) => this.validate(abc),
+      (validation) => {
+        this.validation = validation;
+        this.paint();
+      },
+    );
+  }
+
+  async load(
+    parent: StudioReference,
+    part: string,
+    measures: [number, number],
+  ): Promise<boolean> {
+    if (!validRange(measures) || part.trim() === "") {
+      this.fail("INVALID_PARAMETER", "Choose a part and a valid inclusive bar range.");
+      return false;
+    }
+    this.status = "loading";
+    this.message = "Exporting the selected bars as ABC…";
+    this.paint();
+    const outcome = await this.host.invoke({
+      server: "musicxml-abc-mcp",
+      tool: "musicxml_to_abc",
+      args: { part, measures },
+      refs: { musicxml: parent },
+    });
+    if (!outcome.ok) {
+      this.fail(outcome.error.code, outcome.error.error, outcome.error.hint);
+      return false;
+    }
+    const abc = outcome.data.abc;
+    if (typeof abc !== "string") {
+      this.fail("UNEXPECTED_RESULT", "musicxml_to_abc did not return ABC text.");
+      return false;
+    }
+    this.source = { parent, part, measures };
+    this.review = newReview(abc, abc);
+    this.validation = { status: "idle" };
+    this.status = "ready";
+    this.message = "ABC loaded. Edit the full text, then review individual hunks.";
+    this.revision += 1;
+    this.validator.input(abc);
+    this.paint();
+    return true;
+  }
+
+  setMode(mode: StudioEditMode): void {
+    this.mode = mode;
+    if (mode === "full") this.revision += 1;
+    this.paint();
+  }
+
+  setLayout(layout: Layout): void {
+    this.layout = layout;
+    this.paint();
+  }
+
+  edit(text: string): void {
+    if (this.source === undefined) return;
+    this.review = withProposed(this.review, text);
+    this.status = "ready";
+    this.message = "Review the selected hunks before creating a score version.";
+    this.validator.input(this.target());
+    this.paint();
+  }
+
+  toggleHunk(id: number): void {
+    this.review = toggleHunk(this.review, id);
+    this.status = "ready";
+    this.message = "Review the selected hunks before creating a score version.";
+    this.validator.input(this.target());
+    this.paint();
+  }
+
+  async acceptSelected(): Promise<StudioEditOutcome> {
+    const source = this.source;
+    if (!source || !this.canAccept()) {
+      const message = this.validation.status === "invalid"
+        ? "Fix the invalid ABC before creating a score version."
+        : "Load and validate at least one changed hunk before accepting.";
+      this.fail("INVALID_PARAMETER", message);
+      return { ok: false, code: "INVALID_PARAMETER", message };
+    }
+    const abc = mergedText(this.review);
+    const accepted = acceptedIds(this.review).size;
+    const total = this.review.hunks.length;
+    this.status = "working";
+    this.message = "Applying the selected ABC hunks…";
+    this.paint();
+    let outcome: InvokeOutcome;
+    try {
+      outcome = await this.host.invoke({
+        server: "musicxml-abc-mcp",
+        tool: "apply_abc_edit",
+        args: {
+          part: source.part,
+          measures: source.measures,
+          abc,
+          return: "inline",
+        },
+        refs: { musicxml: source.parent },
+        parent: source.parent,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The edit could not be applied.";
+      this.fail("UNKNOWN_ERROR", message);
+      return { ok: false, code: "UNKNOWN_ERROR", message };
+    }
+    if (!outcome.ok) {
+      this.fail(outcome.error.code, outcome.error.error, outcome.error.hint);
+      return {
+        ok: false,
+        code: outcome.error.code,
+        message: outcome.error.error,
+      };
+    }
+    const reference = outcome.references.find(
+      (candidate) => candidate.kind === "score",
+    );
+    if (reference === undefined) {
+      this.fail("UNEXPECTED_RESULT", "The accepted edit did not create a score version.");
+      return {
+        ok: false,
+        code: "UNEXPECTED_RESULT",
+        message: "The accepted edit did not create a score version.",
+      };
+    }
+    this.status = "accepted";
+    this.message = `Accepted ${accepted} of ${total} hunks and created version ${reference.version}.`;
+    this.paint();
+    return { ok: true, reference, accepted, total };
+  }
+
+  private async validate(abc: string): Promise<ToolResult> {
+    const outcome = await this.host.invoke({
+      server: "musicxml-abc-mcp",
+      tool: "validate_abc",
+      args: { abc },
+    });
+    if (!outcome.ok) {
+      return {
+        content: [{ type: "text", text: outcome.error.error }],
+        isError: true,
+      };
+    }
+    return {
+      content: [{ type: "text", text: JSON.stringify(outcome.data) }],
+      structuredContent: { ...outcome.data },
+    };
+  }
+
+  private target(): string {
+    return this.mode === "full"
+      ? this.review.proposed
+      : mergedText(this.review);
+  }
+
+  private canAccept(): boolean {
+    return this.source !== undefined &&
+      this.review.hunks.length > 0 &&
+      acceptedIds(this.review).size > 0 &&
+      this.validation.status === "valid" &&
+      this.status !== "working";
+  }
+
+  private fail(code: string, message: string, hint?: string): void {
+    this.status = "failed";
+    this.message = [message, hint].filter(Boolean).join(" ");
+    if (this.validation.status === "invalid") this.validation = { ...this.validation };
+    this.paint();
+  }
+
+  private paint(): void {
+    const kept = acceptedIds(this.review).size;
+    const total = this.review.hunks.length;
+    this.ui.renderEdit({
+      mode: this.mode,
+      layout: this.layout,
+      rows: reviewRows(this.review, this.layout),
+      text: this.review.proposed,
+      revision: this.revision,
+      validation: this.validation,
+      kept,
+      total,
+      canAccept: this.canAccept(),
+      status: this.status,
+      message: this.message,
+    });
+  }
+}
+
+function validRange(range: [number, number]): boolean {
+  return range.every((value) => Number.isSafeInteger(value) && value >= 0) &&
+    range[0] <= range[1];
+}

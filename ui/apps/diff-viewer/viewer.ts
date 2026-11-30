@@ -38,6 +38,8 @@ export interface ScorePanes {
   load(reference: string, target: string, legend: Record<string, string>): Promise<void>;
   /** Marks the printed bar in both panes and scrolls it into view. */
   showMeasure(measure: number): void;
+  /** Marks an inclusive printed-bar range in both panes. */
+  showRange?(start: number, end: number): void;
 }
 
 export const NOTICES = {

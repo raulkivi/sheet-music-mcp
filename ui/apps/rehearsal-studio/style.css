@@ -555,6 +555,181 @@ select {
   list-style: none;
 }
 
+.edit-source,
+.compare-source,
+.segmented,
+.edit-actions,
+.compare-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+.edit-source,
+.compare-source {
+  max-width: 720px;
+  margin-top: 18px;
+}
+
+.edit-source label,
+.compare-source label {
+  display: grid;
+  gap: 4px;
+  color: var(--studio-muted);
+  font-size: 12px;
+}
+
+.edit-source input,
+.edit-full textarea {
+  border: 1px solid var(--studio-line);
+  border-radius: var(--border-radius-md, 6px);
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  font: inherit;
+}
+
+.edit-source input {
+  width: 92px;
+  min-height: 40px;
+  padding: 7px 9px;
+}
+
+.edit-source button,
+.compare-source button,
+.edit-actions button,
+.segmented button {
+  padding: 6px 12px;
+}
+
+.segmented {
+  margin-top: 14px;
+}
+
+.segmented button[aria-pressed="true"],
+.compare-filters button[aria-pressed="true"] {
+  border-color: var(--studio-accent);
+  background: var(--studio-accent-soft);
+  color: var(--studio-accent-text);
+}
+
+.edit-review,
+.edit-full {
+  max-width: 900px;
+  margin-top: 14px;
+}
+
+.edit-review {
+  display: grid;
+  gap: 8px;
+}
+
+.edit-context,
+.edit-hunk {
+  margin: 0;
+  border: 1px solid var(--studio-line);
+  border-radius: var(--border-radius-md, 6px);
+  background: var(--studio-canvas);
+}
+
+.edit-context {
+  overflow-x: auto;
+  padding: 7px 10px;
+  color: var(--studio-muted);
+}
+
+.edit-hunk {
+  padding: 10px;
+}
+
+.edit-hunk label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  font-weight: 700;
+}
+
+.edit-hunk input {
+  width: 20px;
+  height: 20px;
+}
+
+.edit-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.edit-columns del,
+.edit-columns ins {
+  min-width: 0;
+  overflow-x: auto;
+  padding: 8px;
+  border-radius: 4px;
+  white-space: pre-wrap;
+}
+
+.edit-columns del {
+  background: color-mix(in srgb, #b42318 10%, var(--studio-surface));
+}
+
+.edit-columns ins {
+  background: var(--studio-success-soft);
+}
+
+.edit-full textarea {
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px;
+  resize: vertical;
+  font-family: ui-monospace, monospace;
+  line-height: 1.5;
+}
+
+.validation-state,
+.operation-state {
+  min-height: 40px;
+  margin-top: 12px;
+  padding: 9px 10px;
+  border: 1px solid var(--studio-line);
+  border-radius: var(--border-radius-md, 6px);
+  background: var(--studio-canvas);
+}
+
+.validation-state[data-status="valid"] {
+  border-color: color-mix(in srgb, var(--studio-success) 45%, var(--studio-line));
+  color: var(--studio-success);
+}
+
+.validation-state[data-status="invalid"],
+.operation-state[data-status="failed"] {
+  border-color: color-mix(in srgb, #b42318 55%, var(--studio-line));
+}
+
+.compare-filters {
+  margin-top: 12px;
+}
+
+.compare-filters button,
+.difference-list button {
+  padding: 7px 10px;
+}
+
+.compare-summary {
+  margin-top: 10px;
+  color: var(--studio-accent-text);
+  font-weight: 700;
+}
+
+.difference-list {
+  display: grid;
+  gap: 7px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
 .practice-parts .part {
   display: grid;
   grid-template-columns: 1fr auto auto;
@@ -723,6 +898,51 @@ select {
 :root[data-theme="dark"] .tone-danger {
   background: #3a1c1a;
   color: #f09a94;
+}
+
+.difference-list button {
+  width: 100%;
+  text-align: left;
+}
+
+.difference-list button[aria-current="true"] {
+  border-color: var(--studio-accent);
+  background: var(--studio-accent-soft);
+}
+
+.compare-panes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.compare-panes h4 {
+  margin: 0 0 7px;
+}
+
+.compare-pane {
+  min-height: 360px;
+  max-height: 620px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--studio-line);
+  border-radius: var(--border-radius-md, 6px);
+  background: #ffffff;
+  color: #15171c;
+}
+
+.compare-pane svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.compare-pane .measure-highlight {
+  fill: color-mix(in srgb, var(--studio-accent) 24%, transparent);
+  stroke: var(--studio-accent);
+  stroke-width: 2px;
+  pointer-events: none;
 }
 
 .panel-icon {
@@ -931,6 +1151,25 @@ dialog::backdrop {
   .practice-layout,
   .coach-live {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .edit-source,
+  .compare-source {
+    align-items: stretch;
+  }
+
+  .edit-source > *,
+  .compare-source > * {
+    flex: 1 1 120px;
+  }
+
+  .edit-columns,
+  .compare-panes {
+    grid-template-columns: 1fr;
+  }
+
+  .compare-pane {
+    min-height: 280px;
   }
 }
 

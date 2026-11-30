@@ -11,6 +11,14 @@ import type { StudioState, StudioWorkflow } from "./model.ts";
 import { isStudioWorkflow, workflowLabel } from "./model.ts";
 import type { StudioScoreUi } from "./score.ts";
 import type { StudioUi } from "./studio.ts";
+import type {
+  StudioEditUi,
+  StudioEditView,
+} from "./edit.ts";
+import type {
+  ComparisonUi,
+  ComparisonView,
+} from "./comparison.ts";
 
 function required<T extends HTMLElement>(root: ParentNode, selector: string): T {
   const element = root.querySelector<T>(selector);
@@ -31,7 +39,7 @@ const WORKFLOW_SUMMARIES: Readonly<Record<StudioWorkflow, string>> = {
   setup: "Separate server availability from workflow capability.",
 };
 
-export class StudioDom implements StudioUi, StudioScoreUi {
+export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, ComparisonUi {
   private readonly tablist: HTMLElement;
   private readonly tabs: readonly HTMLButtonElement[];
   private readonly panels: readonly HTMLElement[];
@@ -70,7 +78,30 @@ export class StudioDom implements StudioUi, StudioScoreUi {
   private readonly prepareExport: HTMLButtonElement;
   private readonly deliverExport: HTMLButtonElement;
   private readonly exportStatus: HTMLElement;
+  private readonly editPart: HTMLSelectElement;
+  private readonly editFirstBar: HTMLInputElement;
+  private readonly editLastBar: HTMLInputElement;
+  private readonly editLoad: HTMLButtonElement;
+  private readonly editModeReview: HTMLButtonElement;
+  private readonly editModeFull: HTMLButtonElement;
+  private readonly editLayout: HTMLElement;
+  private readonly editLayoutChanges: HTMLButtonElement;
+  private readonly editLayoutFull: HTMLButtonElement;
+  private readonly editReview: HTMLElement;
+  private readonly editFull: HTMLElement;
+  private readonly editText: HTMLTextAreaElement;
+  private readonly editValidation: HTMLElement;
+  private readonly editStatus: HTMLElement;
+  private readonly editAccept: HTMLButtonElement;
+  private readonly compareCounterpart: HTMLSelectElement;
+  private readonly compareRun: HTMLButtonElement;
+  private readonly compareStatus: HTMLElement;
+  private readonly compareFilters: HTMLElement;
+  private readonly compareSummary: HTMLElement;
+  private readonly compareDifferences: HTMLOListElement;
+  private readonly compareSelection: HTMLElement;
   private readonly operationStatus: HTMLElement;
+  private editRevision = -1;
   private controls:
     | Parameters<StudioUi["bind"]>[0]
     | undefined;
@@ -114,6 +145,28 @@ export class StudioDom implements StudioUi, StudioScoreUi {
     this.prepareExport = required(doc, "#prepare-export");
     this.deliverExport = required(doc, "#deliver-export");
     this.exportStatus = required(doc, "#export-status");
+    this.editPart = required(doc, "#edit-part");
+    this.editFirstBar = required(doc, "#edit-first-bar");
+    this.editLastBar = required(doc, "#edit-last-bar");
+    this.editLoad = required(doc, "#edit-load");
+    this.editModeReview = required(doc, "#edit-mode-review");
+    this.editModeFull = required(doc, "#edit-mode-full");
+    this.editLayout = required(doc, "#edit-layout");
+    this.editLayoutChanges = required(doc, "#edit-layout-changes");
+    this.editLayoutFull = required(doc, "#edit-layout-full");
+    this.editReview = required(doc, "#edit-review");
+    this.editFull = required(doc, "#edit-full");
+    this.editText = required(doc, "#edit-abc");
+    this.editValidation = required(doc, "#edit-validation");
+    this.editStatus = required(doc, "#edit-status");
+    this.editAccept = required(doc, "#edit-accept");
+    this.compareCounterpart = required(doc, "#compare-counterpart");
+    this.compareRun = required(doc, "#compare-run");
+    this.compareStatus = required(doc, "#compare-status");
+    this.compareFilters = required(doc, "#compare-filters");
+    this.compareSummary = required(doc, "#compare-summary");
+    this.compareDifferences = required(doc, "#compare-differences");
+    this.compareSelection = required(doc, "#compare-selection");
     this.operationStatus = required(doc, "#operation-status");
   }
 
@@ -174,6 +227,47 @@ export class StudioDom implements StudioUi, StudioScoreUi {
     });
     this.deliverExport.addEventListener("click", () => {
       void controls.deliverExport();
+    });
+    this.editLoad.addEventListener("click", () => {
+      void controls.loadEdit(
+        this.editPart.value,
+        Number(this.editFirstBar.value),
+        Number(this.editLastBar.value),
+      );
+    });
+    this.editModeReview.addEventListener("click", () => controls.setEditMode("review"));
+    this.editModeFull.addEventListener("click", () => controls.setEditMode("full"));
+    this.editLayoutChanges.addEventListener("click", () => controls.setEditLayout("changes"));
+    this.editLayoutFull.addEventListener("click", () => controls.setEditLayout("full"));
+    this.editText.addEventListener("input", () => controls.editText(this.editText.value));
+    this.editReview.addEventListener("change", (event) => {
+      const input = (event.target as HTMLElement).closest<HTMLInputElement>(
+        "input[data-hunk]",
+      );
+      if (input?.dataset.hunk !== undefined) {
+        controls.toggleEditHunk(Number(input.dataset.hunk));
+      }
+    });
+    this.editAccept.addEventListener("click", () => void controls.acceptEdit());
+    this.compareCounterpart.addEventListener("change", () => {
+      void controls.selectCounterpart(this.compareCounterpart.value || null);
+    });
+    this.compareRun.addEventListener("click", () => void controls.runComparison());
+    this.compareFilters.addEventListener("click", (event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>(
+        "button[data-category]",
+      );
+      if (button?.dataset.category) {
+        void controls.toggleComparisonFilter(button.dataset.category);
+      }
+    });
+    this.compareDifferences.addEventListener("click", (event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>(
+        "button[data-difference]",
+      );
+      if (button?.dataset.difference !== undefined) {
+        controls.selectComparison(Number(button.dataset.difference));
+      }
     });
     let frame = 0;
     new ResizeObserver(() => {
@@ -304,6 +398,11 @@ export class StudioDom implements StudioUi, StudioScoreUi {
     );
     this.scorePart.value = selected ?? "";
     this.scorePart.disabled = parts.length === 0;
+    this.editPart.replaceChildren(
+      ...parts.map((part) => new Option(part.name, part.id)),
+    );
+    this.editPart.value = selected ?? parts[0]?.id ?? "";
+    this.editPart.disabled = parts.length === 0;
   }
 
   showScoreStatus(text: string): void {
@@ -316,6 +415,102 @@ export class StudioDom implements StudioUi, StudioScoreUi {
 
   applyHostContext(context: HostContext): void {
     applyTheme(this.doc.documentElement, context);
+  }
+
+  renderEdit(view: StudioEditView): void {
+    this.pressed(this.editModeReview, view.mode === "review");
+    this.pressed(this.editModeFull, view.mode === "full");
+    this.pressed(this.editLayoutChanges, view.layout === "changes");
+    this.pressed(this.editLayoutFull, view.layout === "full");
+    this.editLayout.hidden = view.mode === "full";
+    this.editReview.hidden = view.mode === "full";
+    this.editFull.hidden = view.mode !== "full";
+    if (this.editRevision !== view.revision) {
+      this.editRevision = view.revision;
+      this.editText.value = view.text;
+    }
+    this.editValidation.dataset.status = view.validation.status;
+    this.editValidation.textContent = editValidationText(view);
+    this.editStatus.textContent = view.message;
+    this.editStatus.dataset.status = view.status;
+    this.editAccept.disabled = !view.canAccept;
+    this.editReview.replaceChildren(
+      ...view.rows.map((row) => {
+        if (row.kind === "context") {
+          const context = this.doc.createElement("pre");
+          context.className = "edit-context";
+          context.textContent = `${row.line}  ${row.text}`;
+          return context;
+        }
+        const hunk = this.doc.createElement("article");
+        hunk.className = "edit-hunk";
+        const label = this.doc.createElement("label");
+        const input = this.doc.createElement("input");
+        input.type = "checkbox";
+        input.dataset.hunk = String(row.id);
+        input.checked = row.accepted;
+        input.setAttribute("aria-label", `Keep change ${row.number} of ${row.total}`);
+        label.append(
+          input,
+          this.doc.createTextNode(
+            `Change ${row.number} of ${row.total}, line ${row.firstLine}`,
+          ),
+        );
+        const before = this.doc.createElement("del");
+        before.textContent = row.originalLines.join("\n");
+        const after = this.doc.createElement("ins");
+        after.textContent = row.proposedLines.join("\n");
+        const columns = this.doc.createElement("div");
+        columns.className = "edit-columns";
+        columns.append(before, after);
+        hunk.append(label, columns);
+        return hunk;
+      }),
+    );
+  }
+
+  renderComparison(view: ComparisonView): void {
+    this.compareStatus.textContent = view.message;
+    this.compareStatus.dataset.status = view.status;
+    this.compareSummary.textContent =
+      view.similarity === undefined
+        ? ""
+        : view.identical
+          ? `${Math.round(view.similarity * 100)}% similar, identical editions`
+          : `${Math.round(view.similarity * 100)}% similar`;
+    const selected = new Set(view.filters);
+    this.compareFilters.replaceChildren(
+      ...view.kinds.map((kind) => {
+        const button = this.doc.createElement("button");
+        button.type = "button";
+        button.dataset.category = kind.kind;
+        button.textContent = `${kind.label} (${kind.count})`;
+        button.setAttribute("aria-pressed", String(selected.has(kind.kind)));
+        return button;
+      }),
+    );
+    this.compareDifferences.replaceChildren(
+      ...view.differences.map((difference) => {
+        const item = this.doc.createElement("li");
+        const button = this.doc.createElement("button");
+        button.type = "button";
+        button.dataset.difference = String(difference.index);
+        button.textContent =
+          `${difference.description}. Before: ${difference.before}; ` +
+          `after: ${difference.after}.`;
+        if (difference.index === view.selected) {
+          button.setAttribute("aria-current", "true");
+        }
+        item.append(button);
+        return item;
+      }),
+    );
+    const current = view.selected === undefined
+      ? undefined
+      : view.differences[view.selected];
+    this.compareSelection.textContent = current === undefined
+      ? "Select a change to mark its bar range in both editions."
+      : `${current.description}. Bars ${current.bar[0]} through ${current.bar[1]} are marked in both editions.`;
   }
 
   private renderLibrary(state: StudioState): void {
@@ -357,17 +552,28 @@ export class StudioDom implements StudioUi, StudioScoreUi {
     const choices = state.transient.library.scores.filter(
       (reference) => reference.id !== activeScore?.id,
     );
+    const counterpartOptions = choices.map(
+      (reference) =>
+        new Option(reference.label ?? `Score ${reference.id}`, reference.id),
+    );
     this.exportCounterpart.replaceChildren(
       new Option("Choose a comparison score", ""),
-      ...choices.map(
-        (reference) =>
-          new Option(reference.label ?? `Score ${reference.id}`, reference.id),
-      ),
+      ...counterpartOptions,
+    );
+    this.compareCounterpart.replaceChildren(
+      new Option("Choose a comparison score", ""),
+      ...counterpartOptions.map((option) => new Option(option.text, option.value)),
     );
     this.exportCounterpart.value =
       state.transient.library.counterpart?.id ?? "";
+    this.compareCounterpart.value =
+      state.transient.library.counterpart?.id ?? "";
     this.exportCounterpartLabel.hidden = this.exportFormat.value !== "annotated";
     this.prepareExport.disabled = false;
+  }
+
+  private pressed(button: HTMLButtonElement, on: boolean): void {
+    button.setAttribute("aria-pressed", String(on));
   }
 
   private renderConnection(state: StudioState): void {
@@ -390,6 +596,7 @@ export class StudioDom implements StudioUi, StudioScoreUi {
       );
       return;
     }
+
     if (connection === "unavailable") {
       this.connection.textContent = "Studio host unavailable. No workflow operation has run.";
       this.capabilitiesSummary.textContent =
@@ -398,5 +605,20 @@ export class StudioDom implements StudioUi, StudioScoreUi {
       return;
     }
     this.connection.textContent = "Connecting to the Studio host…";
+  }
+}
+
+function editValidationText(view: StudioEditView): string {
+  switch (view.validation.status) {
+    case "idle":
+      return "Nothing to check yet";
+    case "pending":
+      return "Checking the ABC…";
+    case "unavailable":
+      return view.validation.message;
+    case "valid":
+      return "Valid ABC";
+    case "invalid":
+      return view.validation.errors[0] ?? "Invalid ABC";
   }
 }

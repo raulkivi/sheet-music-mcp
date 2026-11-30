@@ -1,12 +1,15 @@
 import type { HostBridge } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { ScoreView } from "@sheet-music-mcp/ui-kit/score/ScoreView";
 import type { StudioHost } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import { VerovioPanes } from "../diff-viewer/panes.ts";
 import { AudioElementPort } from "../practice-player/audio.ts";
 import { DomUi as PracticeDom } from "../practice-player/dom.ts";
 import { ScoreDom } from "../practice-coach/scoreDom.ts";
 import { StudioCoachAdapter } from "./coach.ts";
 import { StudioCoachUi } from "./coachUi.ts";
+import { StudioComparison } from "./comparison.ts";
 import { StudioDom } from "./dom.ts";
+import { StudioEditor } from "./edit.ts";
 import {
   isStudioWorkflow,
   LocalPreferenceStore,
@@ -54,6 +57,18 @@ export function mountStudio(bridge: HostBridge, host: StudioHost): void {
     ],
     practice,
   );
+  const editor = new StudioEditor(host, ui);
+  const compareReference = document.querySelector<HTMLElement>("#compare-reference");
+  const compareTarget = document.querySelector<HTMLElement>("#compare-target");
+  const compareRoot = document.querySelector<HTMLElement>("#panel-compare");
+  if (!compareReference || !compareTarget || !compareRoot) {
+    throw new Error("Studio comparison panes are missing.");
+  }
+  const comparison = new StudioComparison(
+    host,
+    ui,
+    new VerovioPanes(compareReference, compareTarget, compareRoot),
+  );
   const shell = new StudioShell(
     host,
     preferences,
@@ -62,6 +77,8 @@ export function mountStudio(bridge: HostBridge, host: StudioHost): void {
     undefined,
     practice,
     coach,
+    editor,
+    comparison,
   );
 
   bridge.onHostContext((context) => {

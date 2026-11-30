@@ -235,11 +235,66 @@
               <span class="panel-icon" aria-hidden="true">✎</span>
               <h3>Edit a new version</h3>
               <p>Accepted edits create a new score reference instead of mutating the source.</p>
+              <div class="edit-source" aria-label="ABC edit source">
+                <label>
+                  <span>Part</span>
+                  <select id="edit-part"></select>
+                </label>
+                <label>
+                  <span>First bar</span>
+                  <input id="edit-first-bar" type="number" min="0" value="1">
+                </label>
+                <label>
+                  <span>Last bar</span>
+                  <input id="edit-last-bar" type="number" min="0" value="4">
+                </label>
+                <button id="edit-load" type="button">Load ABC</button>
+              </div>
+              <div class="segmented" aria-label="ABC editor mode">
+                <button id="edit-mode-review" type="button" aria-pressed="true">Review hunks</button>
+                <button id="edit-mode-full" type="button" aria-pressed="false">Full text</button>
+              </div>
+              <div id="edit-layout" class="segmented" aria-label="Hunk layout">
+                <button id="edit-layout-changes" type="button" aria-pressed="true">Changes only</button>
+                <button id="edit-layout-full" type="button" aria-pressed="false">Full context</button>
+              </div>
+              <div id="edit-review" class="edit-review" aria-label="ABC changes"></div>
+              <div id="edit-full" class="edit-full" hidden>
+                <label for="edit-abc">ABC text</label>
+                <textarea id="edit-abc" rows="14" spellcheck="false"></textarea>
+              </div>
+              <p id="edit-validation" class="validation-state" data-status="idle" role="status">Nothing to check yet</p>
+              <p id="edit-status" class="operation-state" role="status" aria-live="polite">Load ABC from the active score to begin.</p>
+              <div class="edit-actions">
+                <button id="edit-accept" type="button" disabled>Accept selected hunks</button>
+              </div>
             </section>
             <section id="panel-compare" class="workflow-panel" role="tabpanel" data-workflow="compare" aria-labelledby="tab-compare" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">⇄</span>
               <h3>Compare editions</h3>
-              <p>Comparison jobs and linked selections are transient until the compare adapter is connected.</p>
+              <p>Filters live in Studio state. Selecting a difference marks its bar range in both scores.</p>
+              <div class="compare-source">
+                <label>
+                  <span>Comparison score</span>
+                  <select id="compare-counterpart"></select>
+                </label>
+                <button id="compare-run" type="button">Compare editions</button>
+              </div>
+              <p id="compare-status" class="operation-state" role="status" aria-live="polite">Choose a counterpart, then compare the editions.</p>
+              <div id="compare-filters" class="compare-filters" aria-label="Difference filters"></div>
+              <p id="compare-summary" class="compare-summary"></p>
+              <ol id="compare-differences" class="difference-list" aria-label="Score differences"></ol>
+              <p id="compare-selection" class="sr-only" role="status" aria-live="polite"></p>
+              <div class="compare-panes">
+                <section aria-labelledby="compare-reference-title">
+                  <h4 id="compare-reference-title">Reference edition</h4>
+                  <div id="compare-reference" class="compare-pane"></div>
+                </section>
+                <section aria-labelledby="compare-target-title">
+                  <h4 id="compare-target-title">Comparison edition</h4>
+                  <div id="compare-target" class="compare-pane"></div>
+                </section>
+              </div>
             </section>
             <section id="panel-export" class="workflow-panel" role="tabpanel" data-workflow="export" aria-labelledby="tab-export" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">↧</span>

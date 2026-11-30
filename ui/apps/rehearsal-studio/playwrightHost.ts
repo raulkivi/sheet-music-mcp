@@ -29,6 +29,13 @@ import {
 } from "@sheet-music-mcp/ui-kit/studio/references";
 import scoreXml from "../../test/fixtures/satb-4bars.musicxml?raw";
 
+function editedScore(xml: string): string {
+  return xml.replace(
+    /(<part id="P2">[\s\S]*?<measure number="2">[\s\S]*?<step>)B(<\/step>)/,
+    "$1A$2",
+  );
+}
+
 interface StoredReference {
   reference: StudioReference;
   content: ReferenceContent;
@@ -92,7 +99,10 @@ export class PlaywrightStudioHost implements StudioHost {
     for (const reference of seeds) {
       this.#store.set(reference.id, {
         reference,
-        content: { encoding: "text", text: scoreXml },
+        content: {
+          encoding: "text",
+          text: reference.version === 2 ? editedScore(scoreXml) : scoreXml,
+        },
       });
     }
     this.#seeds = seeds;
@@ -154,6 +164,13 @@ export class PlaywrightStudioHost implements StudioHost {
     if (options.signal?.aborted) {
       return failure(studioError("CANCELED", `${target} was canceled.`));
     }
+    if (request.parent !== undefined && this.#isStale(request.parent)) {
+      return failure(studioError(
+        "STALE_REFERENCE",
+        `Version ${request.parent.version} of ${request.parent.label ?? request.parent.kind} has been superseded.`,
+        "Select the latest score version and try again.",
+      ));
+    }
     const envelope = errorEnvelope(result);
     if (envelope !== undefined) {
       return failure(studioError(
@@ -165,6 +182,9 @@ export class PlaywrightStudioHost implements StudioHost {
     const data = result.structuredContent ?? {};
     const contract = SERVER_INVENTORY[request.server].tools.find((tool) => tool.name === request.tool);
     const references: StudioReference[] = [];
+    if (contract?.delivery.kind === "score") {
+      references.push(this.#mintScore(request, data));
+    }
     if (
       contract?.delivery.kind === "artifact" &&
       typeof data[contract.delivery.idKey] === "string"
@@ -265,6 +285,45 @@ export class PlaywrightStudioHost implements StudioHost {
         .filter((candidate) => candidate.lineage === reference.lineage)
         .map((candidate) => candidate.version),
     );
+  }
+
+  #mintScore(request: ToolCall, data: Record<string, unknown>): StudioReference {
+    const parent = request.parent;
+    const id = `studio-score-${this.#nextReference++}`;
+    const lineage = parent?.lineage ?? id;
+    const version = parent === undefined
+      ? 1
+      : Math.max(
+          0,
+          ...[...this.#store.values()]
+            .map((stored) => stored.reference)
+            .filter((candidate) => candidate.lineage === lineage)
+            .map((candidate) => candidate.version),
+        ) + 1;
+    const reference: StudioReference = {
+      id,
+      kind: "score",
+      lineage,
+      version,
+      mediaType: "application/vnd.recordare.musicxml+xml",
+      provenance: {
+        origin: request.server,
+        tool: request.tool,
+        ...(parent === undefined ? {} : { parent: parent.id }),
+      },
+      ...(parent?.label === undefined ? {} : { label: parent.label }),
+    };
+    const returned = typeof data.musicxml === "string"
+      ? data.musicxml
+      : undefined;
+    const inherited = parent === undefined
+      ? undefined
+      : this.#known(parent)?.content;
+    const content = returned === undefined
+      ? inherited ?? { encoding: "text" as const, text: "<score-partwise/>" }
+      : { encoding: "text" as const, text: returned };
+    this.#store.set(id, { reference, content });
+    return reference;
   }
 
   #cancel(options: RequestOptions): void {
