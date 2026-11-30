@@ -84,6 +84,7 @@ export interface StudioUi {
   showPersistenceStatus(status: "available" | "unavailable"): void;
   showOperationStatus(message: string): void;
   clearExportPreparation(): void;
+  showExportFormat?(format: string): void;
   showExportPreparation(outcome: PrepareExportOutcome): void;
   showExportDelivery(outcome: DeliverExportOutcome): void;
 }
@@ -171,7 +172,7 @@ export class StudioShell {
   private state = createInitialState();
   private preparedExport: PreparedExport | undefined;
   private preparedExportContextVersion: string | undefined;
-  private exportFormat: string | undefined;
+  private exportFormat = "pdf";
   private exportRequest = 0;
   private exportAbort: AbortController | undefined;
   private contextRequest = 0;
@@ -751,6 +752,7 @@ export class StudioShell {
       for (const action of proposal.actions) {
         const actionOutcome = await this.applyAssistantAction(action);
         if (!actionOutcome.ok) {
+          if (actionOutcome.committedReference !== undefined) applied += 1;
           outcome = {
             ok: false,
             state: actionOutcome.partial || applied > 0 ? "partial" : undefined,
@@ -809,6 +811,7 @@ export class StudioShell {
     partial?: boolean;
     message: string;
     prepared?: PreparedExport;
+    committedReference?: StudioReference;
   }> {
     const active = this.state.preferences.activeScore;
     if (active === null) return {
@@ -861,7 +864,21 @@ export class StudioShell {
         }
         const edit = await editor.applyAssistantProposal(active, action.params);
         if (!edit.ok) return { ok: false, message: edit.message };
-        await this.publishAssistantScore(edit.reference);
+        try {
+          await this.publishAssistantScore(edit.reference);
+        } catch (error) {
+          const reason = error instanceof Error
+            ? error.message
+            : "The new score could not be published in Studio.";
+          return {
+            ok: false,
+            partial: true,
+            committedReference: edit.reference,
+            message:
+              `The host created reference ${edit.reference.id}, ` +
+              `version ${edit.reference.version}, but local publication failed. ${reason}`,
+          };
+        }
         return { ok: true, message: "" };
       }
       case "prepare_export": {
@@ -941,12 +958,23 @@ export class StudioShell {
     selectedPart: string | null;
     activeScore: StudioReference | null;
     practice: StudioPracticeSnapshot | undefined;
+    preparedExport: PreparedExport | undefined;
+    preparedExportContextVersion: string | undefined;
+    exportFormat: string;
   } {
     const practice = this.practice?.snapshot?.();
+    const preparedExport = this.currentPreparedExport();
     return {
       selectedPart: this.state.preferences.selectedPart,
       activeScore: this.state.preferences.activeScore,
       practice: practice === undefined ? undefined : structuredClone(practice),
+      preparedExport: preparedExport === undefined
+        ? undefined
+        : structuredClone(preparedExport),
+      preparedExportContextVersion: preparedExport === undefined
+        ? undefined
+        : this.preparedExportContextVersion,
+      exportFormat: this.exportFormat,
     };
   }
 
@@ -957,9 +985,13 @@ export class StudioShell {
     const failures: string[] = [];
     const checkpointScore = checkpoint.activeScore;
     const currentScore = this.state.preferences.activeScore;
+    const currentPractice = this.practice?.snapshot?.();
     const scoreChanged = checkpointScore === null
       ? currentScore !== null
       : !sameReference(checkpointScore, currentScore);
+    const trackChanged = checkpoint.practice !== undefined &&
+      (currentPractice === undefined ||
+        checkpoint.practice.trackId !== currentPractice.trackId);
     let scoreRestored = checkpointScore !== null &&
       sameReference(checkpointScore, currentScore);
     if (checkpointScore !== null && !scoreRestored) {
@@ -1006,7 +1038,7 @@ export class StudioShell {
     if (
       checkpointScore !== null &&
       checkpoint.practice !== undefined &&
-      (scoreChanged || partChanged || !scoreRestored)
+      (scoreChanged || partChanged || trackChanged || !scoreRestored)
     ) {
       try {
         const opened = await this.practice?.open(
@@ -1048,6 +1080,21 @@ export class StudioShell {
       this.practice?.snapshot?.() !== undefined
     ) {
       failures.push("This Studio practice adapter cannot restore its checkpoint.");
+    }
+
+    this.exportFormat = checkpoint.exportFormat;
+    this.ui.showExportFormat?.(checkpoint.exportFormat);
+    if (checkpoint.preparedExport !== undefined) {
+      this.preparedExport = structuredClone(checkpoint.preparedExport);
+      this.preparedExportContextVersion = checkpoint.preparedExportContextVersion;
+      if (
+        checkpoint.preparedExportContextVersion === this.assistantContextVersion()
+      ) {
+        this.ui.showExportPreparation(this.preparedExport);
+      } else {
+        this.invalidateExportPreparation();
+        failures.push("The original prepared export no longer matches the restored Studio context.");
+      }
     }
 
     try {
@@ -1135,7 +1182,7 @@ export class StudioShell {
     const practice = this.practice?.snapshot?.();
     const evidence = this.assistantEvidence();
     const material = {
-      schema: 2,
+      schema: 3,
       score: referenceIdentity(score),
       part: this.state.preferences.selectedPart,
       counterpart: referenceIdentity(counterpart),
@@ -1145,7 +1192,6 @@ export class StudioShell {
             present: true,
             trackId: practice.trackId,
             duration: practice.duration,
-            position: practice.position,
             mixer: practice.mixer,
             partGains: practice.partGains,
             tempo: practice.tempo,
@@ -1169,10 +1215,19 @@ export class StudioShell {
         context: this.comparison?.assistantContext?.() ?? null,
       },
       edit: this.editor?.assistantContext?.() ?? null,
-      export: { format: this.exportFormat ?? null },
+      export: {
+        format: this.exportFormat,
+        prepared: this.preparedExport === undefined
+          ? null
+          : {
+              format: this.preparedExport.format,
+              references: this.preparedExport.references.map(referenceIdentity),
+              names: this.preparedExport.names,
+            },
+      },
       coach: this.coach?.assistantContext?.() ?? null,
     };
-    return `studio-context-v2-${fingerprint(JSON.stringify(material))}`;
+    return `studio-context-v3-${fingerprint(JSON.stringify(material))}`;
   }
 
   private async runComparison(): Promise<void> {
@@ -1255,7 +1310,9 @@ export class StudioShell {
       return superseded;
     }
     this.preparedExport = outcome.ok ? outcome : undefined;
-    this.preparedExportContextVersion = outcome.ok ? contextVersion : undefined;
+    this.preparedExportContextVersion = outcome.ok
+      ? this.assistantContextVersion()
+      : undefined;
     this.ui.showExportPreparation(outcome);
     return outcome;
   }

@@ -140,6 +140,28 @@ class TrackingRecognition {
   }
 }
 
+interface TrackingPracticeSnapshot {
+  mixer: {
+    parts: Array<{
+      id: string;
+      name: string;
+      volume: number;
+      muted: boolean;
+    }>;
+    solo: string[];
+  };
+  tempo: number;
+  loop: boolean;
+  measures: [number, number] | undefined;
+  countInBars: number;
+  timbre: "score" | "piano" | "choir" | "organ";
+  playing: boolean;
+  position: number;
+  partGains: Record<string, number>;
+  trackId: string;
+  duration: number;
+}
+
 class TrackingPractice {
   state = {
     mixer: {
@@ -175,7 +197,7 @@ class TrackingPractice {
   audioOptions() {
     return undefined;
   }
-  snapshot() {
+  snapshot(): TrackingPracticeSnapshot | undefined {
     return {
       ...this.state,
       mixer: {
@@ -438,6 +460,69 @@ describe("Studio shell host boundary", () => {
     expect(host.calls.filter((call) => call.method === "deliver")).toHaveLength(2);
   });
 
+  it("restores a prior prepared export when a later proposal fails", async () => {
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Ave verum" }],
+      replies: {
+        chat: {
+          reply: "Try a MusicXML export.",
+          proposals: [{
+            id: "replace-export",
+            title: "Replace export",
+            explanation: "Slow the score, prepare MusicXML, and download it.",
+            actions: [
+              { action: "set_tempo", params: { factor: 0.7 } },
+              { action: "prepare_export", variant: "musicxml", params: {} },
+              { action: "download_export", params: {} },
+            ],
+          }],
+        },
+      },
+    });
+    const deliver = host.deliver.bind(host);
+    host.deliver = vi.fn(async (request, options) =>
+      request.reference.kind === "score"
+        ? {
+            ok: false as const,
+            error: {
+              code: "UNKNOWN_ERROR" as const,
+              error: "The proposal download failed.",
+              recoverable: false,
+            },
+          }
+        : deliver(request, options)
+    );
+    const ui = new MemoryUi();
+    const practice = new TrackingPractice();
+    await new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      undefined,
+      undefined,
+      practice,
+    ).start();
+    await ui.controls!.importScores();
+    await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+    await ui.controls!.prepareExport("pdf");
+    const original = ui.preparations.at(-1);
+    expect(original).toMatchObject({ ok: true, format: "pdf" });
+    if (original === undefined || !original.ok) return;
+    await ui.controls!.sendAssistantMessage("Export this score.");
+    await ui.controls!.reviewAssistantProposal("replace-export");
+
+    await ui.controls!.confirmAssistantProposal();
+    expect(ui.preparations.at(-1)).toEqual(original);
+
+    await ui.controls!.deliverExport();
+
+    expect(host.calls.filter((call) => call.method === "deliver")).toMatchObject([
+      { target: original.references[0]!.id },
+    ]);
+    expect(ui.deliveries).toHaveLength(2);
+    expect(ui.deliveries.at(-1)).toMatchObject({ ok: true });
+  });
+
   it("reports exact rollback failure without claiming restored settings", async () => {
     const host = new FakeStudioHost({
       imports: [{ kind: "score", label: "Ave verum" }],
@@ -664,7 +749,106 @@ describe("Studio shell host boundary", () => {
     expect(ui.state?.transient.liveMessage).toContain(
       "Earlier local settings were restored",
     );
+    expect(ui.state?.transient.liveMessage).toContain(
+      `reference ${edited.id}`,
+    );
+    expect(ui.state?.transient.liveMessage).toContain(
+      `version ${edited.version}`,
+    );
+    expect(ui.state?.transient.liveMessage).toContain(
+      "Proposal partially applied (1 of 1 actions completed)",
+    );
+    expect(ui.state?.transient.liveMessage).not.toContain(
+      "Proposal not applied (0 of 1 actions completed)",
+    );
   });
+
+  it.each(["absent", "different"] as const)(
+    "reopens the checkpoint practice track when the current track is %s",
+    async (currentTrack) => {
+      const host = new FakeStudioHost({
+        imports: [{ kind: "score", label: "Ave verum" }],
+        replies: {
+          chat: {
+            reply: "Slow the track and download it.",
+            proposals: [{
+              id: `replace-${currentTrack}-track`,
+              title: "Replace track",
+              explanation: "Change playback, then fail on an unavailable download.",
+              actions: [
+                { action: "set_tempo", params: { factor: 0.6 } },
+                { action: "prepare_export", variant: "musicxml", params: {} },
+                { action: "download_export", params: {} },
+              ],
+            }],
+          },
+        },
+      });
+      host.deliver = async () => ({
+        ok: false,
+        error: {
+          code: "UNKNOWN_ERROR",
+          error: "The proposal download failed.",
+          recoverable: false,
+        },
+      });
+      class ReplacingTrackPractice extends TrackingPractice {
+        present = true;
+        opens = 0;
+        override async open(
+          reference: StudioReference,
+          part: string | null,
+        ): Promise<boolean> {
+          this.opens += 1;
+          this.present = true;
+          this.state.trackId = "track-1";
+          return super.open(reference, part);
+        }
+        override snapshot() {
+          return this.present ? super.snapshot() : undefined;
+        }
+        override async applyAssistantAction(action: never): Promise<boolean> {
+          const applied = await super.applyAssistantAction(action);
+          if (currentTrack === "absent") {
+            this.present = false;
+          } else {
+            this.state.trackId = "track-2";
+          }
+          return applied;
+        }
+        override async restoreAssistantSnapshot(
+          snapshot: ReturnType<TrackingPractice["snapshot"]> | undefined,
+        ): Promise<void> {
+          this.present = snapshot !== undefined;
+          await super.restoreAssistantSnapshot(snapshot);
+        }
+      }
+      const ui = new MemoryUi();
+      const practice = new ReplacingTrackPractice();
+      await new StudioShell(
+        host,
+        new MemoryPreferences(),
+        ui,
+        undefined,
+        undefined,
+        practice,
+      ).start();
+      await ui.controls!.importScores();
+      await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+      practice.opens = 0;
+      await ui.controls!.sendAssistantMessage("Change this track.");
+      await ui.controls!.reviewAssistantProposal(`replace-${currentTrack}-track`);
+
+      await ui.controls!.confirmAssistantProposal();
+
+      expect(practice.applied).toHaveLength(1);
+      expect(practice.opens).toBe(1);
+      expect(practice.state.trackId).toBe("track-1");
+      expect(ui.state?.transient.liveMessage).toContain(
+        "Earlier local settings were restored",
+      );
+    },
+  );
 
   it("persists only preferences when shell controls change", async () => {
     const preferences = new MemoryPreferences();
@@ -1077,6 +1261,8 @@ describe("Studio shell host boundary", () => {
       return host.requests.at(-1)!.contextVersion;
     };
     let previous = await ask();
+    practice.state.position = 3.5;
+    expect(await ask()).toBe(previous);
     const mutations: Array<[string, () => void | Promise<void>]> = [
       ["mixer and gains", () => {
         practice.state.mixer.parts = [{
@@ -1087,8 +1273,8 @@ describe("Studio shell host boundary", () => {
         }];
         practice.state.partGains = { P1: 1.4 };
       }],
-      ["position", () => { practice.state.position = 3.5; }],
       ["playing", () => { practice.state.playing = true; }],
+      ["track identity", () => { practice.state.trackId = "track-2"; }],
       ["tempo", () => { practice.state.tempo = 0.65; }],
       ["loop", () => { practice.state.loop = true; }],
       ["count-in", () => { practice.state.countInBars = 2; }],
@@ -1103,7 +1289,8 @@ describe("Studio shell host boundary", () => {
       ["comparison context", () => {
         comparisonContext = { status: "ready", selected: 1 };
       }],
-      ["export format", () => ui.controls!.selectExportFormat("annotated")],
+      ["export format", () => ui.controls!.selectExportFormat("musicxml")],
+      ["prepared export", () => ui.controls!.prepareExport("musicxml")],
       ["selected part", () => ui.controls!.selectPart("P2")],
     ];
     for (const [label, mutate] of mutations) {
@@ -1112,6 +1299,48 @@ describe("Studio shell host boundary", () => {
       expect(current, label).not.toBe(previous);
       previous = current;
     }
+  });
+
+  it("keeps a playing proposal valid while playback position advances", async () => {
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Ave verum" }],
+      replies: {
+        chat: {
+          reply: "Start playback.",
+          proposals: [{
+            id: "start-playing",
+            title: "Start playback",
+            explanation: "Play the prepared practice track.",
+            actions: [{
+              action: "set_playing",
+              variant: "prepared",
+              params: { playing: true },
+            }],
+          }],
+        },
+      },
+    });
+    const ui = new MemoryUi();
+    const practice = new TrackingPractice();
+    await new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      undefined,
+      undefined,
+      practice,
+    ).start();
+    await ui.controls!.importScores();
+    await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+    await ui.controls!.sendAssistantMessage("Start playback.");
+    await ui.controls!.reviewAssistantProposal("start-playing");
+
+    practice.state.position = 4.25;
+    await ui.controls!.confirmAssistantProposal();
+
+    expect(practice.state.playing).toBe(true);
+    expect(ui.state?.transient.liveMessage).toContain("successful outcomes");
+    expect(ui.state?.transient.assistant.resolvedProposalIds).toContain("start-playing");
   });
 
   it("does not open a score in later workflow adapters after a newer score wins", async () => {

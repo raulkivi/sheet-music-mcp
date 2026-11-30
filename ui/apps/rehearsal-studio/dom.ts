@@ -531,9 +531,14 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.exportStatus.textContent = "No export prepared.";
   }
 
+  showExportFormat(format: string): void {
+    this.exportFormat.value = format;
+    this.exportCounterpartLabel.hidden = format !== "annotated";
+  }
+
   showExportPreparation(outcome: PrepareExportOutcome): void {
     if (outcome.ok) {
-      this.exportFormat.value = outcome.format;
+      this.showExportFormat(outcome.format);
       this.deliverExport.disabled = false;
       const count = outcome.references.length;
       this.exportStatus.textContent =
