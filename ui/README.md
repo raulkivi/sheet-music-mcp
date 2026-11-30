@@ -27,8 +27,8 @@ Verovio WASM inlined; no network references). See
 | `perf-budget.json` | The U7 limits |
 | `scripts/` | `build.mjs` (every registered app, or the ones named), `lib/apps.mjs` (pure registry functions), `has-pages.mjs` (release workflow: does a server ship pages), `check-html.mjs` (AC-R1), `copy-assets.mjs`, `measure.mjs` (measures; Score Viewer only), `perf.mjs` (joins measure, budget and check; needs Node 22.18+ to import the `.ts` module) |
 
-The Rehearsal Studio workflows, including Task 7 proposals and Task 9 responsive/accessibility
-behavior, are implemented behind `StudioHost`. The separate production cross-server host is
+The Rehearsal Studio workflows from Tasks 3-9, including proposals, capability degradation and
+responsive/accessibility behavior, are implemented behind `StudioHost`. The separate production cross-server host is
 unfinished, so `main.ts` intentionally constructs `UnavailableStudioHost`. Production remains
 explicitly degraded; Playwright fixtures and the test host are not bundled into that entry and do
 not imply release readiness.
