@@ -40,7 +40,7 @@ from .presenter import (
 from .previews import ReviewJobs, write_source_preview
 from .recognition_jobs import RecognitionJobs
 from .staff_estimate import estimate_staves
-from .utils import decode_base64_image, SUPPORTED_IMAGE_FORMATS
+from .utils import decode_base64_image, is_base64_image_data, SUPPORTED_IMAGE_FORMATS
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
@@ -354,10 +354,51 @@ def _detect_input_format(image: str, format_hint: str | None) -> str:
     """Detect if input is a file path or base64 data."""
     if format_hint:
         return format_hint
-    # Base64 data typically starts with data: or is very long without path separators
-    if image.startswith("data:") or (len(image) > 500 and "/" not in image and "\\" not in image):
-        return "base64"
+    if image.lower().startswith("data:") or not os.path.isfile(image):
+        if is_base64_image_data(image):
+            return "base64"
     return "path"
+
+
+class _ResolvedImages(list[str]):
+    def __init__(self, paths=(), owned_paths=()):
+        super().__init__(paths)
+        self.owned_paths = list(owned_paths)
+
+
+def _cleanup_owned_paths(paths) -> None:
+    from pathlib import Path
+
+    for path in paths:
+        try:
+            Path(path).unlink(missing_ok=True)
+        except OSError as error:
+            logger.warning("Could not remove decoded recognition input %s: %s", path, error)
+
+
+def _resolve_images(images, format_hint: str | None = None, *, allow_empty: bool = False):
+    if not isinstance(images, list) or (not allow_empty and not images) or any(
+        not isinstance(image, str) or not image for image in images
+    ):
+        return None, _error(
+            error_content(
+                "'images' must be a non-empty list of strings",
+                "INVALID_PARAMETER",
+            )
+        )
+    paths: list[str] = []
+    owned_paths: list[str] = []
+    for image in images:
+        if _detect_input_format(image, format_hint) != "base64":
+            paths.append(image)
+            continue
+        success, path_or_error = decode_base64_image(image)
+        if not success:
+            _cleanup_owned_paths(owned_paths)
+            return None, _error(error_content(path_or_error, "INVALID_INPUT"))
+        paths.append(path_or_error)
+        owned_paths.append(path_or_error)
+    return _ResolvedImages(paths, owned_paths), None
 
 def _deliver_recognized(result: dict, mode) -> list:
     """A recognize_sheet(s) result as content: the engine's error dicts as before, successes
@@ -490,20 +531,13 @@ async def _recognize_sheet(arguments: dict, ctx) -> CallToolResult:
     image = arguments["image"]
     format_hint = arguments.get("format")
     engine = arguments.get("engine", "oemer")
-    input_format = _detect_input_format(image, format_hint)
-
-    logger.info(f"Processing sheet music recognition (format: {input_format}, engine: {engine})")
-
+    resolved, error = _resolve_images([image], format_hint)
+    if error is not None:
+        return error
+    assert resolved is not None
+    image_path = resolved[0]
+    logger.info("Processing sheet music recognition (engine: %s)", engine)
     try:
-        if input_format == "base64":
-            # Decode base64 to temporary file
-            success, path_or_error = decode_base64_image(image)
-            if not success:
-                return _error(error_content(path_or_error, "INVALID_INPUT"))
-            image_path = path_or_error
-        else:
-            image_path = image
-
         result = await _run_with_progress(
             recognize_image, image_path, engine=engine, ctx=ctx, message_prefix="Running OMR recognition"
         )
@@ -513,6 +547,8 @@ async def _recognize_sheet(arguments: dict, ctx) -> CallToolResult:
     except Exception as e:
         logger.error(f"Error processing image: {str(e)}")
         return _error(error_content(f"Failed to process image: {str(e)}", "PROCESSING_FAILED"))
+    finally:
+        _cleanup_owned_paths(resolved.owned_paths)
 
 
 async def _recognize_sheet_to_file(arguments: dict, ctx) -> CallToolResult:
@@ -551,26 +587,11 @@ async def _recognize_sheets(arguments: dict, ctx) -> CallToolResult:
     engine = arguments.get("engine", "oemer")
     if not isinstance(images, list):
         return _error(error_content("'images' must be a list", "INVALID_PARAMETER"))
-
-    logger.info(f"Processing {len(images)} sheet music page(s) (engine: {engine})")
-
-    # Resolve any base64 inputs to temp files
-    resolved_paths = []
-    resolution_error = None
-    for img in images:
-        input_format = _detect_input_format(img, None)
-        if input_format == "base64":
-            success, path_or_error = decode_base64_image(img)
-            if not success:
-                resolution_error = path_or_error
-                break
-            resolved_paths.append(path_or_error)
-        else:
-            resolved_paths.append(img)
-
-    if resolution_error:
-        return _error(error_content(resolution_error, "INVALID_INPUT"))
-
+    resolved_paths, error = _resolve_images(images, allow_empty=True)
+    if error is not None:
+        return error
+    assert resolved_paths is not None
+    logger.info(f"Processing {len(resolved_paths)} sheet music page(s) (engine: {engine})")
     try:
         result = await _run_with_progress(
             recognize_images,
@@ -585,6 +606,8 @@ async def _recognize_sheets(arguments: dict, ctx) -> CallToolResult:
     except Exception as e:
         logger.error(f"Error processing images: {str(e)}")
         return _error(error_content(f"Failed to process images: {str(e)}", "PROCESSING_FAILED"))
+    finally:
+        _cleanup_owned_paths(resolved_paths.owned_paths)
 
 
 def _run_recognition_job(images, engine, cancel_event, progress) -> dict:
@@ -642,39 +665,32 @@ recognition_jobs = RecognitionJobs(
     _run_recognition_job,
     _publish_recognition_job,
     lambda job_id: review_jobs.discard(job_id),
+    _cleanup_owned_paths,
 )
 
 
 def _resolve_job_images(arguments: dict) -> tuple[list[str] | None, CallToolResult | None]:
     images = arguments.get("images")
-    if (
-        not isinstance(images, list)
-        or not images
-        or any(not isinstance(image, str) or not image for image in images)
-    ):
-        return None, _error(
-            error_content("'images' must be a non-empty list of strings", "INVALID_PARAMETER")
-        )
-    paths: list[str] = []
-    for image in images:
-        if _detect_input_format(image, None) != "base64":
-            paths.append(image)
-            continue
-        success, path_or_error = decode_base64_image(image)
-        if not success:
-            return None, _error(error_content(path_or_error, "INVALID_INPUT"))
-        paths.append(path_or_error)
-    return paths, None
+    return _resolve_images(images)
 
 
 async def _start_recognition(arguments: dict, ctx) -> CallToolResult:
-    images, error = _resolve_job_images(arguments)
-    if error is not None:
-        return error
     engine = arguments.get("engine", "oemer")
     if engine not in {"oemer", "audiveris"}:
         return _error(error_content(f"Unknown engine: {engine!r}", "INVALID_PARAMETER"))
-    job_id = recognition_jobs.start(images or [], engine)
+    images, error = _resolve_job_images(arguments)
+    if error is not None:
+        return error
+    assert images is not None
+    try:
+        job_id = recognition_jobs.start(
+            images,
+            engine,
+            owned_paths=getattr(images, "owned_paths", ()),
+        )
+    except Exception:
+        _cleanup_owned_paths(getattr(images, "owned_paths", ()))
+        raise
     structured = {"job_id": job_id, "state": "queued"}
     return CallToolResult(
         content=[TextContent(type="text", text=json.dumps(structured))],

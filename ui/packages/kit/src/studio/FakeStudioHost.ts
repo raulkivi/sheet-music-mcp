@@ -132,7 +132,9 @@ function isBase64Data(value: string): boolean {
   const comma = value.search(",");
   const encoded = BASE64_DATA_URL.test(value) && comma >= 0 ? value.slice(comma + 1) : value;
   const compact = encoded.replace(/\s/g, "");
-  return compact.length >= 16 && compact.length % 4 === 0 && BASE64.test(compact);
+  const padding = (4 - (compact.length % 4)) % 4;
+  const padded = `${compact}${"=".repeat(padding)}`;
+  return padded.length >= 4 && padded.length % 4 === 0 && BASE64.test(padded);
 }
 
 function isInlinePathInput(value: unknown): boolean {

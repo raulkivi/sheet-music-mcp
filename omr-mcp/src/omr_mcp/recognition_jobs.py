@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 import threading
-from collections.abc import Callable
+from collections import deque
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
 from sheet_music_mcp_core.artifacts import DEFAULT_TTL_SECONDS
 from sheet_music_mcp_core.errors import ProcessingError
 from sheet_music_mcp_core.expiring import EntryNotFound, ExpiringTable
+
+logger = logging.getLogger(__name__)
 
 JobResult = dict[str, Any]
 JobRunner = Callable[
@@ -34,6 +38,10 @@ class _Job:
     error_code: str | None = None
     canceled: threading.Event = field(default_factory=threading.Event)
     lock: threading.Lock = field(default_factory=threading.Lock)
+    cleanup_lock: threading.Lock = field(default_factory=threading.Lock)
+    owned_paths: tuple[str, ...] = ()
+    active: bool = False
+    cleaned: bool = False
 
 
 class RecognitionJobs:
@@ -49,29 +57,37 @@ class RecognitionJobs:
         runner: JobRunner,
         publisher: JobPublisher,
         discarder: Callable[[str], None] | None = None,
+        cleaner: Callable[[Iterable[str]], None] | None = None,
         *,
         max_jobs: int = 16,
         ttl_seconds: float = DEFAULT_TTL_SECONDS,
+        audiveris_workers: int = 2,
     ):
+        if audiveris_workers < 1:
+            raise ValueError("audiveris_workers must be positive")
         self._runner = runner
         self._publisher = publisher
         self._discarder = discarder or (lambda _job_id: None)
+        self._cleaner = cleaner or (lambda _paths: None)
+        self._worker_limits = {"oemer": 1, "audiveris": audiveris_workers}
+        self._worker_counts = {"oemer": 0, "audiveris": 0}
+        self._queues: dict[str, deque[tuple[str, _Job]]] = {
+            "oemer": deque(),
+            "audiveris": deque(),
+        }
+        self._queue_lock = threading.Lock()
         self._jobs: ExpiringTable[str, _Job] = ExpiringTable(
             ttl_seconds=ttl_seconds,
             max_entries=max_jobs,
             on_evict=self._evict,
         )
 
-    def start(self, images: list[str], engine: str) -> str:
-        job = _Job(tuple(images), engine, total=len(images))
+    def start(self, images: list[str], engine: str, owned_paths: Iterable[str] = ()) -> str:
+        if engine not in self._queues:
+            raise ValueError(f"Unknown recognition engine: {engine!r}")
+        job = _Job(tuple(images), engine, total=len(images), owned_paths=tuple(owned_paths))
         job_id = self._jobs.put(job)
-        worker = threading.Thread(
-            target=self._run,
-            args=(job_id, job),
-            name=f"omr-recognition-{job_id[:8]}",
-            daemon=True,
-        )
-        worker.start()
+        self._enqueue(job_id, job)
         return job_id
 
     def status(self, job_id: object) -> JobResult:
@@ -91,13 +107,19 @@ class RecognitionJobs:
 
     def cancel(self, job_id: object) -> JobResult:
         job = self._job(job_id)
+        queued = False
         with job.lock:
             if job.state not in _TERMINAL:
                 job.canceled.set()
+                queued = not job.active
                 job.state = "canceled"
                 job.message = "Recognition canceled; its result cannot be published."
                 self._discard(str(job_id))
-            return self._snapshot_locked(job_id, job)
+            snapshot = self._snapshot_locked(job_id, job)
+        if queued:
+            self._remove_pending(str(job_id), job)
+            self._cleanup_job(job)
+        return snapshot
 
     def has(self, job_id: object) -> bool:
         try:
@@ -110,6 +132,7 @@ class RecognitionJobs:
         with job.lock:
             if job.state == "canceled":
                 return
+            job.active = True
             job.state = "running"
             job.message = "Recognition started."
         try:
@@ -153,6 +176,10 @@ class RecognitionJobs:
                 job.error = str(error)
                 job.error_code = "PROCESSING_FAILED"
                 job.message = str(error)
+        finally:
+            with job.lock:
+                job.active = False
+            self._cleanup_job(job)
 
     @staticmethod
     def _progress(job: _Job, completed: int, total: int, message: str) -> None:
@@ -204,11 +231,16 @@ class RecognitionJobs:
             ) from None
 
     def _evict(self, job_id: str, job: _Job) -> None:
+        queued = False
         with job.lock:
             if job.state not in _TERMINAL:
                 job.canceled.set()
+                queued = not job.active
                 job.state = "canceled"
                 job.message = "Recognition job expired."
+        if queued:
+            self._remove_pending(job_id, job)
+            self._cleanup_job(job)
         self._discard(job_id)
 
     def _discard(self, job_id: str) -> None:
@@ -217,3 +249,50 @@ class RecognitionJobs:
         except Exception:
             # Idempotent publication cleanup is best effort; the state gate still blocks reads.
             pass
+
+    def _enqueue(self, job_id: str, job: _Job) -> None:
+        engine = job.engine
+        start_worker = False
+        with self._queue_lock:
+            self._queues[engine].append((job_id, job))
+            if self._worker_counts[engine] < self._worker_limits[engine]:
+                self._worker_counts[engine] += 1
+                start_worker = True
+        if start_worker:
+            threading.Thread(
+                target=self._drain,
+                args=(engine,),
+                name=f"omr-{engine}-worker",
+                daemon=True,
+            ).start()
+
+    def _drain(self, engine: str) -> None:
+        queue = self._queues[engine]
+        while True:
+            with self._queue_lock:
+                try:
+                    job_id, job = queue.popleft()
+                except IndexError:
+                    self._worker_counts[engine] -= 1
+                    return
+            self._run(job_id, job)
+
+    def _remove_pending(self, job_id: str, job: _Job) -> None:
+        with self._queue_lock:
+            try:
+                self._queues[job.engine].remove((job_id, job))
+            except ValueError:
+                pass
+
+    def _cleanup_job(self, job: _Job) -> None:
+        with job.cleanup_lock:
+            if job.cleaned:
+                return
+            job.cleaned = True
+            paths = job.owned_paths
+        if not paths:
+            return
+        try:
+            self._cleaner(paths)
+        except Exception:
+            logger.exception("Recognition input cleanup failed")

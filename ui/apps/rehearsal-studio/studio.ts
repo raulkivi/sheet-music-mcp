@@ -128,6 +128,7 @@ export class StudioShell {
   private exportAbort: AbortController | undefined;
   private contextRequest = 0;
   private recognitionJobToken = 0;
+  private recognitionRequest = 0;
   private readonly exports: StudioExportCoordinator;
   private readonly practice: StudioPracticePort | undefined;
   private readonly coach: StudioCoachPort | undefined;
@@ -201,10 +202,10 @@ export class StudioShell {
       runComparison: () => this.runComparison(),
       toggleComparisonFilter: (category) => this.toggleComparisonFilter(category),
       selectComparison: (index) => this.comparison?.select(index),
-      browseRecognition: () => this.recognition?.choose() ?? Promise.resolve(),
-      startRecognition: () => this.recognition?.start() ?? Promise.resolve(),
-      cancelRecognition: () => this.recognition?.cancel() ?? Promise.resolve(),
-      rerunRecognition: () => this.recognition?.rerun() ?? Promise.resolve(),
+      browseRecognition: () => this.recognitionAction(() => this.recognition?.choose()),
+      startRecognition: () => this.recognitionAction(() => this.recognition?.start()),
+      cancelRecognition: () => this.recognitionAction(() => this.recognition?.cancel()),
+      rerunRecognition: () => this.recognitionAction(() => this.recognition?.rerun()),
       selectRecognitionIssue: (index) => this.recognition?.select(index),
       confirmRecognitionWarnings: (confirmed) => this.recognition?.confirmWarnings(confirmed),
       acceptRecognition: () => this.acceptRecognition(),
@@ -462,8 +463,12 @@ export class StudioShell {
   }
 
   private async acceptRecognition(): Promise<void> {
+    const recognitionRequest = ++this.recognitionRequest;
     const reference = await this.recognition?.accept();
-    if (reference === undefined) return;
+    if (
+      reference === undefined ||
+      recognitionRequest !== this.recognitionRequest
+    ) return;
     const request = ++this.contextRequest;
     this.invalidateExportPreparation();
     this.comparison?.clear();
@@ -489,6 +494,11 @@ export class StudioShell {
       this.state.preferences.selectedPart,
       true,
     );
+  }
+
+  private async recognitionAction(action: () => Promise<void> | undefined): Promise<void> {
+    ++this.recognitionRequest;
+    await action();
   }
 
   private async runComparison(): Promise<void> {

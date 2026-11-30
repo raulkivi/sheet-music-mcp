@@ -45,6 +45,8 @@ describe("local path detection", () => {
     expect(leaksLocalPath({ images: [jpeg] })).toBe(false);
     expect(leaksLocalPath({ image: jpeg })).toBe(false);
     expect(leaksLocalPath({ image: "/home/singer/page-1.jpg" })).toBe(true);
+    expect(leaksLocalPath({ images: ["data:image/png;base64,/w=="] })).toBe(false);
+    expect(leaksLocalPath({ image: "/secret" })).toBe(true);
   });
 
   it("searches nested arrays and objects", () => {

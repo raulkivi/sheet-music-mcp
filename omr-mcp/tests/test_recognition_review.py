@@ -5,6 +5,7 @@ import asyncio
 import base64
 import io
 import json
+from pathlib import Path
 
 from types import SimpleNamespace
 import threading
@@ -95,6 +96,174 @@ def _stub_pages(monkeypatch, pages):
                 "_pages": [{"index": i, "staves_detected": s, "measures": m} for i, (s, m) in enumerate(pages, 1)]}
 
     monkeypatch.setattr(srv, "recognize_images", fake)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "eA==",
+        "eA",
+        "/w==",
+        "/w",
+        "data:image/png;base64,eA==",
+        "DATA:image/png;base64,eA==",
+    ],
+)
+def test_input_detection_accepts_short_and_separator_base64(value):
+    assert srv._detect_input_format(value, None) == "base64"
+
+
+def test_partial_job_input_resolution_cleans_decoded_paths(
+    tmp_path, monkeypatch, inline_png_base64
+):
+    import tempfile
+
+    import omr_mcp.utils as utils
+
+    real_named_temporary_file = tempfile.NamedTemporaryFile
+    monkeypatch.setattr(
+        utils.tempfile,
+        "NamedTemporaryFile",
+        lambda **kwargs: real_named_temporary_file(dir=tmp_path, **kwargs),
+    )
+
+    result = asyncio.run(
+        call_tool_result(
+            "start_recognition",
+            {"images": [inline_png_base64, "data:image/png;base64,bm90LWltYWdl"]},
+        )
+    )
+
+    assert result.is_error
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_inline_job_input_is_cleaned_after_publication(
+    tmp_path, monkeypatch, inline_png_base64
+):
+    import tempfile
+
+    import omr_mcp.utils as utils
+
+    real_named_temporary_file = tempfile.NamedTemporaryFile
+    monkeypatch.setattr(
+        utils.tempfile,
+        "NamedTemporaryFile",
+        lambda **kwargs: real_named_temporary_file(dir=tmp_path, **kwargs),
+    )
+    recognized_paths: list[str] = []
+
+    def recognize(paths, **kwargs):
+        recognized_paths.extend(paths)
+        return {
+            "musicxml": XML,
+            "metadata": {
+                "page_count": 1,
+                "staves_detected": 1,
+                "measures": 1,
+                "processing_time_ms": 1,
+                "engine": kwargs["engine"],
+            },
+        }
+
+    monkeypatch.setattr(srv, "recognize_images", recognize)
+    started = asyncio.run(
+        call_tool_result(
+            "start_recognition",
+            {"images": [inline_png_base64], "engine": "oemer"},
+        )
+    )
+    job_id = started.structured_content["job_id"]
+    deadline = time.monotonic() + 1
+    while time.monotonic() < deadline:
+        status = asyncio.run(
+            call_tool_result("get_recognition_job", {"job_id": job_id})
+        ).structured_content
+        if status["state"] in {"succeeded", "partial"}:
+            break
+        time.sleep(0.005)
+
+    assert status["state"] == "succeeded"
+    assert recognized_paths and not any(Path(path).exists() for path in recognized_paths)
+    assert list(tmp_path.glob("*.png")) == []
+
+
+def test_inline_input_is_cleaned_after_its_preview_is_stored(
+    tmp_path, monkeypatch, inline_png_base64
+):
+    import tempfile
+
+    import omr_mcp.utils as utils
+
+    real_named_temporary_file = tempfile.NamedTemporaryFile
+    monkeypatch.setattr(
+        utils.tempfile,
+        "NamedTemporaryFile",
+        lambda **kwargs: real_named_temporary_file(dir=tmp_path, **kwargs),
+    )
+    recognized_paths: list[str] = []
+
+    def recognize(path, engine="oemer"):
+        recognized_paths.append(path)
+        return _engine_result(engine=engine)
+
+    monkeypatch.setattr(srv, "recognize_image", recognize)
+    result = asyncio.run(
+        call_tool_result(
+            "recognize_sheet",
+            {"image": inline_png_base64, "engine": "oemer", "return": "inline"},
+        )
+    )
+
+    job_id = result.structured_content["job_id"]
+    preview = asyncio.run(
+        call_tool_result("get_source_preview", {"job_id": job_id, "page": 1})
+    )
+    assert not preview.is_error
+    assert recognized_paths and not Path(recognized_paths[0]).exists()
+
+
+def test_canceled_inline_job_cleans_its_input_after_worker_exit(
+    tmp_path, monkeypatch, inline_png_base64
+):
+    import tempfile
+
+    import omr_mcp.utils as utils
+
+    real_named_temporary_file = tempfile.NamedTemporaryFile
+    monkeypatch.setattr(
+        utils.tempfile,
+        "NamedTemporaryFile",
+        lambda **kwargs: real_named_temporary_file(dir=tmp_path, **kwargs),
+    )
+    started = threading.Event()
+    release = threading.Event()
+    recognized_paths: list[str] = []
+
+    def recognize(paths, **kwargs):
+        recognized_paths.extend(paths)
+        started.set()
+        assert release.wait(1)
+        return _engine_result(engine=kwargs["engine"])
+
+    monkeypatch.setattr(srv, "recognize_images", recognize)
+    started_result = asyncio.run(
+        call_tool_result(
+            "start_recognition",
+            {"images": [inline_png_base64], "engine": "oemer"},
+        )
+    )
+    job_id = started_result.structured_content["job_id"]
+    assert started.wait(1)
+
+    asyncio.run(call_tool_result("cancel_recognition", {"job_id": job_id}))
+    assert recognized_paths and Path(recognized_paths[0]).exists()
+    release.set()
+    deadline = time.monotonic() + 1
+    while time.monotonic() < deadline and Path(recognized_paths[0]).exists():
+        time.sleep(0.005)
+
+    assert not Path(recognized_paths[0]).exists()
 
 
 class TestToolLinking:

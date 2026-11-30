@@ -347,6 +347,37 @@ describe("Studio shell host boundary", () => {
     expect(practiceOpen).toHaveBeenCalledWith(recognized, null);
   });
 
+  it("does not publish Practice when an acceptance finishes after a rerun", async () => {
+    const host = new FakeStudioHost();
+    const recognized = host.seed("score", "Recognized score");
+    const recognition = new TrackingRecognition();
+    const accepted = deferred<StudioReference | undefined>();
+    recognition.accept = vi.fn(() => accepted.promise);
+    const ui = new MemoryUi();
+    const practiceOpen = vi.fn(async () => true);
+    await new StudioShell(
+      host,
+      new MemoryPreferences(),
+      ui,
+      undefined,
+      undefined,
+      { open: practiceOpen, audioOptions: () => undefined },
+      undefined,
+      undefined,
+      undefined,
+      recognition,
+    ).start();
+
+    const accepting = ui.controls!.acceptRecognition();
+    await Promise.resolve();
+    await ui.controls!.rerunRecognition();
+    accepted.resolve(recognized);
+    await accepting;
+
+    expect(ui.state?.preferences.activeScore).toBeNull();
+    expect(practiceOpen).not.toHaveBeenCalled();
+  });
+
   it.each(["score", "part", "counterpart", "format"] as const)(
     "discards a late export completion after the %s changes",
     async (change) => {

@@ -458,10 +458,10 @@ states, terminates Audiveris and publication-blocks late oemer output. A host-mi
 is validated for recognized parts before the user can accept it, and acceptance alone adds it to
 the library and opens Practice.
 
-Validation on 2026-11-30: focused OMR job/contract tests `65 passed`; the full default OMR suite
-`409 passed, 102 skipped`; focused Studio tests `134 passed`; the full UI Vitest suite
-`1210 passed`; `npm run typecheck` passed; `npm run build` built all eight self-contained pages and
-passed AC-R1; focused Task 4 Playwright `4 passed`; the full Playwright suite `393 passed`.
+Validation on 2026-11-30 after the Task 4 review fixes: the full default OMR suite
+`425 passed, 102 skipped`; focused Studio and reference tests `75 passed`; the full UI Vitest suite
+`1214 passed`; `npm run typecheck` passed; `npm run build` built all eight self-contained pages and
+passed AC-R1; focused Studio Playwright `24 passed`; the full Playwright suite `393 passed`.
 
 ### Task 5: Integrate practice playback and coaching
 

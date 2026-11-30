@@ -192,7 +192,15 @@ def _ensure_oemer_checkpoints() -> None:
         download_file(title, url, str(save_path))
 
 
+_OEMER_LOCK = threading.Lock()
+
+
 def _run_oemer(image_path: str) -> str:
+    with _OEMER_LOCK:
+        return _run_oemer_serialized(image_path)
+
+
+def _run_oemer_serialized(image_path: str) -> str:
     """Run oemer on an image and return the output path."""
     import tempfile
     from argparse import Namespace

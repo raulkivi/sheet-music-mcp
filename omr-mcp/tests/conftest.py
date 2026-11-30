@@ -1,6 +1,10 @@
 """pytest configuration for omr-mcp tests."""
 
+import base64
+import io
+
 import pytest
+from PIL import Image
 from sheet_music_mcp_core.artifacts import InMemoryArtifactStore
 from sheet_music_mcp_core.ui import InMemoryAssetSource, UiRegistry
 
@@ -10,6 +14,14 @@ from omr_mcp.previews import ReviewJobs
 REVIEW_HTML = "<!doctype html><title>Recognition Review</title>"
 REHEARSAL_HTML = "<!doctype html><title>Rehearsal Studio</title>"
 SETUP_HTML = "<!doctype html><title>Setup Doctor</title>"
+
+
+@pytest.fixture
+def inline_png_base64() -> str:
+    image = Image.new("RGB", (4, 4), "white")
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
 def registry(*, packaged: bool) -> UiRegistry:
@@ -54,6 +66,7 @@ def artifact_store(monkeypatch):
             server._run_recognition_job,
             server._publish_recognition_job,
             lambda job_id: server.review_jobs.discard(job_id),
+            server._cleanup_owned_paths,
         ),
     )
     return store

@@ -86,6 +86,32 @@ class TestDecodeBase64Image:
         assert success is False
         assert "Failed to decode" in error
 
+    def test_decode_failure_removes_the_owned_temporary_file(self, tmp_path, monkeypatch):
+        import omr_mcp.utils as utils
+
+        real_named_temporary_file = tempfile.NamedTemporaryFile
+        monkeypatch.setattr(
+            utils.tempfile,
+            "NamedTemporaryFile",
+            lambda **kwargs: real_named_temporary_file(dir=tmp_path, **kwargs),
+        )
+
+        success, _ = decode_base64_image(base64.b64encode(b"not an image").decode())
+
+        assert success is False
+        assert list(tmp_path.iterdir()) == []
+
+    def test_decode_failure_preserves_a_caller_owned_path(
+        self, tmp_path, inline_png_base64
+    ):
+        output = tmp_path / "caller-owned.png"
+        output.write_bytes(b"keep me")
+
+        success, _ = decode_base64_image("not-valid-base64!!!", str(output))
+
+        assert success is False
+        assert output.read_bytes() == b"keep me"
+
 
 class TestFormatFileSize:
     """Tests for format_file_size function."""

@@ -1,6 +1,9 @@
 """Utility functions for OMR MCP server."""
 
 import base64
+import binascii
+import re
+import tempfile
 from pathlib import Path
 from typing import NamedTuple, Optional, Tuple
 from PIL import Image
@@ -25,6 +28,42 @@ RESOLUTION_HINT = (
     "Audiveris needs about 300 DPI: rescan or photograph closer "
     f"(at least {RESOLUTION_RECOMMENDED_LONG_SIDE_PX} px on the long side)"
 )
+_DATA_URL_PREFIX = re.compile(r"^data:[^,]*;base64,(.*)$", re.IGNORECASE | re.DOTALL)
+
+
+def _base64_payload(value: str) -> str:
+    if value.lower().startswith("data:"):
+        match = _DATA_URL_PREFIX.fullmatch(value)
+        if match is None:
+            raise ValueError("data URL must use the base64 encoding")
+        value = match.group(1)
+    return "".join(value.split())
+
+
+def _decode_base64(value: str) -> bytes:
+    payload = _base64_payload(value)
+    if not payload:
+        raise ValueError("base64 data is empty")
+    padding = (-len(payload)) % 4
+    if padding:
+        payload += "=" * padding
+    try:
+        return base64.b64decode(payload, validate=True)
+    except (binascii.Error, ValueError) as error:
+        raise ValueError("invalid base64 data") from error
+
+
+def is_base64_image_data(value: str) -> bool:
+    """Whether ``value`` is unambiguously encoded inline data.
+
+    This deliberately validates bytes rather than relying on length or path separators. Base64
+    images commonly contain ``/`` and small fixtures can be shorter than a path heuristic.
+    """
+    try:
+        _decode_base64(value)
+        return True
+    except (TypeError, ValueError):
+        return False
 
 
 class ResolutionCheck(NamedTuple):
@@ -95,36 +134,29 @@ def decode_base64_image(base64_data: str, output_path: Optional[str] = None) -> 
     Returns:
         Tuple of (success, file_path_or_error_message)
     """
+    owned_path: Path | None = None
     try:
-        # Remove data URL prefix if present
-        if base64_data.startswith("data:"):
-            base64_data = base64_data.split(",", 1)[1]
-        
-        # Decode the base64 data
-        image_bytes = base64.b64decode(base64_data)
-        
-        # Determine output path
+        image_bytes = _decode_base64(base64_data)
         if output_path is None:
-            import tempfile
-            temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".png")
+            suffix = ".jpg" if image_bytes.startswith(b"\xff\xd8") else ".png"
+            temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
             output_path = temp_file.name
+            owned_path = Path(output_path)
             temp_file.close()
-        
-        # Save the decoded image
-        with open(output_path, "wb") as f:
-            f.write(image_bytes)
-        
-        # Validate the saved image
+
+        Path(output_path).write_bytes(image_bytes)
         is_valid, error = validate_image_path(output_path)
         if not is_valid:
-            Path(output_path).unlink(missing_ok=True)
+            if owned_path is not None:
+                owned_path.unlink(missing_ok=True)
             return False, error
-        
+
         return True, output_path
-        
-    except Exception as e:
-        logger.error(f"Failed to decode base64 image: {str(e)}")
-        return False, f"Failed to decode base64 image: {str(e)}"
+    except Exception as error:
+        if owned_path is not None:
+            owned_path.unlink(missing_ok=True)
+        logger.error("Failed to decode base64 image: %s", error)
+        return False, f"Failed to decode base64 image: {error}"
 
 def format_file_size(size_bytes: int) -> str:
     """Format file size in human-readable format."""

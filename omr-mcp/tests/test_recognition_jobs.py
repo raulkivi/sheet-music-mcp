@@ -153,3 +153,143 @@ def test_failed_job_preserves_error_without_publishing():
 
     assert failed["error"] == "No recognized parts"
     assert failed["error_code"] == "PROCESSING_FAILED"
+
+
+def test_oemer_jobs_are_serialized_while_audiveris_jobs_may_run_concurrently():
+    lock = threading.Lock()
+    active = {"oemer": 0, "audiveris": 0}
+    maximum = {"oemer": 0, "audiveris": 0}
+    releases = {"oemer": threading.Event(), "audiveris": threading.Event()}
+    both_audiveris = threading.Event()
+
+    def runner(images, engine, canceled, progress):
+        with lock:
+            active[engine] += 1
+            maximum[engine] = max(maximum[engine], active[engine])
+            if engine == "audiveris" and active[engine] == 2:
+                both_audiveris.set()
+        releases[engine].wait(1)
+        with lock:
+            active[engine] -= 1
+        return {"musicxml": XML, "metadata": {"page_count": 1, "staves_detected": 1}}
+
+    jobs = RecognitionJobs(
+        runner,
+        lambda job_id, result: result,
+        audiveris_workers=2,
+    )
+    first_oemer = jobs.start(["one.png"], "oemer")
+    second_oemer = jobs.start(["two.png"], "oemer")
+    first_audiveris = jobs.start(["three.png"], "audiveris")
+    second_audiveris = jobs.start(["four.png"], "audiveris")
+
+    assert both_audiveris.wait(1)
+    assert maximum["oemer"] == 1
+    releases["audiveris"].set()
+    releases["oemer"].set()
+    assert _wait_for(lambda: jobs.status(first_oemer), "succeeded")
+    assert _wait_for(lambda: jobs.status(second_oemer), "succeeded")
+    assert _wait_for(lambda: jobs.status(first_audiveris), "succeeded")
+    assert _wait_for(lambda: jobs.status(second_audiveris), "succeeded")
+
+
+def test_evicted_queued_jobs_are_never_started_and_are_cleaned():
+    release = threading.Event()
+    first_started = threading.Event()
+    ran: list[str] = []
+    cleaned: list[list[str]] = []
+
+    def runner(images, engine, canceled, progress):
+        ran.append(images[0])
+        first_started.set()
+        assert release.wait(1)
+        return {"musicxml": XML, "metadata": {"page_count": 1, "staves_detected": 1}}
+
+    jobs = RecognitionJobs(
+        runner,
+        lambda job_id, result: result,
+        cleaner=lambda paths: cleaned.append(list(paths)),
+        max_jobs=2,
+    )
+    jobs.start(["active.png"], "oemer", owned_paths=["active.decoded"])
+    assert first_started.wait(1)
+    jobs.start(["evicted.png"], "oemer", owned_paths=["evicted.decoded"])
+    jobs.start(["kept.png"], "oemer", owned_paths=["kept.decoded"])
+    jobs.start(["also-kept.png"], "oemer", owned_paths=["also-kept.decoded"])
+
+    release.set()
+    for _ in range(100):
+        if len(cleaned) >= 4:
+            break
+        time.sleep(0.005)
+
+    assert ran == ["active.png", "kept.png", "also-kept.png"]
+    assert sorted(path for paths in cleaned for path in paths) == [
+        "active.decoded",
+        "also-kept.decoded",
+        "evicted.decoded",
+        "kept.decoded",
+    ]
+
+
+def test_running_job_paths_are_cleaned_after_cancellation_finishes():
+    started = threading.Event()
+    release = threading.Event()
+    cleaned: list[list[str]] = []
+
+    def runner(images, engine, canceled, progress):
+        started.set()
+        assert release.wait(1)
+        return {"musicxml": XML, "metadata": {"page_count": 1, "staves_detected": 1}}
+
+    jobs = RecognitionJobs(
+        runner,
+        lambda job_id, result: result,
+        cleaner=lambda paths: cleaned.append(list(paths)),
+    )
+    job_id = jobs.start(["page.png"], "oemer", owned_paths=["decoded.png"])
+    assert started.wait(1)
+
+    jobs.cancel(job_id)
+    assert cleaned == []
+    release.set()
+    assert _wait_for(lambda: jobs.status(job_id), "canceled")
+    for _ in range(100):
+        if cleaned:
+            break
+        time.sleep(0.005)
+
+    assert cleaned == [["decoded.png"]]
+
+
+def test_expiry_cleans_queued_and_worker_owned_paths():
+    started = threading.Event()
+    release = threading.Event()
+    cleaned: list[list[str]] = []
+
+    def runner(images, engine, canceled, progress):
+        started.set()
+        release.wait(1)
+        return {"musicxml": XML, "metadata": {"page_count": 1, "staves_detected": 1}}
+
+    jobs = RecognitionJobs(
+        runner,
+        lambda job_id, result: result,
+        cleaner=lambda paths: cleaned.append(list(paths)),
+        ttl_seconds=0.01,
+    )
+    jobs.start(["active.png"], "oemer", owned_paths=["active.decoded"])
+    assert started.wait(1)
+    queued_id = jobs.start(["queued.png"], "oemer", owned_paths=["queued.decoded"])
+    time.sleep(0.02)
+
+    with pytest.raises(Exception, match="Unknown or expired"):
+        jobs.status(queued_id)
+    assert ["queued.decoded"] in cleaned
+
+    release.set()
+    for _ in range(100):
+        if ["active.decoded"] in cleaned:
+            break
+        time.sleep(0.005)
+    assert ["active.decoded"] in cleaned

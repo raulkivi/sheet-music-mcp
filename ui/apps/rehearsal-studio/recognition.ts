@@ -44,6 +44,7 @@ export interface RecognitionView {
   issues: Issue[];
   selected: number | undefined;
   canAccept: boolean;
+  canRerun: boolean;
   scoreReady: boolean;
   warningsReviewed: boolean;
   state: "succeeded" | "partial";
@@ -89,6 +90,7 @@ export class StudioRecognition {
   private pendingXml: string | undefined;
   private validationFailure: string | undefined;
   private accepted = false;
+  private accepting = false;
   private generation = 0;
   private work: Promise<void> = Promise.resolve();
 
@@ -138,7 +140,11 @@ export class StudioRecognition {
     this.engine = engine;
     this.ui.showRecognitionSources(this.sources);
     const generation = ++this.generation;
-    const operation = this.run(generation, sources, engine);
+    const previousJob = this.jobId;
+    const previousState = this.jobState;
+    this.clearReview();
+    this.status(`Preparing ${sources.length} page${sources.length === 1 ? "" : "s"} for recognition.`);
+    const operation = this.run(generation, sources, engine, previousJob, previousState);
     this.work = operation.catch(() => {});
     return this.work;
   }
@@ -250,11 +256,31 @@ export class StudioRecognition {
       );
       return undefined;
     }
-    const read = await this.host.read(this.pendingScore);
+    const generation = this.generation;
+    const expectedReference = this.pendingScore;
+    const expectedXml = this.pendingXml;
+    this.accepting = true;
+    this.renderResult();
+    let read;
+    try {
+      read = await this.host.read(expectedReference);
+    } catch {
+      read = undefined;
+    }
     if (
+      generation !== this.generation ||
+      this.pendingScore === undefined ||
+      !sameReference(this.pendingScore, expectedReference)
+    ) {
+      return undefined;
+    }
+    this.accepting = false;
+    if (
+      read === undefined ||
       !read.ok ||
+      !sameReference(read.reference, expectedReference) ||
       read.content.encoding !== "text" ||
-      read.content.text !== this.pendingXml ||
+      read.content.text !== expectedXml ||
       listParts(read.content.text).length === 0
     ) {
       this.pendingScore = undefined;
@@ -277,12 +303,13 @@ export class StudioRecognition {
     generation: number,
     sources: readonly StudioReference[],
     engine: string,
+    previousJob: string | undefined,
+    previousState: JobState | undefined,
   ): Promise<void> {
-    const previousJob = this.jobId;
     if (
       previousJob !== undefined &&
-      this.jobState !== undefined &&
-      ACTIVE.has(this.jobState)
+      previousState !== undefined &&
+      ACTIVE.has(previousState)
     ) {
       const canceled = await this.host.invoke({
         server: "omr-mcp",
@@ -296,7 +323,6 @@ export class StudioRecognition {
       this.notify(previousJob, "canceled");
     }
     if (generation !== this.generation) return;
-    this.clearReview();
     this.status(`Preparing ${sources.length} page${sources.length === 1 ? "" : "s"} for recognition.`);
     const images: string[] = [];
     for (const source of sources) {
@@ -311,7 +337,7 @@ export class StudioRecognition {
         }
         return;
       }
-      images.push(read.content.base64);
+      images.push(`data:${read.mediaType};base64,${read.content.base64}`);
     }
     if (generation !== this.generation) return;
     const outcome = await this.host.invoke(
@@ -530,11 +556,16 @@ export class StudioRecognition {
     this.pendingXml = undefined;
     this.validationFailure = undefined;
     this.accepted = false;
+    this.accepting = false;
     this.ui.showRecognitionPhoto(undefined);
   }
 
   private canAccept(): boolean {
-    const validated = this.pendingScore !== undefined && this.review !== undefined;
+    const validated =
+      !this.accepting &&
+      this.pendingScore !== undefined &&
+      this.pendingXml !== undefined &&
+      this.review !== undefined;
     return validated && (this.issues.length === 0 || this.reviewedWarnings);
   }
 
@@ -552,6 +583,7 @@ export class StudioRecognition {
       issues: this.issues,
       selected: this.selected,
       canAccept: this.canAccept(),
+      canRerun: !this.accepting,
       scoreReady: this.pendingScore !== undefined,
       warningsReviewed: this.reviewedWarnings,
       state: this.jobState,
@@ -578,6 +610,15 @@ export class StudioRecognition {
     }
     await new Promise((resolve) => setTimeout(resolve, delay));
   }
+}
+
+function sameReference(left: StudioReference, right: StudioReference): boolean {
+  return (
+    left.id === right.id &&
+    left.kind === right.kind &&
+    left.lineage === right.lineage &&
+    left.version === right.version
+  );
 }
 
 export class SessionRecognitionJobStore implements RecognitionSessionStore {

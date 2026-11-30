@@ -433,10 +433,11 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
         return item;
       }),
     );
-    this.recognitionReviewWarnings.disabled = result.issues.length === 0;
+    this.recognitionReviewWarnings.disabled =
+      result.issues.length === 0 || !result.canRerun;
     this.recognitionReviewWarnings.checked = result.warningsReviewed;
     this.recognitionAccept.disabled = !result.canAccept;
-    this.recognitionRerun.disabled = false;
+    this.recognitionRerun.disabled = !result.canRerun;
     this.recognitionRerun.textContent = `Recognize with ${result.otherEngine === "audiveris" ? "Audiveris" : "oemer"}`;
     this.recognitionScore.hidden = !result.scoreReady;
   }

@@ -104,6 +104,12 @@ The server MUST reject input that fails the following checks and return a descri
 | Base64 validity | Base64 string must decode without error |
 | Image readability | Pillow must be able to open the decoded image |
 
+Raw standard base64 is accepted regardless of length or path-separator characters, including
+unpadded standard base64. Explicit `data:<image media type>;base64,<payload>` values are also
+accepted. Auto-detection validates the encoded bytes; valid inline bytes are not treated as paths.
+Server-created decoded files are owned by the request or job and are deleted after presentation,
+publication, cancellation or expiry. Caller-supplied paths are never deleted.
+
 ---
 
 ### FR-7 — Score references (UX Wave 2)
@@ -142,9 +148,11 @@ The server MUST provide the backward-compatible job-control tools frozen by the 
 The job identity MUST outlive the MCP request for its bounded artifact lifetime and MUST be safe
 to poll after a Studio page reload. Job records and artifact publication MUST be concurrency-safe:
 canceling while a worker is finishing MUST prevent `get_recognized_score` and
-`get_source_preview` from exposing a late result. Audiveris subprocess work MUST be terminated on
-cancellation. In-process oemer work that cannot be interrupted MUST be rejected and publication-
-blocked after it returns.
+`get_source_preview` from exposing a late result. Job dispatch MUST use a bounded engine queue:
+oemer execution is serialized because its in-process module state is not thread-safe, while
+Audiveris jobs may run within its bounded concurrency limit. Audiveris subprocess work MUST be
+terminated on cancellation. In-process oemer work that cannot be interrupted MUST be rejected and
+publication-blocked after it returns. Evicted queued work MUST never start.
 
 `start_recognition` preserves page order and supports partial success: pages that fail are reported
 with `PAGE_RECOGNITION_FAILED` warnings when at least one valid part remains. A batch with no

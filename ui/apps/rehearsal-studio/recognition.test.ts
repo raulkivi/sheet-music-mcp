@@ -34,6 +34,7 @@ class MemoryRecognitionUi implements RecognitionUi {
   photo: string | undefined;
   accepted = 0;
   checked = false;
+  rerun = false;
 
   showRecognitionSources(sources: readonly StudioReference[]): void {
     this.sources = sources.length;
@@ -45,6 +46,7 @@ class MemoryRecognitionUi implements RecognitionUi {
     this.issues = result.issues.length;
     this.engine = result.engine;
     this.accept = result.canAccept;
+    this.rerun = result.canRerun;
   }
   showRecognitionPhoto(photo: string | undefined): void {
     this.photo = photo;
@@ -64,6 +66,14 @@ function controller(host: FakeStudioHost) {
   const store = new MemorySessionStore();
   const recognition = new StudioRecognition(host, ui, pane, { store, pollDelay: 0 });
   return { recognition, ui, store };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((next) => {
+    resolve = next;
+  });
+  return { promise, resolve };
 }
 
 describe("Studio recognition workflow", () => {
@@ -89,8 +99,14 @@ describe("Studio recognition workflow", () => {
     expect(starts).toHaveLength(2);
     expect(starts.map((call) => call.args?.engine)).toEqual(["oemer", "audiveris"]);
     expect(starts.map((call) => call.args?.images)).toEqual([
-      ["cGFnZS1pbWFnZTE=", "cGFnZS1pbWFnZTI="],
-      ["cGFnZS1pbWFnZTE=", "cGFnZS1pbWFnZTI="],
+      [
+        "data:image/png;base64,cGFnZS1pbWFnZTE=",
+        "data:image/jpeg;base64,cGFnZS1pbWFnZTI=",
+      ],
+      [
+        "data:image/png;base64,cGFnZS1pbWFnZTE=",
+        "data:image/jpeg;base64,cGFnZS1pbWFnZTI=",
+      ],
     ]);
     expect(ui.sources).toBe(2);
   });
@@ -117,6 +133,22 @@ describe("Studio recognition workflow", () => {
       host.calls.filter((call) => call.method === "invoke")
         .map((call) => call.target),
     ).toContain("omr-mcp/get_recognized_score");
+  });
+
+  it("sends short image bytes as an explicit inline form", async () => {
+    const host = new FakeStudioHost();
+    const source = host.seed("source-image", "tiny.png", {
+      encoding: "base64",
+      base64: "/w==",
+    }, "image/png");
+    const { recognition } = controller(host);
+
+    await recognition.start([source], "oemer");
+
+    const start = host.calls.find(
+      (call) => call.target === "omr-mcp/start_recognition",
+    );
+    expect(start?.args?.images).toEqual(["data:image/png;base64,/w=="]);
   });
 
   it("does not accept a result whose score has no recognized parts", async () => {
@@ -198,5 +230,61 @@ describe("Studio recognition workflow", () => {
         (call) => call.target === "omr-mcp/get_recognition_job",
       ).length,
     ).toBeGreaterThan(1);
+  });
+
+  it("rejects acceptance that becomes stale while the host re-reads it", async () => {
+    const host = new FakeStudioHost();
+    const source = host.seed("source-image", "page.png", {
+      encoding: "base64",
+      base64: "cGFnZS1pbWFnZQ==",
+    }, "image/png");
+    const { recognition, ui } = controller(host);
+    await recognition.start([source], "oemer");
+    recognition.confirmWarnings(true);
+    const expected = host.references().filter((reference) => reference.kind === "score").at(-1)!;
+    const acceptedRead = await host.read(expected);
+    const read = deferred<typeof acceptedRead>();
+    const originalRead = host.read.bind(host);
+    host.read = vi.fn((reference, options) =>
+      reference.id === expected.id ? read.promise : originalRead(reference, options)
+    );
+
+    const accepting = recognition.accept();
+    await vi.waitFor(() => expect(host.read).toHaveBeenCalledWith(expected));
+    expect(ui.accept).toBe(false);
+    expect(ui.rerun).toBe(false);
+
+    const rerunning = recognition.rerun();
+    read.resolve(acceptedRead);
+
+    expect(await accepting).toBeUndefined();
+    await rerunning;
+    await recognition.idle();
+    expect(ui.accepted).toBe(0);
+  });
+
+  it("rejects a host read for a different score reference", async () => {
+    const host = new FakeStudioHost();
+    const source = host.seed("source-image", "page.png", {
+      encoding: "base64",
+      base64: "cGFnZS1pbWFnZQ==",
+    }, "image/png");
+    const { recognition, ui } = controller(host);
+    await recognition.start([source], "oemer");
+    recognition.confirmWarnings(true);
+    const expected = host.references().filter((reference) => reference.kind === "score").at(-1)!;
+    const replacement = host.seed("score", "Different score", {
+      encoding: "text",
+      text: '<score-partwise><part id="P1"/></score-partwise>',
+    });
+    const replacementRead = await host.read(replacement);
+    const originalRead = host.read.bind(host);
+    host.read = vi.fn((reference, options) =>
+      reference.id === expected.id ? Promise.resolve(replacementRead) : originalRead(reference, options)
+    );
+
+    expect(await recognition.accept()).toBeUndefined();
+    expect(ui.accepted).toBe(0);
+    expect(ui.accept).toBe(false);
   });
 });
