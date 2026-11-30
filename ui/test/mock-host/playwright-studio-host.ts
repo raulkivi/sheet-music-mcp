@@ -48,7 +48,11 @@ export interface PlaywrightStudioCall {
 
 declare global {
   interface Window {
-    __studioTestHost?: { calls: readonly PlaywrightStudioCall[] };
+    __studioTestHost?: {
+      calls: readonly PlaywrightStudioCall[];
+      holdNextApply(): void;
+      releaseHeldApply(): void;
+    };
   }
 }
 
@@ -65,6 +69,8 @@ export class PlaywrightStudioHost implements StudioHost {
   readonly #store = new Map<string, StoredReference>();
   #nextReference = 1;
   readonly #seeds: readonly StudioReference[];
+  #applyGate: Promise<void> | undefined;
+  #releaseApply: (() => void) | undefined;
 
   constructor(private readonly bridge: HostBridge) {
     const seeds: StudioReference[] = [
@@ -106,7 +112,11 @@ export class PlaywrightStudioHost implements StudioHost {
       });
     }
     this.#seeds = seeds;
-    window.__studioTestHost = { calls: this.calls };
+    window.__studioTestHost = {
+      calls: this.calls,
+      holdNextApply: () => this.#holdNextApply(),
+      releaseHeldApply: () => this.#releaseHeldApply(),
+    };
   }
 
   async discover(options: RequestOptions = {}): Promise<CapabilitySnapshot> {
@@ -139,6 +149,12 @@ export class PlaywrightStudioHost implements StudioHost {
         `Version ${request.parent.version} of ${request.parent.label ?? request.parent.kind} has been superseded.`,
         "Select the latest score version and prepare the export again.",
       ));
+    }
+    if (
+      request.tool === "apply_abc_edit" &&
+      !await this.#waitForApply(options.signal)
+    ) {
+      return failure(studioError("CANCELED", `${target} was canceled.`));
     }
 
     const args: Record<string, unknown> = { ...request.args };
@@ -275,6 +291,38 @@ export class PlaywrightStudioHost implements StudioHost {
       stored.reference.version === reference.version
       ? stored
       : undefined;
+  }
+
+  #holdNextApply(): void {
+    this.#releaseHeldApply();
+    this.#applyGate = new Promise((resolve) => {
+      this.#releaseApply = resolve;
+    });
+  }
+
+  #releaseHeldApply(): void {
+    this.#releaseApply?.();
+    this.#releaseApply = undefined;
+  }
+
+  async #waitForApply(signal: AbortSignal | undefined): Promise<boolean> {
+    const gate = this.#applyGate;
+    this.#applyGate = undefined;
+    if (gate === undefined) return !signal?.aborted;
+    if (signal === undefined) {
+      await gate;
+      return true;
+    }
+    if (signal.aborted) return false;
+    return new Promise((resolve) => {
+      const finish = (completed: boolean) => {
+        signal.removeEventListener("abort", aborted);
+        resolve(completed);
+      };
+      const aborted = () => finish(false);
+      signal.addEventListener("abort", aborted, { once: true });
+      void gate.then(() => finish(!signal.aborted));
+    });
   }
 
   #isStale(reference: StudioReference): boolean {

@@ -109,6 +109,10 @@ export class StudioShell {
   private exportAbort: AbortController | undefined;
   private contextRequest = 0;
   private readonly exports: StudioExportCoordinator;
+  private readonly practice: StudioPracticePort | undefined;
+  private readonly coach: StudioCoachPort | undefined;
+  private readonly editor: StudioEditPort | undefined;
+  private readonly comparison: StudioComparisonPort | undefined;
 
   constructor(
     private readonly host: StudioHost,
@@ -116,12 +120,25 @@ export class StudioShell {
     private readonly ui: StudioUi,
     private readonly score?: StudioScorePort,
     exports?: StudioExportCoordinator,
-    private readonly practice?: StudioPracticePort,
-    private readonly coach?: StudioCoachPort,
-    private readonly editor?: StudioEditPort,
-    private readonly comparison?: StudioComparisonPort,
+    practiceOrEditor?: StudioPracticePort | StudioEditPort,
+    coachOrComparison?: StudioCoachPort | StudioComparisonPort,
+    editor?: StudioEditPort,
+    comparison?: StudioComparisonPort,
   ) {
     this.exports = exports ?? new StudioExportCoordinator(host);
+    this.practice = practiceOrEditor !== undefined && "open" in practiceOrEditor
+      ? practiceOrEditor
+      : undefined;
+    this.editor = editor ?? (practiceOrEditor !== undefined && "acceptSelected" in practiceOrEditor
+      ? practiceOrEditor
+      : undefined);
+    this.coach = coachOrComparison !== undefined && "setContext" in coachOrComparison
+      ? coachOrComparison
+      : undefined;
+    this.comparison = comparison ??
+      (coachOrComparison !== undefined && "compare" in coachOrComparison
+        ? coachOrComparison
+        : undefined);
   }
 
   async start(preferred: Partial<StudioPreferences> = {}): Promise<void> {
@@ -378,11 +395,22 @@ export class StudioShell {
       this.ui.showOperationStatus("Choose two score editions before comparing.");
       return;
     }
-    await this.comparison.compare(
+    const outcome = await this.comparison.compare(
       reference,
       counterpart,
       this.state.preferences.comparisonFilters,
     );
+    if (!outcome.ok || sameItems(
+      outcome.filters,
+      this.state.preferences.comparisonFilters,
+    )) return;
+    this.state = studioReducer(this.state, {
+      type: "comparison/filters-reconciled",
+      filters: outcome.filters,
+    });
+    this.comparison.setFilters(outcome.filters);
+    this.ui.render(this.state);
+    await this.savePreferences();
   }
 
   private async toggleComparisonFilter(category: string): Promise<void> {
@@ -461,6 +489,14 @@ export class StudioShell {
     this.ui.render(this.state);
     await this.savePreferences();
   }
+}
+
+function sameItems(
+  left: readonly string[],
+  right: readonly string[],
+): boolean {
+  return left.length === right.length &&
+    left.every((item, index) => item === right[index]);
 }
 
 const unavailable = async (): Promise<never> => {

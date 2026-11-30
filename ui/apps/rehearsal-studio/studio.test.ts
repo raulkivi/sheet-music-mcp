@@ -3,7 +3,10 @@ import { FakeStudioHost } from "@sheet-music-mcp/ui-kit/studio/FakeStudioHost";
 import { fixtureFor } from "@sheet-music-mcp/ui-kit/studio/fixtures";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import type { PreferenceStore, StudioState } from "./model.ts";
-import type { StudioEditPort } from "./studio.ts";
+import type {
+  StudioComparisonPort,
+  StudioEditPort,
+} from "./studio.ts";
 import type {
   DeliverExportOutcome,
   PrepareExportOutcome,
@@ -91,6 +94,24 @@ class TrackingEditor implements StudioEditPort {
   async acceptSelected() {
     return { ok: false as const, code: "INVALID_PARAMETER", message: "not ready" };
   }
+}
+
+class ReconcilingComparison implements StudioComparisonPort {
+  set = 0;
+
+  async compare() {
+    return {
+      ok: true as const,
+      count: 1,
+      identical: false,
+      filters: [],
+    };
+  }
+  setFilters() {
+    this.set += 1;
+  }
+  select() {}
+  clear() {}
 }
 
 function deferred<T>() {
@@ -531,5 +552,36 @@ describe("Studio shell host boundary", () => {
     await ui.controls!.selectScore(second!.id);
 
     expect(editor.resets).toBe(2);
+  });
+
+  it("persists comparison filters reconciled against a new result", async () => {
+    const host = new FakeStudioHost({
+      imports: [
+        { kind: "score", label: "Score A" },
+        { kind: "score", label: "Score B" },
+      ],
+    });
+    const preferences = new MemoryPreferences();
+    const ui = new MemoryUi();
+    const comparison = new ReconcilingComparison();
+    const shell = new StudioShell(
+      host,
+      preferences,
+      ui,
+      undefined,
+      undefined,
+      undefined,
+      comparison,
+    );
+    await shell.start({ comparisonFilters: ["DELETION"] });
+    await ui.controls!.importScores();
+    const [reference, counterpart] = ui.state!.transient.library.scores;
+    await ui.controls!.selectScore(reference!.id);
+    await ui.controls!.selectCounterpart(counterpart!.id);
+
+    await ui.controls!.runComparison();
+
+    expect(ui.state?.preferences.comparisonFilters).toEqual([]);
+    expect(preferences.saves).toBe(2);
   });
 });

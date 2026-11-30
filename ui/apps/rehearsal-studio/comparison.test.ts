@@ -70,15 +70,40 @@ describe("Studio comparison adapter", () => {
     });
   });
 
-  it("keeps category filters as adapter input without losing the original differences", async () => {
+  it("reconciles unavailable persisted categories without hiding the result", async () => {
     const host = new FakeStudioHost();
     const ui = new MemoryUi();
     const comparison = new StudioComparison(host, ui, new MemoryPanes());
-    await comparison.compare(score(host, "Reference"), score(host, "Target"), ["DELETION"]);
+    const outcome = await comparison.compare(
+      score(host, "Reference"),
+      score(host, "Target"),
+      ["DELETION"],
+    );
 
-    expect(ui.view?.differences).toHaveLength(0);
-    comparison.setFilters([]);
     expect(ui.view?.differences).toHaveLength(1);
+    expect(ui.view?.filters).toEqual([]);
+    expect(outcome).toMatchObject({ ok: true, filters: [] });
+  });
+
+  it("retains only persisted categories that occur in the new result", async () => {
+    const host = new FakeStudioHost();
+    const ui = new MemoryUi();
+    const comparison = new StudioComparison(host, ui, new MemoryPanes());
+
+    const outcome = await comparison.compare(
+      score(host, "Reference"),
+      score(host, "Target"),
+      ["DELETION", "PITCH_CHANGE"],
+    );
+
+    expect(ui.view).toMatchObject({
+      filters: ["PITCH_CHANGE"],
+      differences: [expect.objectContaining({ category: "PITCH_CHANGE" })],
+    });
+    expect(outcome).toMatchObject({
+      ok: true,
+      filters: ["PITCH_CHANGE"],
+    });
   });
 
   it("reports identical editions as a successful comparison with no differences", async () => {

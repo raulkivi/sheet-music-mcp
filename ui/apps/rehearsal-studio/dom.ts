@@ -434,6 +434,9 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.editStatus.textContent = view.message;
     this.editStatus.dataset.status = view.status;
     this.editAccept.disabled = !view.canAccept;
+    this.editAccept.textContent = view.status === "working"
+      ? "Applying ABC edit…"
+      : "Accept selected hunks";
     this.editReview.replaceChildren(
       ...view.rows.map((row) => {
         if (row.kind === "context") {

@@ -134,6 +134,7 @@ export class StudioEditor {
 
   edit(text: string): void {
     if (this.source === undefined) return;
+    this.invalidateAcceptance();
     this.review = withProposed(this.review, text);
     this.status = "ready";
     this.message = "Review the selected hunks before creating a score version.";
@@ -142,6 +143,7 @@ export class StudioEditor {
   }
 
   toggleHunk(id: number): void {
+    this.invalidateAcceptance();
     this.review = toggleHunk(this.review, id);
     this.status = "ready";
     this.message = "Review the selected hunks before creating a score version.";
@@ -266,6 +268,13 @@ export class StudioEditor {
     this.requestAbort?.abort();
     this.requestAbort = new AbortController();
     return ++this.request;
+  }
+
+  private invalidateAcceptance(): void {
+    if (this.status !== "working") return;
+    this.requestAbort?.abort();
+    this.requestAbort = undefined;
+    this.request += 1;
   }
 
   private canAccept(): boolean {

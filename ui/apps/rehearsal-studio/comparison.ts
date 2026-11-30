@@ -51,7 +51,12 @@ export interface ComparisonScorePanes {
 }
 
 export type ComparisonOutcome =
-  | { ok: true; count: number; identical: boolean }
+  | {
+      ok: true;
+      count: number;
+      identical: boolean;
+      filters: readonly string[];
+    }
   | { ok: false; code: string; message: string };
 
 export class StudioComparison {
@@ -108,6 +113,7 @@ export class StudioComparison {
     if (!this.isCurrent(request, signal)) return canceled();
     if (!scores.ok) return this.failure(scores.code, scores.message);
     this.changes = changes;
+    this.filters = reconcileFilters(this.changes, this.filters);
     this.similarity = parsed.diff.similarity;
     this.status = "ready";
     this.message = this.changes.length === 0
@@ -118,11 +124,14 @@ export class StudioComparison {
       ok: true,
       count: this.changes.length,
       identical: this.changes.length === 0,
+      filters: [...this.filters],
     };
   }
 
   setFilters(filters: readonly string[]): void {
-    this.filters = [...new Set(filters)];
+    this.filters = this.status === "ready"
+      ? reconcileFilters(this.changes, filters)
+      : [...new Set(filters)];
     const selected = this.selected;
     if (selected === undefined) {
       this.paint();
@@ -287,4 +296,12 @@ function readLegend(value: unknown): Record<string, string> {
       (entry): entry is [string, string] => typeof entry[1] === "string",
     ),
   );
+}
+
+function reconcileFilters(
+  changes: readonly Change[],
+  filters: readonly string[],
+): string[] {
+  const categories = new Set(kindsPresent(changes).map((kind) => kind.kind));
+  return [...new Set(filters)].filter((category) => categories.has(category));
 }

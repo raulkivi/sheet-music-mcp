@@ -266,6 +266,95 @@ test("Task 6 blocks invalid ABC and links filtered differences to both score pan
   await expect(frame.locator("#compare-target .measure-highlight")).toHaveCount(1);
 });
 
+test("Task 6 cancels a pending acceptance before a newer DOM edit can be replaced", async ({
+  page,
+}) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await frame.getByRole("tab", { name: "Edit" }).click();
+  await frame.getByRole("button", { name: "Load ABC" }).click();
+  await frame.getByRole("button", { name: "Full text" }).click();
+  const abc = frame.locator("#edit-abc");
+  const original = await abc.inputValue();
+  await abc.fill(original.replace("B4", "G4").replace("d4", "e4"));
+  await expect(frame.locator("#edit-validation")).toHaveText("Valid ABC");
+  const app = appFrame(frame, page);
+  await app.evaluate(() => window.__studioTestHost?.holdNextApply());
+
+  await frame.getByRole("button", { name: "Accept selected hunks" }).click();
+  await expect(frame.getByRole("button", { name: "Applying ABC edit…" })).toBeDisabled();
+  const newer = original.replace("B4", "C4").replace("d4", "e4");
+  await abc.fill(newer);
+
+  await expect(frame.locator("#edit-status")).toContainText(
+    "Review the selected hunks",
+  );
+  await expect(frame.locator("#edit-validation")).toHaveText("Valid ABC");
+  await app.evaluate(() => window.__studioTestHost?.releaseHeldApply());
+  await expect(abc).toHaveValue(newer);
+  await expect(frame.locator("#active-score")).toContainText(
+    "Ave verum current (version 2)",
+  );
+});
+
+test("Task 6 reconciles stale persisted filters before rendering a new comparison", async ({
+  page,
+}) => {
+  let frame = await openStudio(page, {
+    scenario: "studio-seeded",
+    storage: "1",
+  });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await frame.getByRole("tab", { name: "Compare" }).click();
+  await frame.locator("#compare-counterpart").selectOption("studio-salve-regina");
+  await frame.getByRole("button", { name: "Compare editions" }).click();
+  await expect(frame.locator("#compare-differences > li")).toHaveCount(2);
+  await frame.locator("#compare-filters button").filter({ hasText: "Pitch changed" }).click();
+  await expect(frame.locator("#compare-differences > li")).toHaveCount(1);
+  await expect.poll(() =>
+    appFrame(frame, page).evaluate(() => {
+      const stored = localStorage.getItem(
+        "kannel-rehearsal-studio.preferences",
+      );
+      return stored === null
+        ? []
+        : JSON.parse(stored).preferences.comparisonFilters;
+    }),
+  ).toEqual(["PITCH_CHANGE"]);
+  await appFrame(frame, page).evaluate(() => {
+    const key = "kannel-rehearsal-studio.preferences";
+    const stored = JSON.parse(localStorage.getItem(key)!);
+    stored.preferences.comparisonFilters = ["DELETION"];
+    localStorage.setItem(key, JSON.stringify(stored));
+  });
+
+  await page.reload();
+  frame = page.frameLocator("iframe");
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("tab", { name: "Compare" }).click();
+  await frame.locator("#compare-counterpart").selectOption("studio-salve-regina");
+  await frame.getByRole("button", { name: "Compare editions" }).click();
+
+  await expect(frame.locator("#compare-differences > li")).toHaveCount(2);
+  await expect(frame.locator("#compare-filters button[aria-pressed=\"true\"]"))
+    .toHaveCount(0);
+  await expect.poll(() =>
+    appFrame(frame, page).evaluate(() => {
+      const stored = localStorage.getItem(
+        "kannel-rehearsal-studio.preferences",
+      );
+      return stored === null
+        ? undefined
+        : JSON.parse(stored).preferences.comparisonFilters;
+    }),
+  ).toEqual([]);
+});
+
 test("Task 6 rejects a stale comparison counterpart with no server comparison call", async ({
   page,
 }) => {

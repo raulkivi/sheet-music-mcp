@@ -70,6 +70,7 @@ export type StudioAction =
   | { type: "score/part-selected"; part: string | null }
   | { type: "counterpart/selected"; reference: StudioReference | null }
   | { type: "comparison/filter-toggled"; category: string }
+  | { type: "comparison/filters-reconciled"; filters: readonly string[] }
   | { type: "job/started"; id: string; requestToken: number; workflow: StudioWorkflow }
   | { type: "job/progress"; id: string; requestToken: number; status: "queued" | "running" }
   | {
@@ -511,6 +512,33 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         transient: {
           ...state.transient,
           liveMessage: `${action.category.replaceAll("_", " ").toLowerCase()} filter toggled.`,
+        },
+      };
+      break;
+    }
+    case "comparison/filters-reconciled": {
+      if (
+        !Array.isArray(action.filters) ||
+        action.filters.length > 24 ||
+        !action.filters.every(
+          (category) =>
+            typeof category === "string" &&
+            category.length > 0 &&
+            category.length <= 80,
+        )
+      ) {
+        throw new Error("Invalid comparison filters.");
+      }
+      const filters = [...new Set(action.filters)];
+      next = {
+        ...state,
+        preferences: {
+          ...state.preferences,
+          comparisonFilters: filters,
+        },
+        transient: {
+          ...state.transient,
+          liveMessage: "Comparison filters updated for the current result.",
         },
       };
       break;
