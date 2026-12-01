@@ -21,12 +21,12 @@
     "perf": "npm run build:host && node scripts/perf.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.1",
-    "@types/node": "26.6.6",
-    "axe-core": "4.14.0",
+    "@playwright/test": "1.65.1",
+    "@types/node": "26.6.7",
+    "axe-core": "4.14.1",
     "typescript": "7.0.2",
-    "vite": "8.3.5",
+    "vite": "8.3.8",
     "vite-plugin-singlefile": "2.3.4",
-    "vitest": "5.1.0"
+    "vitest": "5.1.1"
   }
 }
