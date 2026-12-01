@@ -884,6 +884,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.activeScore.textContent = activeScore === null
       ? "No score selected."
       : `Active score: ${activeScore.label ?? "Untitled"} (version ${activeScore.version})`;
+    this.activeScore.dataset.state = activeScore === null ? "none" : "active";
     this.addScores.disabled = state.transient.connection !== "ready";
     this.libraryEmpty.hidden = scores.length > 0;
     this.libraryScores.replaceChildren(

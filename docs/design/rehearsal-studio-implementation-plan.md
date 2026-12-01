@@ -1,6 +1,6 @@
 # Kannel Rehearsal Studio implementation plan
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-01 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Purpose
 
@@ -13,6 +13,10 @@ The mock-up demonstrates product flow and visual intent. Its local state reducer
 imports, recognition, coaching, editing, comparison, export and assistant actions. None of
 those simulated actions is an implemented backend integration.
 
+Visual intent is an acceptance criterion, not background: the production shell must be checked
+side by side against the mock-up (Task 11). Tasks 1-10 verified behavior and accessibility only;
+none compared the rendered page with the mock-up.
+
 ## Implementation status
 
 Status is assessed against the repository on 2026-11-30.
@@ -24,6 +28,7 @@ Status is assessed against the repository on 2026-11-30.
 | Phase 2 visual mock-up | Implemented prototype | The Copilot extension demonstrates navigation, responsive layout and a local reducer. Its actions are simulated. |
 | Cross-server Studio host | Not started | Required for capability discovery, invocation, progress and reference hand-off. The production app intentionally remains degraded behind `UnavailableStudioHost` until this separate host exists. |
 | Production Studio shell and typed state | Implemented behind StudioHost | `ui/apps/rehearsal-studio/` owns the responsive shell, accessible boundaries, strict runtime validation, safe preference migration and explicit persistence outcomes. Its production entry remains explicitly degraded because the cross-server host is unfinished. |
+| Visual fidelity to the mock-up | Partial | Tasks 2 and 9 had behavior and accessibility acceptance only, so the first side-by-side review (2026-12-01) found the shell, library, heading and Kratt panel far from the mock-up. Those four areas were restyled on 2026-12-01; the remaining differences are tracked in Task 11. |
 | Tasks 1-10 below | Implemented; release blocked | Tasks 1-2 are merged in #240 and #241. Tasks 3-9 are implemented and validated behind `StudioHost`; Task 10 is complete. The Studio is not release-ready until a separate production cross-server host replaces `UnavailableStudioHost`; the fixture host is evidence only. |
 
 ## Critical assessment
@@ -173,6 +178,9 @@ flowchart TB
   opaque references between them. The production entry intentionally remains behind
   `UnavailableStudioHost`; the deterministic `FakeStudioHost` and Playwright host do not
   substitute for this missing integration.
+
+- The production Studio does not yet match the mock-up's visual design in every workflow panel;
+  see Task 11 for the remaining differences and decisions.
 
 ### Closed implementation gaps
 
@@ -672,6 +680,55 @@ Validation on 2026-11-30:
 These checks validate the Studio shell, adapters and packaged server resources. They do not
 validate live six-server orchestration because that production host is still unresolved.
 
+### Task 11: Match the mock-up's visual design
+
+**Complexity:** Medium · **Model:** MAI Code 2
+**Status:** Partial. Shell, library sidebar, heading, Kratt panel and panel density restyled on 2026-12-01; per-panel layouts and the decisions below remain open.
+
+Added after a side-by-side review showed that Tasks 1-10 never compared the production page with
+the mock-up. Selectors, state and behavior stay unchanged; this task is styling and layout.
+
+**Done on 2026-12-01** (`ui/apps/rehearsal-studio/`):
+
+- Three-column desktop layout (236 px library, workspace, 316 px Kratt) from 1100 px; the library
+  stacks above the workspace from 901 to 1099 px; Kratt remains a drawer at 900 px and below.
+- Library sidebar with the score list and "Recently used"; the Library tab keeps the intro and
+  "Add scores".
+- Heading with inline title and summary, plus an active-score chip.
+- Kratt header, message thread, proposal area and composer styled after the mock-up.
+- Workflow panels compacted to the mock-up's card density: smaller padding, no decorative panel
+  icons, lighter shadow and heading sizes.
+- Library items show a score glyph; the active-score chip turns green when a score is selected.
+- No viewport-height-based heights: hosts that size the iframe to its content (including the
+  mock host) would otherwise grow the page to the initial iframe height.
+
+**Remaining differences, with a proposed decision for each** (confirm before building):
+
+| Mock-up element | Proposed decision |
+|---|---|
+| Top-bar section links (Home, Import, Setup) | Needs decision. The workflow tabs already cover navigation; add links only if the mock-up's top-level grouping is wanted. |
+| Sidebar quick buttons (Home, Import, Export, Setup) | Needs decision, same reasoning as above. |
+| Sidebar "Recent activity" list | Required if a host event source exists; otherwise dropped. No such source is defined today. |
+| Theme toggle | Needs decision. The shared state schema lists theme as a persisted UI preference, but the Studio only follows the host theme. A toggle would override the host. |
+| Profile button | Needs decision. No document in the repository defines it or rules it out. |
+| Desktop and phone preview switch | Needs decision. The shared state schema lists viewport as a persisted UI preference, but the Studio only follows the real window width. |
+| Scripted Kratt conversation and "Suggested next step" card | Dropped. The plan states the mock-up has scripted conversation and suggestions only and replaces them with typed proposals (Task 7); their card is styled like the mock-up's. |
+| Quick-prompt chips under the composer | Needs decision. Each chip would need a typed assistant action. |
+| Card density of each workflow panel | Done on 2026-12-01. |
+| Per-panel layout (Import drop zone with source-type column and step pills; Practice mix cards, passage controls and score above the controls; Coach score beside live pitch and last-take bars) | Required. Each panel's content comes from its focused app adapter, so these are separate per-panel changes; record per-panel gaps here as they are reviewed. |
+| Mock-up's five score tabs plus separate library, import, export and setup views | Needs decision. The Studio uses one flat tab list of ten workflows; splitting it changes the tested keyboard contract. |
+| Score glyph on library items and the mock-up's status chip colors | Done on 2026-12-01. |
+
+**Acceptance:**
+
+- Side-by-side screenshots of the mock-up and the production Studio at 1440, 1000 and 360 px, in
+  light and dark, are reviewed and every remaining difference is either fixed or listed above as
+  dropped with a reason.
+- A focused Playwright test asserts the layout contract at 1440 px (library beside the workspace,
+  Kratt composer on screen).
+- The existing Studio Playwright suite, axe checks, touch-target and reduced-motion checks still
+  pass.
+
 ## Dependency order
 
 ```text
@@ -688,6 +745,7 @@ Task 1
   +-- Task 8
 
 Tasks 2–8 -> Task 9 -> Task 10
+Tasks 2–9 -> Task 11 (can run in parallel with Task 10)
 ```
 
 Tasks 3–6 should share the Studio shell from Task 2 but can be implemented independently once
@@ -698,7 +756,7 @@ accessibility failure found while implementing Tasks 2–8 rather than deferring
 
 ### Implementation Gantt
 
-This chart reflects the known state on 2026-11-30. Completed entries show the delivery date;
+This chart reflects the known state on 2026-12-01. Completed entries show the delivery date;
 future entries remain an indicative sequence, not a delivery commitment.
 
 ```mermaid
@@ -726,6 +784,7 @@ gantt
   section Release hardening
   Task 9 - Responsive and accessibility       :done, t9, 2026-11-30, 1d
   Task 10 - Documentation and validation      :done, t10, 2026-11-30, 1d
+  Task 11 - Match mock-up visual design       :active, t11, 2026-12-01, 1d
 ```
 
 Tasks 3-9 are implemented behind `StudioHost`, and Task 10 is complete. Tasks 3-9 remain
@@ -797,6 +856,8 @@ Additional scenarios cover:
 - A server failure degrades only dependent workflows.
 - Assistant actions are typed, validated, previewed and evidenced.
 - Unit, type-check, build and focused browser suites pass.
+- Task 11's side-by-side visual review is complete and every difference from the mock-up is
+  fixed or recorded as intentionally dropped.
 - The full affected UI suite passes whenever a shared kit API changes.
 - Required architecture and public documentation is updated with the release.
 - The Gantt chart and task statuses are updated at each delivery checkpoint.
@@ -821,7 +882,8 @@ Additional scenarios cover:
 - Rich score annotation authoring.
 - Long-running server-managed rehearsal sessions.
 - Historical analytics across takes and sessions.
-- Visual regression baselines for the Studio chrome.
+- Automated visual regression baselines for the Studio chrome (manual side-by-side review is
+  Task 11 and is required for Phase 2).
 
 These candidates do not block the Phase 2 release unless a server contract requires one of
 them.
