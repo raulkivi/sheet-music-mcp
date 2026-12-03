@@ -1,6 +1,6 @@
 # omr-mcp Requirements
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-03 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Purpose
 
@@ -93,6 +93,26 @@ Success results of `recognize_sheet`, `recognize_sheets` and `recognize_sheet_to
 
 The other codes of the contract are not emitted yet.
 
+### FR-3a — PDF handouts
+
+With the optional `pdf` extra (`uv sync --extra pdf`, pypdfium2), `images` entries (`recognize_sheet`,
+`recognize_sheets`, `start_recognition`) may name a PDF path.
+
+- Each PDF page is rasterized at 300 DPI to a PNG in an owned temporary folder and recognized in
+  page order; a mixed list (`["a.pdf", "b.png"]`) keeps the supplied order.
+- Results and job status carry `page_sources: [{"file": "handout.pdf", "page": 1}, ...]`, one entry
+  per recognized page and in the same order as `pages` (file name only, no folder). The field is
+  absent when no input was a PDF.
+- `recognize_sheet` takes a one-page PDF only; a longer one answers `INVALID_PARAMETER`.
+- The rasterized files are removed with the request, or with the job.
+- Limits: at most 50 pages (`INVALID_INPUT`), at most 50 MB (`FILE_TOO_LARGE`), and no page renders
+  beyond 6000 px on its long side (the scale drops for oversized pages). Rasterizing is serialized
+  because pdfium is not thread-safe.
+- Without the extra, a PDF input answers `PDF_SUPPORT_MISSING` with a hint naming the extra, and
+  `pdf` is absent from `input_formats`. Image recognition is unaffected.
+- An encrypted, damaged or empty PDF answers `UNSUPPORTED_FORMAT`.
+- `health_check` has a "PDF pages (optional)" row: `ok` with the pypdfium2 version, else `warn`.
+
 ### FR-5 — Input validation
 
 The server MUST reject input that fails the following checks and return a descriptive error:
@@ -100,7 +120,7 @@ The server MUST reject input that fails the following checks and return a descri
 | Check | Condition |
 |-------|-----------|
 | File existence | File path must point to an existing file |
-| File format | File extension and MIME type must be PNG or JPEG |
+| File format | File extension and MIME type must be PNG or JPEG (or PDF with the `pdf` extra, FR-3a) |
 | Base64 validity | Base64 string must decode without error |
 | Image readability | Pillow must be able to open the decoded image |
 
@@ -287,7 +307,7 @@ Output:
 `start_recognition` requires ordered `images` and accepts optional `engine`. It returns
 `{job_id, state}`. `get_recognition_job` and `cancel_recognition` require only `job_id`. Status
 results always carry `{job_id, state, progress, total, message}`; terminal results may additionally
-carry `metadata`, `pages`, `warnings`, `error` and `error_code`. All three tools reject extra inputs
+carry `metadata`, `pages`, `page_sources` (PDF inputs only), `warnings`, `error` and `error_code`. All three tools reject extra inputs
 through their JSON schemas.
 
 `get_recognized_score` and `get_source_preview` accept the same opaque job identity from either the
@@ -300,7 +320,7 @@ known job that is not publishable and `INVALID_PARAMETER` for an unknown or expi
 Output:
   server          string
   version         string
-  input_formats   list[string]   ["png", "jpeg"]
+  input_formats   list[string]   ["png", "jpeg"], plus "pdf" when pypdfium2 imports
   output_formats  list[string]   ["musicxml"]
   tools           list[string]
   backend         string         "oemer" (primary/default engine)
@@ -325,7 +345,8 @@ All error responses MUST follow this structure:
 | Code | Condition |
 |------|-----------|
 | `FILE_NOT_FOUND` | Input file does not exist |
-| `UNSUPPORTED_FORMAT` | File extension is not PNG/JPEG |
+| `UNSUPPORTED_FORMAT` | File extension is not PNG/JPEG, or a PDF is encrypted, damaged or empty |
+| `PDF_SUPPORT_MISSING` | A PDF was supplied but the `pdf` extra is not installed (hint names it) |
 | `FILE_TOO_LARGE` | Image exceeds the maximum allowed size |
 | `INVALID_INPUT` | Image cannot be decoded or opened |
 | `INVALID_PARAMETER` | A tool argument is malformed (e.g. `images` is not a list) |

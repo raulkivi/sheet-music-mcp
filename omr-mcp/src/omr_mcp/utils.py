@@ -3,11 +3,14 @@
 import base64
 import binascii
 import re
+import shutil
 import tempfile
+import threading
 from pathlib import Path
 from typing import NamedTuple, Optional, Tuple
 from PIL import Image
 import logging
+from sheet_music_mcp_core.errors import ProcessingError
 
 # Moved to the shared core in UX Wave 2; re-exported so existing imports keep working.
 from sheet_music_mcp_core.paths import confine_output_path  # noqa: F401
@@ -15,6 +18,14 @@ from sheet_music_mcp_core.paths import confine_output_path  # noqa: F401
 logger = logging.getLogger(__name__)
 
 SUPPORTED_IMAGE_FORMATS = {".png", ".jpg", ".jpeg"}
+# A PDF is a source, not an image: it is rasterized into page images first (needs the `pdf` extra).
+SUPPORTED_SOURCE_FORMATS = SUPPORTED_IMAGE_FORMATS | {".pdf"}
+PDF_RASTER_DPI = 300  # Audiveris needs about 300 DPI; an A4 page is then 2480 x 3508 px
+# Bounds for untrusted PDFs: a tiny file can declare thousands of pages or a gigantic MediaBox.
+MAX_PDF_PAGES = 50
+MAX_PAGE_LONG_SIDE_PX = 6000  # an A3 page at 300 DPI is 4961 px
+_PDFIUM_LOCK = threading.Lock()  # pdfium is not thread-safe; also bounds peak memory
+PDF_EXTRA_HINT = "Install the PDF extra: uv sync --extra pdf (in omr-mcp/)"
 MAX_IMAGE_SIZE = 50 * 1024 * 1024  # 50MB
 
 # Audiveris resolution pre-check. Pixel size only: DPI metadata is unreliable
@@ -97,6 +108,99 @@ def check_resolution(path) -> ResolutionCheck:
         return ResolutionCheck(long_side, "low", RESOLUTION_LOW_WARNING)
     return ResolutionCheck(long_side, "ok", None)
 
+def _load_pdfium():
+    try:
+        import pypdfium2
+    except ImportError as error:
+        raise ProcessingError(
+            "PDF input needs the pypdfium2 package, which is not installed",
+            "PDF_SUPPORT_MISSING",
+            hint=PDF_EXTRA_HINT,
+        ) from error
+    return pypdfium2
+
+
+def pdf_support_available() -> bool:
+    """Whether the optional PDF rasterizer (pypdfium2) imports."""
+    try:
+        _load_pdfium()
+    except ProcessingError:
+        return False
+    return True
+
+
+def is_pdf_path(path: str) -> bool:
+    return Path(path).suffix.lower() == ".pdf"
+
+
+def rasterize_pdf(path, dpi: int = PDF_RASTER_DPI) -> list[Path]:
+    """Render every page of a PDF to a PNG in a fresh temporary folder; paths in page order.
+
+    The caller owns the files and the folder: remove them with :func:`cleanup_pdf_pages`.
+    Raises ``ProcessingError`` ``PDF_SUPPORT_MISSING`` without the ``pdf`` extra and
+    ``UNSUPPORTED_FORMAT`` for an encrypted, corrupt or empty PDF.
+    """
+    pdfium = _load_pdfium()
+    if Path(path).stat().st_size > MAX_IMAGE_SIZE:
+        raise ProcessingError(
+            f"PDF too large: {Path(path).stat().st_size} bytes (max: {MAX_IMAGE_SIZE} bytes)",
+            "FILE_TOO_LARGE",
+        )
+    with _PDFIUM_LOCK:
+        return _rasterize(pdfium, path, dpi)
+
+
+def _rasterize(pdfium, path, dpi: int) -> list[Path]:
+    unsupported = ProcessingError(
+        "The PDF cannot be read: it is encrypted, damaged or has no pages",
+        "UNSUPPORTED_FORMAT",
+        hint="Remove the password or export the score again as a PDF with at least one page",
+    )
+    try:
+        document = pdfium.PdfDocument(str(path))
+    except pdfium.PdfiumError as error:
+        raise unsupported from error
+    folder = Path(tempfile.mkdtemp(prefix="omr-pdf-"))
+    try:
+        try:
+            if len(document) == 0:
+                raise unsupported
+            if len(document) > MAX_PDF_PAGES:
+                raise ProcessingError(
+                    f"The PDF has {len(document)} pages; at most {MAX_PDF_PAGES} are accepted",
+                    "INVALID_INPUT",
+                    hint="Split the PDF and recognize it in several requests",
+                )
+            pages: list[Path] = []
+            for number in range(len(document)):
+                page = document[number]
+                try:
+                    width, height = page.get_size()  # PDF points
+                    scale = min(dpi / 72, MAX_PAGE_LONG_SIDE_PX / max(width, height, 1))
+                    image = page.render(scale=scale).to_pil().convert("RGB")
+                finally:
+                    page.close()
+                target = folder / f"page-{number + 1:03d}.png"
+                image.save(target)
+                pages.append(target)
+        finally:
+            document.close()
+    except pdfium.PdfiumError as error:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise unsupported from error
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return pages
+
+
+def cleanup_pdf_pages(pages) -> None:
+    """Remove rasterized pages and the folder :func:`rasterize_pdf` made for them."""
+    folders = {Path(page).parent for page in pages}
+    for folder in folders:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def validate_image_path(image_path: str) -> Tuple[bool, Optional[str]]:
     """
     Validate if the given path is a valid image file.
@@ -109,11 +213,16 @@ def validate_image_path(image_path: str) -> Tuple[bool, Optional[str]]:
     if not path.exists():
         return False, f"File not found: {image_path}"
     
-    if path.suffix.lower() not in SUPPORTED_IMAGE_FORMATS:
-        return False, f"Unsupported format: {path.suffix}. Supported: {', '.join(SUPPORTED_IMAGE_FORMATS)}"
+    supported = SUPPORTED_SOURCE_FORMATS if pdf_support_available() else SUPPORTED_IMAGE_FORMATS
+    if path.suffix.lower() not in supported:
+        return False, f"Unsupported format: {path.suffix}. Supported: {', '.join(sorted(supported))}"
     
     if path.stat().st_size > MAX_IMAGE_SIZE:
         return False, f"File too large: {path.stat().st_size} bytes (max: {MAX_IMAGE_SIZE} bytes)"
+
+    if path.suffix.lower() == ".pdf":
+        # Pillow cannot open a PDF; rasterize_pdf reports unreadable ones.
+        return True, None
     
     try:
         # Try to open the image to verify it's valid

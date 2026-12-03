@@ -65,6 +65,21 @@ def health_checks(raw: dict) -> list[HealthCheck]:
             )
         )
 
+    pdf = checks.get("pdf")
+    if pdf is not None:
+        if pdf["status"] == "ok":
+            rows.append(HealthCheck("PDF pages (optional)", "ok", version=_version(pdf)))
+        else:
+            rows.append(
+                HealthCheck(
+                    "PDF pages (optional)",
+                    "warn",
+                    hint="PDF handouts are not available: install the extra to rasterize PDF pages.",
+                    fix_snippet="uv sync --extra pdf",
+                    doc_url=DOC,
+                )
+            )
+
     return rows
 
 

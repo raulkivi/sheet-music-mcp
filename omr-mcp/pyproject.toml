@@ -72,6 +72,12 @@ artifacts = ["src/omr_mcp/ui/assets/*.html"]
 dev = [
     "pytest>=8.4.0",
     "pytest-asyncio>=0.23.0",
+    # The PDF tests rasterize real PDFs; CI syncs only the dev extra.
+    "pypdfium2>=4,<6",
+]
+# PDF handouts: rasterized page by page with the bundled pdfium (no system poppler).
+pdf = [
+    "pypdfium2>=4,<6",
 ]
 
 [tool.pytest.ini_options]

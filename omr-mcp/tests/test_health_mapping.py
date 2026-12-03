@@ -22,6 +22,7 @@ def raw(**overrides):
             "path": None,
             "note": "Optional alternate engine. Not required.",
         },
+        "pdf": {"status": "ok", "version": "5.15.2"},
     }
     checks.update(overrides)
     return {"status": "ok", "checks": checks}
@@ -29,6 +30,39 @@ def raw(**overrides):
 
 def named(checks):
     return {c.name: c.to_dict() for c in checks}
+
+
+class TestPdfRow:
+    NAME = "PDF pages (optional)"
+
+    def test_ok_with_the_pypdfium2_version(self):
+        [row] = [c for c in health_checks(raw(pdf={"status": "ok", "version": "5.15.2"}))
+                 if c.name == self.NAME]
+
+        assert row.to_dict() == {"name": self.NAME, "status": "ok", "version": "5.15.2"}
+
+    def test_missing_is_a_warn_with_the_install_hint(self):
+        [row] = [c for c in health_checks(raw(pdf={"status": "not_installed"})) if c.name == self.NAME]
+
+        assert row.to_dict() == {
+            "name": self.NAME,
+            "status": "warn",
+            "hint": "PDF handouts are not available: install the extra to rasterize PDF pages.",
+            "fix_snippet": "uv sync --extra pdf",
+            "doc_url": DOC,
+        }
+
+    def test_row_comes_last(self):
+        assert [c.name for c in health_checks(raw())][-1] == self.NAME
+
+    def test_engine_probe_reports_the_import(self, monkeypatch):
+        import sys
+
+        from omr_mcp.omr_engine import health_check
+
+        assert health_check()["checks"]["pdf"]["status"] == "ok"
+        monkeypatch.setitem(sys.modules, "pypdfium2", None)
+        assert health_check()["checks"]["pdf"]["status"] == "not_installed"
 
 
 class TestOemerRow:
@@ -137,7 +171,7 @@ class TestAudiverisRow:
 class TestReport:
     def test_rows_come_back_in_the_specified_order(self):
         assert [c.name for c in health_checks(raw())] == [
-            "oemer", "oemer model cache", "Audiveris (optional)"
+            "oemer", "oemer model cache", "Audiveris (optional)", "PDF pages (optional)"
         ]
 
     def test_all_ok_is_ready(self):
@@ -164,6 +198,7 @@ class TestReport:
             {"name": "oemer model cache", "status": "ok"},
             {"name": "Audiveris (optional)", "status": "ok",
              "hint": "Optional alternate engine. Not required."},
+            {"name": "PDF pages (optional)", "status": "ok", "version": "5.15.2"},
         ]
 
 
@@ -213,7 +248,8 @@ class TestServerWiring:
             "      Model cache found.\n"
             "  \u2713 audiveris: ok (v5.11.0)\n"
             "      path: /bin/Audiveris\n"
-            "      Ready to use."
+            "      Ready to use.\n"
+            "  \u2713 pdf: ok (v5.15.2)"
         )
         assert not result.is_error
         assert len(result.content) == 1

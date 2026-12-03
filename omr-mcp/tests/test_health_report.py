@@ -116,6 +116,7 @@ async def test_real_environment_validates():
         "oemer",
         "oemer model cache",
         "Audiveris (optional)",
+        "PDF pages (optional)",
     ]
 
 

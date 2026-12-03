@@ -1,6 +1,6 @@
 # omr-mcp
 
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-03 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 <!-- mcp-name: io.github.raulkivi/omr-mcp -->
 
@@ -43,6 +43,10 @@ against 60 real sample pages ([docs/staff-estimate-evidence.md](docs/staff-estim
 cd omr-mcp
 uv sync
 ```
+
+For PDF handouts install the optional extra (bundled pdfium, no system packages): `uv sync --extra pdf`.
+`recognize_sheets` and `start_recognition` then accept PDF paths in `images`; each page is rasterized at
+300 DPI and the result lists `page_sources` (file and page per recognized page).
 
 On first run, oemer downloads ~100 MB of model checkpoints. This happens once and is cached.
 

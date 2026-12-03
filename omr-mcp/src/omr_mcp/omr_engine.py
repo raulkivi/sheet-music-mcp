@@ -150,6 +150,15 @@ def health_check() -> dict[str, Any]:
             ),
         }
 
+    # --- PDF pages (optional extra) ---
+    try:
+        import pypdfium2  # noqa: F401
+        from importlib.metadata import version as pkg_version
+
+        checks["pdf"] = {"status": "ok", "version": pkg_version("pypdfium2")}
+    except ImportError:
+        checks["pdf"] = {"status": "not_installed", "note": "Install the extra: uv sync --extra pdf"}
+
     overall = "ok" if checks["oemer"]["status"] == "ok" and checks["model_cache"]["status"] == "ok" else "degraded"
     return {"status": overall, "checks": checks}
 

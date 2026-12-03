@@ -16,6 +16,7 @@ from sheet_music_mcp_core.expiring import EntryNotFound, ExpiringTable
 from .recognition_metadata import (
     public_recognition_error_code,
     public_recognition_metadata,
+    public_recognition_page_sources,
     public_recognition_pages,
     public_recognition_warnings,
 )
@@ -47,6 +48,7 @@ class _Job:
     lock: threading.Lock = field(default_factory=threading.Lock)
     cleanup_lock: threading.Lock = field(default_factory=threading.Lock)
     owned_paths: tuple[str, ...] = ()
+    page_sources: tuple[dict, ...] = ()
     active: bool = False
     cleaned: bool = False
 
@@ -89,10 +91,22 @@ class RecognitionJobs:
             on_evict=self._evict,
         )
 
-    def start(self, images: list[str], engine: str, owned_paths: Iterable[str] = ()) -> str:
+    def start(
+        self,
+        images: list[str],
+        engine: str,
+        owned_paths: Iterable[str] = (),
+        page_sources: Iterable[dict] = (),
+    ) -> str:
         if engine not in self._queues:
             raise ValueError(f"Unknown recognition engine: {engine!r}")
-        job = _Job(tuple(images), engine, total=len(images), owned_paths=tuple(owned_paths))
+        job = _Job(
+            tuple(images),
+            engine,
+            total=len(images),
+            owned_paths=tuple(owned_paths),
+            page_sources=tuple(page_sources),
+        )
         job_id = self._jobs.put(job)
         self._enqueue(job_id, job)
         return job_id
@@ -251,6 +265,8 @@ class RecognitionJobs:
             "total": job.total,
             "message": job.message,
         }
+        if job.page_sources:
+            snapshot["page_sources"] = public_recognition_page_sources(job.page_sources)
         if job.error is not None:
             snapshot["error"] = job.error
             snapshot["error_code"] = job.error_code or "PROCESSING_FAILED"
