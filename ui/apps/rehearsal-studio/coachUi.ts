@@ -2,6 +2,7 @@ import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { DomUi } from "../practice-coach/dom.ts";
 import { findingActions, type StudioFinding } from "./findings.ts";
 import type { HandoffPayload } from "./handoffs.ts";
+import { krattPrompt } from "./krattPrompt.ts";
 
 export class StudioCoachUi extends DomUi {
   private readonly findings: HTMLElement;
@@ -34,6 +35,13 @@ export class StudioCoachUi extends DomUi {
     this.assistantReply = assistantReply;
     this.partHint = partHint;
     this.studioDocument = doc;
+  }
+
+  private askKratt: ((question: string) => void) | undefined;
+
+  /** What "Ask Kratt" on a finding row does with the suggested question. */
+  onAskKratt(handler: (question: string) => void): void {
+    this.askKratt = handler;
   }
 
   setPartName(name: string | undefined): void {
@@ -96,6 +104,14 @@ export class StudioCoachUi extends DomUi {
         button.addEventListener("click", () => this.findingAction(action.payload));
         actions.append(button);
       }
+      // After the practice actions: Ask Kratt is the open-ended one.
+      const ask = document.createElement("button");
+      ask.type = "button";
+      ask.className = "handoff finding-ask";
+      ask.textContent = "Ask Kratt";
+      ask.setAttribute("aria-label", `Ask Kratt about ${title.textContent}`);
+      ask.addEventListener("click", () => this.askKratt?.(krattPrompt(finding)));
+      actions.append(ask);
       item.append(title, detail, actions);
       return item;
     }));

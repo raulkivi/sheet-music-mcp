@@ -1,9 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { libraryPickerChoices } from "./libraryPicker.ts";
+import { libraryPickerChoices, orderByUse } from "./libraryPicker.ts";
+import type { ScoreResume } from "./resume.ts";
 import { assistantPresentation } from "./a11y.ts";
 
 const ref = (id: string, label: string | undefined, version = 1) =>
   ({ id, label, version }) as Parameters<typeof libraryPickerChoices>[0][number];
+
+const resume = (scoreId: string, patch: Partial<ScoreResume> = {}): ScoreResume => ({
+  scoreId,
+  part: null,
+  partName: null,
+  bars: null,
+  tempo: null,
+  takeCents: null,
+  ...patch,
+});
 
 describe("libraryPickerChoices", () => {
   it("lists library scores with their version and marks the active one", () => {
@@ -13,7 +24,6 @@ describe("libraryPickerChoices", () => {
       { value: "b", label: "Untitled score (version 1)" },
     ]);
     expect(choices.selected).toBe("b");
-    expect(choices.recent).toEqual([]);
   });
 
   it("has no selection when the active score is not listed", () => {
@@ -21,10 +31,31 @@ describe("libraryPickerChoices", () => {
     expect(libraryPickerChoices([ref("a", "A")], [], null).selected).toBe("");
   });
 
-  it("lists recent scores separately", () => {
-    const choices = libraryPickerChoices([], [ref("r", "Recent", 2)], "r");
-    expect(choices.recent).toEqual([{ value: "r", label: "Recent (version 2)" }]);
-    expect(choices.selected).toBe("r");
+  it("adds the resume data to each item and orders the library by last use", () => {
+    const choices = libraryPickerChoices(
+      [ref("a", "Ave verum", 3), ref("b", "Locus iste"), ref("c", "Kyrie")],
+      [
+        resume("b", { partName: "Alto", tempo: 80, takeCents: -12 }),
+        resume("a", { tempo: 100 }),
+      ],
+      "a",
+    );
+    expect(choices.library).toEqual([
+      { value: "b", label: "Locus iste (version 1): Alto \u00b7 80 % \u00b7 last take \u221212 cents" },
+      { value: "a", label: "Ave verum (version 3): 100 %" },
+      { value: "c", label: "Kyrie (version 1)" },
+    ]);
+  });
+});
+
+describe("orderByUse", () => {
+  it("puts scores with resume data first, most recent first, then the rest in library order", () => {
+    const scores = [ref("a", "A"), ref("b", "B"), ref("c", "C")];
+    expect(orderByUse(scores, [resume("c"), resume("zzz"), resume("a")]).map((item) => item.id)).toEqual([
+      "c",
+      "a",
+      "b",
+    ]);
   });
 });
 

@@ -1,4 +1,5 @@
 import { expect, test, type FrameLocator } from "@playwright/test";
+import { openKratt } from "./kratt.ts";
 import { openHost } from "../../../test/e2e/host-helpers.ts";
 
 function openStudio(page: Parameters<typeof openHost>[0], options: Record<string, string> = {}) {
@@ -27,6 +28,7 @@ async function askForProposal(page: Parameters<typeof openHost>[0]): Promise<Fra
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await appFrame(page).evaluate(() => window.__studioTestHost?.assistant("proposal"));
+  await openKratt(frame);
   await frame.locator("#assistant-prompt").fill("Help me focus the phrase in the current score.");
   await frame.getByRole("button", { name: "Ask Kratt" }).click();
   await expect(frame.locator("#assistant-state")).toContainText("1 proposal ready");

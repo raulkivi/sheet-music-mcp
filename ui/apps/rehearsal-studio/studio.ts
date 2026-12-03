@@ -50,6 +50,8 @@ export interface StudioUi {
       payload?: HandoffPayload,
     ): Promise<void>;
     toggleAssistant(): Promise<void>;
+    /** Opens Practice on the score with the part, bars and speed it was last used at. */
+    continueScore(id: string): Promise<void>;
     checkSetup(): Promise<void>;
     importScores(): Promise<void>;
     selectScore(id: string): Promise<void>;
@@ -90,6 +92,8 @@ export interface StudioUi {
   showPreferenceError(message: string): void;
   showPersistenceStatus(status: "available" | "unavailable"): void;
   showOperationStatus(message: string): void;
+  /** Puts a suggested question in Kratt's composer without sending it. */
+  prefillAssistant(text: string): void;
   /** Offers the compare hand-off after an accepted edit; `undefined` withdraws it. */
   showAcceptedEdit?(edit: AcceptedEdit | undefined): void;
   clearExportPreparation(): void;
@@ -124,6 +128,10 @@ export interface StudioPracticePort {
   setTempo?(factor: number): void;
   snapshot?(): StudioPracticeSnapshot | undefined;
   onContextChange?(listener: () => void): () => void;
+  /** Told the speed in percent whenever the singer or Kratt settles on one. */
+  onTempoCommit?(listener: (percent: number) => void): () => void;
+  /** Puts a remembered speed back without counting it as a new choice. */
+  restoreTempo?(percent: number): void;
   applyAssistantAction?(
     action: Extract<ProposedAction, {
       action: "set_playing" | "set_tempo" | "set_loop"
@@ -143,6 +151,8 @@ export interface StudioCoachPort {
   suspendUnavailable?(message: string): Promise<void>;
   assistantEvidence?(): StudioAssistantEvidence;
   onContextChange?(listener: () => void): () => void;
+  /** Told the signed average of each finished take, in cents, when it graded anything. */
+  onTake?(listener: (cents: number) => void): () => void;
   assistantContext?(): unknown;
 }
 
@@ -249,6 +259,14 @@ export class StudioShell {
     this.coach?.onContextChange?.(invalidate);
     this.editor?.onContextChange?.(invalidate);
     this.comparison?.onContextChange?.(invalidate);
+    this.practice?.onTempoCommit?.((tempo) => this.remember({ type: "practice/tempo-set", tempo }));
+    this.coach?.onTake?.((cents) => this.remember({ type: "coach/take-recorded", cents }));
+  }
+
+  /** Opens Kratt (when closed) with a suggested question in its composer; the singer sends it. */
+  async askKratt(text: string): Promise<void> {
+    if (!this.state.preferences.assistantOpen) await this.change("assistant/toggled", {});
+    this.ui.prefillAssistant(text);
   }
 
   async start(preferred: Partial<StudioPreferences> = {}): Promise<void> {
@@ -256,6 +274,7 @@ export class StudioShell {
     this.ui.bind({
       selectWorkflow: (workflow, payload) => this.selectWorkflow(workflow, payload),
       toggleAssistant: () => this.change("assistant/toggled", {}),
+      continueScore: (id) => this.continueScore(id),
       checkSetup: () => this.checkSetup(),
       importScores: () => this.importScores(),
       selectScore: (id) => this.selectScore(id),
@@ -612,6 +631,32 @@ export class StudioShell {
     if (payload === undefined) return;
     if (payload.counterpart !== undefined) await this.selectCounterpart(payload.counterpart.id);
     if (payload.compare === true) await this.runComparison(payload.history === true);
+  }
+
+  private async continueScore(id: string): Promise<void> {
+    const resume = this.state.preferences.resume.find((entry) => entry.scoreId === id);
+    if (this.state.preferences.activeScore?.id !== id) await this.selectScore(id);
+    if (this.state.preferences.activeScore?.id !== id) return;
+    // A part remembered without its name (an older preference file) is chosen by id instead.
+    if (resume?.part != null && resume.partName === null) await this.selectPart(resume.part);
+    await this.selectWorkflow("practice", {
+      ...(resume?.partName == null ? {} : { partName: resume.partName }),
+      ...(resume?.bars == null ? {} : { measures: resume.bars }),
+    });
+    if (resume?.tempo != null) this.practice?.restoreTempo?.(resume.tempo);
+  }
+
+  private remember(
+    action: Extract<StudioAction, { type: "practice/tempo-set" | "coach/take-recorded" }>,
+  ): void {
+    if (this.state.preferences.activeScore === null) return;
+    try {
+      this.state = studioReducer(this.state, action);
+    } catch {
+      return;
+    }
+    this.ui.render(this.state);
+    void this.savePreferences();
   }
 
   private selectPart(id: string | null): Promise<void> {

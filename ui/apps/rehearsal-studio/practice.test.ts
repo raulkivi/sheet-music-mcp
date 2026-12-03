@@ -101,6 +101,38 @@ describe("Studio practice adapter", () => {
     expect(adapter.modelContext()).toContain("loop on");
   });
 
+  it("reports a committed tempo in percent and restores one without reporting it", async () => {
+    const host = new FakeStudioHost();
+    const score = host.seed("score", "Ave verum", { encoding: "text", text: MUSICXML });
+    const ui = new FakeUi();
+    const adapter = new StudioPracticeAdapter(
+      host,
+      ui,
+      new FakeAudio(),
+      { request() {} },
+      async () => new FakeScore(),
+    );
+    await adapter.start();
+    await adapter.open(score, "P2");
+    const committed: number[] = [];
+    adapter.onTempoCommit((percent) => committed.push(percent));
+
+    ui.controls?.setTempo(0.8);
+    expect(committed).toEqual([]);
+    ui.controls?.commitTempo();
+    expect(committed).toEqual([80]);
+
+    await adapter.applyAssistantAction({ action: "set_tempo", params: { factor: 0.65 } });
+    expect(committed).toEqual([80, 65]);
+
+    adapter.setTempo(0.7);
+    expect(committed).toEqual([80, 65, 70]);
+
+    adapter.restoreTempo(90);
+    expect(adapter.snapshot()?.tempo).toBe(0.9);
+    expect(committed).toEqual([80, 65, 70]);
+  });
+
   it("applies and restores exact assistant playback settings", async () => {
     const host = new FakeStudioHost();
     const score = host.seed("score", "Ave verum", {
