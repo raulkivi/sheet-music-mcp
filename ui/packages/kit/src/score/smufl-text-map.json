@@ -1,0 +1,22 @@
+{
+  "$comment": "SMuFL text-font glyphs (Verovio tempo marks) to Unicode musical symbols for hosts whose CSP blocks the embedded data: font. Shared by render-mcp (smufl_text.py, via a byte-identical copy in src/render_mcp/) and the kit. from/to are hex code points; to may hold several. fontFamily replaces the text font on the mapped runs. E1xx are the SMuFL note codes, ECxx the codes Verovio's text font uses for the same notes.",
+  "fontFamily": "system-ui, serif",
+  "glyphs": [
+    { "name": "whole", "from": "E1D2", "to": "1D15D" },
+    { "name": "half", "from": "E1D3", "to": "1D15E" },
+    { "name": "half-down", "from": "E1D4", "to": "1D15E" },
+    { "name": "quarter", "from": "E1D5", "to": "2669" },
+    { "name": "quarter-down", "from": "E1D6", "to": "2669" },
+    { "name": "eighth", "from": "E1D7", "to": "266A" },
+    { "name": "eighth-down", "from": "E1D8", "to": "266A" },
+    { "name": "dot", "from": "E1E7", "to": "002E" },
+    { "name": "whole", "from": "ECA2", "to": "1D15D" },
+    { "name": "half", "from": "ECA3", "to": "1D15E" },
+    { "name": "half-down", "from": "ECA4", "to": "1D15E" },
+    { "name": "quarter", "from": "ECA5", "to": "2669" },
+    { "name": "quarter-down", "from": "ECA6", "to": "2669" },
+    { "name": "eighth", "from": "ECA7", "to": "266A" },
+    { "name": "eighth-down", "from": "ECA8", "to": "266A" },
+    { "name": "dot", "from": "ECB7", "to": "002E" }
+  ]
+}

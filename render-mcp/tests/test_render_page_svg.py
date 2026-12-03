@@ -59,10 +59,19 @@ class TestDefinition:
     async def test_takes_inline_musicxml_and_no_path(self):
         schema = (await _tool()).input_schema
 
-        assert set(schema["properties"]) == {"musicxml", "page", "width_px", "zoom"}
+        assert set(schema["properties"]) == {"musicxml", "page", "width_px", "zoom", "text_font"}
         assert set(schema["required"]) == {"musicxml", "page", "width_px", "zoom"}
         assert schema["additionalProperties"] is False
         assert schema["properties"]["page"]["minimum"] == 1
+
+    async def test_text_font_is_an_optional_enum_defaulting_to_embedded(self):
+        tool = await _tool()
+        prop = tool.input_schema["properties"]["text_font"]
+
+        assert prop["enum"] == ["embedded", "system"]
+        assert prop["default"] == "embedded"
+        assert "text_font" not in tool.input_schema["required"]
+        assert "embedded" in tool.description and "system" in tool.description
 
     async def test_declares_its_output(self):
         schema = (await _tool()).output_schema
@@ -120,6 +129,25 @@ class TestCall:
             "error_code": "INVALID_PARAMETER",
             "hint": "This score has pages 1–1 at this width and zoom.",
         }
+
+    async def test_omitting_text_font_keeps_the_embedded_font(self):
+        omitted = await call_tool_result("render_page_svg", ARGS)
+        embedded = await call_tool_result("render_page_svg", {**ARGS, "text_font": "embedded"})
+
+        assert omitted.structured_content == embedded.structured_content
+
+    async def test_system_text_font_drops_the_embedded_font(self):
+        result = await call_tool_result("render_page_svg", {**ARGS, "text_font": "system"})
+
+        assert not result.is_error
+        assert "@font-face" not in result.structured_content["svg"]
+        assert "data:" not in result.structured_content["svg"]
+
+    async def test_unknown_text_font_is_invalid_parameter(self):
+        result = await call_tool_result("render_page_svg", {**ARGS, "text_font": "woff"})
+
+        assert result.is_error
+        assert json.loads(result.content[0].text)["error_code"] == "INVALID_PARAMETER"
 
     async def test_not_a_score_is_invalid_input(self):
         result = await call_tool_result("render_page_svg", {**ARGS, "musicxml": "<nope/>"})

@@ -1,6 +1,6 @@
 # render-mcp Requirements
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-03 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Purpose
 
@@ -317,6 +317,7 @@ Input (all required; no other properties, so never a path):
   page      integer  ≥ 1; page of the layout below
   width_px  integer  1–10000; viewer width in CSS pixels
   zoom      number   0.1–10; 1 = 100 %
+  text_font string   optional, "embedded" (default) or "system"; see below
 
 structuredContent:
   svg         string   the page as an SVG document
@@ -326,12 +327,22 @@ structuredContent:
 content: one text block, e.g. "Page 2 of 5 rendered as SVG (84 kB) for the Score Viewer."
 ```
 
+Text font: Verovio draws tempo-mark notes (♩ = 90) with a SMuFL text font. `embedded` keeps
+today's output byte for byte (Verovio's `data:` woff2). `system` strips that `@font-face` rule and
+rewrites the glyphs to Unicode musical symbols (U+2669, U+266A, U+1D15E, U+1D15D and a dot) in `font-family: system-ui, serif`,
+using `smufl_text.to_system_text` and the table shared with the kit. An unknown value is
+`INVALID_PARAMETER` with a hint naming both. Decision: no `smuflTextFont` mode renders the glyph under
+the MCP Apps default CSP (`default-src 'none'`): `embedded` is a `data:` font that policy blocks,
+`linked` needs verovio.org and `none` needs an installed font. Unicode symbols in a system font need
+no font load, so the Score Viewer asks for `system` under that CSP, and the WASM path in the kit
+applies the same mapping to Verovio's output.
+
 Layout: Verovio `scale`, `pageWidth`, `pageHeight` from `engine.page_layout(width_px, zoom)`,
 which mirrors the UI's `paging.ts` `layoutFor()`, plus `adjustPageHeight`, `breaks: "auto"` and
 `footer: "none"`. The last score is kept parsed (by SHA-256), so paging re-renders without
 re-parsing and a new width or zoom only re-flows.
 
-Errors: not MusicXML → `INVALID_INPUT`; a page past the end → `INVALID_PARAMETER`, message
+Errors: not MusicXML → `INVALID_INPUT`; unknown `text_font` → `INVALID_PARAMETER`; a page past the end → `INVALID_PARAMETER`, message
 "Page N is out of range.", hint "This score has pages 1–M at this width and zoom."; schema
 failures → `INVALID_PARAMETER`.
 

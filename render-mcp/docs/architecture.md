@@ -1,6 +1,6 @@
 # render-mcp — Technical Architecture
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-03 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Overview
 
@@ -129,7 +129,8 @@ All rendering logic. No MCP imports.
 | `render_to_pdf(musicxml, output_path, measures=None)` | Cut to `measures` (`select_measures`), then dispatch to MuseScore or Verovio PDF pipeline |
 | `render_to_image(musicxml, page, fmt, dpi, output_path, measures=None)` | Cut to `measures`, then dispatch to MuseScore or Verovio image pipeline |
 | `page_layout(container_width, zoom)` | Verovio `scale`, `pageWidth`, `pageHeight` for a viewer width and zoom; mirrors `ui/packages/kit/src/score/paging.ts` `layoutFor()` (JavaScript rounding) |
-| `SvgPageRenderer.render(musicxml, page, width_px, zoom)` | One page as SVG for the Score Viewer; keeps the last score parsed (see below) |
+| `SvgPageRenderer.render(musicxml, page, width_px, zoom, text_font="embedded")` | One page as SVG for the Score Viewer; keeps the last score parsed (see below); `text_font="system"` runs the SVG through `smufl_text` |
+| `smufl_text.to_system_text(svg)` | Pure (no `mcp`, no Verovio): strips the `@font-face` rule and maps SMuFL text glyphs to Unicode musical symbols from `smufl-text-map.json` |
 | `_render_pdf_verovio(musicxml, output_path)` | Verovio → SVG per page → cairosvg PDF → pypdf merge |
 | `_render_image_verovio(musicxml, page, fmt, dpi, output_path)` | Verovio → SVG → PNG or SVG file |
 | `_render_pdf_musescore(musicxml, output_path)` | MuseScore CLI subprocess → PDF |
@@ -302,14 +303,17 @@ a `FileArtifactStore` and returns only an opaque `pdf_id`; the page then pages `
 (core `chunk_payload`, 512 KiB per call; the tool accepts up to 1 MiB) into a Blob and saves it as `score.pdf`. If the sandbox blocks
 downloads the page posts the D6 `ui/message`, as for SVG.
 
-**Text font limitation.** Tempo-mark notes (♩ = 90) are glyphs from Verovio's SMuFL text font.
+**Text font.** Tempo-mark notes (♩ = 90) are glyphs from Verovio's SMuFL text font.
 No `smuflTextFont` mode renders them under the default CSP: `embedded` (the default) is a
 `data:` font, blocked because the policy has no `font-src`; `linked` imports a stylesheet from
-verovio.org; `none` needs the font installed. Both paths keep `embedded`, so hosts that allow
-`data:` fonts show the glyph, and pages match. Under the strict default the note vanishes and
-"= 90" remains. Showing the SVG as `<img src="data:image/svg+xml,…">` would render it (an image
-document loads its own fonts outside the page's CSP) but loses the SVG DOM that voice
-highlighting needs; this is left for the findings report.
+verovio.org; `none` needs the font installed. `render_page_svg` therefore takes `text_font`:
+`embedded` keeps Verovio's output (hosts that allow `data:` fonts show the glyph), `system`
+passes it through `smufl_text.to_system_text`, which drops the `@font-face` rule and rewrites the
+glyphs to Unicode musical symbols in `system-ui, serif`. The mapping is `smufl-text-map.json`;
+`ui/packages/kit/src/score/smufl-text-map.json` is the kit's copy for the WASM path, and
+`tests/test_smufl_text.py` keeps both identical (this server deploys without `ui/`). Showing the
+SVG as `<img src="data:image/svg+xml,…">` would also render the font but loses the SVG DOM that
+voice highlighting needs.
 
 ---
 
@@ -475,7 +479,8 @@ render-mcp/
     ├── test_presenter.py
     ├── test_score_viewer.py       ← _meta.ui, resources, structuredContent
     ├── test_page_svg.py           ← page_layout parity, SvgPageRenderer cache (real Verovio)
-    ├── test_render_page_svg.py    ← app-only tool: visibility, contract, errors
+    ├── test_render_page_svg.py    ← app-only tool: visibility, contract, errors, text_font
+    ├── test_smufl_text.py         ← SMuFL glyph mapping, table identical to the kit's
     ├── test_get_pdf.py            ← app-only get_pdf / read_pdf_chunk: handle, chunks, errors
     ├── test_health_report.py      ← engine status → health report
     ├── test_health_mapping.py     ← health_check structuredContent, schema, Setup Doctor link

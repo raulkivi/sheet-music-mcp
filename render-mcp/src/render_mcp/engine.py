@@ -29,6 +29,8 @@ from typing import Callable, Optional, Sequence
 from sheet_music_mcp_core.errors import ProcessingError  # re-exported for server.py
 from sheet_music_mcp_core.measures import select_measures
 
+from .smufl_text import to_system_text
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -469,6 +471,9 @@ def _verovio_toolkit():
     return toolkit
 
 
+TEXT_FONTS = ("embedded", "system")
+
+
 class SvgPageRenderer:
     """Renders single pages of the last score it was given, re-parsing only a new score.
 
@@ -483,13 +488,25 @@ class SvgPageRenderer:
         self._score_hash: str | None = None
         self._layout: dict | None = None
 
-    def render(self, musicxml: str, page: int, width_px: int, zoom: float) -> dict:
+    def render(
+        self, musicxml: str, page: int, width_px: int, zoom: float, text_font: str = "embedded"
+    ) -> dict:
         """``{"svg", "page", "page_count"}`` for ``page`` laid out at ``width_px`` and ``zoom``.
+
+        ``text_font`` is ``embedded`` (Verovio's own ``data:`` text font) or ``system`` (tempo
+        notes as Unicode symbols, for hosts whose CSP blocks that font).
 
         Raises:
             ProcessingError: INVALID_INPUT if Verovio cannot read the score, INVALID_PARAMETER
-                (hint: the page range) if ``page`` is past the last page of this layout.
+                (hint: the page range) if ``page`` is past the last page of this layout or
+                ``text_font`` is not a known mode.
         """
+        if text_font not in TEXT_FONTS:
+            raise ProcessingError(
+                f"Unknown text_font {text_font!r}.",
+                "INVALID_PARAMETER",
+                hint="Use one of: " + ", ".join(TEXT_FONTS) + ".",
+            )
         layout = page_layout(width_px, zoom)
         toolkit = self._toolkit_for(musicxml, layout)
         page_count = toolkit.getPageCount()
@@ -501,7 +518,10 @@ class SvgPageRenderer:
                 "INVALID_PARAMETER",
                 hint=f"This score has pages 1–{page_count} at this width and zoom.",
             )
-        return {"svg": toolkit.renderToSVG(page), "page": page, "page_count": page_count}
+        svg = toolkit.renderToSVG(page)
+        if text_font == "system":
+            svg = to_system_text(svg)
+        return {"svg": svg, "page": page, "page_count": page_count}
 
     def _toolkit_for(self, musicxml: str, layout: dict):
         score_hash = hashlib.sha256(musicxml.encode("utf-8")).hexdigest()
