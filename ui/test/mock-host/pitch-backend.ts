@@ -42,10 +42,20 @@ const STEADY: TakeStep[] = [
   step(4, 3, "D4", "on_pitch", 2, 293.9),
 ];
 
+// A sharp run over bars 2 to 4: one multi-bar highlight.
+const WIDE: TakeStep[] = [
+  step(1, 1, "A3", "on_pitch", 4, 220.5),
+  step(2, 1, "B3", "sharp", 30, 251.6),
+  step(2, 3, "B3", "sharp", 34, 252.0),
+  step(3, 1, "C4", "sharp", 28, 266.0),
+  step(4, 1, "D4", "sharp", 40, 300.0),
+];
+
 export const TAKES: Record<TakeName, TakeStep[]> = {
   steady: STEADY,
   closed: STEADY,
   lost: STEADY,
+  wide: WIDE,
 };
 
 /** `closed`: the session expires after this many polls, as the idle timeout would. */

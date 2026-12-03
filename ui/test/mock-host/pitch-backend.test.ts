@@ -112,6 +112,12 @@ describe("summarizeTake", () => {
     expect(summary.highlights[0]).toMatchObject({ direction: "sharp", measures: [2, 2], notes: 2 });
   });
 
+  it("the wide take has one sharp highlight over bars 2 to 4", () => {
+    const summary = summarizeTake(TAKES.wide);
+    expect(summary.highlights).toHaveLength(1);
+    expect(summary.highlights[0]).toMatchObject({ direction: "sharp", measures: [2, 4] });
+  });
+
   it("has a null average when nothing was graded", () => {
     expect(summarizeTake(steps.slice(3)).avg_accuracy_cents).toBeNull();
     expect(summarizeTake([]).avg_accuracy_cents).toBeNull();

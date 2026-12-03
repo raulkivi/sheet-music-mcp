@@ -19,7 +19,7 @@
 //             1 = five placeholder pages for render_page_svg, 0 = no tool at all,
 //             real = the real render-mcp over stdio, through window.mcpHostRelay
 //             (test/e2e/host-fixture.ts). With real, render_to_pdf runs there too.
-//   take      steady | closed | lost    the scripted singing the Practice Coach's pitch tools
+//   take      steady | closed | lost | wide   the scripted singing the Practice Coach's pitch tools
 //             answer with (default steady; pitch-backend.ts). latency= is their delay in ms.
 //             The coach scenarios: coach (a started practice), coach-loaded (microphone still
 //             closed), coach-empty (a result with no session), coach-error (start_practice failed).
@@ -61,7 +61,7 @@ export const SCENARIOS = [
   "coach-error",
 ] as const;
 export type ScenarioName = (typeof SCENARIOS)[number];
-export const TAKE_NAMES = ["steady", "closed", "lost"] as const;
+export const TAKE_NAMES = ["steady", "closed", "lost", "wide"] as const;
 export type TakeName = (typeof TAKE_NAMES)[number];
 export type ToolsMode = "placeholder" | "none" | "real";
 export type DisplayMode = "inline" | "fullscreen" | "pip";

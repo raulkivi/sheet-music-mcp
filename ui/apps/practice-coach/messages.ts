@@ -16,6 +16,12 @@ export type SessionRead = { kind: "session"; session: SessionInfo } | { kind: "e
 
 export type PositionRead = { kind: "position"; position: Sample & { sung_pitch_hz: number | null } } | { kind: "error"; code: string } | { kind: "none" };
 
+export interface HighlightRun {
+  direction: "sharp" | "flat";
+  measures: [number, number];
+  avgCents: number;
+}
+
 export interface SummaryReport {
   measuresCovered: number;
   /** Mean |cents| over graded notes; null when nothing was graded. */
@@ -23,6 +29,8 @@ export interface SummaryReport {
   histogram: Record<string, number>;
   /** The server's plain-language runs ("sharp on G3 in m.3–4 (+33 cents avg)"). */
   highlights: string[];
+  /** Per highlight, in the same order: its bars and direction; undefined when the server sent none. */
+  highlightRuns?: (HighlightRun | undefined)[];
   /** The session closed by the idle timeout before the singer stopped it. */
   timedOut: boolean;
 }
@@ -98,6 +106,13 @@ export function readPosition(result: ToolResult): PositionRead {
   };
 }
 
+function readRun(h: Record<string, unknown>): HighlightRun | undefined {
+  const m = h.measures;
+  if (h.direction !== "sharp" && h.direction !== "flat") return undefined;
+  if (!Array.isArray(m) || m.length !== 2 || !isNumber(m[0]) || !isNumber(m[1]) || !isNumber(h.avg_cents)) return undefined;
+  return { direction: h.direction, measures: [m[0], m[1]], avgCents: h.avg_cents };
+}
+
 export function readSummary(result: ToolResult): SummaryRead {
   const failure = errorEnvelope(result);
   if (failure) return { kind: "error", code: failure.code };
@@ -109,9 +124,11 @@ export function readSummary(result: ToolResult): SummaryRead {
   for (const [status, count] of Object.entries((s.accuracy_histogram as Record<string, unknown> | undefined) ?? {})) {
     if (isNumber(count)) histogram[status] = count;
   }
-  const highlights = Array.isArray(s.highlights)
-    ? s.highlights.flatMap((h) => (h && typeof (h as { text?: unknown }).text === "string" ? [(h as { text: string }).text] : []))
+  const entries = Array.isArray(s.highlights)
+    ? s.highlights.filter((h) => h && typeof (h as { text?: unknown }).text === "string") as Record<string, unknown>[]
     : [];
+  const highlights = entries.map((h) => h.text as string);
+  const highlightRuns = entries.map(readRun);
   return {
     kind: "summary",
     report: {
@@ -119,6 +136,7 @@ export function readSummary(result: ToolResult): SummaryRead {
       avgCents: orNull(s.avg_accuracy_cents),
       histogram,
       highlights,
+      highlightRuns,
       timedOut: data?.timed_out === true,
     },
   };

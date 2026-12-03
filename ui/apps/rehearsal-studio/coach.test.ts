@@ -47,6 +47,7 @@ describe("Studio coach startup", () => {
       microphoneSource: () => "server",
       setMicrophoneSource: () => {},
       showFindings: () => {},
+      showHighlightActions: () => {},
       showAssistantReply: () => {},
     } as unknown as StudioCoachUi;
     const scoreDom = {
@@ -123,6 +124,7 @@ describe("Studio coach startup", () => {
       microphoneSource: () => "server",
       setMicrophoneSource: () => {},
       showFindings: () => {},
+      showHighlightActions: () => {},
       showAssistantReply: () => {},
     } as unknown as StudioCoachUi;
     const scoreDom = {
@@ -187,6 +189,7 @@ describe("Studio coach startup", () => {
       microphoneSource: () => "server",
       setMicrophoneSource: () => {},
       showFindings: () => {},
+      showHighlightActions: () => {},
       showAssistantReply: () => {},
     } as unknown as StudioCoachUi;
     const adapter = new StudioCoachAdapter(
@@ -243,6 +246,7 @@ describe("Studio coach bar context", () => {
       microphoneSource: () => "server",
       setMicrophoneSource: () => {},
       showFindings: () => {},
+      showHighlightActions: () => {},
       showAssistantReply: () => {},
     } as unknown as StudioCoachUi;
     const scoreDom = {

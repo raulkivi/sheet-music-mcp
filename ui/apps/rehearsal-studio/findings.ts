@@ -1,5 +1,6 @@
 import type { BarSummary } from "../practice-coach/history.ts";
 import type { ReportView } from "../practice-coach/coach.ts";
+import type { HighlightRun } from "../practice-coach/messages.ts";
 import type { HandoffPayload } from "./handoffs.ts";
 
 export interface StudioFinding {
@@ -35,6 +36,27 @@ export function studioFindings(
       confidence: bar.confidence ?? Math.min(1, (bar.gradedSamples ?? bar.samples) / 10),
       status: bar.status,
     }];
+  });
+}
+
+/** A finding per pitch-mcp highlight (a run of bars), in highlight order; undefined where none can be made. */
+export function highlightFindings(
+  part: { id: string; name: string } | undefined,
+  runs: readonly (HighlightRun | undefined)[],
+): (StudioFinding | undefined)[] {
+  return runs.map((run) => {
+    if (part === undefined || run === undefined) return undefined;
+    const [barStart, barEnd] = run.measures;
+    return {
+      id: `${part.id}:${barStart}-${barEnd}`,
+      part: part.id,
+      partName: part.name,
+      barStart,
+      barEnd,
+      deviationCents: run.avgCents,
+      confidence: 1,
+      status: run.direction,
+    };
   });
 }
 

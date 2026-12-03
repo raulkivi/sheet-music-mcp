@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReportView } from "../practice-coach/coach.ts";
-import { findingActions, studioFindings, takeAverageCents, type StudioFinding } from "./findings.ts";
+import { findingActions, highlightFindings, studioFindings, takeAverageCents, type StudioFinding } from "./findings.ts";
 
 const report: ReportView = {
   report: {
@@ -124,5 +124,27 @@ describe("takeAverageCents", () => {
         { measure: 2, status: "flat", avgCents: -10, samples: 1, gradedSamples: 3 },
       ]),
     ).toBe(-12);
+  });
+});
+
+describe("Studio highlight findings", () => {
+  const part = { id: "P2", name: "Alto" };
+  const run = { direction: "sharp" as const, measures: [2, 4] as [number, number], avgCents: 33 };
+
+  it("maps a multi-bar highlight to a finding with the part and bar range", () => {
+    const [finding] = highlightFindings(part, [run]);
+    expect(finding).toMatchObject({
+      part: "P2", partName: "Alto", barStart: 2, barEnd: 4, deviationCents: 33, status: "sharp",
+    });
+    expect(findingActions(finding!)[0]).toMatchObject({
+      label: "Loop these bars",
+      name: "Loop bars 2 to 4",
+      payload: { measures: [2, 4], partName: "Alto" },
+    });
+  });
+
+  it("keeps positions and skips unreadable runs, or all when no part is chosen", () => {
+    expect(highlightFindings(part, [undefined, run])).toEqual([undefined, expect.objectContaining({ barEnd: 4 })]);
+    expect(highlightFindings(undefined, [run])).toEqual([undefined]);
   });
 });

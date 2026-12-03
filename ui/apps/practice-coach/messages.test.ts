@@ -103,6 +103,7 @@ describe("readSummary", () => {
         avgCents: 18,
         histogram: { on_pitch: 10, sharp: 3, flat: 2, uncertain: 1, no_signal: 4 },
         highlights: ["sharp on G3 in m.3–4 (+33 cents avg)"],
+        highlightRuns: [{ direction: "sharp", measures: [3, 4], avgCents: 33 }],
         timedOut: false,
       },
     });
@@ -116,6 +117,16 @@ describe("readSummary", () => {
   it("keeps a null average (nothing graded) and tolerates no highlights", () => {
     const result = text({ summary: { ...summary, avg_accuracy_cents: null, highlights: undefined }, timed_out: false });
     expect(readSummary(result)).toMatchObject({ kind: "summary", report: { avgCents: null, highlights: [] } });
+  });
+
+  it("keeps no run for a highlight without a readable bar range", () => {
+    const result = text({
+      summary: { ...summary, highlights: [{ text: "odd", measures: [4], direction: "sharp" }, summary.highlights[0]] },
+      timed_out: false,
+    });
+    expect(readSummary(result)).toMatchObject({
+      report: { highlights: ["odd", "sharp on G3 in m.3–4 (+33 cents avg)"], highlightRuns: [undefined, { measures: [3, 4] }] },
+    });
   });
 
   it("returns the error code of a failed stop", () => {

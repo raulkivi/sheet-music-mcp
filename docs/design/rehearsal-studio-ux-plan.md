@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-03 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Proposed. Follows the UX review of 2026-12-03 (every Studio tab and the seven focused
+**Status:** Implemented 2026-12-03 (PRs #252 to #269). Follows the UX review of 2026-12-03 (every Studio tab and the seven focused
 pages, in the mock host at 1360, 1024 and 390 px, light and dark).
 **Scope:** `ui/apps/rehearsal-studio/`, `ui/packages/kit/`, and two server changes
 (omr-mcp PDF pages, render-mcp system text font). Everything else stays host-side, per the
@@ -266,7 +266,9 @@ local agent never sees; after two failures the task goes to Sonnet.
 
 ## Release gate additions
 
-- Playwright: the main loop (choose score, set part in Practice, start Coach, open a finding in
-  Practice, export) in one spec at 1360 and 390 px.
-- Visual check: "♩ = 90" visible in Score Viewer and Studio View under `csp=spec-wasm`.
-- `studio-contracts.test.ts` green against the six servers, PDF feature included.
+- [x] Playwright: the main loop (choose score, set part in Practice, start Coach, open a finding in
+  Practice, export) in one spec at 1360 and 390 px (`e2e/main-loop.spec.ts`).
+- [x] Visual check: "♩ = 90" visible in Score Viewer and Studio View under `csp=spec-wasm`
+  (`score-viewer.spec.ts` and the F7 case in `studio.spec.ts`; `spec-wasm` is the mock host default).
+- [x] `studio-contracts.test.ts` green against the six servers, PDF feature included
+  (`test/studio-contracts.test.ts`, `pdf` feature cases).
