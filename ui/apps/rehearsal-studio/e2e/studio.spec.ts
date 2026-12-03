@@ -280,6 +280,19 @@ test("seeded host covers score selection, render, PDF preparation and delivery",
     .toEqual(["synthesize", "read_audio_chunk", "get_score_xml", "get_pdf"]);
 });
 
+test("View shows the tempo note glyph with no CSP or font console message (F7)", async ({ page }) => {
+  const logged: string[] = [];
+  page.on("console", (message) => logged.push(message.text()));
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await chooseScore(frame, /Ave verum current/);
+  await frame.getByRole("tab", { name: "View", exact: true }).click();
+  await expect(frame.locator("#score-page .tempo").first()).toContainText("\u2669");
+  // Font only: Studio's audio blob: URL logs an unrelated media-src CSP message in this host.
+  expect(logged.filter((text) => /font/i.test(text))).toEqual([]);
+});
+
 test("seeded host rejects a stale score before PDF preparation becomes downloadable", async ({
   page,
 }) => {

@@ -256,6 +256,7 @@ describe("ScoreViewer", () => {
       page: 1,
       width_px: 900,
       zoom: 1,
+      text_font: "system",
     });
   });
 

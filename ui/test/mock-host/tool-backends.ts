@@ -39,6 +39,10 @@ function placeholderPage(args: Record<string, unknown>): CallToolResult {
   if (typeof args.musicxml !== "string" || !args.musicxml.includes("<score-partwise")) {
     return toolError("Not a MusicXML score", "INVALID_INPUT");
   }
+  const textFont = args.text_font ?? "embedded";
+  if (textFont !== "embedded" && textFont !== "system") {
+    return toolError(`text_font must be "embedded" or "system", got ${JSON.stringify(textFont)}.`, "INVALID_PARAMETER");
+  }
   const page = Number(args.page);
   if (page > PLACEHOLDER_PAGES) {
     return toolError(`Page ${page} is out of range.`, "INVALID_PARAMETER", `This score has pages 1–${PLACEHOLDER_PAGES} at this width and zoom.`);
@@ -47,7 +51,7 @@ function placeholderPage(args: Record<string, unknown>): CallToolResult {
   const h = Math.round(w * 1.414);
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}px" height="${h}px" viewBox="0 0 ${w} ${h}" ` +
-    `data-server-page="${page}" data-zoom="${args.zoom}"><text x="24" y="48" font-size="24">` +
+    `data-server-page="${page}" data-zoom="${args.zoom}" data-text-font="${textFont}"><text x="24" y="48" font-size="24">` +
     `Server page ${page}</text></svg>`;
   return {
     content: [{ type: "text", text: `Page ${page} of ${PLACEHOLDER_PAGES} rendered as SVG.` }],

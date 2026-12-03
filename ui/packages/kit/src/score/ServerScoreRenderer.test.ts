@@ -9,6 +9,7 @@ interface PageArgs {
   page: number;
   width_px: number;
   zoom: number;
+  text_font?: string;
 }
 
 const envelope = (code: string, error = "failed"): ToolResult => ({
@@ -46,7 +47,7 @@ describe("ServerScoreRenderer", () => {
     const { renderer, calls } = setup();
     renderer.layout(812.4);
     await renderer.load("<score/>");
-    expect(calls()).toEqual([{ musicxml: "<score/>", page: 1, width_px: 812, zoom: 1 }]);
+    expect(calls()).toEqual([{ musicxml: "<score/>", page: 1, width_px: 812, zoom: 1, text_font: "system" }]);
   });
 
   it("returns the page and page count from structuredContent, reusing the page load fetched", async () => {

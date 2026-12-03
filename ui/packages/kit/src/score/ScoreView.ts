@@ -3,6 +3,7 @@
 import createVerovioModule, { type VerovioModule } from "verovio/wasm";
 import { VerovioToolkit, enableLogToBuffer, type TimemapEntry } from "verovio/esm";
 import { clampPage, layoutFor } from "./paging.ts";
+import { toSystemText } from "./smuflText.ts";
 import { ScoreLoadError, type RenderedPage, type ScoreRenderer } from "./ScoreRenderer.ts";
 
 export type { TimemapEntry };
@@ -72,13 +73,13 @@ export class ScoreView implements ScoreRenderer {
   }
 
   svg(page: number): string {
-    return this.toolkit.renderToSVG(clampPage(page, this.pageCount));
+    return toSystemText(this.toolkit.renderToSVG(clampPage(page, this.pageCount)));
   }
 
   page(page: number): RenderedPage {
     const pageCount = this.pageCount;
     const shown = clampPage(page, pageCount);
-    return { svg: this.toolkit.renderToSVG(shown), page: shown, pageCount };
+    return { svg: toSystemText(this.toolkit.renderToSVG(shown)), page: shown, pageCount };
   }
 
   /** Entries carry `measureOn` where a bar starts, so a playhead can follow bars. */
