@@ -182,6 +182,7 @@ describe("Studio coach startup", () => {
       showMode: (mode: string) => modes.push(mode),
       showNotice: () => {},
       showPartHint: (text: string | undefined) => hints.push(text),
+      setFirstBar: () => {},
       setPartName: (name: string | undefined) => names.push(name),
       showSession: () => {},
       showHistory: () => {},
