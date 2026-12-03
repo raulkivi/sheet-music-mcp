@@ -1168,6 +1168,29 @@ select {
   color: var(--studio-ink);
 }
 
+/* Hand-offs: one direct control to the next workflow, at least 40 px high (global button rule). */
+.handoffs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.handoffs[hidden] {
+  display: none;
+}
+
+.difference-list li {
+  display: grid;
+  gap: 4px;
+}
+
+.difference-list button.handoff {
+  width: auto;
+  justify-self: start;
+  padding: 7px 12px;
+}
+
 /* Dashed outline: the comparison edition; solid: the reference (design-system change marks). */
 .compare-pane .change-mark {
   fill: color-mix(in srgb, var(--studio-accent) 8%, transparent);

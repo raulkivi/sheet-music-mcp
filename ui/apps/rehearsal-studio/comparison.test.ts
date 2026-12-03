@@ -45,6 +45,26 @@ function score(host: FakeStudioHost, label: string): StudioReference {
 }
 
 describe("Studio comparison adapter", () => {
+  it("compares a superseded edition against its newer version when asked to read history", async () => {
+    const host = new FakeStudioHost();
+    const older = score(host, "Edition 1");
+    const edit = await host.invoke({
+      server: "musicxml-abc-mcp",
+      tool: "apply_abc_edit",
+      args: { part: "P2", measures: [1, 4], abc: "X:1\nK:D\nA4" },
+      refs: { musicxml: older },
+      parent: older,
+    });
+    if (!edit.ok) throw new Error("edit failed");
+    const newer = edit.references[0]!;
+    const comparison = new StudioComparison(host, new MemoryUi(), new MemoryPanes());
+
+    expect(await comparison.compare(newer, older, [])).toMatchObject({ ok: false });
+    const outcome = await comparison.compare(newer, older, [], [], { history: true });
+
+    expect(outcome.ok).toBe(true);
+  });
+
   it("models comparer changes with part, bar range, category and before/after values", async () => {
     const host = new FakeStudioHost();
     const reference = score(host, "Reference");

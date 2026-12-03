@@ -281,6 +281,10 @@ export class StudioScoreController {
     this.render();
   }
 
+  partIdForName(name: string): string | undefined {
+    return this.parts.find((part) => part.name === name)?.id;
+  }
+
   setPartFilter(id: string | null): boolean {
     const renderer = this.renderer;
     if (!renderer || this.sourceXml === undefined) return false;
