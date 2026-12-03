@@ -14,11 +14,13 @@ async function chooseScore(frame: FrameLocator, name: RegExp): Promise<void> {
 async function coachReport(
   page: Parameters<typeof openHost>[0],
   width?: string,
+  take?: string,
 ): Promise<FrameLocator> {
   const frame = await openHost(page, {
     app: "rehearsal-studio",
     scenario: "studio-seeded",
     ...(width === undefined ? {} : { width }),
+    ...(take === undefined ? {} : { take }),
   });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
@@ -29,7 +31,7 @@ async function coachReport(
   await frame.getByRole("tab", { name: "Coach" }).click();
   await frame.locator("#coach-start").click();
   await expect(frame.locator("#coach-listen-badge")).toHaveText("Listening");
-  await expect(frame.locator("#coach-where")).toContainText("Bar 2");
+  await expect(frame.locator("#coach-where")).toContainText(take === "wide" ? "Bar 4" : "Bar 2");
   await frame.locator("#coach-stop").click();
   await expect(frame.locator("#coach-report")).toBeVisible();
   await expect(frame.locator("#coach-findings li").first()).toBeVisible();
@@ -73,4 +75,16 @@ test("finding actions are 40 px targets that fit at 390 px", async ({ page }) =>
   for (const button of await frame.locator("#coach-findings li").first().locator("button").all()) {
     expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(40);
   }
+});
+
+test("a multi-bar highlight row loops all its bars and asks Kratt", async ({ page }) => {
+  const frame = await coachReport(page, undefined, "wide");
+  const row = frame.locator("#coach-highlights li").first();
+  await expect(row.locator("button")).toHaveCount(3);
+  await expect(row.getByRole("button", { name: "Loop bars 2 to 4" })).toHaveText("Loop these bars");
+  await expect(row.locator("button").last()).toHaveText("Ask Kratt");
+  await row.getByRole("button", { name: "Loop bars 2 to 4" }).click();
+  await expect(frame.getByRole("tab", { name: "Practice" })).toHaveAttribute("aria-selected", "true");
+  await expect(frame.locator("#context-bars")).toHaveText("Bars 2–4");
+  await expect(frame.locator("#practice-loop")).toHaveAttribute("aria-pressed", "true");
 });

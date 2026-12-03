@@ -92,29 +92,46 @@ export class StudioCoachUi extends DomUi {
         : String(finding.deviationCents);
       detail.textContent =
         `${finding.status} ${signed} cents · ${Math.round(finding.confidence * 100)}% confidence`;
-      const actions = document.createElement("span");
-      actions.className = "finding-actions";
-      for (const action of findingActions(finding)) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "handoff";
-        button.dataset.findingAction = action.id;
-        button.textContent = action.label;
-        button.setAttribute("aria-label", action.name);
-        button.addEventListener("click", () => this.findingAction(action.payload));
-        actions.append(button);
-      }
-      // After the practice actions: Ask Kratt is the open-ended one.
-      const ask = document.createElement("button");
-      ask.type = "button";
-      ask.className = "handoff finding-ask";
-      ask.textContent = "Ask Kratt";
-      ask.setAttribute("aria-label", `Ask Kratt about ${title.textContent}`);
-      ask.addEventListener("click", () => this.askKratt?.(krattPrompt(finding)));
-      actions.append(ask);
+      const actions = this.actionButtons(finding, title.textContent ?? "");
       item.append(title, detail, actions);
       return item;
     }));
+  }
+
+  /** Adds Loop / Slow / Ask Kratt to each "Where to work" row that has a bar range. */
+  showHighlightActions(findings: readonly (StudioFinding | undefined)[]): void {
+    findings.forEach((finding, index) => {
+      const item = this.studioDocument.getElementById("coach-highlights")?.children[index];
+      if (finding === undefined || item === undefined) return;
+      const label = `${finding.partName}, ` + (finding.barEnd === finding.barStart
+        ? `bar ${finding.barStart}`
+        : `bars ${finding.barStart}–${finding.barEnd}`);
+      item.append(this.actionButtons(finding, label));
+    });
+  }
+
+  private actionButtons(finding: StudioFinding, title: string): HTMLElement {
+    const actions = document.createElement("span");
+    actions.className = "finding-actions";
+    for (const action of findingActions(finding)) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "handoff";
+      button.dataset.findingAction = action.id;
+      button.textContent = action.label;
+      button.setAttribute("aria-label", action.name);
+      button.addEventListener("click", () => this.findingAction(action.payload));
+      actions.append(button);
+    }
+    // After the practice actions: Ask Kratt is the open-ended one.
+    const ask = document.createElement("button");
+    ask.type = "button";
+    ask.className = "handoff finding-ask";
+    ask.textContent = "Ask Kratt";
+    ask.setAttribute("aria-label", `Ask Kratt about ${title}`);
+    ask.addEventListener("click", () => this.askKratt?.(krattPrompt(finding)));
+    actions.append(ask);
+    return actions;
   }
 
   showAssistantReply(text: string): void {

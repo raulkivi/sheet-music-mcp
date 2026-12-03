@@ -17,7 +17,7 @@ import { ScoreStage } from "../practice-coach/scoreStage.ts";
 import type { ScoreDom } from "../practice-coach/scoreDom.ts";
 import type { RendererFactory } from "@sheet-music-mcp/ui-kit/score/ScoreRenderer";
 import type { StudioCoachUi } from "./coachUi.ts";
-import { studioFindings, takeAverageCents, type StudioFinding } from "./findings.ts";
+import { highlightFindings, studioFindings, takeAverageCents, type StudioFinding } from "./findings.ts";
 import { StudioHostBridge } from "./hostBridge.ts";
 import type { StudioPracticeAdapter } from "./practice.ts";
 import type { StudioAssistantEvidence } from "./studio.ts";
@@ -64,6 +64,7 @@ export class StudioCoachAdapter {
         };
         this.findings = studioFindings(this.part, view);
         this.ui.showFindings(this.findings);
+        this.ui.showHighlightActions(highlightFindings(this.part, report.highlightRuns ?? []));
         const average = takeAverageCents(context.bars);
         if (average !== null) for (const listener of this.takeListeners) listener(average);
         this.prepared = false;
