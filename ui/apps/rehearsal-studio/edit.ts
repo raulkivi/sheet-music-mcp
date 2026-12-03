@@ -19,11 +19,17 @@ import {
   LiveValidator,
   type ValidationState,
 } from "../abc-workbench/validation.ts";
+import {
+  canReviewHunks,
+  editModeAfterLoad,
+  type EditMode,
+} from "./editMode.ts";
 
-export type StudioEditMode = "review" | "full";
+export type StudioEditMode = EditMode;
 
 export interface StudioEditView {
   mode: StudioEditMode;
+  canReview: boolean;
   layout: Layout;
   rows: readonly Row[];
   text: string;
@@ -70,7 +76,7 @@ interface EditSource {
 export class StudioEditor {
   private review: Review = newReview("", "");
   private source: EditSource | undefined;
-  private mode: StudioEditMode = "review";
+  private mode: StudioEditMode = editModeAfterLoad();
   private layout: Layout = "changes";
   private validation: ValidationState = { status: "idle" };
   private status: StudioEditView["status"] = "idle";
@@ -106,6 +112,7 @@ export class StudioEditor {
     const request = this.beginRequest();
     this.source = undefined;
     this.review = newReview("", "");
+    this.mode = editModeAfterLoad();
     this.validation = { status: "idle" };
     this.validator.input("");
     this.revision += 1;
@@ -130,6 +137,7 @@ export class StudioEditor {
     }
     this.source = { parent, part, measures };
     this.review = newReview(abc, abc);
+    this.mode = editModeAfterLoad();
     this.validation = { status: "idle" };
     this.status = "ready";
     this.message = "ABC loaded. Edit the full text, then review individual hunks.";
@@ -140,6 +148,10 @@ export class StudioEditor {
   }
 
   setMode(mode: StudioEditMode): void {
+    if (mode === "review" &&
+      !canReviewHunks(this.review.original, this.review.proposed)) {
+      mode = "full";
+    }
     this.mode = mode;
     if (mode === "full") this.revision += 1;
     this.paint();
@@ -180,6 +192,10 @@ export class StudioEditor {
     if (this.source === undefined) return;
     this.invalidateAcceptance();
     this.review = withProposed(this.review, text);
+    if (this.mode === "review" && !canReviewHunks(this.review.original, text)) {
+      this.mode = "full";
+      this.revision += 1;
+    }
     this.status = "ready";
     this.message = "Review the selected hunks before creating a score version.";
     this.validateReview();
@@ -370,6 +386,7 @@ export class StudioEditor {
     const total = this.review.hunks.length;
     this.ui.renderEdit({
       mode: this.mode,
+      canReview: canReviewHunks(this.review.original, this.review.proposed),
       layout: this.layout,
       rows: reviewRows(this.review, this.layout),
       text: this.review.proposed,

@@ -814,6 +814,8 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   renderEdit(view: StudioEditView): void {
     this.pressed(this.editModeReview, view.mode === "review");
     this.pressed(this.editModeFull, view.mode === "full");
+    this.editModeReview.disabled = !view.canReview;
+    this.editModeReview.setAttribute("aria-disabled", String(!view.canReview));
     this.pressed(this.editLayoutChanges, view.layout === "changes");
     this.pressed(this.editLayoutFull, view.layout === "full");
     this.editLayout.hidden = view.mode === "full";
