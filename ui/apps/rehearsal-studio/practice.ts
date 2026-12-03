@@ -154,6 +154,12 @@ export class StudioPracticeAdapter {
     };
   }
 
+  setTempo(factor: number): void {
+    this.player.setTempo(factor);
+    this.player.commitTempo();
+    this.contextChanged();
+  }
+
   snapshot(): StudioPracticeSnapshot | undefined {
     return this.player.stateSnapshot();
   }

@@ -113,6 +113,8 @@ export function mountStudio(bridge: HostBridge, host: StudioHost): void {
     recognition,
   );
 
+  coachUi.onFindingAction((payload) => void shell.selectWorkflow("practice", payload));
+
   bridge.onHostContext((context) => {
     ui.applyHostContext(context);
     practice.applyHostContext(context);

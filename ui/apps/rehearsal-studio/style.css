@@ -2027,3 +2027,16 @@ dialog::backdrop {
     scroll-behavior: auto !important;
   }
 }
+
+/* Finding actions sit after the row text and wrap below it on phones; buttons keep the global 40 px floor. */
+.finding-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.finding-actions button.handoff {
+  width: auto;
+  padding: 7px 12px;
+}

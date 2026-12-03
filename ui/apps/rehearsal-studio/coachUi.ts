@@ -1,6 +1,7 @@
 import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { DomUi } from "../practice-coach/dom.ts";
-import type { StudioFinding } from "./findings.ts";
+import { findingActions, type StudioFinding } from "./findings.ts";
+import type { HandoffPayload } from "./handoffs.ts";
 
 export class StudioCoachUi extends DomUi {
   private readonly findings: HTMLElement;
@@ -12,6 +13,7 @@ export class StudioCoachUi extends DomUi {
   // The base class keeps its Document private, and Studio reaches for an element
   // the base knows nothing about.
   private readonly studioDocument: Document;
+  private findingAction: (payload: HandoffPayload) => void = () => {};
 
   constructor(doc: Document) {
     super(
@@ -64,6 +66,10 @@ export class StudioCoachUi extends DomUi {
     super.applyHostContext(context);
   }
 
+  onFindingAction(handler: (payload: HandoffPayload) => void): void {
+    this.findingAction = handler;
+  }
+
   showFindings(findings: readonly StudioFinding[]): void {
     this.findingsEmpty.hidden = findings.length > 0;
     this.findings.replaceChildren(...findings.map((finding) => {
@@ -78,7 +84,19 @@ export class StudioCoachUi extends DomUi {
         : String(finding.deviationCents);
       detail.textContent =
         `${finding.status} ${signed} cents · ${Math.round(finding.confidence * 100)}% confidence`;
-      item.append(title, detail);
+      const actions = document.createElement("span");
+      actions.className = "finding-actions";
+      for (const action of findingActions(finding)) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "handoff";
+        button.dataset.findingAction = action.id;
+        button.textContent = action.label;
+        button.setAttribute("aria-label", action.name);
+        button.addEventListener("click", () => this.findingAction(action.payload));
+        actions.append(button);
+      }
+      item.append(title, detail, actions);
       return item;
     }));
   }

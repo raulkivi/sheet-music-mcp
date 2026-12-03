@@ -1,4 +1,5 @@
 import type { ReportView } from "../practice-coach/coach.ts";
+import type { HandoffPayload } from "./handoffs.ts";
 
 export interface StudioFinding {
   id: string;
@@ -34,4 +35,42 @@ export function studioFindings(
       status: bar.status,
     }];
   });
+}
+
+/** Practice tempo a "slow" action asks for, as a factor of the score tempo. */
+export const SLOW_TEMPO = 0.65;
+
+export interface FindingAction {
+  id: "loop" | "slow";
+  /** Visible text; the row already says which bars. */
+  label: string;
+  /** Accessible name; carries the bars. */
+  name: string;
+  payload: HandoffPayload;
+}
+
+export function findingActions(finding: StudioFinding): FindingAction[] {
+  const single = finding.barStart === finding.barEnd;
+  const bars = single
+    ? `bar ${finding.barStart}`
+    : `bars ${finding.barStart} to ${finding.barEnd}`;
+  const payload: HandoffPayload = {
+    measures: [finding.barStart, finding.barEnd],
+    partName: finding.partName,
+  };
+  const percent = Math.round(SLOW_TEMPO * 100);
+  return [
+    {
+      id: "loop",
+      label: single ? "Loop this bar" : "Loop these bars",
+      name: `Loop ${bars}`,
+      payload,
+    },
+    {
+      id: "slow",
+      label: `Slow to ${percent} %`,
+      name: `Slow ${bars} to ${percent} %`,
+      payload: { ...payload, tempo: SLOW_TEMPO },
+    },
+  ];
 }
