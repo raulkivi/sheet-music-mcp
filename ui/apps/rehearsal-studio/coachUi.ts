@@ -6,6 +6,9 @@ export class StudioCoachUi extends DomUi {
   private readonly findings: HTMLElement;
   private readonly findingsEmpty: HTMLElement;
   private readonly assistantReply: HTMLElement;
+  private readonly partHint: HTMLElement;
+  // The chosen part's name wins over the session's, so header and findings agree.
+  private partName: string | undefined;
 
   constructor(doc: Document) {
     super(
@@ -17,12 +20,31 @@ export class StudioCoachUi extends DomUi {
     const findings = doc.getElementById("coach-findings");
     const findingsEmpty = doc.getElementById("coach-findings-empty");
     const assistantReply = doc.getElementById("coach-assistant-reply");
-    if (!findings || !findingsEmpty || !assistantReply) {
+    const partHint = doc.getElementById("coach-part-hint");
+    if (!findings || !findingsEmpty || !assistantReply || !partHint) {
       throw new Error("Studio index is missing coach findings controls.");
     }
     this.findings = findings;
     this.findingsEmpty = findingsEmpty;
     this.assistantReply = assistantReply;
+    this.partHint = partHint;
+  }
+
+  setPartName(name: string | undefined): void {
+    this.partName = name;
+  }
+
+  override showSession(session: Parameters<DomUi["showSession"]>[0]): void {
+    super.showSession(
+      session === undefined || this.partName === undefined
+        ? session
+        : { ...session, partName: this.partName },
+    );
+  }
+
+  showPartHint(text: string | undefined): void {
+    this.partHint.textContent = text ?? "";
+    this.partHint.hidden = text === undefined;
   }
 
   applyHostContext(context: HostContext): void {

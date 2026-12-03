@@ -37,6 +37,8 @@ describe("Studio coach startup", () => {
       applyHostContext: () => {},
       showMode: () => {},
       showNotice: () => {},
+      showPartHint: () => {},
+      setPartName: () => {},
       showSession: () => {},
       showHistory: () => {},
       showReading: () => {},
@@ -110,6 +112,8 @@ describe("Studio coach startup", () => {
       applyHostContext: () => {},
       showMode: (mode: string) => modes.push(mode),
       showNotice: () => {},
+      showPartHint: () => {},
+      setPartName: () => {},
       showSession: (session: { sessionId: string } | undefined) =>
         sessions.push(session?.sessionId ?? "none"),
       showHistory: () => {},
@@ -159,5 +163,53 @@ describe("Studio coach startup", () => {
     expect(modes.at(-1)).toBe("ready");
     expect(sessions.at(-1)).toBe("");
     expect(host.calls.filter((call) => call.target === "pitch-mcp/stop_monitoring")).toHaveLength(1);
+  });
+
+  it("explains the disabled start beside the part selector and names the chosen part", async () => {
+    const host = new FakeStudioHost({ capabilities: ["read_score"] } as never);
+    const score = host.seed("score", "Score A", { encoding: "text", text: XML });
+    const hints: Array<string | undefined> = [];
+    const names: Array<string | undefined> = [];
+    const modes: string[] = [];
+    const ui = {
+      bind: () => {},
+      setBrowserMicrophoneAvailable: () => {},
+      applyHostContext: () => {},
+      showMode: (mode: string) => modes.push(mode),
+      showNotice: () => {},
+      showPartHint: (text: string | undefined) => hints.push(text),
+      setPartName: (name: string | undefined) => names.push(name),
+      showSession: () => {},
+      showHistory: () => {},
+      showReading: () => {},
+      clearReading: () => {},
+      showReport: () => {},
+      microphoneSource: () => "server",
+      setMicrophoneSource: () => {},
+      showFindings: () => {},
+      showAssistantReply: () => {},
+    } as unknown as StudioCoachUi;
+    const adapter = new StudioCoachAdapter(
+      host,
+      ui,
+      {
+        onResize: () => {},
+        containerWidth: () => 800,
+        showPage: () => {},
+        placeCursor: () => {},
+        hideCursor: () => {},
+      } as unknown as ScoreDom,
+      [],
+      { snapshot: () => undefined, modelContext: () => "" } as unknown as StudioPracticeAdapter,
+      { supported: () => true, start: vi.fn(), stop: vi.fn(async () => {}) },
+    );
+    await adapter.start();
+    await adapter.setContext(score, null);
+    expect(modes.at(-1)).toBe("empty");
+    expect(hints.at(-1)).toBe("Choose your part to start listening.");
+    await adapter.setContext(score, "P1");
+    expect(modes.at(-1)).toBe("ready");
+    expect(hints.at(-1)).toBeUndefined();
+    expect(names.at(-1)).toBeTruthy();
   });
 });

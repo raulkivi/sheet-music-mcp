@@ -141,11 +141,15 @@ export class StudioCoachAdapter {
       ? undefined
       : { id: part.id, name: part.name };
     if (this.part === undefined) {
+      this.ui.setPartName(undefined);
       this.ui.showMode("empty");
-      this.ui.showNotice("Choose a score part before starting a coached take.");
+      this.ui.showNotice(undefined);
+      this.ui.showPartHint("Choose your part to start listening.");
       this.contextChanged();
       return;
     }
+    this.ui.setPartName(this.part.name);
+    this.ui.showPartHint(undefined);
     this.ui.showSession({
       sessionId: "",
       partName: this.part.name,
@@ -219,7 +223,7 @@ export class StudioCoachAdapter {
     const score = this.score;
     const part = this.part;
     if (score === undefined || part === undefined) {
-      this.ui.showNotice("Choose a score and part before starting a coached take.");
+      this.ui.showPartHint("Choose your part to start listening.");
       return;
     }
     this.starting = true;

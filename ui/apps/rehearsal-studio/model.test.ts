@@ -444,6 +444,39 @@ describe("Studio persisted preferences", () => {
     expect(state.preferences.recentScores).toEqual([score]);
   });
 
+  it("persists the active part with the score and resets it for a different score", () => {
+    const make = (id: string) => ({
+      id,
+      kind: "score" as const,
+      lineage: `lineage-${id}`,
+      version: 1,
+      mediaType: "application/vnd.recordare.musicxml+xml",
+      provenance: { origin: "host" },
+      label: id,
+    });
+    const [a, b] = [make("a"), make("b")];
+    let state = createInitialState();
+    state = studioReducer(state, { type: "score/selected", reference: a });
+    state = studioReducer(state, { type: "score/part-selected", part: "P2" });
+
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    };
+    new LocalPreferenceStore(storage).save(state);
+    const loaded = new LocalPreferenceStore(storage).load();
+    if (loaded.status !== "loaded") throw new Error("expected stored preferences");
+    const restored = createInitialState(migratePersistedPreferences(loaded.value).preferences);
+    expect(restored.preferences.selectedPart).toBe("P2");
+    expect(restored.preferences.activeScore).toEqual(a);
+
+    const reselected = studioReducer(restored, { type: "score/selected", reference: a });
+    expect(reselected.preferences.selectedPart).toBe("P2");
+    const switched = studioReducer(restored, { type: "score/selected", reference: b });
+    expect(switched.preferences.selectedPart).toBeNull();
+  });
+
   it("keeps comparison filters across workflow changes and toggles them immutably", () => {
     const state = studioReducer(
       createInitialState({ comparisonFilters: ["PITCH_CHANGE"] }),
