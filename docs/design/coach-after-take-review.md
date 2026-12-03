@@ -250,8 +250,8 @@ with no gap. Screen readers may also read them as one word.
   build the accessible name from both parts.
 
 **Acceptance criteria.**
-- [ ] There is a visible gap or separator between the bar label and the result.
-- [ ] The accessible text reads "Bar 1, On pitch, minus 1 cent" or similar, not "Bar 1On".
+- [x] There is a visible gap or separator between the bar label and the result.
+- [x] The accessible text reads "Bar 1, On pitch, minus 1 cent" or similar, not "Bar 1On".
 
 **Tests to write first.**
 - Playwright (`rehearsal-studio/e2e/`): the label span and the result span of a heat cell
