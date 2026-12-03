@@ -29,6 +29,20 @@ describe("ScoreView", () => {
     expect(view.svg(1)).toContain("<svg");
   });
 
+  it("shows the tempo note as a Unicode symbol with no embedded text font, on svg() and page()", () => {
+    const tempo = SATB.replace(
+      /(<measure\b[^>]*>)/,
+      '$1<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>90</per-minute></metronome></direction-type><sound tempo="90"/></direction>',
+    );
+    view.load(tempo);
+    view.layout(1000);
+    for (const svg of [view.svg(1), view.page(1).svg]) {
+      expect(svg).not.toContain("@font-face");
+      expect(svg).not.toContain('font-family="Leipzig"');
+      expect(svg).toContain("\u2669");
+    }
+  });
+
   it("trims the page height to the music, so a short score leaves no blank page below", () => {
     view.load(SATB);
     view.layout(1000);
@@ -125,16 +139,5 @@ describe("ScoreView", () => {
 
   it("throws the shared ScoreLoadError", () => {
     expect(ScoreLoadError).toBe(RendererScoreLoadError);
-  });
-
-  it("keeps Verovio's embedded SMuFL text font, as render_page_svg does", () => {
-    // Tempo-mark notes are text glyphs in that font. Under the MCP Apps default CSP (no
-    // font-src) no smuflTextFont mode shows them: "embedded" is a data: font, "linked" imports
-    // from verovio.org, "none" needs the font installed. docs/architecture.md, Score Viewer.
-    view.load(SATB);
-    view.layout(1000);
-    const svg = view.svg(1);
-    expect(svg).toContain("@font-face");
-    expect(svg).toMatch(/font-family="Leipzig"/);
   });
 });

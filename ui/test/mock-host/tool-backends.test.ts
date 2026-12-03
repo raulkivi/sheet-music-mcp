@@ -4,6 +4,14 @@ import { noTools, placeholderTools, relayedTools } from "./tool-backends.ts";
 const SCORE = "<score-partwise version='4.0'></score-partwise>";
 
 describe("placeholderTools", () => {
+  it("accepts render_page_svg's text_font argument and rejects unknown values like the server", async () => {
+    const ok = await placeholderTools.callTool({ name: "render_page_svg", arguments: { musicxml: SCORE, page: 1, width_px: 800, zoom: 1, text_font: "system" } });
+    expect(ok.isError).toBeUndefined();
+    expect((ok.structuredContent as { svg: string }).svg).toContain('data-text-font="system"');
+    const bad = await placeholderTools.callTool({ name: "render_page_svg", arguments: { musicxml: SCORE, page: 1, width_px: 800, zoom: 1, text_font: "wingdings" } });
+    expect(JSON.parse((bad.content[0] as { text: string }).text)).toMatchObject({ error_code: "INVALID_PARAMETER" });
+  });
+
   it("answers render_page_svg with a labelled placeholder page in the server's contract", async () => {
     const result = await placeholderTools.callTool({ name: "render_page_svg", arguments: { musicxml: SCORE, page: 2, width_px: 800, zoom: 1.25 } });
     expect(result.isError).toBeUndefined();

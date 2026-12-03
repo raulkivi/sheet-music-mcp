@@ -24,7 +24,9 @@ test("renders a page through the real render-mcp over stdio (R1)", async ({ page
   // The host played the model's render_to_pdf call, then relayed the view's own calls.
   expect(renderMcp.calls.map((call) => call.name)).toEqual(["render_to_pdf", "render_page_svg"]);
   const [viewCall] = await messages(page, "tools/call");
-  expect(viewCall!.params).toMatchObject({ name: "render_page_svg", arguments: { page: 1, zoom: 1 } });
+  expect(viewCall!.params).toMatchObject({ name: "render_page_svg", arguments: { page: 1, zoom: 1, text_font: "system" } });
+  // The server's text_font "system" path: the tempo note is a Unicode symbol, not a blocked font.
+  await expect(frame.locator("#score .tempo").first()).toContainText("\u2669");
 });
 
 test("Download PDF saves a real PDF made by the real render-mcp (T4.2)", async ({ page, renderMcp }) => {

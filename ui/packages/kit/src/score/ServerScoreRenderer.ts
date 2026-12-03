@@ -66,7 +66,8 @@ export class ServerScoreRenderer implements ScoreRenderer {
 
   private async fetch(page: number): Promise<RenderedPage> {
     if (this.xml === undefined) throw new Error("ServerScoreRenderer has no score loaded.");
-    const args = { musicxml: this.xml, page, width_px: this.width, zoom: this.factor };
+    const args = { musicxml: this.xml, page, width_px: this.width, zoom: this.factor, text_font: "system" };
+    // "system": the host's CSP may refuse the embedded data: font, so the server maps the glyphs.
     const key = `${page}|${this.width}|${this.factor}`;
     if (this.last?.key === key) return this.last.page;
     let result: ToolResult;

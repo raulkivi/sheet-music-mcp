@@ -246,7 +246,7 @@ export const SERVER_INVENTORY: Readonly<Record<ServerId, ServerContract>> = {
         name: "render_page_svg",
         visibility: "app",
         required: ["musicxml", "page", "width_px", "zoom"],
-        optional: [],
+        optional: ["text_font"],
         results: ["page", "page_count", "svg"],
         delivery: STRUCTURED,
         ui: "ui://render/score-viewer",

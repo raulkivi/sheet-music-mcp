@@ -168,6 +168,16 @@ test("M2: paging and zooming on the WASM path make no tool call", async ({ page 
   expect(await messages(page, "tools/call")).toEqual([]);
 });
 
+test("shows the tempo note glyph under the spec CSP with wasm, with no CSP or font console message (F7)", async ({ page }) => {
+  const logged: string[] = [];
+  page.on("console", (message) => logged.push(message.text()));
+  const frame = await openHost(page, { scenario: "inline-satb", csp: "spec-wasm" });
+  await expect(frame.locator("#engine")).toHaveAttribute("data-engine", "wasm");
+  await expect(frame.locator("#score .tempo").first()).toContainText("\u2669");
+  expect(await frame.locator("#score").innerHTML()).not.toContain("@font-face");
+  expect(logged.filter((text) => /Content Security Policy|font/i.test(text))).toEqual([]);
+});
+
 test("under the spec's default CSP (no wasm-unsafe-eval) pages come from render_page_svg", async ({ page }) => {
   const frame = await openHost(page, { csp: "spec" });
   await expect(frame.locator("#score svg[data-server-page='1']")).toBeVisible();
