@@ -283,3 +283,31 @@ class TestCPDLMultiPageGroundTruth:
         assert abs(oemer_parts - gt_parts) <= 1, (
             f"{piece_name} page01: parts oemer={oemer_parts} vs ground_truth={gt_parts}"
         )
+
+
+@pytest.mark.integration
+class TestPdfHandout:
+    """A PDF built from a real sample page goes through rasterize_pdf and real oemer."""
+
+    def test_pdf_pages_are_recognized(self, tmp_path):
+        import asyncio
+        import json
+
+        from PIL import Image
+
+        import omr_mcp.server as srv
+
+        pytest.importorskip("pypdfium2")
+        page = PNG_DIR / f"{SINGLE_PAGE_PIECES[0]}_page01.png"
+        if not page.exists():
+            pytest.skip("sample page not available")
+        pdf = tmp_path / "handout.pdf"
+        # resolution=300 makes the PDF page as many points as the PNG has pixels at 300 DPI.
+        Image.open(page).convert("RGB").save(pdf, resolution=300)
+
+        result = asyncio.run(srv.call_tool_result("recognize_sheets", {"images": [str(pdf)], "return": "inline"}))
+
+        assert not result.is_error
+        assert result.structured_content["page_sources"] == [{"file": "handout.pdf", "page": 1}]
+        assert json.loads(result.content[0].text)["musicxml"]
+        assert _part_count(_strip_ns(ET.fromstring(json.loads(result.content[0].text)["musicxml"]))) >= 1

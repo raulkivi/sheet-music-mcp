@@ -1,6 +1,6 @@
 # omr-mcp — Technical Architecture
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-03 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Overview
 
@@ -160,7 +160,10 @@ Input validation and helper utilities. No engine logic.
 
 | Function | Description |
 |----------|-------------|
-| `validate_image_path(path)` | Check file exists, extension is PNG/JPG/JPEG, size ≤ 50 MB |
+| `validate_image_path(path)` | Check file exists, extension is PNG/JPG/JPEG (PDF only when pypdfium2 imports), size ≤ 50 MB |
+| `rasterize_pdf(path, dpi=300)` | PDF rasterizer: one PNG per page in a fresh temporary folder, paths in page order; `PDF_SUPPORT_MISSING` without the `pdf` extra, `UNSUPPORTED_FORMAT` for an encrypted, damaged or empty PDF. pypdfium2 is imported lazily |
+| `cleanup_pdf_pages(pages)` | Remove rasterized pages and their folder |
+| `pdf_support_available()` | Whether pypdfium2 imports; gates `.pdf` input, `input_formats` and the health row |
 | `decode_base64_image(data, output_path)` | Strictly decode raw base64 or a base64 data URL, write to an owned temp file (or the caller's explicit path), and verify with Pillow |
 | `get_image_info(path)` | Return width, height, format, mode, file size via Pillow |
 | `format_file_size(bytes)` | Human-readable string (KB / MB) |
@@ -193,6 +196,14 @@ call_tool("recognize_sheet", {image_base64: "<data>", mime_type: "image/jpeg"})
   ├─ utils.py: decode_base64_image → /tmp/omr_XXXXX.jpg
   └─ (same as above from validate_image_path onwards)
 ```
+
+### PDF input
+
+`server._resolve_images` expands each `.pdf` path through `utils.rasterize_pdf` (on a worker thread;
+about 2 s per A4 page at 300 DPI) before any engine runs. The page PNGs and their folder join
+`owned_paths`, so `_cleanup_owned_paths` removes them after the request or with the job. The
+resolver also records `page_sources`, which `presenter.present_recognition`, the job status and the
+`recognize_sheets` text content publish. Previews (`get_source_preview`) are made from the page PNGs.
 
 ### Multi-page recognition
 
@@ -319,6 +330,8 @@ All errors are returned as JSON text content rather than raising MCP protocol er
 | File not found | `FILE_NOT_FOUND` |
 | Unsupported image format | `UNSUPPORTED_FORMAT` |
 | Unknown `engine` value | `INVALID_PARAMETER` |
+| PDF input without the `pdf` extra | `PDF_SUPPORT_MISSING` |
+| Encrypted, damaged or empty PDF | `UNSUPPORTED_FORMAT` |
 | Image too large (> 50 MB) | `INVALID_INPUT` |
 | Base64 decode failure | `INVALID_INPUT` |
 | Pillow cannot open image | `INVALID_INPUT` |

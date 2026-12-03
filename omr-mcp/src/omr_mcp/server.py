@@ -40,7 +40,14 @@ from .presenter import (
 from .previews import ReviewJobs, write_source_preview
 from .recognition_jobs import RecognitionJobs
 from .staff_estimate import estimate_staves
-from .utils import decode_base64_image, is_base64_image_data, SUPPORTED_IMAGE_FORMATS
+from .utils import (
+    SUPPORTED_IMAGE_FORMATS,
+    decode_base64_image,
+    is_base64_image_data,
+    is_pdf_path,
+    pdf_support_available,
+    rasterize_pdf,
+)
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
@@ -175,7 +182,7 @@ async def list_tools():
                     "images": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "Ordered list of image file paths or base64-encoded images (one per page)"
+                        "description": "Ordered list of image file paths (or PDF paths when the pdf extra is installed; each PDF page becomes one page, reported in page_sources) or base64-encoded images"
                     },
                     "engine": {
                         "type": "string",
@@ -205,7 +212,7 @@ async def list_tools():
                         "type": "array",
                         "items": {"type": "string"},
                         "minItems": 1,
-                        "description": "Ordered image paths or base64-encoded images",
+                        "description": "Ordered image paths (PNG, JPEG, or PDF when the pdf extra is installed) or base64-encoded images",
                     },
                     "engine": {
                         "type": "string",
@@ -364,14 +371,20 @@ class _ResolvedImages(list[str]):
     def __init__(self, paths=(), owned_paths=()):
         super().__init__(paths)
         self.owned_paths = list(owned_paths)
+        # {"file", "page"} per path; filled only when an input was a PDF.
+        self.page_sources: list[dict] = []
 
 
 def _cleanup_owned_paths(paths) -> None:
+    import shutil
     from pathlib import Path
 
     for path in paths:
         try:
-            Path(path).unlink(missing_ok=True)
+            if Path(path).is_dir():  # the folder a PDF was rasterized into
+                shutil.rmtree(path)
+            else:
+                Path(path).unlink(missing_ok=True)
         except OSError as error:
             logger.warning("Could not remove decoded recognition input %s: %s", path, error)
 
@@ -388,9 +401,25 @@ def _resolve_images(images, format_hint: str | None = None, *, allow_empty: bool
         )
     paths: list[str] = []
     owned_paths: list[str] = []
+    sources: list[dict] = []
+    has_pdf = False
     for image in images:
         if _detect_input_format(image, format_hint) != "base64":
-            paths.append(image)
+            if not (is_pdf_path(image) and os.path.isfile(image)):
+                paths.append(image)
+                sources.append({"file": os.path.basename(image), "page": 1})
+                continue
+            has_pdf = True
+            try:
+                pages = rasterize_pdf(image)
+            except ProcessingError as e:
+                _cleanup_owned_paths(owned_paths)
+                return None, _error(processing_error_content(e))
+            # The files first, then their folder, so cleanup removes both.
+            paths.extend(str(page) for page in pages)
+            owned_paths.extend(str(page) for page in pages)
+            owned_paths.append(str(pages[0].parent))
+            sources.extend({"file": os.path.basename(image), "page": n} for n in range(1, len(pages) + 1))
             continue
         success, path_or_error = decode_base64_image(image)
         if not success:
@@ -398,7 +427,11 @@ def _resolve_images(images, format_hint: str | None = None, *, allow_empty: bool
             return None, _error(error_content(path_or_error, "INVALID_INPUT"))
         paths.append(path_or_error)
         owned_paths.append(path_or_error)
-    return _ResolvedImages(paths, owned_paths), None
+        sources.append({"file": "inline image", "page": 1})
+    resolved = _ResolvedImages(paths, owned_paths)
+    if has_pdf:
+        resolved.page_sources = sources
+    return resolved, None
 
 def _deliver_recognized(result: dict, mode) -> list:
     """A recognize_sheet(s) result as content: the engine's error dicts as before, successes
@@ -488,7 +521,9 @@ def _shows_app(ctx) -> bool:
     return ctx is not None and client_supports_ui(ctx)
 
 
-async def _present_recognition(result: dict, mode, image_paths: list[str], ctx) -> CallToolResult:
+async def _present_recognition(
+    result: dict, mode, image_paths: list[str], ctx, page_sources: list[dict] | None = None
+) -> CallToolResult:
     """content as before plus structuredContent; errors are isError.
 
     Preview files, the job and the staff count are only prepared for clients that can show the
@@ -511,9 +546,13 @@ async def _present_recognition(result: dict, mode, image_paths: list[str], ctx) 
     # The per-page detail is for structuredContent only; content stays what it was plus warnings.
     text_result = {key: value for key, value in result.items() if key != "_pages"}
     text_result["warnings"] = warnings
+    if page_sources:
+        text_result["page_sources"] = page_sources
     content = _deliver_recognized(text_result, mode)
     if not app:
-        content, structured = present_recognition(result, content, warnings=warnings)
+        content, structured = present_recognition(
+            result, content, warnings=warnings, page_sources=page_sources
+        )
         return CallToolResult(content=content, structured_content=structured)
     job_id = review_jobs.register(artifact_store, result["musicxml"], previews)
     content, structured = present_recognition(
@@ -523,6 +562,7 @@ async def _present_recognition(result: dict, mode, image_paths: list[str], ctx) 
         previews=review_jobs.available_pages(job_id),
         staff_estimates=estimates,
         warnings=warnings,
+        page_sources=page_sources,
     )
     return CallToolResult(content=content, structured_content=structured)
 
@@ -531,17 +571,28 @@ async def _recognize_sheet(arguments: dict, ctx) -> CallToolResult:
     image = arguments["image"]
     format_hint = arguments.get("format")
     engine = arguments.get("engine", "oemer")
-    resolved, error = _resolve_images([image], format_hint)
+    resolved, error = await asyncio.to_thread(_resolve_images, [image], format_hint)
     if error is not None:
         return error
     assert resolved is not None
+    if len(resolved) != 1:
+        _cleanup_owned_paths(resolved.owned_paths)
+        return _error(
+            error_content(
+                f"The PDF has {len(resolved)} pages; recognize_sheet takes one page",
+                "INVALID_PARAMETER",
+                hint="Use recognize_sheets for a multi-page PDF",
+            )
+        )
     image_path = resolved[0]
     logger.info("Processing sheet music recognition (engine: %s)", engine)
     try:
         result = await _run_with_progress(
             recognize_image, image_path, engine=engine, ctx=ctx, message_prefix="Running OMR recognition"
         )
-        return await _present_recognition(result, arguments.get("return"), [image_path], ctx)
+        return await _present_recognition(
+            result, arguments.get("return"), [image_path], ctx, resolved.page_sources
+        )
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
@@ -587,7 +638,7 @@ async def _recognize_sheets(arguments: dict, ctx) -> CallToolResult:
     engine = arguments.get("engine", "oemer")
     if not isinstance(images, list):
         return _error(error_content("'images' must be a list", "INVALID_PARAMETER"))
-    resolved_paths, error = _resolve_images(images, allow_empty=True)
+    resolved_paths, error = await asyncio.to_thread(_resolve_images, images, allow_empty=True)
     if error is not None:
         return error
     assert resolved_paths is not None
@@ -600,7 +651,9 @@ async def _recognize_sheets(arguments: dict, ctx) -> CallToolResult:
             ctx=ctx,
             message_prefix=f"Running OMR recognition on {len(resolved_paths)} page(s)",
         )
-        return await _present_recognition(result, arguments.get("return"), resolved_paths, ctx)
+        return await _present_recognition(
+            result, arguments.get("return"), resolved_paths, ctx, resolved_paths.page_sources
+        )
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
@@ -678,7 +731,7 @@ async def _start_recognition(arguments: dict, ctx) -> CallToolResult:
     engine = arguments.get("engine", "oemer")
     if engine not in {"oemer", "audiveris"}:
         return _error(error_content(f"Unknown engine: {engine!r}", "INVALID_PARAMETER"))
-    images, error = _resolve_job_images(arguments)
+    images, error = await asyncio.to_thread(_resolve_job_images, arguments)
     if error is not None:
         return error
     assert images is not None
@@ -687,6 +740,7 @@ async def _start_recognition(arguments: dict, ctx) -> CallToolResult:
             images,
             engine,
             owned_paths=getattr(images, "owned_paths", ()),
+            page_sources=getattr(images, "page_sources", ()),
         )
     except Exception:
         _cleanup_owned_paths(getattr(images, "owned_paths", ()))
@@ -833,7 +887,10 @@ async def _plain_tool(name: str, arguments: dict, ctx=None) -> list:
         result = {
             "server": "omr-mcp",
             "version": __version__,
-            "input_formats": list(ext.lstrip(".") for ext in SUPPORTED_IMAGE_FORMATS),
+            "input_formats": [
+                *(ext.lstrip(".") for ext in SUPPORTED_IMAGE_FORMATS),
+                *(["pdf"] if pdf_support_available() else []),
+            ],
             "output_formats": ["musicxml"],
             "tools": [
                 "recognize_sheet",

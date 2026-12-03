@@ -64,6 +64,20 @@ def public_recognition_pages(value: object) -> list[dict[str, Any]]:
     return pages
 
 
+def public_recognition_page_sources(value: object) -> list[dict[str, Any]]:
+    """Return ``{"file", "page"}`` entries naming where each recognized page came from."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    sources: list[dict[str, Any]] = []
+    for source in value:
+        if not isinstance(source, Mapping):
+            continue
+        file, page = source.get("file"), source.get("page")
+        if isinstance(file, str) and file and _nonnegative_integer(page) and page >= 1:
+            sources.append({"file": file[:255], "page": page})
+    return sources
+
+
 def public_recognition_warnings(value: object) -> list[dict[str, Any]]:
     """Return schema-shaped diagnostics without engine or caller-provided text."""
     if not isinstance(value, (list, tuple)):

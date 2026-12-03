@@ -1,6 +1,6 @@
 # omr-mcp — Agent Instructions
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-03 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## What This Server Does
 
@@ -11,7 +11,7 @@ Converts sheet music images (PNG/JPEG) to MusicXML. Two selectable OMR backends:
 
 Entry point of the choir pipeline: all other servers consume the MusicXML produced here.
 
-**Status:** Phases 1–4 code complete, including the Audiveris backend option (shipped 2026-08-16). UX Wave 2 (score references) and the Rehearsal Studio recognition job workflow are done. The package serves the shared Rehearsal Studio as `ui://omr/rehearsal-studio`. 433 unit tests pass (+102 integration/manual skipped; the default suite mocks real oemer/Audiveris invocation).
+**Status:** Phases 1–4 code complete, including the Audiveris backend option (shipped 2026-08-16). UX Wave 2 (score references) and the Rehearsal Studio recognition job workflow are done. The package serves the shared Rehearsal Studio as `ui://omr/rehearsal-studio`. 416 unit tests pass (+151 integration/manual skipped; the default suite mocks real oemer/Audiveris invocation).
 
 - MCP Apps Recognition Review server side done: `structuredContent`, app-only `get_recognized_score` and `get_source_preview`, `staff_systems_estimate` (staves per system, checked on 60 real sample pages). The page is built (`ui/apps/recognition-review/`).
 - Rehearsal Studio Task 4 is implemented: `start_recognition`, `get_recognition_job` and
@@ -52,7 +52,7 @@ omr-mcp/
 │   ├── staff_estimate.py        # staves per system from the image; evidence in docs/staff-estimate-evidence.md
 │   ├── onnx_compat.py           # fixes negative ConvTranspose pads in the cached unet_big model
 │   ├── health.py                # health_check report
-│   └── utils.py                 # image validation, base64 helpers, resolution check
+│   └── utils.py                 # image validation, base64 helpers, resolution check, PDF rasterizer (rasterize_pdf)
 ├── tests/
 │   ├── test_omr.py, test_recognition_review.py, test_source_preview.py,
 │   │   test_staff_estimate.py, test_recognition_warnings.py, ...   # unit tests per module
@@ -75,7 +75,7 @@ omr-mcp/
 |------|-------|--------|
 | `recognize_sheet` | Image path or base64; optional `engine` ("oemer"\|"audiveris"), `return` ("auto"\|"path"\|"inline") | MusicXML string + metadata; large results (`auto`) as `musicxml_path` + `score_summary` |
 | `recognize_sheet_to_file` | Image path; optional `engine` | MusicXML file path + metadata + `score_summary` |
-| `recognize_sheets` | List of image paths/base64; optional `engine`, `return` | Single merged MusicXML (multi-page); large results as `musicxml_path` + `score_summary` |
+| `recognize_sheets` | List of image paths/base64 (or PDF paths with the `pdf` extra; result adds `page_sources`); optional `engine`, `return` | Single merged MusicXML (multi-page); large results as `musicxml_path` + `score_summary` |
 | `start_recognition` | Ordered image paths/base64; optional `engine` | Durable opaque `job_id`, initially queued |
 | `get_recognition_job` | `job_id` | Progress and terminal metadata/pages/warnings |
 | `cancel_recognition` | `job_id` | Idempotent terminal state; blocks result publication |
@@ -91,16 +91,17 @@ omr-mcp/
 
 ```bash
 # From this directory
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # unit tests (433, +102 skipped; fast; subprocess/network mocked)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # unit tests (416, +151 skipped; fast; subprocess/network mocked)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration  # real oemer (~3–5 min/page; first run downloads ~100 MB)
 ```
 
-Install dependencies: `uv sync`
+Install dependencies: `uv sync`. For PDF handouts and their tests add the extra: `uv sync --extra dev --extra pdf` (the `dev` extra also carries pypdfium2 so CI runs the PDF tests; the no-extra path is tested by blocking the import).
 
 ---
 
 ## Known Gotchas
 
+- **PDF input is an optional extra (`pdf` = pypdfium2, bundled pdfium, no poppler).** Pages are rasterized at 300 DPI: an A4 page is about 2480 x 3508 px and takes about 2 s, so a 10-page handout adds ~20 s and ~35 MB of PNG files before recognition starts. The files live in an `omr-pdf-*` temp folder owned by the request or job. `page_sources` appears only when an input was a PDF. Tests build PDFs with the `make_pdf` fixture (`tests/conftest.py`); `test_samples/` is gitignored, so do not keep PDF fixtures there.
 - **oemer downloads ~100 MB on first run** and takes ~10 min. Later runs use the cache.
 - **oemer output varies slightly between runs** — never assert byte-identical XML; parse and compare structure.
 - **oemer MusicXML may not pass strict schema validation** — check for parseable content with parts and measures.

@@ -12,6 +12,7 @@ from mcp.types import TextContent
 
 from .recognition_metadata import (
     public_recognition_metadata,
+    public_recognition_page_sources,
     public_recognition_pages,
     public_recognition_warnings,
 )
@@ -29,6 +30,19 @@ _PAGE = {
         },
     },
     "required": ["index", "staves_detected", "measures"],
+}
+
+PAGE_SOURCES_SCHEMA = {
+    "type": "array",
+    "description": "Where each recognized page came from, in page order; only when an input was a PDF",
+    "items": {
+        "type": "object",
+        "properties": {
+            "file": {"type": "string", "description": "File name of the input, without its folder"},
+            "page": {"type": "integer", "minimum": 1, "description": "1-based page within that file"},
+        },
+        "required": ["file", "page"],
+    },
 }
 
 RECOGNITION_OUTPUT_SCHEMA = {
@@ -55,6 +69,7 @@ RECOGNITION_OUTPUT_SCHEMA = {
             "additionalProperties": False,
         },
         "pages": {"type": "array", "items": _PAGE},
+        "page_sources": PAGE_SOURCES_SCHEMA,
         "warnings": WARNINGS_SCHEMA,
     },
     "required": ["metadata", "pages", "warnings"],
@@ -106,6 +121,7 @@ JOB_STATUS_OUTPUT_SCHEMA = {
         "message": {"type": "string"},
         "metadata": RECOGNITION_OUTPUT_SCHEMA["properties"]["metadata"],
         "pages": {"type": "array", "items": _PAGE},
+        "page_sources": PAGE_SOURCES_SCHEMA,
         "warnings": WARNINGS_SCHEMA,
         "error": {"type": "string"},
         "error_code": {"type": "string"},
@@ -122,6 +138,7 @@ def present_recognition(
     previews: list[bool] | None = None,
     staff_estimates: list[int | None] | None = None,
     warnings: list[dict] | None = None,
+    page_sources: list[dict] | None = None,
 ) -> tuple[list, dict]:
     """``(content, structured_content)`` for a successful recognize_sheet / recognize_sheets.
 
@@ -140,6 +157,9 @@ def present_recognition(
         "pages": _pages(result, previews),
         "warnings": public_recognition_warnings(warnings or []),
     }
+    sources = public_recognition_page_sources(page_sources)
+    if sources:
+        structured["page_sources"] = sources
     if job_id is not None:
         structured["job_id"] = job_id
     return content, structured
