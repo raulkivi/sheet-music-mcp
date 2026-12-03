@@ -120,6 +120,8 @@ export interface StudioPracticePort {
     measures?: readonly [number, number],
   ): Promise<boolean>;
   audioOptions(): import("./export.ts").ExportRequest["audio"];
+  /** Local playback speed, as a factor of the score tempo. */
+  setTempo?(factor: number): void;
   snapshot?(): StudioPracticeSnapshot | undefined;
   onContextChange?(listener: () => void): () => void;
   applyAssistantAction?(
@@ -591,7 +593,7 @@ export class StudioShell {
     this.ui.render(this.state);
   }
 
-  private async selectWorkflow(
+  async selectWorkflow(
     workflow: StudioPreferences["activeWorkflow"],
     payload: HandoffPayload | undefined,
   ): Promise<void> {
@@ -605,6 +607,7 @@ export class StudioShell {
         ...(payload.measures === undefined ? {} : { bars: payload.measures }),
       });
     }
+    if (payload?.tempo !== undefined) this.practice?.setTempo?.(payload.tempo);
     await this.change("workflow/selected", { workflow });
     if (payload === undefined) return;
     if (payload.counterpart !== undefined) await this.selectCounterpart(payload.counterpart.id);

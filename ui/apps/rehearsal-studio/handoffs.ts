@@ -7,6 +7,8 @@ export interface HandoffPayload {
   measures?: readonly [number, number];
   /** Part name as the comparer reports it; resolved to a part id by the shell. */
   partName?: string;
+  /** Practice tempo as a factor of the score tempo, applied once Practice shows the bars. */
+  tempo?: number;
   counterpart?: StudioReference;
   /** Run the comparison once the counterpart is set. */
   compare?: boolean;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReportView } from "../practice-coach/coach.ts";
-import { studioFindings } from "./findings.ts";
+import { findingActions, studioFindings, type StudioFinding } from "./findings.ts";
 
 const report: ReportView = {
   report: {
@@ -69,5 +69,43 @@ describe("Studio coaching findings", () => {
     };
 
     expect(studioFindings({ id: "P2", name: "Alto" }, fallback)[0]?.confidence).toBe(0.2);
+  });
+});
+
+describe("Studio finding actions", () => {
+  const finding = (barStart: number, barEnd: number): StudioFinding => ({
+    id: `P2:${barStart}`,
+    part: "P2",
+    partName: "Alto",
+    barStart,
+    barEnd,
+    deviationCents: 34,
+    confidence: 0.75,
+    status: "sharp",
+  });
+
+  it("offers a loop and a slow-down for a bar range, naming the bars", () => {
+    expect(findingActions(finding(2, 4))).toEqual([
+      {
+        id: "loop",
+        label: "Loop these bars",
+        name: "Loop bars 2 to 4",
+        payload: { measures: [2, 4], partName: "Alto" },
+      },
+      {
+        id: "slow",
+        label: "Slow to 65 %",
+        name: "Slow bars 2 to 4 to 65 %",
+        payload: { measures: [2, 4], partName: "Alto", tempo: 0.65 },
+      },
+    ]);
+  });
+
+  it("names a single bar in the singular", () => {
+    const [loop, slow] = findingActions(finding(3, 3));
+    expect(loop?.label).toBe("Loop this bar");
+    expect(loop?.name).toBe("Loop bar 3");
+    expect(slow?.name).toBe("Slow bar 3 to 65 %");
+    expect(slow?.payload.measures).toEqual([3, 3]);
   });
 });
