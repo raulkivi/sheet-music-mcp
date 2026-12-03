@@ -194,7 +194,11 @@ export class DomUi implements CoachUi {
         name.textContent = `Bar ${bar.measure}`;
         const word = this.doc.createElement("span");
         word.textContent = bar.avgCents === null ? status.label : `${status.label} (${bar.avgCents > 0 ? "+" : ""}${bar.avgCents})`;
-        cell.append(name, word);
+        // Hidden separator so a screen reader says "Bar 1, On pitch" and not "Bar 1On pitch".
+        const separator = this.doc.createElement("span");
+        separator.className = "sr-only";
+        separator.textContent = ", ";
+        cell.append(name, separator, word);
         return cell;
       }),
     );

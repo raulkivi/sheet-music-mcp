@@ -1296,6 +1296,9 @@ select {
 }
 
 .coach-heat li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   padding: 6px 8px;
   border-radius: var(--border-radius-md, 6px);
   background: var(--studio-accent-soft);
