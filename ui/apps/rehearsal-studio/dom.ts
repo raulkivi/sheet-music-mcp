@@ -54,6 +54,7 @@ import {
   setupDiagnosticsText,
   type StudioHealthReport,
 } from "./setup.ts";
+import { connectionStatusText, type LastOperation } from "./status.ts";
 
 function required<T extends HTMLElement>(root: ParentNode, selector: string): T {
   const element = root.querySelector<T>(selector);
@@ -182,6 +183,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private assistantContentKey = "";
   private setupReportsState: readonly StudioHealthReport[] | undefined;
   private renderedState: StudioState | undefined;
+  private lastOperation: LastOperation | null = null;
   private practiceBlock: string | undefined;
   private coachBlock: string | undefined;
   private assistantOpen = false;
@@ -665,6 +667,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.recognitionRerun.dataset.canRun = String(result.canRerun);
     this.recognitionRerun.textContent = `Recognize with ${result.otherEngine === "audiveris" ? "Audiveris" : "oemer"}`;
     this.recognitionScore.hidden = !result.scoreReady;
+    this.recordOperation({ kind: "recognition", warnings: result.issues.length });
   }
 
   showRecognitionPhoto(photo: string | undefined): void {
@@ -698,8 +701,10 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       const count = outcome.references.length;
       this.exportStatus.textContent =
         `${workflowLabel("export")} ready: ${count} artifact${count === 1 ? "" : "s"}.`;
+      this.recordOperation({ kind: "export", ok: true, format: outcome.format });
       return;
     }
+    this.recordOperation({ kind: "export", ok: false, reason: outcome.error.error });
     this.deliverExport.disabled = true;
     this.exportStatus.textContent = [
       outcome.error.error,
@@ -916,6 +921,11 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.compareSelection.textContent = current === undefined
       ? "Select a change to mark its bar range in both editions."
       : `${current.description}. Bars ${current.bar[0]} through ${current.bar[1]} are marked in both editions.`;
+    if (view.status === "ready") {
+      this.recordOperation({ kind: "comparison", ok: true });
+    } else if (view.status === "failed") {
+      this.recordOperation({ kind: "comparison", ok: false, reason: view.message });
+    }
   }
 
   private renderLibrary(state: StudioState): void {
@@ -1414,6 +1424,14 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     button.setAttribute("aria-pressed", String(on));
   }
 
+  // The header line reports the last workflow operation, so recording one redraws
+  // the line but never a whole workflow panel.
+  private recordOperation(op: LastOperation): void {
+    if (sameOperation(this.lastOperation, op)) return;
+    this.lastOperation = op;
+    if (this.renderedState !== undefined) this.renderConnection(this.renderedState);
+  }
+
   private renderConnection(state: StudioState): void {
     const { capabilities, connection } = state.transient;
     if (connection === "ready" && capabilities) {
@@ -1424,7 +1442,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
         server.readiness === "unavailable"
       ).length;
       this.connection.textContent = unavailable === 0
-        ? `${count} servers ready. No workflow operation has run.`
+        ? connectionStatusText(count, this.lastOperation)
         : `${unavailable} of ${count} servers need attention. Unrelated workflows remain available.`;
       this.capabilitiesSummary.textContent =
         "Configured servers were discovered and checked independently through StudioHost.";
@@ -1454,6 +1472,23 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     }
     this.connection.textContent = "Connecting to the Studio host…";
   }
+}
+
+// Field-by-field comparison: re-rendering an unchanged workflow result must not
+// rewrite the connection line.
+function operationKey(op: LastOperation): string {
+  switch (op.kind) {
+    case "recognition":
+      return `recognition:${op.warnings}`;
+    case "export":
+      return op.ok ? `export:${op.format}` : `export-failed:${op.reason}`;
+    case "comparison":
+      return op.ok ? "comparison-ok" : `comparison-failed:${op.reason}`;
+  }
+}
+
+function sameOperation(previous: LastOperation | null, next: LastOperation): boolean {
+  return previous !== null && operationKey(previous) === operationKey(next);
 }
 
 function editValidationText(view: StudioEditView): string {

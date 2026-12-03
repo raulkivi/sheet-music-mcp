@@ -9,6 +9,9 @@ export class StudioCoachUi extends DomUi {
   private readonly partHint: HTMLElement;
   // The chosen part's name wins over the session's, so header and findings agree.
   private partName: string | undefined;
+  // The base class keeps its Document private, and Studio reaches for an element
+  // the base knows nothing about.
+  private readonly studioDocument: Document;
 
   constructor(doc: Document) {
     super(
@@ -28,6 +31,7 @@ export class StudioCoachUi extends DomUi {
     this.findingsEmpty = findingsEmpty;
     this.assistantReply = assistantReply;
     this.partHint = partHint;
+    this.studioDocument = doc;
   }
 
   setPartName(name: string | undefined): void {
@@ -40,6 +44,15 @@ export class StudioCoachUi extends DomUi {
         ? session
         : { ...session, partName: this.partName },
     );
+  }
+
+  override showMode(mode: Parameters<DomUi["showMode"]>[0]): void {
+    super.showMode(mode);
+    // After Stop the take summary is shown; Studio lets the singer start the next take from it.
+    if (mode === "report") {
+      const start = this.studioDocument.getElementById("coach-start");
+      if (start instanceof HTMLButtonElement) start.disabled = false;
+    }
   }
 
   showPartHint(text: string | undefined): void {
