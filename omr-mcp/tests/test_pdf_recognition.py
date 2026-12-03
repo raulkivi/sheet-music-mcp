@@ -178,3 +178,94 @@ class TestCapabilities:
 
         assert "pdf" not in data["input_formats"]
         assert "png" in data["input_formats"]
+
+
+def _inline_pdf(pages: int, mime: str = "data:application/pdf;base64,") -> str:
+    import base64
+
+    from .conftest import _pdf_bytes
+
+    return mime + base64.b64encode(_pdf_bytes(pages)).decode()
+
+
+class TestInlinePdf:
+    def test_two_page_inline_pdf_yields_two_pages_named_inline_pdf(self, seen):
+        result = _call("recognize_sheets", {"images": [_inline_pdf(2)]}, _ctx(ui=False))
+
+        assert not result.is_error
+        assert [Path(p).name for p in seen["paths"]] == ["page-001.png", "page-002.png"]
+        assert result.structured_content["page_sources"] == [
+            {"file": "inline PDF", "page": 1},
+            {"file": "inline PDF", "page": 2},
+        ]
+        assert not Path(seen["paths"][0]).parent.exists()
+
+    def test_pdf_without_mime_is_detected_by_magic(self, seen):
+        result = _call("recognize_sheets", {"images": [_inline_pdf(1, "")]}, _ctx(ui=False))
+
+        assert not result.is_error
+        assert result.structured_content["page_sources"] == [{"file": "inline PDF", "page": 1}]
+
+    def test_several_inline_pdfs_are_numbered_in_request_order(self, make_pdf, seen, tmp_path):
+        png = _page_image(tmp_path, "b.png", (100, 100))
+        images = [str(make_pdf(1, "a.pdf")), _inline_pdf(1), str(png), _inline_pdf(2)]
+
+        result = _call("recognize_sheets", {"images": images}, _ctx(ui=False))
+
+        assert [s["file"] for s in result.structured_content["page_sources"]] == [
+            "a.pdf", "inline PDF 1", "b.png", "inline PDF 2", "inline PDF 2",
+        ]
+
+    def test_invalid_base64_stays_invalid_input(self, seen):
+        result = _call(
+            "recognize_sheet",
+            {"image": "data:application/pdf;base64,@@@@", "format": "base64"},
+            _ctx(ui=False),
+        )
+
+        assert result.is_error
+        assert json.loads(result.content[0].text)["error_code"] == "INVALID_INPUT"
+
+    def test_oversize_decoded_data_is_file_too_large(self, seen, monkeypatch):
+        import omr_mcp.utils as utils
+
+        monkeypatch.setattr(utils, "MAX_IMAGE_SIZE", 100)
+
+        result = _call("recognize_sheets", {"images": [_inline_pdf(1)]}, _ctx(ui=False))
+
+        assert result.is_error
+        assert json.loads(result.content[0].text)["error_code"] == "FILE_TOO_LARGE"
+        assert seen["paths"] == []
+
+    def test_without_the_extra_the_error_names_it(self, seen, no_pdfium):
+        result = _call("recognize_sheets", {"images": [_inline_pdf(1)]}, _ctx(ui=False))
+
+        assert result.is_error
+        assert json.loads(result.content[0].text)["error_code"] == "PDF_SUPPORT_MISSING"
+
+    def test_recognize_sheet_takes_a_one_page_inline_pdf(self, monkeypatch):
+        monkeypatch.setattr(srv, "recognize_image", lambda path, engine="oemer": {
+            "musicxml": XML, "metadata": {"staves_detected": 1, "measures": 1, "engine": engine}})
+
+        result = _call("recognize_sheet", {"image": _inline_pdf(1)}, _ctx(ui=False))
+
+        assert not result.is_error
+        assert result.structured_content["page_sources"] == [{"file": "inline PDF", "page": 1}]
+
+    def test_recognize_sheet_rejects_a_two_page_inline_pdf(self, seen):
+        result = _call("recognize_sheet", {"image": _inline_pdf(2)}, _ctx(ui=False))
+
+        assert result.is_error
+        assert json.loads(result.content[0].text)["error_code"] == "INVALID_PARAMETER"
+
+    def test_start_recognition_owns_and_cleans_inline_pdf_pages(self, seen):
+        started = _call("start_recognition", {"images": [_inline_pdf(2)]}).structured_content
+
+        status = _wait(started["job_id"])
+
+        assert status["state"] == "succeeded"
+        assert status["page_sources"] == [
+            {"file": "inline PDF", "page": 1},
+            {"file": "inline PDF", "page": 2},
+        ]
+        assert not Path(seen["paths"][0]).parent.exists()

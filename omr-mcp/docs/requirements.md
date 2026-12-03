@@ -105,6 +105,15 @@ With the optional `pdf` extra (`uv sync --extra pdf`, pypdfium2), `images` entri
   absent when no input was a PDF.
 - `recognize_sheet` takes a one-page PDF only; a longer one answers `INVALID_PARAMETER`.
 - The rasterized files are removed with the request, or with the job.
+- Inline PDF: an entry (or the `image` of `recognize_sheet`, one page only) may be a
+  `data:application/pdf;base64,<...>` URL, or base64 data that decodes to bytes starting with `%PDF-`.
+  The Rehearsal Studio page is sandboxed and can only send files this way. The decoded bytes pass
+  through the same rasterizer, limits and cleanup as a path; the 50 MB limit applies to the decoded
+  size (`FILE_TOO_LARGE`), invalid base64 is `INVALID_INPUT`, and the missing extra is
+  `PDF_SUPPORT_MISSING`.
+- `page_sources[].file` of an inline PDF is `"inline PDF"` when the request has one inline PDF and
+  `"inline PDF 1"`, `"inline PDF 2"`, ... (request order) when it has several. The real file name is
+  not sent, so the caller keeps it and matches by order.
 - Limits: at most 50 pages (`INVALID_INPUT`), at most 50 MB (`FILE_TOO_LARGE`), and no page renders
   beyond 6000 px on its long side (the scale drops for oversized pages). Rasterizing is serialized
   because pdfium is not thread-safe.
