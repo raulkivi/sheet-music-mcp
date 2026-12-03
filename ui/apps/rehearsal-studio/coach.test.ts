@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ScoreDom } from "../practice-coach/scoreDom.ts";
 import type { BrowserAudioCapture } from "../practice-coach/audioCapture.ts";
 import { FakeStudioHost } from "@sheet-music-mcp/ui-kit/studio/FakeStudioHost";
@@ -211,5 +211,64 @@ describe("Studio coach startup", () => {
     expect(modes.at(-1)).toBe("ready");
     expect(hints.at(-1)).toBeUndefined();
     expect(names.at(-1)).toBeTruthy();
+  });
+});
+
+describe("Studio coach bar context", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  async function setup() {
+    vi.useFakeTimers();
+    vi.stubGlobal("document", { hidden: false });
+    vi.stubGlobal("window", { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout });
+    const host = new FakeStudioHost();
+    const score = host.seed("score", "Score A", { encoding: "text", text: XML });
+    let controls: { startListening(): Promise<void> } | undefined;
+    const ui = {
+      bind(value: typeof controls) { controls = value ?? undefined; },
+      setBrowserMicrophoneAvailable: () => {},
+      applyHostContext: () => {},
+      showMode: () => {},
+      showNotice: () => {},
+      showPartHint: () => {},
+      setPartName: () => {},
+      showSession: () => {},
+      showHistory: () => {},
+      showReading: () => {},
+      clearReading: () => {},
+      showReport: () => {},
+      microphoneSource: () => "server",
+      setMicrophoneSource: () => {},
+      showFindings: () => {},
+      showAssistantReply: () => {},
+    } as unknown as StudioCoachUi;
+    const scoreDom = {
+      onResize: () => {},
+      containerWidth: () => 800,
+      showPage: () => {},
+      placeCursor: () => {},
+      hideCursor: () => {},
+    } as unknown as ScoreDom;
+    const capture = { supported: () => true, start: vi.fn(), stop: vi.fn(async () => {}) } satisfies BrowserAudioCapture;
+    const practice = { snapshot: () => undefined, modelContext: () => "" } as unknown as StudioPracticeAdapter;
+    const adapter = new StudioCoachAdapter(host, ui, scoreDom, [], practice, capture);
+    await adapter.start();
+    const loads = () => host.calls.filter((call) => call.method === "invoke" && call.target === "pitch-mcp/load_score");
+    return { adapter, score, controls: () => controls!, loads };
+  }
+
+  it("loads the score with the context bars and discards the session when they change", async () => {
+    const { adapter, score, controls, loads } = await setup();
+    await adapter.setContext(score, "P1", [2, 3]);
+    await controls().startListening();
+    expect(loads()).toHaveLength(1);
+    expect(JSON.stringify(loads()[0])).toContain('"measures":[2,3]');
+    await adapter.setContext(score, "P1", [3, 4]);
+    await controls().startListening();
+    expect(loads()).toHaveLength(2);
+    expect(JSON.stringify(loads()[1])).toContain('"measures":[3,4]');
   });
 });

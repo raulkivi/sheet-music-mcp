@@ -311,9 +311,17 @@ button[aria-selected="true"] {
   font-size: 13px;
 }
 
-.status-chip {
-  display: inline-flex;
+.context-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.context-score {
   min-height: 28px;
+  display: inline-flex;
   align-items: center;
   padding: 4px 10px;
   border-radius: 999px;
@@ -323,9 +331,59 @@ button[aria-selected="true"] {
   font-weight: 600;
 }
 
-.status-chip[data-state="active"] {
+.context-score[data-state="active"] {
   background: var(--studio-success-soft);
   color: var(--studio-success);
+}
+
+.context-sep {
+  color: var(--studio-muted);
+}
+
+.context-part,
+.context-bars-editor label {
+  display: grid;
+  gap: 2px;
+}
+
+.context-part select,
+#context-bars {
+  min-height: 36px;
+  max-width: 100%;
+}
+
+.context-static {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.context-bars-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+.context-bars-editor label {
+  color: var(--studio-muted);
+  font-size: 12px;
+}
+
+.context-bars-editor input {
+  width: 5.5em;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--studio-line);
+  border-radius: var(--border-radius-md, 6px);
+  background: var(--studio-surface);
+  color: var(--studio-ink);
+  font: inherit;
+}
+
+.context-message {
+  flex: 1 0 100%;
+  color: var(--studio-warning);
+  font-size: 12px;
 }
 
 .eyebrow {
@@ -1746,6 +1804,10 @@ dialog::backdrop {
   .library-picker {
     display: flex;
   }
+
+  .context-score {
+    display: none;
+  }
 }
 
 @media (max-width: 900px) {
@@ -1817,8 +1879,39 @@ dialog::backdrop {
     margin-top: 8px;
   }
 
-  .library-picker {
+  .context-bar {
+    width: 100%;
     margin-top: 10px;
+  }
+
+  .context-sep {
+    display: none;
+  }
+
+  .library-picker {
+    flex: 1 0 100%;
+    margin-top: 0;
+  }
+
+  .context-part,
+  #context-bars {
+    flex: 1 1 0;
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .context-part select {
+    width: 100%;
+    min-height: 40px;
+  }
+
+  .context-bars-editor {
+    flex: 1 0 100%;
+  }
+
+  .context-bars-editor input,
+  .context-bars-editor button {
+    min-height: 40px;
   }
 
   .library-picker select {

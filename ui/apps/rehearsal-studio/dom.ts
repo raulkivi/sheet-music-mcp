@@ -51,6 +51,14 @@ import {
 import {
   proposalCardModel,
 } from "./proposalCard.ts";
+import {
+  contextBarView,
+  editSourceText,
+  exportRangeNote,
+  parseBarsInput,
+  type BarRange,
+  type ContextBarView,
+} from "./contextBar.ts";
 import { libraryPickerChoices, type PickerChoice } from "./libraryPicker.ts";
 import {
   browserClipboard,
@@ -142,9 +150,21 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly prepareExport: HTMLButtonElement;
   private readonly deliverExport: HTMLButtonElement;
   private readonly exportStatus: HTMLElement;
-  private readonly editPart: HTMLSelectElement;
-  private readonly editFirstBar: HTMLInputElement;
-  private readonly editLastBar: HTMLInputElement;
+  private readonly editSource: HTMLElement;
+  private readonly exportRange: HTMLElement;
+  private readonly coachPartLabel: HTMLElement;
+  private readonly contextPart: HTMLSelectElement;
+  private readonly contextPartLabel: HTMLElement;
+  private readonly contextPartName: HTMLElement;
+  private readonly contextBars: HTMLButtonElement;
+  private readonly contextBarsEditor: HTMLFormElement;
+  private readonly contextFirstBar: HTMLInputElement;
+  private readonly contextLastBar: HTMLInputElement;
+  private readonly contextBarsMessage: HTMLElement;
+  private contextView: ContextBarView | undefined;
+  /** Whether the bars editor is open: DOM state only, never in the reducer. */
+  private contextEditorOpen = false;
+  private editNeedsPart = true;
   private readonly editLoad: HTMLButtonElement;
   private readonly editModeReview: HTMLButtonElement;
   private readonly editModeFull: HTMLButtonElement;
@@ -287,9 +307,17 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.prepareExport = required(doc, "#prepare-export");
     this.deliverExport = required(doc, "#deliver-export");
     this.exportStatus = required(doc, "#export-status");
-    this.editPart = required(doc, "#edit-part");
-    this.editFirstBar = required(doc, "#edit-first-bar");
-    this.editLastBar = required(doc, "#edit-last-bar");
+    this.editSource = required(doc, "#edit-source");
+    this.exportRange = required(doc, "#export-range");
+    this.coachPartLabel = required(doc, "#coach-part-label");
+    this.contextPart = required(doc, "#context-part");
+    this.contextPartLabel = required(doc, "#context-part-label");
+    this.contextPartName = required(doc, "#context-part-name");
+    this.contextBars = required(doc, "#context-bars");
+    this.contextBarsEditor = required(doc, "#context-bars-editor");
+    this.contextFirstBar = required(doc, "#context-first-bar");
+    this.contextLastBar = required(doc, "#context-last-bar");
+    this.contextBarsMessage = required(doc, "#context-bars-message");
     this.editLoad = required(doc, "#edit-load");
     this.editModeReview = required(doc, "#edit-mode-review");
     this.editModeFull = required(doc, "#edit-mode-full");
@@ -423,6 +451,62 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
         void controls.selectPart(select.value || null);
       });
     }
+    this.contextPart.addEventListener("change", () => {
+      void controls.selectPart(this.contextPart.value || null);
+    });
+    this.contextBars.addEventListener("click", () => {
+      if (this.contextEditorOpen) this.closeBarsEditor();
+      else this.openBarsEditor();
+    });
+    // Hosts sandbox this frame without allow-forms, so a native submit never fires: Apply and
+    // Enter run the same handler directly.
+    const applyBars = () => {
+      const parsed = parseBarsInput(
+        this.contextFirstBar.value,
+        this.contextLastBar.value,
+        this.scoreBarRange(),
+      );
+      if (!parsed.ok) {
+        const field = parsed.field === "first" ? this.contextFirstBar : this.contextLastBar;
+        for (const input of [this.contextFirstBar, this.contextLastBar]) {
+          input.removeAttribute("aria-invalid");
+          input.removeAttribute("aria-describedby");
+        }
+        field.setAttribute("aria-invalid", "true");
+        field.setAttribute("aria-describedby", "context-bars-message");
+        this.contextBarsMessage.textContent = parsed.message;
+        this.contextBarsMessage.hidden = false;
+        field.focus();
+        return;
+      }
+      this.closeBarsEditor();
+      void controls.selectBars(parsed.bars);
+    };
+    required<HTMLButtonElement>(this.doc, "#context-bars-apply").addEventListener("click", applyBars);
+    this.contextBarsEditor.addEventListener("submit", (event) => {
+      event.preventDefault();
+      applyBars();
+    });
+    for (const input of [this.contextFirstBar, this.contextLastBar]) {
+      input.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        applyBars();
+      });
+    }
+    required<HTMLButtonElement>(this.doc, "#context-bars-all").addEventListener("click", () => {
+      this.closeBarsEditor();
+      void controls.selectBars(null);
+    });
+    required<HTMLButtonElement>(this.doc, "#context-bars-cancel").addEventListener("click", () => {
+      this.closeBarsEditor();
+    });
+    this.contextBarsEditor.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        this.closeBarsEditor();
+      }
+    });
     this.libraryPicker.addEventListener("change", () => {
       if (this.libraryPicker.value) void controls.selectScore(this.libraryPicker.value);
     });
@@ -443,6 +527,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       this.exportCounterpartLabel.hidden = this.exportFormat.value !== "annotated";
       controls.selectExportFormat(this.exportFormat.value);
       if (this.renderedState !== undefined) {
+        this.renderExportRange(this.renderedState);
         this.renderCapabilities(this.renderedState);
       }
     });
@@ -454,11 +539,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       void controls.deliverExport();
     });
     this.editLoad.addEventListener("click", () => {
-      void controls.loadEdit(
-        this.editPart.value,
-        Number(this.editFirstBar.value),
-        Number(this.editLastBar.value),
-      );
+      void controls.loadEdit();
     });
     this.editModeReview.addEventListener("click", () => controls.setEditMode("review"));
     this.editModeFull.addEventListener("click", () => controls.setEditMode("full"));
@@ -568,7 +649,9 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       : "Show assistant";
     this.assistantToggle.setAttribute("aria-expanded", String(state.preferences.assistantOpen));
     this.renderLibrary(state);
+    this.renderContextBar(state);
     this.renderExportContext(state);
+    this.renderExportRange(state);
     this.renderConnection(state);
     this.renderAssistant(state);
     this.renderCapabilities(state);
@@ -728,6 +811,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   showExportFormat(format: string): void {
     this.exportFormat.value = format;
     this.exportCounterpartLabel.hidden = format !== "annotated";
+    if (this.renderedState !== undefined) this.renderExportRange(this.renderedState);
   }
 
   showExportPreparation(outcome: PrepareExportOutcome): void {
@@ -806,11 +890,6 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     );
     this.coachPart.value = selected ?? "";
     this.coachPart.disabled = parts.length === 0;
-    this.editPart.replaceChildren(
-      ...parts.map((part) => new Option(part.name, part.id)),
-    );
-    this.editPart.value = selected ?? parts[0]?.id ?? "";
-    this.editPart.disabled = parts.length === 0;
   }
 
   showScoreStatus(text: string): void {
@@ -971,10 +1050,6 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private renderLibrary(state: StudioState): void {
     const { activeScore, recentScores } = state.preferences;
     const scores = state.transient.library.scores;
-    this.activeScore.textContent = activeScore === null
-      ? "No score selected."
-      : `Active score: ${activeScore.label ?? "Untitled"} (version ${activeScore.version})`;
-    this.activeScore.dataset.state = activeScore === null ? "none" : "active";
     this.addScores.disabled = state.transient.connection !== "ready";
     this.libraryEmpty.hidden = scores.length > 0;
     this.libraryScores.replaceChildren(
@@ -987,6 +1062,84 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
         this.scoreItem(reference, reference.id === activeScore?.id),
       ),
     );
+  }
+
+  /** The heading's Score, Part and Bars group; everything it shows comes from `contextBarView`. */
+  private renderContextBar(state: StudioState): void {
+    const view = contextBarView(state);
+    this.contextView = view;
+    this.activeScore.textContent = view.score.text;
+    this.activeScore.dataset.state = view.score.state;
+    const { part } = view;
+    this.contextPartLabel.hidden = part.mode !== "choice";
+    this.contextPartName.hidden = part.mode !== "single";
+    this.contextPartName.replaceChildren();
+    if (part.mode === "single") {
+      const prefix = this.doc.createElement("span");
+      prefix.className = "sr-only";
+      prefix.textContent = "Part: ";
+      this.contextPartName.append(prefix, part.name);
+    }
+    this.contextPart.replaceChildren(
+      ...(part.mode === "choice"
+        ? part.options.map((option) => new Option(option.label, option.value))
+        : [new Option("All parts", "")]),
+    );
+    this.contextPart.value = part.value;
+    this.contextPart.disabled = part.mode !== "choice";
+    this.coachPartLabel.hidden = part.mode !== "choice";
+    this.contextBars.textContent = view.bars.text;
+    this.contextBars.disabled = !view.bars.enabled;
+    if (!view.bars.enabled && this.contextEditorOpen) this.closeBarsEditor(false);
+
+    const { outline } = state.transient;
+    const { selectedPart, selectedBars, activeScore } = state.preferences;
+    const current = outline !== null && outline.scoreId === activeScore?.id ? outline : null;
+    const partName = selectedPart === null
+      ? null
+      : current?.parts.find(({ id }) => id === selectedPart)?.name ?? selectedPart;
+    this.editSource.textContent = editSourceText(partName, selectedBars, current?.bars ?? null);
+    this.editNeedsPart = partName === null;
+  }
+
+  private renderExportRange(state: StudioState): void {
+    const note = exportRangeNote(this.exportFormat.value, state.preferences.selectedBars);
+    this.exportRange.textContent = note ?? "";
+    this.exportRange.hidden = note === undefined;
+  }
+
+  private scoreBarRange(): BarRange | null {
+    const bars = this.contextView?.bars;
+    return bars?.min === undefined || bars.max === undefined ? null : [bars.min, bars.max];
+  }
+
+  private openBarsEditor(): void {
+    const bars = this.contextView?.bars;
+    if (bars === undefined || !bars.enabled) return;
+    this.contextEditorOpen = true;
+    this.contextBars.setAttribute("aria-expanded", "true");
+    for (const [input, value] of [
+      [this.contextFirstBar, bars.first],
+      [this.contextLastBar, bars.last],
+    ] as const) {
+      input.value = String(value ?? "");
+      input.min = String(bars.min ?? "");
+      input.max = String(bars.max ?? "");
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
+    }
+    this.contextBarsMessage.textContent = "";
+    this.contextBarsMessage.hidden = true;
+    this.contextBarsEditor.hidden = false;
+    this.contextFirstBar.focus();
+    this.contextFirstBar.select();
+  }
+
+  private closeBarsEditor(returnFocus = true): void {
+    this.contextEditorOpen = false;
+    this.contextBars.setAttribute("aria-expanded", "false");
+    this.contextBarsEditor.hidden = true;
+    if (returnFocus) this.contextBars.focus();
   }
 
   private renderLibraryPicker(
@@ -1078,7 +1231,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.recognitionRerun.disabled =
       importCapability !== undefined ||
       this.recognitionRerun.dataset.canRun !== "true";
-    this.editLoad.disabled = editCapability !== undefined;
+    this.editLoad.disabled = editCapability !== undefined || this.editNeedsPart;
     this.editAccept.disabled =
       editCapability !== undefined ||
       this.editAccept.dataset.canAccept !== "true";

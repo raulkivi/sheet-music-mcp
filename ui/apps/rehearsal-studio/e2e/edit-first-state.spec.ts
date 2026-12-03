@@ -11,11 +11,17 @@ async function chooseScore(frame: FrameLocator, name: RegExp): Promise<void> {
   await frame.getByRole("button", { name }).click();
 }
 
+/** Chooses the Studio-wide part in the context bar; Load ABC reads it from there. */
+async function chooseContextPart(frame: FrameLocator, id: string): Promise<void> {
+  await frame.locator("#context-part").selectOption(id);
+}
+
 test("T10 Load ABC opens full text and review unlocks on change", async ({ page }) => {
   const frame = await openHost(page, { app: "rehearsal-studio", scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
+  await chooseContextPart(frame, "P1");
   await frame.getByRole("tab", { name: "Edit" }).click();
   await frame.getByRole("button", { name: "Load ABC" }).click();
 

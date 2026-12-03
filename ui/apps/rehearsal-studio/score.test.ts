@@ -130,6 +130,23 @@ describe("Studio score viewer controller", () => {
     expect(controller.selectedPart()).toBe("P2");
   });
 
+  it("outlines the opened score for the context bar", async () => {
+    const renderer = new FakeRenderer();
+    const { score, controller } = setup(undefined, [async () => renderer]);
+
+    expect(controller.outline()).toBeUndefined();
+    await controller.open(score);
+    expect(controller.outline()).toEqual({
+      parts: [
+        { id: "P1", name: "Soprano" },
+        { id: "P2", name: "Alto" },
+        { id: "P3", name: "Tenor" },
+        { id: "P4", name: "Bass" },
+      ],
+      bars: [1, 4],
+    });
+  });
+
   it("restores a preserved part when reopening the same score", async () => {
     const renderer = new FakeRenderer();
     const { score, ui, controller } = setup(undefined, [async () => renderer]);

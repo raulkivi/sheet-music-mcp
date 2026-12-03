@@ -11,6 +11,7 @@ import {
 } from "@sheet-music-mcp/ui-kit/studio/references";
 import { SERVER_IDS } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { readAssistantReply } from "./assistant.ts";
+import { barsPhrase, normalizeBars, type BarRange } from "./contextBar.ts";
 import { isStudioHealthReport, type StudioHealthReport } from "./setup.ts";
 
 export const STUDIO_WORKFLOWS = [
@@ -26,6 +27,8 @@ export const STUDIO_WORKFLOWS = [
   "setup",
 ] as const;
 
+export type { BarRange };
+
 export type StudioWorkflow = (typeof STUDIO_WORKFLOWS)[number];
 export type JobStatus = "queued" | "running" | "succeeded" | "partial" | "failed" | "canceled";
 
@@ -35,7 +38,17 @@ export interface StudioPreferences {
   activeScore: StudioReference | null;
   recentScores: readonly StudioReference[];
   selectedPart: string | null;
+  /** Printed bar range for the whole Studio; null means the whole piece. */
+  selectedBars: BarRange | null;
   comparisonFilters: readonly string[];
+}
+
+export interface ScoreOutline {
+  /** StudioReference.id the outline was read from. */
+  scoreId: string;
+  parts: readonly { id: string; name: string }[];
+  /** Printed range; null when the score has no numeric bar numbers. */
+  bars: BarRange | null;
 }
 
 export interface StudioJob {
@@ -78,6 +91,7 @@ export interface StudioTransientState {
   dialog: "none" | "capabilities" | "assistant";
   liveMessage: string;
   assistant: StudioAssistantState;
+  outline: ScoreOutline | null;
 }
 
 export interface StudioState {
@@ -108,6 +122,8 @@ export type StudioAction =
   | { type: "library/added"; references: readonly StudioReference[] }
   | { type: "score/selected"; reference: StudioReference }
   | { type: "score/part-selected"; part: string | null }
+  | { type: "context/outlined"; outline: ScoreOutline }
+  | { type: "context/bars-selected"; bars: BarRange | null }
   | { type: "counterpart/selected"; reference: StudioReference | null }
   | { type: "comparison/filter-toggled"; category: string }
   | { type: "comparison/filters-reconciled"; filters: readonly string[] }
@@ -137,12 +153,12 @@ export interface PreferenceStore {
 
 export interface PersistedPreferences {
   format: "kannel-rehearsal-studio-preferences";
-  schemaVersion: 4;
+  schemaVersion: 5;
   preferences: StudioPreferences;
 }
 
 const PREFERENCE_FORMAT = "kannel-rehearsal-studio-preferences";
-const PREFERENCE_SCHEMA_VERSION = 4;
+const PREFERENCE_SCHEMA_VERSION = 5;
 const MAX_RECENT_SCORES = 6;
 const WORKFLOW_SET = new Set<string>(STUDIO_WORKFLOWS);
 const JOB_STATUSES = new Set<JobStatus>([
@@ -198,6 +214,41 @@ export function isStudioWorkflow(value: unknown): value is StudioWorkflow {
   return typeof value === "string" && WORKFLOW_SET.has(value);
 }
 
+const MAX_BAR = 9999;
+const MAX_OUTLINE_PARTS = 64;
+
+function validBarRange(value: unknown): value is BarRange {
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    Number.isSafeInteger(value[0]) &&
+    Number.isSafeInteger(value[1]) &&
+    value[0] >= 0 &&
+    value[0] <= value[1] &&
+    value[1] <= MAX_BAR
+  );
+}
+
+function validOutline(value: unknown): value is ScoreOutline {
+  return (
+    record(value) &&
+    typeof value.scoreId === "string" &&
+    Array.isArray(value.parts) &&
+    value.parts.length <= MAX_OUTLINE_PARTS &&
+    value.parts.every(
+      (part) =>
+        record(part) &&
+        typeof part.id === "string" &&
+        part.id.length > 0 &&
+        part.id.length <= 200 &&
+        typeof part.name === "string" &&
+        part.name.length > 0 &&
+        part.name.length <= 200,
+    ) &&
+    (value.bars === null || validBarRange(value.bars))
+  );
+}
+
 function validPreferences(value: unknown): value is StudioPreferences {
   return (
     record(value) &&
@@ -211,7 +262,9 @@ function validPreferences(value: unknown): value is StudioPreferences {
       (typeof value.selectedPart === "string" &&
         value.selectedPart.length > 0 &&
         value.selectedPart.length <= 200)) &&
-    (value.activeScore !== null || value.selectedPart === null)
+    (value.activeScore !== null || value.selectedPart === null) &&
+    (value.selectedBars === null || validBarRange(value.selectedBars)) &&
+    (value.activeScore !== null || value.selectedBars === null)
     && Array.isArray(value.comparisonFilters)
     && value.comparisonFilters.length <= 24
     && value.comparisonFilters.every(
@@ -351,7 +404,8 @@ function validTransient(value: unknown): value is StudioTransientState {
     !enumMember(DIALOGS, value.dialog) ||
     typeof value.liveMessage !== "string" ||
     value.liveMessage.length > 500 ||
-    !validAssistantState(value.assistant)
+    !validAssistantState(value.assistant) ||
+    (value.outline !== null && !validOutline(value.outline))
   ) {
     return false;
   }
@@ -386,6 +440,7 @@ export function createInitialState(
       activeScore: preferences.activeScore ?? null,
       recentScores: preferences.recentScores ?? [],
       selectedPart: preferences.selectedPart ?? null,
+      selectedBars: preferences.selectedBars ?? null,
       comparisonFilters: preferences.comparisonFilters ?? [],
     },
     transient: {
@@ -415,6 +470,7 @@ export function createInitialState(
         resolvedProposalIds: [],
         message: "No assistant action is running.",
       },
+      outline: null,
     },
   };
 }
@@ -781,9 +837,12 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
           activeScore: action.reference,
           recentScores,
           selectedPart: sameScore ? state.preferences.selectedPart : null,
+          selectedBars: sameScore ? state.preferences.selectedBars : null,
         },
         transient: {
           ...state.transient,
+          outline:
+            state.transient.outline?.scoreId === action.reference.id ? state.transient.outline : null,
           library: {
             ...state.transient.library,
             scores: uniqueScores([
@@ -819,6 +878,50 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
             action.part === null
               ? "All score parts selected."
               : `Score part ${action.part} selected.`,
+        },
+      };
+      break;
+    }
+    case "context/outlined": {
+      const { outline } = action;
+      if (!validOutline(outline)) throw new Error("Invalid Studio score outline.");
+      if (outline.scoreId !== state.preferences.activeScore?.id) return state;
+      const { selectedPart, selectedBars } = state.preferences;
+      let part = selectedPart;
+      if (outline.parts.length === 1) part = outline.parts[0]!.id;
+      else if (part !== null && !outline.parts.some(({ id }) => id === part)) part = null;
+      let bars = selectedBars;
+      if (outline.bars !== null) {
+        const normalized = normalizeBars(selectedBars, outline.bars);
+        bars = normalized.ok ? normalized.bars : null;
+      }
+      next = {
+        ...state,
+        preferences: { ...state.preferences, selectedPart: part, selectedBars: bars },
+        transient: { ...state.transient, outline },
+      };
+      break;
+    }
+    case "context/bars-selected": {
+      if (
+        state.preferences.activeScore === null ||
+        (action.bars !== null && !validBarRange(action.bars))
+      ) {
+        throw new Error("Invalid Studio bar range.");
+      }
+      const { outline } = state.transient;
+      const current = outline?.scoreId === state.preferences.activeScore.id ? outline : null;
+      const normalized = normalizeBars(action.bars, current?.bars ?? null);
+      if (!normalized.ok) throw new Error("Invalid Studio bar range.");
+      next = {
+        ...state,
+        preferences: { ...state.preferences, selectedBars: normalized.bars },
+        transient: {
+          ...state.transient,
+          liveMessage:
+            normalized.bars === null
+              ? "All bars selected."
+              : `${barsPhrase(normalized.bars).replace(/^./, (c) => c.toUpperCase())} selected.`,
         },
       };
       break;
@@ -988,6 +1091,7 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
     "schemaVersion" in value &&
     value.schemaVersion !== 2 &&
     value.schemaVersion !== 3 &&
+    value.schemaVersion !== 4 &&
     value.schemaVersion !== PREFERENCE_SCHEMA_VERSION
   ) {
     throw new Error("Unsupported Studio preferences schema.");
@@ -1002,6 +1106,7 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
       activeScore: null,
       recentScores: [],
       selectedPart: null,
+      selectedBars: null,
       comparisonFilters: [],
     };
     return {
@@ -1014,6 +1119,7 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
     value.format !== PREFERENCE_FORMAT ||
     (value.schemaVersion !== 2 &&
       value.schemaVersion !== 3 &&
+      value.schemaVersion !== 4 &&
       value.schemaVersion !== PREFERENCE_SCHEMA_VERSION)
   ) {
     throw new Error("Invalid Studio preferences.");
@@ -1036,6 +1142,7 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
         activeScore: null,
         recentScores: [],
         selectedPart: null,
+        selectedBars: null,
         comparisonFilters: [],
       },
     };
@@ -1066,7 +1173,27 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
         activeScore: old.activeScore,
         recentScores: [...old.recentScores],
         selectedPart: old.selectedPart,
+        selectedBars: null,
         comparisonFilters: [],
+      },
+    };
+  }
+  if (value.schemaVersion === 4) {
+    const old = value.preferences;
+    if (!record(old)) throw new Error("Invalid Studio preferences.");
+    const upgraded = { ...old, selectedBars: null };
+    if (!validPreferences(upgraded)) throw new Error("Invalid Studio preferences.");
+    return {
+      format: PREFERENCE_FORMAT,
+      schemaVersion: PREFERENCE_SCHEMA_VERSION,
+      preferences: {
+        activeWorkflow: upgraded.activeWorkflow,
+        assistantOpen: upgraded.assistantOpen,
+        activeScore: upgraded.activeScore,
+        recentScores: [...upgraded.recentScores],
+        selectedPart: upgraded.selectedPart,
+        selectedBars: null,
+        comparisonFilters: [...upgraded.comparisonFilters],
       },
     };
   }
@@ -1082,6 +1209,7 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
       activeScore: value.preferences.activeScore,
       recentScores: [...value.preferences.recentScores],
       selectedPart: value.preferences.selectedPart,
+      selectedBars: value.preferences.selectedBars === null ? null : [...value.preferences.selectedBars],
       comparisonFilters: [...value.preferences.comparisonFilters],
     },
   };
@@ -1098,6 +1226,7 @@ export function persistedPreferences(state: StudioState): PersistedPreferences {
       activeScore: state.preferences.activeScore,
       recentScores: [...state.preferences.recentScores],
       selectedPart: state.preferences.selectedPart,
+      selectedBars: state.preferences.selectedBars === null ? null : [...state.preferences.selectedBars],
       comparisonFilters: [...state.preferences.comparisonFilters],
     },
   };

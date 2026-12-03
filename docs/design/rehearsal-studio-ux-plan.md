@@ -127,7 +127,7 @@ exact spec and hidden acceptance tests. Every task starts with a failing test.
 
 #### T7: Context bar
 
-**Complexity:** Medium · **Model:** Opus (design) then Sonnet · **Fixes:** F1 root cause
+**Complexity:** Medium · **Model:** Opus (design) then Sonnet · **Fixes:** F1 root cause · **Status:** Done (context bar in the workspace heading; `contextBar.ts`)
 
 - Replace the heading's active-score chip with "Score · Part · Bars", each editable in place.
 - Every workflow reads the bar range from it: Practice loop, Coach `measures`, Edit first/last

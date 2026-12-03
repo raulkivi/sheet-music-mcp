@@ -38,6 +38,11 @@ async function chooseScore(frame: FrameLocator, name: RegExp): Promise<void> {
   await frame.getByRole("button", { name }).click();
 }
 
+/** Chooses the Studio-wide part in the context bar; Load ABC reads it from there. */
+async function chooseContextPart(frame: FrameLocator, id: string): Promise<void> {
+  await frame.locator("#context-part").selectOption(id);
+}
+
 /** The empty library shows its notice in the sidebar, or a disabled Scores dropdown when narrow. */
 async function expectEmptyLibrary(frame: FrameLocator): Promise<void> {
   const picker = frame.locator("#library-select");
@@ -775,6 +780,7 @@ test("Task 6 reviews partial ABC hunks into an immutable score version", async (
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
+  await chooseContextPart(frame, "P1");
   await frame.getByRole("tab", { name: "Edit" }).click();
   await frame.getByRole("button", { name: "Load ABC" }).click();
   await frame.getByRole("button", { name: "Full text" }).click();
@@ -806,6 +812,7 @@ test("Task 6 blocks invalid ABC and links filtered differences to both score pan
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
 
+  await chooseContextPart(frame, "P1");
   await frame.getByRole("tab", { name: "Edit" }).click();
   await frame.getByRole("button", { name: "Load ABC" }).click();
   await frame.getByRole("button", { name: "Full text" }).click();
@@ -858,6 +865,7 @@ test("Task 6 cancels a pending acceptance before a newer DOM edit can be replace
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
+  await chooseContextPart(frame, "P1");
   await frame.getByRole("tab", { name: "Edit" }).click();
   await frame.getByRole("button", { name: "Load ABC" }).click();
   await frame.getByRole("button", { name: "Full text" }).click();
@@ -1328,6 +1336,8 @@ test("hand-off: a change opens Practice looped on its bar", async ({ page }) => 
   );
   await expect(frame.locator("#practice-loop")).toHaveText("Loop bar 4");
   await expect(frame.locator("#practice-loop")).toHaveAttribute("aria-pressed", "true");
+  await expect(frame.locator("#context-bars")).toHaveText("Bar 4");
+  await expect(frame.locator("#context-part")).toHaveValue("P2");
 });
 
 test("hand-off: an accepted edit compares with the previous version", async ({ page }) => {
@@ -1335,6 +1345,7 @@ test("hand-off: an accepted edit compares with the previous version", async ({ p
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
+  await chooseContextPart(frame, "P1");
   await frame.getByRole("tab", { name: "Edit" }).click();
   await frame.getByRole("button", { name: "Load ABC" }).click();
   await frame.getByRole("button", { name: "Full text" }).click();

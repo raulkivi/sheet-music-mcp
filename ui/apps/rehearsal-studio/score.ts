@@ -2,7 +2,7 @@ import type { StudioHost, StudioError } from "@sheet-music-mcp/ui-kit/studio/Stu
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import { openScore } from "@sheet-music-mcp/ui-kit/score/openScore";
 import { clampPage, stepZoom } from "@sheet-music-mcp/ui-kit/score/paging";
-import { filterParts, listParts, type ScorePart } from "@sheet-music-mcp/ui-kit/score/parts";
+import { filterParts, listParts, measureRange, type ScorePart } from "@sheet-music-mcp/ui-kit/score/parts";
 import {
   RendererUnavailable,
   ScoreLoadError,
@@ -279,6 +279,15 @@ export class StudioScoreController {
     this.width = Math.round(width);
     this.renderer.layout(this.width);
     this.render();
+  }
+
+  /** Parts and printed bar range of the opened score; undefined until an open succeeds. */
+  outline(): { parts: { id: string; name: string }[]; bars: [number, number] | null } | undefined {
+    if (this.sourceXml === undefined) return undefined;
+    return {
+      parts: this.parts.slice(0, 64).map(({ id, name }) => ({ id, name })),
+      bars: measureRange(this.sourceXml) ?? null,
+    };
   }
 
   partIdForName(name: string): string | undefined {
