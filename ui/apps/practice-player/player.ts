@@ -88,6 +88,8 @@ export class PracticePlayer {
   private xml = "";
   /** The user picked "My part" (a default focus is not a choice, so no staff is marked for it). */
   private focusChosen = false;
+  /** The parts of `xml`, parsed once per score. */
+  private partsOf: { xml: string; parts: ReturnType<typeof listParts> } | undefined;
   private preRoll = 0;
   private follower: ScoreFollower | undefined;
   private applied: Applied | undefined;
@@ -594,7 +596,8 @@ export class PracticePlayer {
 
   private focusStaves(): Pick<PlayerView, "focusStaves"> {
     if (!this.focusChosen) return {};
-    const parts = listParts(this.xml);
+    if (this.partsOf?.xml !== this.xml) this.partsOf = { xml: this.xml, parts: listParts(this.xml) };
+    const { parts } = this.partsOf;
     const bright = highlightedStaffIndexes(parts, this.focus);
     return bright.length === 0 ? {} : { focusStaves: { bright, dimmed: dimmedStaffIndexes(parts, this.focus) } };
   }
