@@ -330,7 +330,7 @@ describe("Studio recognition workflow", () => {
     });
 
     it("reads the page being recognized from page_sources while the job runs", async () => {
-      const sources = [{ file: "handout.pdf", page: 1 }, { file: "handout.pdf", page: 2 }, { file: "handout.pdf", page: 3 }];
+      const sources = [{ file: "inline PDF", page: 1 }, { file: "inline PDF", page: 2 }, { file: "inline PDF", page: 3 }];
       const done = fixtureFor("omr-mcp", "get_recognition_job");
       if (done === undefined) throw new Error("fixture missing");
       const running = (progress: number): StudioFixture => ({
@@ -348,6 +348,67 @@ describe("Studio recognition workflow", () => {
 
       expect(ui.status).toContain("Recognizing page images. 0/3 (Page 1 of handout.pdf)");
       expect(ui.status).toContain("Recognizing page images. 2/3 (Page 3 of handout.pdf)");
+    });
+
+    it("matches several inline PDFs to the imported names by order", async () => {
+      const sources = [{ file: "inline PDF 1", page: 1 }, { file: "inline PDF 2", page: 1 }];
+      const done = fixtureFor("omr-mcp", "get_recognition_job");
+      if (done === undefined) throw new Error("fixture missing");
+      const running = (progress: number): StudioFixture => ({
+        ...done,
+        data: { job_id: "job-1", state: "running", progress, total: 2, message: "Recognizing page images.", page_sources: sources },
+      });
+      const steps = [running(0), running(1), done];
+      let calls = 0;
+      const scripted = new FakeStudioHost({
+        answers: { "omr-mcp/get_recognition_job": () => steps[Math.min(calls++, steps.length - 1)] as StudioFixture },
+      });
+      const { recognition, ui } = controller(scripted);
+
+      await recognition.start([scripted.seed("pdf", "a.pdf", PDF), scripted.seed("pdf", "b.pdf", PDF)], "oemer");
+
+      expect(ui.status).toContain("Recognizing page images. 0/2 (Page 1 of a.pdf)");
+      expect(ui.status).toContain("Recognizing page images. 1/2 (Page 1 of b.pdf)");
+    });
+
+    it("keeps the names after a reload, because they come from the saved references", async () => {
+      const sources = [{ file: "inline PDF", page: 1 }, { file: "inline PDF", page: 2 }];
+      const done = fixtureFor("omr-mcp", "get_recognition_job");
+      if (done === undefined) throw new Error("fixture missing");
+      const running: StudioFixture = {
+        ...done,
+        data: { job_id: "job-1", state: "running", progress: 1, total: 2, message: "Recognizing page images.", page_sources: sources },
+      };
+      const steps = [running, done];
+      let calls = 0;
+      const scripted = new FakeStudioHost({
+        answers: { "omr-mcp/get_recognition_job": () => steps[Math.min(calls++, steps.length - 1)] as StudioFixture },
+      });
+      const { recognition, ui, store } = controller(scripted);
+      store.value = { jobId: "job-1", sources: [handout(scripted)], engine: "oemer" };
+
+      await recognition.restore();
+
+      expect(ui.status).toContain("Recognizing page images. 1/2 (Page 2 of handout.pdf)");
+    });
+
+    it("falls back to the PDF when the reference has no label", async () => {
+      const sources = [{ file: "inline PDF", page: 1 }];
+      const done = fixtureFor("omr-mcp", "get_recognition_job");
+      if (done === undefined) throw new Error("fixture missing");
+      const running: StudioFixture = {
+        ...done,
+        data: { job_id: "job-1", state: "running", progress: 0, total: 1, message: "Recognizing page images.", page_sources: sources },
+      };
+      let calls = 0;
+      const scripted = new FakeStudioHost({
+        answers: { "omr-mcp/get_recognition_job": () => (calls++ === 0 ? running : done) },
+      });
+      const { recognition, ui } = controller(scripted);
+
+      await recognition.start([scripted.seed("pdf", undefined, PDF)], "oemer");
+
+      expect(ui.status).toContain("Recognizing page images. 0/1 (Page 1 of the PDF)");
     });
 
     it("keeps today's status text for page images without page_sources", async () => {

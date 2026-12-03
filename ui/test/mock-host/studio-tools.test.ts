@@ -35,7 +35,7 @@ async function status(images: string[]) {
 describe("Studio mock start_recognition with a PDF", () => {
   it("reports one page_sources entry per PDF page and keeps the job running page by page", async () => {
     const polls = await status([PDF_URL]);
-    const sources = [{ file: "handout.pdf", page: 1 }, { file: "handout.pdf", page: 2 }];
+    const sources = [{ file: "inline PDF", page: 1 }, { file: "inline PDF", page: 2 }];
     expect(polls.map((poll) => poll.state)).toEqual(["running", "running", "partial", "partial", "partial", "partial"]);
     expect(polls.map((poll) => poll.progress)).toEqual([1, 2, 2, 2, 2, 2]);
     expect(polls.every((poll) => poll.total === 2)).toBe(true);
@@ -46,8 +46,19 @@ describe("Studio mock start_recognition with a PDF", () => {
     const [first] = await status([PNG_URL, PDF_URL]);
     expect(first?.page_sources).toEqual([
       { file: "inline image", page: 1 },
-      { file: "handout.pdf", page: 1 },
-      { file: "handout.pdf", page: 2 },
+      { file: "inline PDF", page: 1 },
+      { file: "inline PDF", page: 2 },
+    ]);
+  });
+
+  it("numbers the PDFs in request order when there are several, as omr-mcp does", async () => {
+    const [first] = await status([PDF_URL, PNG_URL, PDF_URL]);
+    expect(first?.page_sources).toEqual([
+      { file: "inline PDF 1", page: 1 },
+      { file: "inline PDF 1", page: 2 },
+      { file: "inline image", page: 1 },
+      { file: "inline PDF 2", page: 1 },
+      { file: "inline PDF 2", page: 2 },
     ]);
   });
 

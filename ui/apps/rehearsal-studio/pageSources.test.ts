@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PDF_MISSING_HINT, pageLabel, readPageSources } from "./pageSources.ts";
+import { PDF_MISSING_HINT, pageLabel, readPageSources, resolvePageSources } from "./pageSources.ts";
 
 describe("page sources", () => {
   it("reads one entry per page and ignores malformed data", () => {
@@ -21,6 +21,49 @@ describe("page sources", () => {
     expect(pageLabel(sources, 9)).toBe("Page 3 of handout.pdf");
     expect(pageLabel(sources, -1)).toBe("Page 1 of handout.pdf");
     expect(pageLabel([], 0)).toBeUndefined();
+  });
+
+  describe("resolvePageSources", () => {
+    const pages = (...files: string[]) => files.map((file, index) => ({ file, page: index + 1 }));
+    const names = (value: { file: string }[]) => value.map((entry) => entry.file);
+
+    it("names the only inline PDF", () => {
+      const resolved = resolvePageSources(pages("inline PDF", "inline PDF"), [{ name: "handout.pdf", kind: "pdf" }]);
+      expect(names(resolved)).toEqual(["handout.pdf", "handout.pdf"]);
+      expect(resolved.map((entry) => entry.page)).toEqual([1, 2]);
+    });
+
+    it("maps inline PDF N to the N-th PDF in request order", () => {
+      const imported = [
+        { name: "a.pdf", kind: "pdf" as const },
+        { name: "b.pdf", kind: "pdf" as const },
+      ];
+      expect(names(resolvePageSources(pages("inline PDF 1", "inline PDF 2", "inline PDF 2"), imported))).toEqual([
+        "a.pdf",
+        "b.pdf",
+        "b.pdf",
+      ]);
+    });
+
+    it("counts PDFs only and maps inline images by position in a mixed list", () => {
+      const imported = [
+        { name: "one.png", kind: "image" as const },
+        { name: "a.pdf", kind: "pdf" as const },
+        { name: "two.png", kind: "image" as const },
+        { name: "b.pdf", kind: "pdf" as const },
+      ];
+      expect(
+        names(resolvePageSources(pages("inline image", "inline PDF 1", "inline image", "inline PDF 2"), imported)),
+      ).toEqual(["one.png", "a.pdf", "two.png", "b.pdf"]);
+    });
+
+    it("shows other names as is and falls back when the list cannot name the entry", () => {
+      expect(names(resolvePageSources(pages("scan.pdf"), [{ name: "a.pdf", kind: "pdf" }]))).toEqual(["scan.pdf"]);
+      expect(names(resolvePageSources(pages("inline PDF 3"), [{ name: "a.pdf", kind: "pdf" }]))).toEqual(["the PDF"]);
+      expect(names(resolvePageSources(pages("inline PDF"), []))).toEqual(["the PDF"]);
+      expect(names(resolvePageSources(pages("inline image"), []))).toEqual(["inline image"]);
+      expect(names(resolvePageSources(pages("inline PDF"), [{ name: "a.pdf", kind: "pdf" }, { name: "b.pdf", kind: "pdf" }]))).toEqual(["the PDF"]);
+    });
   });
 
   it("states the missing extra with its install command", () => {

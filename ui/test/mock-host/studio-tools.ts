@@ -141,7 +141,11 @@ export function createStudioTools(scoreXml = "<score-partwise/>"): ToolBackend {
           }
           const engine = args.engine === "audiveris" ? "audiveris" : "oemer";
           const sources: { file: string; page: number }[] = [];
+          const pdfCount = images.filter(
+            (image) => typeof image === "string" && image.startsWith("data:application/pdf"),
+          ).length;
           let hasPdf = false;
+          let pdfIndex = 0;
           for (const image of images) {
             const pdf = typeof image === "string" && image.startsWith("data:application/pdf")
               ? describePdf(pdfDataUrl(image) ?? "")
@@ -151,7 +155,12 @@ export function createStudioTools(scoreXml = "<score-partwise/>"): ToolBackend {
             }
             hasPdf ||= pdf !== undefined;
             if (pdf === undefined) sources.push({ file: "inline image", page: 1 });
-            else for (let page = 1; page <= pdf.pages; page += 1) sources.push({ file: pdf.file, page });
+            else {
+              // Like omr-mcp: a data URL has no name; several PDFs are numbered in request order.
+              pdfIndex += 1;
+              const file = pdfCount === 1 ? "inline PDF" : `inline PDF ${pdfIndex}`;
+              for (let page = 1; page <= pdf.pages; page += 1) sources.push({ file, page });
+            }
           }
           const scenario = sessionStorage.getItem(RECOGNITION_SCENARIO_KEY) === "no-parts"
             ? "no-parts"
