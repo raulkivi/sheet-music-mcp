@@ -105,6 +105,9 @@ With the optional `pdf` extra (`uv sync --extra pdf`, pypdfium2), `images` entri
   absent when no input was a PDF.
 - `recognize_sheet` takes a one-page PDF only; a longer one answers `INVALID_PARAMETER`.
 - The rasterized files are removed with the request, or with the job.
+- Limits: at most 50 pages (`INVALID_INPUT`), at most 50 MB (`FILE_TOO_LARGE`), and no page renders
+  beyond 6000 px on its long side (the scale drops for oversized pages). Rasterizing is serialized
+  because pdfium is not thread-safe.
 - Without the extra, a PDF input answers `PDF_SUPPORT_MISSING` with a hint naming the extra, and
   `pdf` is absent from `input_formats`. Image recognition is unaffected.
 - An encrypted, damaged or empty PDF answers `UNSUPPORTED_FORMAT`.

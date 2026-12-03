@@ -11,7 +11,7 @@ Converts sheet music images (PNG/JPEG) to MusicXML. Two selectable OMR backends:
 
 Entry point of the choir pipeline: all other servers consume the MusicXML produced here.
 
-**Status:** Phases 1–4 code complete, including the Audiveris backend option (shipped 2026-08-16). UX Wave 2 (score references) and the Rehearsal Studio recognition job workflow are done. The package serves the shared Rehearsal Studio as `ui://omr/rehearsal-studio`. 416 unit tests pass (+151 integration/manual skipped; the default suite mocks real oemer/Audiveris invocation).
+**Status:** Phases 1–4 code complete, including the Audiveris backend option (shipped 2026-08-16). UX Wave 2 (score references) and the Rehearsal Studio recognition job workflow are done. The package serves the shared Rehearsal Studio as `ui://omr/rehearsal-studio`. 419 unit tests pass (+151 integration/manual skipped; the default suite mocks real oemer/Audiveris invocation).
 
 - MCP Apps Recognition Review server side done: `structuredContent`, app-only `get_recognized_score` and `get_source_preview`, `staff_systems_estimate` (staves per system, checked on 60 real sample pages). The page is built (`ui/apps/recognition-review/`).
 - Rehearsal Studio Task 4 is implemented: `start_recognition`, `get_recognition_job` and
@@ -91,7 +91,7 @@ omr-mcp/
 
 ```bash
 # From this directory
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # unit tests (416, +151 skipped; fast; subprocess/network mocked)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # unit tests (419, +151 skipped; fast; subprocess/network mocked)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration  # real oemer (~3–5 min/page; first run downloads ~100 MB)
 ```
 
@@ -101,7 +101,7 @@ Install dependencies: `uv sync`. For PDF handouts and their tests add the extra:
 
 ## Known Gotchas
 
-- **PDF input is an optional extra (`pdf` = pypdfium2, bundled pdfium, no poppler).** Pages are rasterized at 300 DPI: an A4 page is about 2480 x 3508 px and takes about 2 s, so a 10-page handout adds ~20 s and ~35 MB of PNG files before recognition starts. The files live in an `omr-pdf-*` temp folder owned by the request or job. `page_sources` appears only when an input was a PDF. Tests build PDFs with the `make_pdf` fixture (`tests/conftest.py`); `test_samples/` is gitignored, so do not keep PDF fixtures there.
+- **PDF input is an optional extra (`pdf` = pypdfium2, bundled pdfium, no poppler).** Pages are rasterized at 300 DPI: an A4 page is about 2480 x 3508 px and takes about 2 s, so a 10-page handout adds ~20 s and ~35 MB of PNG files before recognition starts. The files live in an `omr-pdf-*` temp folder owned by the request or job. Limits in `utils.py` (`MAX_PDF_PAGES` 50, 50 MB, `MAX_PAGE_LONG_SIDE_PX` 6000) guard against hostile PDFs; a module lock serializes pdfium. `page_sources` appears only when an input was a PDF. Tests build PDFs with the `make_pdf` fixture (`tests/conftest.py`); `test_samples/` is gitignored, so do not keep PDF fixtures there.
 - **oemer downloads ~100 MB on first run** and takes ~10 min. Later runs use the cache.
 - **oemer output varies slightly between runs** — never assert byte-identical XML; parse and compare structure.
 - **oemer MusicXML may not pass strict schema validation** — check for parseable content with parts and measures.

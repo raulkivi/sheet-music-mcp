@@ -87,3 +87,31 @@ class TestPdfFormat:
         ok, error = utils.validate_image_path(str(make_pdf(1)))
         assert ok is False
         assert "Unsupported format" in error
+
+
+class TestPdfLimits:
+    def test_too_many_pages_are_refused(self, make_pdf, monkeypatch):
+        monkeypatch.setattr(utils, "MAX_PDF_PAGES", 2)
+        with pytest.raises(ProcessingError) as raised:
+            utils.rasterize_pdf(make_pdf(3), dpi=36)
+        assert raised.value.error_code == "INVALID_INPUT"
+        assert "2" in str(raised.value)
+
+    def test_oversized_file_is_refused_before_it_is_opened(self, make_pdf, monkeypatch):
+        monkeypatch.setattr(utils, "MAX_IMAGE_SIZE", 10)
+        with pytest.raises(ProcessingError) as raised:
+            utils.rasterize_pdf(make_pdf(1))
+        assert raised.value.error_code == "FILE_TOO_LARGE"
+
+    def test_huge_page_is_scaled_down_to_the_pixel_limit(self, tmp_path):
+        from tests.conftest import _pdf_bytes
+
+        # A 14400 x 14400 pt page would be 60000 px square at 300 DPI.
+        huge = tmp_path / "huge.pdf"
+        huge.write_bytes(_pdf_bytes(1).replace(b"[0 0 595 842]", b"[0 0 14400 14400]"))
+        pages = utils.rasterize_pdf(huge)
+        try:
+            with Image.open(pages[0]) as img:
+                assert max(img.size) <= utils.MAX_PAGE_LONG_SIDE_PX
+        finally:
+            utils.cleanup_pdf_pages(pages)

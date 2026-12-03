@@ -5,6 +5,7 @@ import binascii
 import re
 import shutil
 import tempfile
+import threading
 from pathlib import Path
 from typing import NamedTuple, Optional, Tuple
 from PIL import Image
@@ -20,6 +21,10 @@ SUPPORTED_IMAGE_FORMATS = {".png", ".jpg", ".jpeg"}
 # A PDF is a source, not an image: it is rasterized into page images first (needs the `pdf` extra).
 SUPPORTED_SOURCE_FORMATS = SUPPORTED_IMAGE_FORMATS | {".pdf"}
 PDF_RASTER_DPI = 300  # Audiveris needs about 300 DPI; an A4 page is then 2480 x 3508 px
+# Bounds for untrusted PDFs: a tiny file can declare thousands of pages or a gigantic MediaBox.
+MAX_PDF_PAGES = 50
+MAX_PAGE_LONG_SIDE_PX = 6000  # an A3 page at 300 DPI is 4961 px
+_PDFIUM_LOCK = threading.Lock()  # pdfium is not thread-safe; also bounds peak memory
 PDF_EXTRA_HINT = "Install the PDF extra: uv sync --extra pdf (in omr-mcp/)"
 MAX_IMAGE_SIZE = 50 * 1024 * 1024  # 50MB
 
@@ -136,6 +141,16 @@ def rasterize_pdf(path, dpi: int = PDF_RASTER_DPI) -> list[Path]:
     ``UNSUPPORTED_FORMAT`` for an encrypted, corrupt or empty PDF.
     """
     pdfium = _load_pdfium()
+    if Path(path).stat().st_size > MAX_IMAGE_SIZE:
+        raise ProcessingError(
+            f"PDF too large: {Path(path).stat().st_size} bytes (max: {MAX_IMAGE_SIZE} bytes)",
+            "FILE_TOO_LARGE",
+        )
+    with _PDFIUM_LOCK:
+        return _rasterize(pdfium, path, dpi)
+
+
+def _rasterize(pdfium, path, dpi: int) -> list[Path]:
     unsupported = ProcessingError(
         "The PDF cannot be read: it is encrypted, damaged or has no pages",
         "UNSUPPORTED_FORMAT",
@@ -150,11 +165,19 @@ def rasterize_pdf(path, dpi: int = PDF_RASTER_DPI) -> list[Path]:
         try:
             if len(document) == 0:
                 raise unsupported
+            if len(document) > MAX_PDF_PAGES:
+                raise ProcessingError(
+                    f"The PDF has {len(document)} pages; at most {MAX_PDF_PAGES} are accepted",
+                    "INVALID_INPUT",
+                    hint="Split the PDF and recognize it in several requests",
+                )
             pages: list[Path] = []
             for number in range(len(document)):
                 page = document[number]
                 try:
-                    image = page.render(scale=dpi / 72).to_pil().convert("RGB")
+                    width, height = page.get_size()  # PDF points
+                    scale = min(dpi / 72, MAX_PAGE_LONG_SIDE_PX / max(width, height, 1))
+                    image = page.render(scale=scale).to_pil().convert("RGB")
                 finally:
                     page.close()
                 target = folder / f"page-{number + 1:03d}.png"
