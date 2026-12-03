@@ -32,6 +32,7 @@ from .health import build_health_report
 from .engine import (
     ProcessingError,
     SvgPageRenderer,
+    TEXT_FONTS,
     cairosvg_available,
     detect_backend,
     get_health_status,
@@ -215,7 +216,10 @@ async def list_tools():
             annotations=ToolAnnotations(**READ_ONLY),
             description=(
                 "For the Score Viewer only: one page of an inline MusicXML score as SVG, laid out "
-                "for the viewer's width and zoom. Used when the host blocks client-side rendering."
+                "for the viewer's width and zoom. Used when the host blocks client-side rendering. "
+                "text_font 'embedded' (default) keeps Verovio's embedded text font; 'system' drops "
+                "it and writes tempo-mark notes as Unicode symbols, for hosts whose CSP blocks "
+                "data: fonts."
             ),
             input_schema={
                 "type": "object",
@@ -234,6 +238,12 @@ async def list_tools():
                         "minimum": 0.1,
                         "maximum": 10,
                         "description": "Zoom factor, 1 = 100 %",
+                    },
+                    "text_font": {
+                        "type": "string",
+                        "enum": list(TEXT_FONTS),
+                        "default": "embedded",
+                        "description": "Tempo-mark note font: embedded data: font or Unicode symbols in the system font",
                     },
                 },
                 "required": ["musicxml", "page", "width_px", "zoom"],
@@ -384,6 +394,7 @@ async def _render_page_svg(arguments: dict, ctx) -> CallToolResult:
                 arguments["page"],
                 arguments["width_px"],
                 arguments["zoom"],
+                arguments.get("text_font", "embedded"),
             )
     except ProcessingError as e:
         return _error(processing_error_content(e))

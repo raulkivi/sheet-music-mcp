@@ -5,11 +5,13 @@ The viewer renders with Verovio WASM where the host allows WebAssembly and calls
 """
 
 import json
+import re
 from pathlib import Path
 
 import pytest
 import verovio
 
+from render_mcp import smufl_text
 from render_mcp.engine import ProcessingError, SvgPageRenderer, page_layout
 
 from .test_server import VALID_MUSICXML
@@ -210,6 +212,51 @@ class TestTextFont:
         ), page=1, width_px=1000, zoom=1)["svg"]
 
         assert "@font-face" in svg
+
+
+TEMPO_SCORE = VALID_MUSICXML.replace(
+    "</attributes>",
+    '</attributes><direction placement="above"><direction-type><metronome>'
+    "<beat-unit>quarter</beat-unit><per-minute>90</per-minute></metronome></direction-type></direction>",
+)
+
+
+class TestSystemTextFont:
+    """``text_font="system"``: the tempo note as a Unicode symbol, no ``data:`` font."""
+
+    def test_system_drops_the_font_and_writes_the_note_as_text(self):
+        svg = SvgPageRenderer().render(TEMPO_SCORE, page=1, width_px=1000, zoom=1, text_font="system")["svg"]
+
+        assert "@font-face" not in svg
+        assert "data:" not in svg
+        assert "Leipzig" not in svg
+        assert "\u2669" in svg
+        assert re.search(r'<tspan font-family="system-ui, serif"[^>]*>\u2669</tspan>', svg)
+        assert "90" in svg
+
+    def test_embedded_and_the_default_are_byte_identical(self):
+        renderer = SvgPageRenderer()
+
+        default = renderer.render(TEMPO_SCORE, page=1, width_px=1000, zoom=1)["svg"]
+        embedded = renderer.render(TEMPO_SCORE, page=1, width_px=1000, zoom=1, text_font="embedded")["svg"]
+
+        assert embedded == default
+        assert "@font-face" in default
+
+    def test_system_changes_only_the_text_font(self):
+        renderer = SvgPageRenderer()
+
+        embedded = renderer.render(TEMPO_SCORE, page=1, width_px=1000, zoom=1)["svg"]
+        system = renderer.render(TEMPO_SCORE, page=1, width_px=1000, zoom=1, text_font="system")["svg"]
+
+        assert system == smufl_text.to_system_text(embedded)
+
+    def test_unknown_value_is_invalid_parameter(self):
+        with pytest.raises(ProcessingError) as raised:
+            SvgPageRenderer().render(VALID_MUSICXML, page=1, width_px=1000, zoom=1, text_font="woff")
+
+        assert raised.value.error_code == "INVALID_PARAMETER"
+        assert "embedded" in raised.value.hint and "system" in raised.value.hint
 
 
 def test_renders_from_a_worker_thread():

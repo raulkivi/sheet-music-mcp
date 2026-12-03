@@ -1,6 +1,6 @@
 # render-mcp — Agent Instructions
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-03 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## What This Server Does
 
@@ -33,6 +33,7 @@ render-mcp/
 │   ├── server.py            # MCP tool definitions, async handlers, Score Viewer registry
 │   ├── presenter.py         # engine result -> content + structuredContent, output schemas
 │   ├── engine.py            # Verovio + cairosvg rendering — NO mcp imports
+│   ├── smufl_text.py        # pure: SMuFL text glyphs -> Unicode symbols (`text_font="system"`); table smufl-text-map.json
 │   ├── health.py            # health checks mapped to the shared report (core `health`)
 │   ├── utils.py             # MusicXML validation, path helpers
 │   └── ui/assets/           # score-viewer.html, setup-doctor.html (built by ui/ via `npm run copy-assets`, gitignored)
@@ -45,6 +46,7 @@ render-mcp/
 │   ├── test_score_viewer.py # _meta.ui, resources, structuredContent
 │   ├── test_content_golden.py  # `content` of render tools stays unchanged
 │   ├── test_page_svg.py, test_render_page_svg.py  # app-only render_page_svg
+│   ├── test_smufl_text.py   # glyph mapping; packaged table equals the kit's
 │   ├── test_get_pdf.py      # app-only get_pdf / read_pdf_chunk
 │   ├── test_health_*.py     # health report mapping, health_check wiring, Setup Doctor link
 │   └── fixtures/
@@ -67,7 +69,7 @@ MXL fixtures: `../omr-mcp/test_samples/pdmx_satb_samples/mxl/` (10 SATB files).
 | `list_capabilities` | Server metadata, active backend, format support |
 | `health_check` | Runtime dependency check; `structuredContent` health report, linked to `ui://render/setup-doctor` |
 | `describe_score` | Shared (core) tool: parts with IDs, key, time, tempo, measures, duration — no rendering |
-| `render_page_svg` | App-only (`_meta.ui.visibility: ["app"]`): one page of inline MusicXML as SVG for the Score Viewer when the host blocks WebAssembly; listed only for MCP Apps clients |
+| `render_page_svg` | App-only (`_meta.ui.visibility: ["app"]`): one page of inline MusicXML as SVG for the Score Viewer when the host blocks WebAssembly; optional `text_font` `embedded` (default) or `system` (tempo notes as Unicode symbols, no `data:` font); listed only for MCP Apps clients |
 | `get_pdf` / `read_pdf_chunk` | App-only: the Score Viewer's PDF download. `get_pdf(musicxml)` writes a PDF under the output root and returns an opaque `pdf_id`; `read_pdf_chunk(pdf_id, offset, length)` returns base64 chunks (core `artifacts`). No paths in or out |
 
 - `render_to_pdf` and `render_to_image` link `ui://render/score-viewer` (`_meta.ui.resourceUri`) when the HTML is packaged, declare an `output_schema` and return `structuredContent`. Their `content` is unchanged (`tests/test_content_golden.py`).
@@ -108,6 +110,7 @@ uv sync                                                 # install dependencies
 - **Measure ranges are cut in the engine, not the backends.** `render_to_pdf` / `render_to_image` apply `select_measures` before dispatch; keep the `_render_*` functions unaware of ranges. The server passes `measures` only when given, so default engine calls keep their old signature. `page` counts pages of the cut score. Bad ranges are `INVALID_PARAMETER` with a `hint` ("This score has measures A–B."); the render handlers use `processing_error_content` so the hint survives.
 - **`call_tool` vs `call_tool_result`.** The server wires `call_tool_result()`; `call_tool()` returns its `content` only (older tests index it as a list). Render errors are `isError`.
 - **Tests never see a local UI build.** `tests/conftest.py` swaps `server.ui_registry` for in-memory assets; the `packaged_ui` fixture gives the linked case.
+- **Text font table.** `src/render_mcp/smufl-text-map.json` must stay byte-identical to `ui/packages/kit/src/score/smufl-text-map.json` (a test checks it); edit both.
 - **Layout parity.** `engine.page_layout()` mirrors `ui/packages/kit/src/score/paging.ts` `layoutFor()` (JS rounding). Both are checked against `ui/packages/kit/src/score/layout-cases.json`.
 - **Verovio reads almost anything.** Validate with `validate_musicxml()` before the engine.
 - **Verovio's resource path is per thread.** `render_page_svg` renders in a worker thread (`asyncio.to_thread`, one at a time behind a lock). `engine._verovio_toolkit()` sets the resource path itself, or a toolkit made off the importing thread finds no fonts.
