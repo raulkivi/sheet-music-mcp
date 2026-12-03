@@ -602,6 +602,51 @@ test("Task 4 recognizes pages with explicit warning review before Practice", asy
   expect(JSON.stringify(calls)).not.toMatch(/musicxml_path|\/home\//);
 });
 
+test("T13 imports a PDF handout, names the page being read, and accepts the review", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await expect(frame.locator("#studio-shell")).toBeVisible();
+  await appFrame(frame, page).evaluate(() => window.__studioTestHost?.offerPdf());
+  await frame.getByRole("tab", { name: "Import" }).click();
+  await expect(frame.locator("#import-pdf-capability")).toBeHidden();
+  await frame.getByRole("button", { name: "Choose page images" }).click();
+  await expect(frame.locator("#recognition-sources")).toContainText("handout.pdf");
+  await frame.getByRole("button", { name: "Recognize pages" }).click();
+
+  await expect(frame.locator("#recognition-status")).toContainText("Page 2 of handout.pdf");
+  await expect(frame.locator("#recognition-status")).toContainText("completed with warnings");
+  await frame.getByRole("tab", { name: "Review", exact: true }).click();
+  await frame.locator("#recognition-reviewed").check();
+  await frame.getByRole("button", { name: "Accept and practice" }).click();
+  await expect(frame.getByRole("tab", { name: "Practice" })).toHaveAttribute("aria-selected", "true");
+
+  const starts = (await messages(page, "tools/call")).filter(
+    (message) => (message.params as { name: string }).name === "start_recognition",
+  );
+  const images = (starts[0]?.params as { arguments: { images: string[] } }).arguments.images;
+  expect(images).toHaveLength(1);
+  expect(images[0]).toMatch(/^data:application\/pdf;base64,/);
+});
+
+test("T13 refuses a PDF with the install hint when omr-mcp lacks the pdf extra", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-no-pdf" });
+  await expect(frame.locator("#studio-shell")).toBeVisible();
+  await appFrame(frame, page).evaluate(() => window.__studioTestHost?.offerPdf());
+  await frame.getByRole("tab", { name: "Import" }).click();
+  await expect(frame.locator("#import-pdf-capability")).toContainText("PDF import needs the omr-mcp `pdf` extra");
+  await expect(frame.locator("#import-pdf-capability")).toContainText("uv sync --extra pdf");
+
+  await frame.getByRole("button", { name: "Choose page images" }).click();
+  await expect(frame.locator("#recognition-status")).toContainText("PDF import needs the omr-mcp `pdf` extra");
+  await expect(frame.getByRole("button", { name: "Recognize pages" })).toBeDisabled();
+  expect((await messages(page, "tools/call"))
+    .map((message) => (message.params as { name: string }).name))
+    .not.toContain("start_recognition");
+
+  await frame.getByRole("tab", { name: "Setup" }).click();
+  await expect(frame.locator("#panel-setup")).toContainText("PDF pages (optional)");
+  await expect(frame.locator("#panel-setup")).toContainText("uv sync --extra pdf");
+});
+
 test("Task 4 re-runs the original pages with the fallback engine", async ({ page }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Import" }).click();

@@ -211,4 +211,17 @@ describe("server inventory", () => {
       "UNSUPPORTED_FORMAT",
     ]);
   });
+
+  it("lists PDF as an input format of the multi-page recognition tools, behind the omr-mcp pdf feature", () => {
+    for (const name of ["recognize_sheets", "start_recognition"]) {
+      expect(findTool("omr-mcp", name)?.inputFormats, name).toEqual([
+        { format: "png" },
+        { format: "jpeg" },
+        { format: "pdf", feature: "pdf" },
+      ]);
+    }
+    expect(findTool("omr-mcp", "get_recognition_job")?.optionalResults).toEqual(["page_sources"]);
+    expect(findTool("omr-mcp", "recognize_sheets")?.optionalResults).toEqual(["page_sources"]);
+    expect(findTool("render-mcp", "get_pdf")?.inputFormats).toBeUndefined();
+  });
 });

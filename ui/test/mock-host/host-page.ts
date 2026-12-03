@@ -38,11 +38,12 @@ const MAX_HEIGHT = 6000;
 type StyleVariables = NonNullable<NonNullable<McpUiHostContext["styles"]>["variables"]>;
 
 const options = hostOptions(location.search);
+const studioSeeded = options.scenario === "studio-seeded" || options.scenario === "studio-no-pdf";
 
 function viewTools(): ToolBackend {
   if (options.tools === "none") return noTools;
   if (options.tools === "placeholder") {
-    if (options.scenario === "studio-seeded") {
+    if (studioSeeded) {
       return composeTools(
         createStudioTools(scoreXml),
         pitchTools({ xml: scoreXml, take: options.take, state: "loaded", latencyMs: options.latencyMs }),
@@ -63,7 +64,7 @@ function viewTools(): ToolBackend {
 
 // The score the coach's get_score_for_session returns (the scenario's own input for the coach).
 const scoreXml =
-  options.scenario.startsWith("coach") || options.scenario === "studio-seeded"
+  options.scenario.startsWith("coach") || studioSeeded
     ? await (await fetch("/fixtures/satb-4bars.musicxml")).text()
     : "";
 const tools = viewTools();
@@ -85,7 +86,7 @@ frame.setAttribute(
 // A host grants the resource's `clipboardWrite` permission by delegating it to the frame.
 const permissions = [
   options.clipboard ? "clipboard-write" : "",
-  options.scenario.startsWith("coach") || options.scenario === "studio-seeded"
+  options.scenario.startsWith("coach") || studioSeeded
     ? "microphone"
     : "",
 ].filter(Boolean);
@@ -158,4 +159,5 @@ const studioTest = options.scenario.startsWith("studio-")
 const studioHealth = options.scenario.startsWith("studio-health-")
   ? `&studioHealth=${encodeURIComponent(options.scenario.slice("studio-health-".length))}`
   : "";
-frame.src = `/app.html?app=${encodeURIComponent(options.app)}&csp=${encodeURIComponent(options.csp)}${studioTest}${studioHealth}`;
+const studioPdf = options.scenario === "studio-no-pdf" ? "&studioPdf=missing" : "";
+frame.src = `/app.html?app=${encodeURIComponent(options.app)}&csp=${encodeURIComponent(options.csp)}${studioTest}${studioHealth}${studioPdf}`;

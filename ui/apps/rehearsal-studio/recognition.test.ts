@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { FakeStudioHost } from "@sheet-music-mcp/ui-kit/studio/FakeStudioHost";
+import { fixtureFor, type StudioFixture } from "@sheet-music-mcp/ui-kit/studio/fixtures";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
+import { PDF_MISSING_HINT } from "./pageSources.ts";
 import {
   StudioRecognition,
   type RecognitionSession,
@@ -61,10 +63,10 @@ const pane = () => ({
   showMeasure: vi.fn(),
 });
 
-function controller(host: FakeStudioHost) {
+function controller(host: FakeStudioHost, pdfSupported = true) {
   const ui = new MemoryRecognitionUi();
   const store = new MemorySessionStore();
-  const recognition = new StudioRecognition(host, ui, pane, { store, pollDelay: 0 });
+  const recognition = new StudioRecognition(host, ui, pane, { store, pollDelay: 0, pdfSupported: () => pdfSupported });
   return { recognition, ui, store };
 }
 
@@ -286,5 +288,88 @@ describe("Studio recognition workflow", () => {
     expect(await recognition.accept()).toBeUndefined();
     expect(ui.accepted).toBe(0);
     expect(ui.accept).toBe(false);
+  });
+
+  describe("PDF handouts", () => {
+    const PDF = { encoding: "base64" as const, base64: "JVBERi0xLjQK" };
+    const pdfHost = (script: ConstructorParameters<typeof FakeStudioHost>[0] = {}) => new FakeStudioHost(script);
+    const handout = (host: FakeStudioHost) => host.seed("pdf", "handout.pdf", PDF);
+
+    it("asks the picker for page images and PDFs when the pdf feature is present", async () => {
+      const host = pdfHost({ imports: [{ kind: "pdf", label: "handout.pdf", content: PDF }] });
+      const { recognition, ui } = controller(host);
+
+      await recognition.choose();
+
+      expect(host.calls.find((call) => call.method === "importFiles")?.target).toBe("source-image,pdf");
+      expect(ui.sources).toBe(1);
+      expect(ui.status.at(-1)).toBe("1 file ready to recognize.");
+    });
+
+    it("keeps asking for page images only, and refuses a PDF, without the pdf feature", async () => {
+      const host = pdfHost({ imports: [{ kind: "pdf", label: "handout.pdf", content: PDF }] });
+      const { recognition, ui } = controller(host, false);
+
+      await recognition.choose();
+
+      expect(host.calls.find((call) => call.method === "importFiles")?.target).toBe("source-image");
+      expect(ui.sources).toBe(0);
+      await recognition.start([handout(host)], "oemer");
+      expect(ui.status.at(-1)).toBe(PDF_MISSING_HINT);
+      expect(host.calls.some((call) => call.target === "omr-mcp/start_recognition")).toBe(false);
+    });
+
+    it("sends a PDF as a base64 data URL like a page image", async () => {
+      const host = pdfHost();
+      const { recognition } = controller(host);
+
+      await recognition.start([handout(host)], "oemer");
+
+      const start = host.calls.find((call) => call.target === "omr-mcp/start_recognition");
+      expect(start?.args?.images).toEqual(["data:application/pdf;base64,JVBERi0xLjQK"]);
+    });
+
+    it("reads the page being recognized from page_sources while the job runs", async () => {
+      const sources = [{ file: "handout.pdf", page: 1 }, { file: "handout.pdf", page: 2 }, { file: "handout.pdf", page: 3 }];
+      const done = fixtureFor("omr-mcp", "get_recognition_job");
+      if (done === undefined) throw new Error("fixture missing");
+      const running = (progress: number): StudioFixture => ({
+        ...done,
+        data: { job_id: "job-1", state: "running", progress, total: 3, message: "Recognizing page images.", page_sources: sources },
+      });
+      const steps = [running(0), running(2), { ...done, data: { ...done.data, page_sources: sources } }];
+      let calls = 0;
+      const scripted = new FakeStudioHost({
+        answers: { "omr-mcp/get_recognition_job": () => steps[Math.min(calls++, steps.length - 1)] as StudioFixture },
+      });
+      const { recognition, ui } = controller(scripted);
+
+      await recognition.start([handout(scripted)], "oemer");
+
+      expect(ui.status).toContain("Recognizing page images. 0/3 (Page 1 of handout.pdf)");
+      expect(ui.status).toContain("Recognizing page images. 2/3 (Page 3 of handout.pdf)");
+    });
+
+    it("keeps today's status text for page images without page_sources", async () => {
+      const host = pdfHost();
+      const image = host.seed("source-image", "page.png", { encoding: "base64", base64: "cGFnZS1pbWFnZQ==" }, "image/png");
+      const { recognition, ui } = controller(host);
+
+      await recognition.start([image], "oemer");
+
+      expect(ui.status.some((line) => /Page \d+ of /.test(line))).toBe(false);
+      expect(ui.status).toContain("Preparing 1 page for recognition.");
+    });
+
+    it("restores a saved PDF source after a reload", async () => {
+      const host = pdfHost();
+      const pdf = handout(host);
+      const { recognition, store } = controller(host);
+      store.value = { jobId: "job-1", sources: [pdf], engine: "oemer" };
+
+      await recognition.restore();
+
+      expect(store.value?.sources).toEqual([pdf]);
+    });
   });
 });

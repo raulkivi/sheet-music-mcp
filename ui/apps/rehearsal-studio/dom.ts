@@ -39,6 +39,7 @@ import type {
   RecognitionUi,
   RecognitionView,
 } from "./recognition.ts";
+import { PDF_MISSING_HINT } from "./pageSources.ts";
 import { describeAssistantAction } from "./assistant.ts";
 import { libraryPickerChoices, type PickerChoice } from "./libraryPicker.ts";
 import {
@@ -991,6 +992,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       importCapability,
       "Import is unavailable",
     );
+    this.pdfNotice(state, importCapability);
     this.capabilityNotice(
       "#practice-capability",
       practiceCapability,
@@ -1089,6 +1091,18 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       : resolution.capability === "unknown"
         ? "This capability has not been reported by the Studio host."
         : undefined;
+  }
+
+  /** Says why PDF handouts are refused, once the host has reported the features of omr-mcp. */
+  private pdfNotice(state: StudioState, importCapability: string | undefined): void {
+    const resolution = resolveCapability("run_import", "pdf", state.transient.capabilities);
+    const missing =
+      importCapability === undefined &&
+      resolution.capability === "unsupported" &&
+      resolution.reason.code === "FEATURE_UNAVAILABLE";
+    const notice = required<HTMLElement>(this.doc, "#import-pdf-capability");
+    notice.hidden = !missing;
+    notice.textContent = missing ? PDF_MISSING_HINT : "";
   }
 
   private capabilityNotice(

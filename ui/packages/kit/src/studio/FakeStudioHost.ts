@@ -92,7 +92,7 @@ interface Stored {
 
 type Failed = { ok: false; state: "failed" | "canceled"; error: ReturnType<typeof studioError> };
 
-const DEFAULT_FEATURES: Partial<Record<ServerId, readonly string[]>> = { "omr-mcp": ["engine:oemer", "engine:audiveris"] };
+const DEFAULT_FEATURES: Partial<Record<ServerId, readonly string[]>> = { "omr-mcp": ["engine:oemer", "engine:audiveris", "pdf"] };
 const PATH_INPUT = /(^|_)path$/;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const BASE64_DATA_URL = /^data:[^,]*;base64,/i;

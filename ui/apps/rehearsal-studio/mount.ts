@@ -93,6 +93,7 @@ export function mountStudio(bridge: HostBridge, host: StudioHost): void {
         setItem: (key, value) => window.sessionStorage.setItem(key, value),
         removeItem: (key) => window.sessionStorage.removeItem(key),
       }),
+      pdfSupported: () => shell.pdfImportSupported(),
       onState: (jobId, state) => shell.recognitionState(jobId, state),
     },
   );

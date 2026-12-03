@@ -30,6 +30,12 @@ export type ToolDelivery =
   /** One base64 slice of an artifact: offset, length, byte_length and eof. */
   | { kind: "chunk" };
 
+/** An input file format; `feature` names the optional server feature (list_capabilities) it needs. */
+export interface InputFormat {
+  format: string;
+  feature?: string;
+}
+
 export interface ToolContract {
   name: string;
   visibility: ToolVisibility;
@@ -39,6 +45,8 @@ export interface ToolContract {
   optional: readonly string[];
   /** Top-level keys of the structured result; empty when the tool has no output schema. */
   results: readonly string[];
+  /** Result keys present only sometimes, such as `page_sources` when an input was a PDF. */
+  optionalResults?: readonly string[];
   delivery: ToolDelivery;
   /** Allowed values of enumerated inputs. */
   enums?: Readonly<Record<string, readonly string[]>>;
@@ -48,6 +56,8 @@ export interface ToolContract {
   ui?: string;
   /** Inputs that take a local path or inline data, beyond the ones whose name ends in "path". */
   pathInputs?: readonly string[];
+  /** File formats the path or inline inputs accept, when they differ by feature. */
+  inputFormats?: readonly InputFormat[];
   deprecated?: boolean;
 }
 
@@ -80,6 +90,13 @@ export type ServerErrorCode = (typeof SERVER_ERROR_CODES)[number];
 
 /** Server artifacts and recognition jobs expire after this long by default (sheet_music_mcp_core.artifacts). */
 export const ARTIFACT_TTL_SECONDS = 3600;
+
+/** Page images, plus PDF handouts when omr-mcp reports its `pdf` feature (the optional pypdfium2 extra). */
+const OMR_PAGE_FORMATS: readonly InputFormat[] = [
+  { format: "png" },
+  { format: "jpeg" },
+  { format: "pdf", feature: "pdf" },
+];
 
 const STRUCTURED: ToolDelivery = { kind: "structured" };
 const TEXT: ToolDelivery = { kind: "text" };
@@ -130,6 +147,8 @@ export const SERVER_INVENTORY: Readonly<Record<ServerId, ServerContract>> = {
         enums: { engine: ["oemer", "audiveris"], return: ["auto", "path", "inline"] },
         ui: "ui://omr/recognition-review",
         pathInputs: ["images"],
+        inputFormats: OMR_PAGE_FORMATS,
+        optionalResults: ["page_sources"],
       },
       {
         name: "start_recognition",
@@ -140,6 +159,7 @@ export const SERVER_INVENTORY: Readonly<Record<ServerId, ServerContract>> = {
         delivery: STRUCTURED,
         enums: { engine: ["oemer", "audiveris"] },
         pathInputs: ["images"],
+        inputFormats: OMR_PAGE_FORMATS,
       },
       {
         name: "get_recognition_job",
@@ -147,6 +167,7 @@ export const SERVER_INVENTORY: Readonly<Record<ServerId, ServerContract>> = {
         required: ["job_id"],
         optional: [],
         results: ["job_id", "state", "progress", "total", "message", "metadata", "pages", "warnings"],
+        optionalResults: ["page_sources"],
         delivery: STRUCTURED,
       },
       {
