@@ -823,7 +823,7 @@ test("Task 6 blocks invalid ABC and links filtered differences to both score pan
   await frame.getByRole("tab", { name: "Compare" }).click();
   await expect(frame.locator("#compare-filters button").filter({ hasText: "Pitch changed" }))
     .toHaveAttribute("aria-pressed", "true");
-  await frame.locator("#compare-differences button").click();
+  await frame.locator("#compare-differences [role=option]").click();
   await expect(frame.locator("#compare-reference .measure-highlight")).toHaveCount(1);
   await expect(frame.locator("#compare-target .measure-highlight")).toHaveCount(1);
 });
@@ -836,7 +836,7 @@ test("Compare marks every change in both panes and raises the selected one", asy
   await frame.getByRole("tab", { name: "Compare" }).click();
   await frame.locator("#compare-counterpart").selectOption("studio-salve-regina");
   await frame.getByRole("button", { name: "Compare editions" }).click();
-  const rows = frame.locator("#compare-differences button");
+  const rows = frame.locator("#compare-differences [role=option]");
   await expect(rows).toHaveCount(2);
   await expect(frame.locator("#compare-reference .change-mark")).toHaveCount(2);
   await expect(frame.locator("#compare-target .change-mark")).toHaveCount(2);
@@ -1088,12 +1088,12 @@ test("score, finding and assistant controls support directional keyboard navigat
   await frame.getByRole("tab", { name: "Compare" }).click();
   await frame.locator("#compare-counterpart").selectOption("studio-salve-regina");
   await frame.getByRole("button", { name: "Compare editions" }).click();
-  await expect(frame.locator("#compare-differences button")).toHaveCount(2);
-  await frame.locator("#compare-differences button").first().focus();
+  await expect(frame.locator("#compare-differences [role=option]")).toHaveCount(2);
+  await frame.locator("#compare-differences [role=option]").first().focus();
   await page.keyboard.press("ArrowDown");
-  await expect(frame.locator("#compare-differences button").nth(1)).toBeFocused();
+  await expect(frame.locator("#compare-differences [role=option]").nth(1)).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(frame.locator("#compare-differences button").nth(1)).toBeFocused();
+  await expect(frame.locator("#compare-differences [role=option]").nth(1)).toBeFocused();
 
   await appFrame(frame, page).evaluate(() =>
     window.__studioTestHost?.assistant("proposal")
@@ -1281,4 +1281,88 @@ test("tablet Kratt at 700 px stays a focus-contained modal drawer", async ({ pag
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
   await expect(opener).toBeFocused();
+});
+
+test("hand-off: Review now opens Review once recognition finishes", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Import" }).click();
+  await expect(frame.getByRole("button", { name: "Review now" })).toHaveCount(0);
+  await frame.getByRole("button", { name: "Choose page images" }).click();
+  await frame.getByRole("button", { name: "Recognize pages" }).click();
+  await expect(frame.locator("#recognition-status")).toContainText("completed with warnings");
+
+  await frame.getByRole("button", { name: "Review now" }).click();
+
+  await expect(frame.getByRole("tab", { name: "Review", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(frame.locator("#recognition-issues > li")).toHaveCount(2);
+});
+
+test("hand-off: Practice this score opens Practice with the accepted score", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Import" }).click();
+  await frame.getByRole("button", { name: "Choose page images" }).click();
+  await frame.getByRole("button", { name: "Recognize pages" }).click();
+  await expect(frame.locator("#recognition-status")).toContainText("completed with warnings");
+  await frame.getByRole("tab", { name: "Review", exact: true }).click();
+  await frame.locator("#recognition-reviewed").check();
+  await frame.getByRole("button", { name: "Accept and practice" }).click();
+  await expect(frame.locator("#active-score")).toContainText("Untitled (version 1)");
+  await frame.getByRole("tab", { name: "Import" }).click();
+
+  await frame.locator("#recognition-handoffs").getByRole("button", { name: "Practice this score" })
+    .click();
+
+  await expect(frame.getByRole("tab", { name: "Practice" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(frame.locator("#practice-score > svg")).toBeVisible();
+});
+
+test("hand-off: a change opens Practice looped on its bar", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await chooseScore(frame, /Ave verum current/);
+  await frame.getByRole("tab", { name: "Compare" }).click();
+  await frame.locator("#compare-counterpart").selectOption("studio-salve-regina");
+  await frame.getByRole("button", { name: "Compare editions" }).click();
+  await expect(frame.locator("#compare-differences [role=option]")).toHaveCount(2);
+
+  const handoff = frame.getByRole("button", { name: "Open bar 4 in Practice" });
+  expect((await handoff.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  await handoff.click();
+
+  await expect(frame.getByRole("tab", { name: "Practice" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(frame.locator("#practice-loop")).toHaveText("Loop bar 4");
+  await expect(frame.locator("#practice-loop")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("hand-off: an accepted edit compares with the previous version", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await chooseScore(frame, /Ave verum current/);
+  await frame.getByRole("tab", { name: "Edit" }).click();
+  await frame.getByRole("button", { name: "Load ABC" }).click();
+  await frame.getByRole("button", { name: "Full text" }).click();
+  const abc = frame.locator("#edit-abc");
+  await abc.fill((await abc.inputValue()).replace("B4", "G4"));
+  await expect(frame.locator("#edit-validation")).toHaveText("Valid ABC");
+  await frame.getByRole("button", { name: "Accept selected hunks" }).click();
+  await expect(frame.locator("#active-score")).toContainText("Ave verum current (version 3)");
+
+  await frame.getByRole("button", { name: "Compare with version 2" }).click();
+
+  await expect(frame.getByRole("tab", { name: "Compare" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(frame.locator("#compare-status")).toContainText(/differences found|identical/);
 });

@@ -113,6 +113,7 @@ export class StudioComparison {
     target: StudioReference,
     filters: readonly string[],
     known: readonly StudioReference[] = [],
+    options: { history?: boolean } = {},
   ): Promise<ComparisonOutcome> {
     const request = this.beginRequest();
     const signal = this.requestAbort!.signal;
@@ -131,7 +132,9 @@ export class StudioComparison {
       tool: "compare_scores",
       args: { detail: "full" },
       refs: { reference_xml: reference, target_xml: target },
-      parent: target,
+      // Reading history compares an older edition with the current one, so the current one is the
+      // parent the host checks for staleness.
+      parent: options.history === true ? reference : target,
     }, { signal });
     if (!this.isCurrent(request, signal)) return canceled();
     if (!outcome.ok) {

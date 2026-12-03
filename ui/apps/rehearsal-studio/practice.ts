@@ -107,7 +107,11 @@ export class StudioPracticeAdapter {
     await this.player.idle();
   }
 
-  async open(score: StudioReference, selectedPart: string | null): Promise<boolean> {
+  async open(
+    score: StudioReference,
+    selectedPart: string | null,
+    measures?: readonly [number, number],
+  ): Promise<boolean> {
     const request = ++this.request;
     this.abort?.abort();
     const abort = new AbortController();
@@ -116,6 +120,7 @@ export class StudioPracticeAdapter {
     const args: Record<string, unknown> = {
       repeat: 1,
       count_in_bars: 1,
+      ...(measures === undefined ? {} : { measures: [...measures] }),
       ...(selectedPart === null
         ? {}
         : { preset: "learning", focus_part: selectedPart }),

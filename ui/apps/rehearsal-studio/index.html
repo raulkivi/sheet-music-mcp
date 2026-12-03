@@ -98,6 +98,7 @@
               <p id="import-capability" class="capability-notice" role="status" hidden></p>
               <p id="import-pdf-capability" class="capability-notice" role="status" hidden></p>
               <p id="recognition-status" class="operation-state" role="status" aria-live="polite">Choose page images to begin.</p>
+              <div id="recognition-handoffs" class="handoffs" role="group" aria-label="Next step" hidden></div>
             </section>
             <section id="panel-review" class="workflow-panel" role="tabpanel" data-workflow="review" aria-labelledby="tab-review" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">✓</span>
@@ -124,6 +125,7 @@
                 <span>I reviewed the unresolved recognition warnings.</span>
               </label>
               <button id="recognition-accept" type="button" class="primary" disabled>Accept and practice</button>
+              <div id="review-handoffs" class="handoffs" role="group" aria-label="Next step" hidden></div>
             </section>
             <section id="panel-view" class="workflow-panel" role="tabpanel" data-workflow="view" aria-labelledby="tab-view" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">♫</span>
@@ -317,6 +319,7 @@
               </div>
               <p id="edit-validation" class="validation-state" data-status="idle" role="status" aria-live="polite" aria-atomic="true">Nothing to check yet</p>
               <p id="edit-status" class="operation-state" role="status" aria-live="polite">Load ABC from the active score to begin.</p>
+              <div id="edit-handoffs" class="handoffs" role="group" aria-label="Next step" hidden></div>
               <div class="edit-actions">
                 <button id="edit-accept" type="button" disabled>Accept selected hunks</button>
               </div>

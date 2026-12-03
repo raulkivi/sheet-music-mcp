@@ -31,6 +31,7 @@ import type {
   StudioEditOutcome,
 } from "./edit.ts";
 import type { ComparisonOutcome } from "./comparison.ts";
+import type { AcceptedEdit, HandoffPayload } from "./handoffs.ts";
 import type { Layout } from "../abc-workbench/review.ts";
 import {
   readAssistantReply,
@@ -43,7 +44,10 @@ import type {
 
 export interface StudioUi {
   bind(controls: {
-    selectWorkflow(workflow: StudioPreferences["activeWorkflow"]): Promise<void>;
+    selectWorkflow(
+      workflow: StudioPreferences["activeWorkflow"],
+      payload?: HandoffPayload,
+    ): Promise<void>;
     toggleAssistant(): Promise<void>;
     openCapabilities(): void;
     closeCapabilities(): void;
@@ -86,6 +90,8 @@ export interface StudioUi {
   showPreferenceError(message: string): void;
   showPersistenceStatus(status: "available" | "unavailable"): void;
   showOperationStatus(message: string): void;
+  /** Offers the compare hand-off after an accepted edit; `undefined` withdraws it. */
+  showAcceptedEdit?(edit: AcceptedEdit | undefined): void;
   clearExportPreparation(): void;
   showExportFormat?(format: string): void;
   showExportPreparation(outcome: PrepareExportOutcome): void;
@@ -101,10 +107,16 @@ export interface StudioScorePort {
   zoomOut(): void;
   resize(width: number): void;
   filteredMusicXml(reference: StudioReference | undefined): string | undefined;
+  /** The id of the part with this display name, when the open score has one. */
+  partIdForName?(name: string): string | undefined;
 }
 
 export interface StudioPracticePort {
-  open(reference: StudioReference, selectedPart: string | null): Promise<boolean>;
+  open(
+    reference: StudioReference,
+    selectedPart: string | null,
+    measures?: readonly [number, number],
+  ): Promise<boolean>;
   audioOptions(): import("./export.ts").ExportRequest["audio"];
   snapshot?(): StudioPracticeSnapshot | undefined;
   onContextChange?(listener: () => void): () => void;
@@ -148,6 +160,7 @@ export interface StudioComparisonPort {
     counterpart: StudioReference,
     filters: readonly string[],
     known?: readonly StudioReference[],
+    options?: { history?: boolean },
   ): Promise<ComparisonOutcome>;
   setFilters(filters: readonly string[]): void;
   select(index: number): void;
@@ -233,7 +246,7 @@ export class StudioShell {
   async start(preferred: Partial<StudioPreferences> = {}): Promise<void> {
     const request = this.contextRequest;
     this.ui.bind({
-      selectWorkflow: (workflow) => this.change("workflow/selected", { workflow }),
+      selectWorkflow: (workflow, payload) => this.selectWorkflow(workflow, payload),
       toggleAssistant: () => this.change("assistant/toggled", {}),
       openCapabilities: () => {
         this.state = studioReducer(this.state, {
@@ -552,6 +565,7 @@ export class StudioShell {
     this.invalidateExportPreparation();
     this.comparison?.clear();
     this.editor?.reset();
+    this.ui.showAcceptedEdit?.(undefined);
     this.state = studioReducer(this.state, {
       type: "score/selected",
       reference,
@@ -589,7 +603,26 @@ export class StudioShell {
     this.ui.render(this.state);
   }
 
-  private async selectPart(id: string | null): Promise<void> {
+  private async selectWorkflow(
+    workflow: StudioPreferences["activeWorkflow"],
+    payload: HandoffPayload | undefined,
+  ): Promise<void> {
+    await this.change("workflow/selected", { workflow });
+    if (payload === undefined) return;
+    if (payload.counterpart !== undefined) await this.selectCounterpart(payload.counterpart.id);
+    if (payload.compare === true) await this.runComparison(payload.history === true);
+    if (payload.measures !== undefined) {
+      const named = payload.partName === undefined
+        ? undefined
+        : this.score?.partIdForName?.(payload.partName);
+      await this.selectPart(named ?? this.state.preferences.selectedPart, payload.measures);
+    }
+  }
+
+  private async selectPart(
+    id: string | null,
+    measures?: readonly [number, number],
+  ): Promise<void> {
     if (this.state.preferences.activeScore === null) {
       this.ui.showOperationStatus("Choose a score before choosing a part.");
       return;
@@ -609,7 +642,7 @@ export class StudioShell {
     if (request !== this.contextRequest) return;
     const score = this.state.preferences.activeScore;
     if (score !== null) {
-      await this.openContext(request, score, id, false);
+      await this.openContext(request, score, id, false, measures);
     }
   }
 
@@ -618,6 +651,7 @@ export class StudioShell {
     reference: StudioReference,
     selectedPart: string | null,
     openScore: boolean,
+    measures?: readonly [number, number],
   ): Promise<boolean> {
     if (request !== this.contextRequest) return false;
     if (openScore && this.score) {
@@ -631,7 +665,9 @@ export class StudioShell {
       capabilities,
     );
     if (this.practice && practice.capability !== "unsupported") {
-      const opened = await this.practice.open(reference, selectedPart);
+      const opened = measures === undefined
+        ? await this.practice.open(reference, selectedPart)
+        : await this.practice.open(reference, selectedPart, measures);
       if (!opened || request !== this.contextRequest) return false;
     }
     const coach = resolveCapability(
@@ -684,6 +720,7 @@ export class StudioShell {
       reference: outcome.reference,
     });
     this.ui.render(this.state);
+    this.ui.showAcceptedEdit?.({ parent: active, created: outcome.reference });
     await this.savePreferences();
     if (request !== this.contextRequest) return;
     await this.openContext(
@@ -1453,7 +1490,7 @@ export class StudioShell {
     await this.runComparison();
   }
 
-  private async runComparison(): Promise<void> {
+  private async runComparison(history = false): Promise<void> {
     const reference = this.state.preferences.activeScore;
     const counterpart = this.state.transient.library.counterpart;
     if (reference === null || counterpart === null || this.comparison === undefined) {
@@ -1466,6 +1503,7 @@ export class StudioShell {
       counterpart,
       this.state.preferences.comparisonFilters,
       this.state.transient.library.scores,
+      ...(history ? [{ history }] : []),
     );
     if (!outcome.ok) this.counterpartOffer = outcome.offer;
     if (!outcome.ok || sameItems(

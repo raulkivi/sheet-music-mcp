@@ -40,6 +40,14 @@ import type {
   RecognitionView,
 } from "./recognition.ts";
 import { PDF_MISSING_HINT } from "./pageSources.ts";
+import {
+  comparisonHandoffs,
+  editHandoffs,
+  recognitionHandoffs,
+  type AcceptedEdit,
+  type Handoff,
+  type RecognitionPhase,
+} from "./handoffs.ts";
 import { describeAssistantAction } from "./assistant.ts";
 import { libraryPickerChoices, type PickerChoice } from "./libraryPicker.ts";
 import {
@@ -167,6 +175,10 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly recognitionReviewWarnings: HTMLInputElement;
   private readonly recognitionSources: HTMLElement;
   private readonly recognitionStatus: HTMLElement;
+  private readonly recognitionHandoffs: HTMLElement;
+  private readonly reviewHandoffs: HTMLElement;
+  private readonly editHandoffs: HTMLElement;
+  private recognitionPhase: RecognitionPhase = "none";
   private readonly recognitionHeadline: HTMLElement;
   private readonly recognitionAdvice: HTMLElement;
   private readonly recognitionNote: HTMLElement;
@@ -311,6 +323,9 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.recognitionReviewWarnings = required(doc, "#recognition-reviewed");
     this.recognitionSources = required(doc, "#recognition-sources");
     this.recognitionStatus = required(doc, "#recognition-status");
+    this.recognitionHandoffs = required(doc, "#recognition-handoffs");
+    this.reviewHandoffs = required(doc, "#review-handoffs");
+    this.editHandoffs = required(doc, "#edit-handoffs");
     this.recognitionHeadline = required(doc, "#recognition-headline");
     this.recognitionAdvice = required(doc, "#recognition-advice");
     this.recognitionNote = required(doc, "#recognition-note");
@@ -353,7 +368,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     focusControlGroup(required(this.doc, "#score-toolbar"), "horizontal");
     focusControlGroup(this.recognitionIssues, "vertical");
     focusControlGroup(this.compareFilters, "horizontal");
-    focusControlGroup(this.compareDifferences, "vertical");
+    focusControlGroup(this.compareDifferences, "vertical", '[role="option"]');
     focusControlGroup(this.assistantProposals, "vertical");
     focusControlGroup(this.assistantDialog, "horizontal");
     const sendAssistant = () => {
@@ -627,6 +642,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       this.recognitionScore.hidden = true;
       this.recognitionHeadline.textContent = "Recognition in progress.";
     }
+    if (active) this.setRecognitionPhase("none");
     this.live.announce(status);
   }
 
@@ -668,6 +684,9 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.recognitionRerun.textContent = `Recognize with ${result.otherEngine === "audiveris" ? "Audiveris" : "oemer"}`;
     this.recognitionScore.hidden = !result.scoreReady;
     this.recordOperation({ kind: "recognition", warnings: result.issues.length });
+    if (this.recognitionPhase !== "accepted" || result.scoreReady) {
+      this.setRecognitionPhase(result.scoreReady ? "ready" : "none");
+    }
   }
 
   showRecognitionPhoto(photo: string | undefined): void {
@@ -682,6 +701,38 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.recognitionReviewWarnings.disabled = true;
     this.recognitionAccept.dataset.canAccept = "false";
     this.recognitionRerun.dataset.canRun = "false";
+    this.setRecognitionPhase("accepted");
+  }
+
+  showAcceptedEdit(edit: AcceptedEdit | undefined): void {
+    this.renderHandoffs(this.editHandoffs, editHandoffs(edit));
+  }
+
+  private setRecognitionPhase(phase: RecognitionPhase): void {
+    this.recognitionPhase = phase;
+    const handoffs = recognitionHandoffs(phase);
+    this.renderHandoffs(this.recognitionHandoffs, handoffs);
+    this.renderHandoffs(
+      this.reviewHandoffs,
+      handoffs.filter((handoff) => handoff.workflow === "practice"),
+    );
+  }
+
+  private renderHandoffs(container: HTMLElement, handoffs: readonly Handoff[]): void {
+    container.replaceChildren(...handoffs.map((handoff) => this.handoffButton(handoff)));
+    container.hidden = handoffs.length === 0;
+  }
+
+  private handoffButton(handoff: Handoff): HTMLButtonElement {
+    const button = this.doc.createElement("button");
+    button.type = "button";
+    button.className = "handoff";
+    button.dataset.handoff = handoff.id;
+    button.textContent = handoff.label;
+    button.addEventListener("click", () => {
+      void this.controls?.selectWorkflow(handoff.workflow, handoff.payload);
+    });
+    return button;
   }
 
   clearExportPreparation(): void {
@@ -907,6 +958,8 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
           `${difference.description}. Before: ${difference.before}; ` +
           `after: ${difference.after}.`;
         item.append(button);
+        const [handoff] = comparisonHandoffs([difference]);
+        if (handoff !== undefined) item.append(this.handoffButton(handoff));
         return item;
       }),
     );

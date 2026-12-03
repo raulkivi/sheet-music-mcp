@@ -100,8 +100,10 @@ class TrackingEditor implements StudioEditPort {
 
 class ReconcilingComparison implements StudioComparisonPort {
   set = 0;
+  compared: StudioReference[] = [];
 
-  async compare() {
+  async compare(_reference: StudioReference, counterpart: StudioReference) {
+    this.compared.push(counterpart);
     return {
       ok: true as const,
       count: 1,
@@ -203,11 +205,15 @@ class TrackingPractice {
   opens = 0;
   private readonly listeners = new Set<() => void>();
 
+  lastOpen: { part: string | null | undefined; measures: unknown } | undefined;
+
   async open(
     _reference?: StudioReference,
-    _part?: string | null,
+    part?: string | null,
+    measures?: readonly [number, number],
   ): Promise<boolean> {
     this.opens += 1;
+    this.lastOpen = { part, measures };
     return true;
   }
   audioOptions() {
@@ -1715,5 +1721,65 @@ describe("Studio shell host boundary", () => {
 
     expect(ui.state?.preferences.comparisonFilters).toEqual([]);
     expect(preferences.saves).toBe(2);
+  });
+
+  it("opens Practice at a bar range and resolves the part name to the active part", async () => {
+    const host = new FakeStudioHost({ imports: [{ kind: "score", label: "Score A" }] });
+    const ui = new MemoryUi();
+    const practice = new TrackingPractice();
+    const score = {
+      open: async () => true,
+      setPartFilter: () => true,
+      next() {},
+      prev() {},
+      zoomIn() {},
+      zoomOut() {},
+      resize() {},
+      filteredMusicXml: () => undefined,
+      partIdForName: (name: string) => (name === "Alto" ? "P2" : undefined),
+    };
+    await new StudioShell(host, new MemoryPreferences(), ui, score, undefined, practice).start();
+    await ui.controls!.importScores();
+    await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+
+    await ui.controls!.selectWorkflow("practice", { measures: [3, 4], partName: "Alto" });
+
+    expect(ui.state?.preferences.activeWorkflow).toBe("practice");
+    expect(ui.state?.preferences.selectedPart).toBe("P2");
+    expect(practice.lastOpen).toEqual({ part: "P2", measures: [3, 4] });
+  });
+
+  it("keeps the active part when the hand-off names an unknown part", async () => {
+    const host = new FakeStudioHost({ imports: [{ kind: "score", label: "Score A" }] });
+    const ui = new MemoryUi();
+    const practice = new TrackingPractice();
+    await new StudioShell(host, new MemoryPreferences(), ui, undefined, undefined, practice).start();
+    await ui.controls!.importScores();
+    await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+
+    await ui.controls!.selectWorkflow("practice", { measures: [2, 2], partName: "Nobody" });
+
+    expect(ui.state?.preferences.selectedPart).toBeNull();
+    expect(practice.lastOpen).toEqual({ part: null, measures: [2, 2] });
+  });
+
+  it("opens Compare with the given counterpart and runs the comparison", async () => {
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Score A" }, { kind: "score", label: "Score B" }],
+    });
+    const ui = new MemoryUi();
+    const comparison = new ReconcilingComparison();
+    await new StudioShell(
+      host, new MemoryPreferences(), ui, undefined, undefined, undefined, comparison,
+    ).start();
+    await ui.controls!.importScores();
+    const [first, second] = ui.state!.transient.library.scores;
+    await ui.controls!.selectScore(second!.id);
+
+    await ui.controls!.selectWorkflow("compare", { counterpart: first, compare: true });
+
+    expect(ui.state?.preferences.activeWorkflow).toBe("compare");
+    expect(ui.state?.transient.library.counterpart?.id).toBe(first!.id);
+    expect(comparison.compared.map((item) => item.id)).toEqual([first!.id]);
   });
 });
