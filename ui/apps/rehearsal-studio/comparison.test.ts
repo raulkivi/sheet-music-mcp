@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { FakeStudioHost } from "@sheet-music-mcp/ui-kit/studio/FakeStudioHost";
 import { fixtureFor } from "@sheet-music-mcp/ui-kit/studio/fixtures";
+import type { InvokeOutcome } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import {
+  staleCounterpartOffer,
   StudioComparison,
   type ComparisonUi,
   type ComparisonView,
@@ -25,6 +27,10 @@ class MemoryPanes implements ComparisonScorePanes {
   }
   showRange(start: number, end: number): void {
     this.ranges.push([start, end]);
+  }
+  marks: (readonly [number, number])[] | undefined;
+  markChanges(ranges: readonly (readonly [number, number])[]): void {
+    this.marks = [...ranges];
   }
   clearSelection(): void {
     this.selectionClears += 1;
@@ -251,5 +257,69 @@ describe("Studio comparison adapter", () => {
     expect(compareCalls[0]).toMatchObject({ outcome: "canceled" });
     expect(compareCalls[1]).toMatchObject({ outcome: "succeeded" });
     expect(ui.view).toMatchObject({ status: "ready", differences: [expect.any(Object)] });
+  });
+
+  it("marks every visible change's bar range as soon as the result arrives", async () => {
+    const host = new FakeStudioHost();
+    const panes = new MemoryPanes();
+    const comparison = new StudioComparison(host, new MemoryUi(), panes);
+    await comparison.compare(score(host, "Reference"), score(host, "Target"), []);
+    expect(panes.marks).toEqual([[21, 21]]);
+    expect(panes.ranges).toEqual([]);
+    comparison.setFilters(["NO_SUCH_KIND"]);
+    expect(panes.marks).toEqual([[21, 21]]);
+  });
+
+  it("offers the newer version when the counterpart was superseded", async () => {
+    const host = new FakeStudioHost();
+    const reference = score(host, "Reference");
+    const older = score(host, "Target");
+    const newer: StudioReference = { ...older, id: "newer", version: older.version + 1 };
+    const stale = {
+      ok: false,
+      state: "failed",
+      error: {
+        code: "STALE_REFERENCE",
+        error: `Version ${older.version} of Target has been superseded.`,
+        recoverable: true,
+      },
+    } as unknown as InvokeOutcome;
+    const invoke = vi.spyOn(host, "invoke").mockResolvedValue(stale);
+    const ui = new MemoryUi();
+    const comparison = new StudioComparison(host, ui, new MemoryPanes());
+    const outcome = await comparison.compare(reference, older, [], [reference, older, newer]);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(outcome).toMatchObject({ ok: false, code: "STALE_REFERENCE", offer: newer });
+    expect(ui.view?.status).toBe("failed");
+    expect(ui.view?.message).toBe(
+      `Version ${older.version} was replaced by version ${newer.version}. Compare with version ${newer.version}?`,
+    );
+    expect(ui.view?.offer).toEqual({ version: newer.version, label: `Compare with version ${newer.version}` });
+  });
+});
+
+describe("staleCounterpartOffer", () => {
+  const ref = (id: string, lineage: string, version: number): StudioReference => ({
+    id,
+    kind: "score",
+    lineage,
+    version,
+    mediaType: "application/vnd.recordare.musicxml+xml",
+    provenance: { origin: "host" },
+  });
+  const old = ref("a1", "a", 1);
+
+  it("picks the highest newer version of the same lineage", () => {
+    const offer = staleCounterpartOffer("STALE_REFERENCE", old, [
+      old, ref("a2", "a", 2), ref("a3", "a", 3), ref("b9", "b", 9),
+    ]);
+    expect(offer?.newer.id).toBe("a3");
+    expect(offer?.message).toBe("Version 1 was replaced by version 3. Compare with version 3?");
+  });
+
+  it("offers nothing for other errors or when no newer version is known", () => {
+    expect(staleCounterpartOffer("SERVER_UNAVAILABLE", old, [old, ref("a2", "a", 2)])).toBeUndefined();
+    expect(staleCounterpartOffer("STALE_REFERENCE", old, [old])).toBeUndefined();
+    expect(staleCounterpartOffer("STALE_REFERENCE", old, [old, ref("b2", "b", 2)])).toBeUndefined();
   });
 });

@@ -33,6 +33,8 @@ export interface ComparisonView {
   filters: readonly string[];
   selected: number | undefined;
   identical: boolean;
+  /** Set when the counterpart was superseded and a newer version can be compared instead. */
+  offer: { version: number; label: string } | undefined;
 }
 
 export interface ComparisonUi {
@@ -47,6 +49,8 @@ export interface ComparisonScorePanes {
     signal?: AbortSignal,
   ): Promise<void>;
   showRange(start: number, end: number): void;
+  /** Marks every change's bar range in both panes, apart from the selection. */
+  markChanges?(ranges: readonly (readonly [number, number])[]): void;
   clearSelection(): void;
   clear?(): void;
 }
@@ -58,7 +62,32 @@ export type ComparisonOutcome =
       identical: boolean;
       filters: readonly string[];
     }
-  | { ok: false; code: string; message: string };
+  | { ok: false; code: string; message: string; offer?: StudioReference };
+
+export interface CounterpartOffer {
+  message: string;
+  newer: StudioReference;
+}
+
+/** The newer version of a superseded counterpart, with the status text that offers it. */
+export function staleCounterpartOffer(
+  code: string,
+  counterpart: StudioReference,
+  known: readonly StudioReference[],
+): CounterpartOffer | undefined {
+  if (code !== "STALE_REFERENCE") return undefined;
+  const newer = known
+    .filter((candidate) =>
+      candidate.lineage === counterpart.lineage && candidate.version > counterpart.version
+    )
+    .sort((a, b) => b.version - a.version)[0];
+  if (newer === undefined) return undefined;
+  return {
+    newer,
+    message: `Version ${counterpart.version} was replaced by version ${newer.version}. ` +
+      `Compare with version ${newer.version}?`,
+  };
+}
 
 export class StudioComparison {
   private changes: Change[] = [];
@@ -70,6 +99,7 @@ export class StudioComparison {
   private request = 0;
   private requestAbort: AbortController | undefined;
   private references: readonly StudioReference[] = [];
+  private offer: StudioReference | undefined;
   private readonly contextListeners = new Set<() => void>();
 
   constructor(
@@ -82,6 +112,7 @@ export class StudioComparison {
     reference: StudioReference,
     target: StudioReference,
     filters: readonly string[],
+    known: readonly StudioReference[] = [],
   ): Promise<ComparisonOutcome> {
     const request = this.beginRequest();
     const signal = this.requestAbort!.signal;
@@ -89,6 +120,7 @@ export class StudioComparison {
     this.changes = [];
     this.similarity = undefined;
     this.selected = undefined;
+    this.offer = undefined;
     this.status = "working";
     this.message = "Comparing the selected score editions…";
     this.panes.clear?.();
@@ -102,7 +134,13 @@ export class StudioComparison {
       parent: target,
     }, { signal });
     if (!this.isCurrent(request, signal)) return canceled();
-    if (!outcome.ok) return this.failed(outcome);
+    if (!outcome.ok) {
+      const offer = staleCounterpartOffer(outcome.error.code, target, known);
+      if (offer === undefined) return this.failed(outcome);
+      this.offer = offer.newer;
+      const failure = this.failure(outcome.error.code, offer.message);
+      return { ...failure, offer: offer.newer } as ComparisonOutcome;
+    }
     const parsed = readDiff(outcome.data);
     if (!parsed.ok || parsed.diff.changes === undefined) {
       return this.failure(
@@ -124,6 +162,7 @@ export class StudioComparison {
       ? "The selected editions are identical."
       : `${this.changes.length} differences found.`;
     this.paint();
+    this.markChanges();
     return {
       ok: true,
       count: this.changes.length,
@@ -139,6 +178,7 @@ export class StudioComparison {
     const selected = this.selected;
     if (selected === undefined) {
       this.paint();
+      this.markChanges();
       return;
     }
     const visible = this.visible();
@@ -149,6 +189,7 @@ export class StudioComparison {
       this.panes.showRange(selected.measure_number, selected.measure_number);
     }
     this.paint();
+    this.markChanges();
   }
 
   select(index: number): void {
@@ -167,6 +208,7 @@ export class StudioComparison {
     this.status = "idle";
     this.message = "Choose a counterpart, then compare the editions.";
     this.references = [];
+    this.offer = undefined;
     this.panes.clear?.();
     this.paint();
   }
@@ -289,6 +331,10 @@ export class StudioComparison {
       !signal.aborted;
   }
 
+  private markChanges(): void {
+    this.panes.markChanges?.(this.differences().map((difference) => difference.bar));
+  }
+
   private visible(): Change[] {
     return visibleChanges(this.changes, new Set(this.filters));
   }
@@ -320,6 +366,12 @@ export class StudioComparison {
       filters: [...this.filters],
       selected: selected === undefined || selected < 0 ? undefined : selected,
       identical: this.status === "ready" && this.changes.length === 0,
+      offer: this.offer === undefined
+        ? undefined
+        : {
+            version: this.offer.version,
+            label: `Compare with version ${this.offer.version}`,
+          },
     });
     for (const listener of this.contextListeners) listener();
   }

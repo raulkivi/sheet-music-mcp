@@ -710,6 +710,29 @@ test("Task 6 blocks invalid ABC and links filtered differences to both score pan
   await expect(frame.locator("#compare-target .measure-highlight")).toHaveCount(1);
 });
 
+test("Compare marks every change in both panes and raises the selected one", async ({ page }) => {
+  const frame = await openStudio(page, { scenario: "studio-seeded" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await frame.getByRole("tab", { name: "Compare" }).click();
+  await frame.locator("#compare-counterpart").selectOption("studio-salve-regina");
+  await frame.getByRole("button", { name: "Compare editions" }).click();
+  const rows = frame.locator("#compare-differences button");
+  await expect(rows).toHaveCount(2);
+  await expect(frame.locator("#compare-reference .change-mark")).toHaveCount(2);
+  await expect(frame.locator("#compare-target .change-mark")).toHaveCount(2);
+  await expect(frame.locator(".measure-highlight")).toHaveCount(0);
+  await expect(rows.first()).toHaveAttribute("aria-selected", "false");
+
+  await rows.nth(1).click();
+  await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(rows.first()).toHaveAttribute("aria-selected", "false");
+  await expect(frame.locator("#compare-reference .measure-highlight")).toHaveCount(1);
+  await expect(frame.locator("#compare-target .measure-highlight")).toHaveCount(1);
+  await expect(frame.locator("#compare-reference .change-mark")).toHaveCount(2);
+});
+
 test("Task 6 cancels a pending acceptance before a newer DOM edit can be replaced", async ({
   page,
 }) => {
@@ -810,10 +833,14 @@ test("Task 6 rejects a stale comparison counterpart with no server comparison ca
   await frame.locator("#compare-counterpart").selectOption("studio-ave-verum-old");
   await frame.getByRole("button", { name: "Compare editions" }).click();
 
-  await expect(frame.locator("#compare-status")).toContainText("superseded");
+  await expect(frame.locator("#compare-status"))
+    .toHaveText("Version 1 was replaced by version 2. Compare with version 2?");
   const calls = await messages(page, "tools/call");
   expect(calls.map((message) => (message.params as { name: string }).name))
     .not.toContain("compare_scores");
+  await frame.getByRole("button", { name: "Compare with version 2" }).click();
+  await expect(frame.locator("#compare-status")).toContainText("differences found");
+  await expect(frame.locator("#compare-offer")).toBeHidden();
 });
 
 test("workflow tabs follow the arrow, Home and End keyboard contract", async ({ page }) => {
