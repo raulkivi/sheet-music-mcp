@@ -4,6 +4,7 @@ import type { StudioHost } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { VerovioPanes } from "../diff-viewer/panes.ts";
 import { VerovioPane as RecognitionPane } from "../recognition-review/score.ts";
 import { AudioElementPort } from "../practice-player/audio.ts";
+import { MixerDrawer, PHONE_QUERY } from "./drawer.ts";
 import { DomUi as PracticeDom } from "../practice-player/dom.ts";
 import { ScoreDom } from "../practice-coach/scoreDom.ts";
 import { StudioCoachAdapter } from "./coach.ts";
@@ -45,6 +46,8 @@ export function mountStudio(bridge: HostBridge, host: StudioHost): void {
     ],
     ui,
   );
+  const drawer = document.querySelector<HTMLDetailsElement>("#practice-drawer");
+  if (drawer) new MixerDrawer(drawer, matchMedia(PHONE_QUERY));
   const playerUi = new PracticeDom(document, "practice-");
   const practice = new StudioPracticeAdapter(
     host,

@@ -8,6 +8,7 @@
 import { AudioLoadError, loadAudio } from "@sheet-music-mcp/ui-kit/audio/loadAudio";
 import type { HostBridge, HostContext, ToolInput, ToolResult } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { errorEnvelope } from "@sheet-music-mcp/ui-kit/host/toolErrors";
+import { dimmedStaffIndexes, highlightedStaffIndexes, listParts } from "@sheet-music-mcp/ui-kit/score/parts";
 import { ScoreFollower, type ScoreEngine } from "./follower.ts";
 import {
   applyPreset,
@@ -85,6 +86,10 @@ export class PracticePlayer {
   private phase: PlayerView["phase"] = "loading";
   private startingPitchesText: string | undefined;
   private xml = "";
+  /** The user picked "My part" (a default focus is not a choice, so no staff is marked for it). */
+  private focusChosen = false;
+  /** The parts of `xml`, parsed once per score. */
+  private partsOf: { xml: string; parts: ReturnType<typeof listParts> } | undefined;
   private preRoll = 0;
   private follower: ScoreFollower | undefined;
   private applied: Applied | undefined;
@@ -290,6 +295,7 @@ export class PracticePlayer {
     this.mixer = applyPreset(this.mixer, preset, focus);
     this.preset = preset;
     this.focus = focus;
+    this.focusChosen = true;
     this.changed();
   }
 
@@ -297,6 +303,7 @@ export class PracticePlayer {
   showFocus(id: string): void {
     if (!this.mixer.parts.some((part) => part.id === id)) return;
     this.focus = id;
+    this.focusChosen = true;
     this.show();
   }
 
@@ -374,6 +381,7 @@ export class PracticePlayer {
     this.track = track;
     this.mixer = fromTrackParts(track.parts);
     this.focus = track.parts[0]?.id ?? "";
+    this.focusChosen = false;
     this.preset = "";
     this.tempo = track.tempoFactor;
     this.countInBars = this.request.countInBars;
@@ -501,6 +509,7 @@ export class PracticePlayer {
     this.mixer = { parts: [], solo: [] };
     this.preset = "";
     this.focus = "";
+    this.focusChosen = false;
     this.tempo = 1;
     this.loop = false;
     this.countInBars = 0;
@@ -571,6 +580,7 @@ export class PracticePlayer {
       })),
       preset: this.preset,
       focus: this.focus,
+      ...this.focusStaves(),
       tempoPercent: tempoPercent(this.tempo),
       playing: this.playing,
       loop: this.loop,
@@ -582,6 +592,14 @@ export class PracticePlayer {
       ...(this.startingPitchesText === undefined ? {} : { startingPitches: this.startingPitchesText }),
     };
     this.deps.ui.render(view);
+  }
+
+  private focusStaves(): Pick<PlayerView, "focusStaves"> {
+    if (!this.focusChosen) return {};
+    if (this.partsOf?.xml !== this.xml) this.partsOf = { xml: this.xml, parts: listParts(this.xml) };
+    const { parts } = this.partsOf;
+    const bright = highlightedStaffIndexes(parts, this.focus);
+    return bright.length === 0 ? {} : { focusStaves: { bright, dimmed: dimmedStaffIndexes(parts, this.focus) } };
   }
 
   private tellModel(): void {

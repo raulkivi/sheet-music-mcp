@@ -586,7 +586,12 @@ select {
   min-height: 40px;
 }
 
-.practice-layout,
+.practice-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
 .coach-live {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(260px, 360px);
@@ -654,6 +659,47 @@ select {
   fill-opacity: 0.18;
   stroke: none;
   pointer-events: none;
+}
+
+/* The active part: gold staff, others dimmed (Verovio draws one g.staff per staff per measure). */
+#practice-score g.staff.my-part {
+  color: var(--kannel-marker, #b7850f);
+}
+
+#practice-score g.staff.dimmed {
+  opacity: 0.3;
+}
+
+.practice-drawer {
+  border: 1px solid var(--studio-line);
+  border-radius: 10px;
+  background: var(--studio-canvas);
+}
+
+.practice-drawer > summary {
+  min-height: 40px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.practice-drawer > .practice-mixer {
+  border: 0;
+  border-top: 1px solid var(--studio-line);
+  border-radius: 0 0 10px 10px;
+}
+
+.practice-drawer[open] > .practice-mixer {
+  animation: drawer-in 160ms ease-out;
+}
+
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
 }
 
 .practice-seek {
@@ -1824,9 +1870,12 @@ dialog::backdrop {
     flex: 1 1 auto;
   }
 
-  .practice-layout,
   .coach-live {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .practice-score-pane {
+    padding: 4px;
   }
 
   .edit-source,

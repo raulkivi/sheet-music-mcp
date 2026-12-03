@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { dimmedStaffIndexes, filterParts, listParts } from "./parts.ts";
+import { dimmedStaffIndexes, highlightedStaffIndexes, filterParts, listParts } from "./parts.ts";
 
 const SATB = readFileSync(new URL("../../../../test/fixtures/satb-4bars.musicxml", import.meta.url), "utf8");
 
@@ -102,5 +102,19 @@ describe("dimmedStaffIndexes", () => {
   it("dims nothing without a highlight or for an unknown part", () => {
     expect(dimmedStaffIndexes(parts, null)).toEqual([]);
     expect(dimmedStaffIndexes(parts, "P9")).toEqual([]);
+  });
+});
+
+describe("highlightedStaffIndexes", () => {
+  const parts = listParts(PIANO_AND_VOICE);
+
+  it("lists the staves of the highlighted part", () => {
+    expect(highlightedStaffIndexes(parts, "P1")).toEqual([0, 1]);
+    expect(highlightedStaffIndexes(parts, "P2")).toEqual([2]);
+  });
+
+  it("lists none without a highlight or for an unknown part", () => {
+    expect(highlightedStaffIndexes(parts, null)).toEqual([]);
+    expect(highlightedStaffIndexes(parts, "P9")).toEqual([]);
   });
 });

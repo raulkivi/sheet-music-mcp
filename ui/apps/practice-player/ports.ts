@@ -46,6 +46,8 @@ export interface PlayerView {
   parts: PartView[];
   preset: PresetName | "";
   focus: string;
+  /** Staves to draw in gold and to dim once the user has picked a part; absent before that. */
+  focusStaves?: { bright: number[]; dimmed: number[] };
   /** Tempo as a percentage of the score's. */
   tempoPercent: number;
   playing: boolean;

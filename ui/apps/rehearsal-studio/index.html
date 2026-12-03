@@ -179,22 +179,24 @@
                   </div>
                   <p id="practice-position" class="muted">–</p>
                 </section>
-                <aside class="practice-mixer" id="practice-mixer" aria-label="Parts and presets">
-                  <h4>Parts</h4>
-                  <div class="practice-presets">
-                    <label for="practice-preset">Preset</label>
-                    <select id="practice-preset" aria-label="Practice preset" disabled>
-                      <option value="">Custom</option>
-                      <option value="equal">All equal</option>
-                      <option value="learning">Learning track</option>
-                      <option value="karaoke">Karaoke</option>
-                    </select>
-                    <label for="practice-focus">My part</label>
-                    <select id="practice-focus" aria-label="My part" disabled></select>
-                  </div>
-                  <ul id="practice-parts" class="practice-parts"></ul>
-                  <p id="practice-pitches-text" class="muted" hidden></p>
-                </aside>
+                <details id="practice-drawer" class="practice-drawer" open>
+                  <summary>Mixer and parts</summary>
+                  <aside class="practice-mixer" id="practice-mixer" aria-label="Parts and presets">
+                    <div class="practice-presets">
+                      <label for="practice-preset">Preset</label>
+                      <select id="practice-preset" aria-label="Practice preset" disabled>
+                        <option value="">Custom</option>
+                        <option value="equal">All equal</option>
+                        <option value="learning">Learning track</option>
+                        <option value="karaoke">Karaoke</option>
+                      </select>
+                      <label for="practice-focus">My part</label>
+                      <select id="practice-focus" aria-label="My part" disabled></select>
+                    </div>
+                    <ul id="practice-parts" class="practice-parts"></ul>
+                    <p id="practice-pitches-text" class="muted" hidden></p>
+                  </aside>
+                </details>
               </div>
               <p id="practice-status" class="sr-only" role="status" aria-live="polite"></p>
               <audio id="practice-audio" preload="auto" hidden></audio>

@@ -39,6 +39,7 @@ function clock(seconds: number): string {
 }
 
 export class DomUi implements PlayerUi {
+  private focusStaves: PlayerView["focusStaves"];
   private readonly el: {
     state: HTMLElement;
     play: HTMLButtonElement;
@@ -171,6 +172,11 @@ export class DomUi implements PlayerUi {
 
     el.preset.value = view.preset;
     this.renderParts(view);
+    const marks = view.focusStaves;
+    if (JSON.stringify(marks) !== JSON.stringify(this.focusStaves)) {
+      this.focusStaves = marks;
+      this.markStaves();
+    }
     el.pitchesText.hidden = view.startingPitches === undefined;
     el.pitchesText.textContent = view.startingPitches === undefined ? "" : `Starting pitches: ${view.startingPitches}`;
   }
@@ -185,6 +191,23 @@ export class DomUi implements PlayerUi {
   showPage(svg: string): void {
     // Verovio escapes score text, and markup assigned through innerHTML never runs scripts.
     this.el.score.innerHTML = svg;
+    this.markStaves();
+  }
+
+  /** Gold for the chosen part's staves, dimmed for the rest; Verovio draws one `g.staff` per staff per measure. */
+  private markStaves(): void {
+    const { score } = this.el;
+    for (const staff of score.querySelectorAll("g.staff.my-part, g.staff.dimmed")) staff.classList.remove("my-part", "dimmed");
+    const marks = this.focusStaves;
+    if (!marks) return;
+    const bright = new Set(marks.bright);
+    const dimmed = new Set(marks.dimmed);
+    for (const measure of score.querySelectorAll("svg .system > g.measure")) {
+      measure.querySelectorAll(":scope > g.staff").forEach((staff, index) => {
+        if (bright.has(index)) staff.classList.add("my-part");
+        else if (dimmed.has(index)) staff.classList.add("dimmed");
+      });
+    }
   }
 
   showPlayhead(point: PlayheadPoint | null): void {
