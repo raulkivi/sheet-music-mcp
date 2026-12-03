@@ -40,6 +40,9 @@ ui/dist/
 ui/test-results/
 ui/playwright-report/
 
+# Playwright MCP session output (screenshots, page snapshots, console logs)
+.playwright-mcp/
+
 # Exported design-canvas projects and their bundled runtimes
 docs/design/mockups/
 
