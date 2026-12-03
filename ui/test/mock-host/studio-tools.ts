@@ -1,4 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/client";
+import { describePdf, pdfDataUrl } from "./pdf-pages.ts";
 import { NoSuchTool, type ToolBackend } from "./tool-backends.ts";
 
 const ABC = [
@@ -39,6 +40,8 @@ interface StudioRecognitionJob {
   polls: number;
   state: "queued" | "running" | "succeeded" | "partial" | "canceled";
   scenario: "normal" | "no-parts";
+  /** One entry per page, only when an input was a PDF (omr-mcp FR-3a). */
+  pageSources?: { file: string; page: number }[];
 }
 
 const RECOGNITION_JOBS_KEY = "kannel-studio-host-recognition-jobs";
@@ -117,6 +120,7 @@ function recognitionStatus(job: StudioRecognitionJob): CallToolResult {
           : "Recognizing page images.",
     ...(metadata === undefined ? {} : { metadata }),
     ...(pages === undefined ? {} : { pages }),
+    ...(job.pageSources === undefined ? {} : { page_sources: job.pageSources }),
     ...(complete ? { warnings } : {}),
   });
 }
@@ -136,6 +140,19 @@ export function createStudioTools(scoreXml = "<score-partwise/>"): ToolBackend {
             return recognitionError("At least one page image is required.", "INVALID_PARAMETER");
           }
           const engine = args.engine === "audiveris" ? "audiveris" : "oemer";
+          const sources: { file: string; page: number }[] = [];
+          let hasPdf = false;
+          for (const image of images) {
+            const pdf = typeof image === "string" && image.startsWith("data:application/pdf")
+              ? describePdf(pdfDataUrl(image) ?? "")
+              : undefined;
+            if (typeof image === "string" && image.startsWith("data:application/pdf") && pdf === undefined) {
+              return recognitionError("The PDF could not be read.", "UNSUPPORTED_FORMAT");
+            }
+            hasPdf ||= pdf !== undefined;
+            if (pdf === undefined) sources.push({ file: "inline image", page: 1 });
+            else for (let page = 1; page <= pdf.pages; page += 1) sources.push({ file: pdf.file, page });
+          }
           const scenario = sessionStorage.getItem(RECOGNITION_SCENARIO_KEY) === "no-parts"
             ? "no-parts"
             : "normal";
@@ -143,10 +160,11 @@ export function createStudioTools(scoreXml = "<score-partwise/>"): ToolBackend {
           const job: StudioRecognitionJob = {
             id: `studio-recognition-${Date.now()}`,
             engine,
-            pages: images.length,
+            pages: sources.length,
             polls: 0,
             state: "queued",
             scenario,
+            ...(hasPdf ? { pageSources: sources } : {}),
           };
           saveRecognitionJob(job);
           return result({ job_id: job.id, state: "queued" });
@@ -156,7 +174,9 @@ export function createStudioTools(scoreXml = "<score-partwise/>"): ToolBackend {
           if (job === undefined) return recognitionError("Unknown recognition job.", "INVALID_PARAMETER");
           if (job.state !== "canceled") {
             job.polls += 1;
-            job.state = job.polls < 2
+            // A PDF job stays running one poll per page, so the page being read shows in the status.
+            const running = job.pageSources === undefined ? 1 : job.pages;
+            job.state = job.polls <= running
               ? "running"
               : job.engine === "oemer"
                 ? "partial"

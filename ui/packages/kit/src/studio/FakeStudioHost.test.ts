@@ -22,7 +22,7 @@ describe("FakeStudioHost discovery", () => {
     expect(Object.keys(snapshot.servers)).toHaveLength(6);
     expect(snapshot.servers["render-mcp"]).toMatchObject({ availability: "reachable" });
     expect(snapshot.servers["render-mcp"].tools).toContain("render_page_svg");
-    expect(snapshot.servers["omr-mcp"].features).toEqual(["engine:oemer", "engine:audiveris"]);
+    expect(snapshot.servers["omr-mcp"].features).toEqual(["engine:oemer", "engine:audiveris", "pdf"]);
     expect(snapshot.assistant).toBe("reachable");
     expect(snapshot.observedAt).toBe("2026-01-01T00:00:00.000Z");
   });

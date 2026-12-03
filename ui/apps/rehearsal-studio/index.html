@@ -88,7 +88,7 @@
             <section id="panel-import" class="workflow-panel" role="tabpanel" data-workflow="import" aria-labelledby="tab-import" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">＋</span>
               <h3>Import sheet music</h3>
-              <p>Choose PNG or JPEG pages. The OMR server owns a durable job while the Studio keeps only opaque image references.</p>
+              <p>Choose PNG or JPEG pages, or a PDF handout. The OMR server owns a durable job while the Studio keeps only opaque image references.</p>
               <div class="recognition-actions">
                 <button id="recognition-browse" type="button">Choose page images</button>
                 <button id="recognition-start" type="button" class="primary" disabled>Recognize pages</button>
@@ -96,6 +96,7 @@
               </div>
               <p id="recognition-sources" class="muted">No page images selected.</p>
               <p id="import-capability" class="capability-notice" role="status" hidden></p>
+              <p id="import-pdf-capability" class="capability-notice" role="status" hidden></p>
               <p id="recognition-status" class="operation-state" role="status" aria-live="polite">Choose page images to begin.</p>
             </section>
             <section id="panel-review" class="workflow-panel" role="tabpanel" data-workflow="review" aria-labelledby="tab-review" tabindex="0" hidden>

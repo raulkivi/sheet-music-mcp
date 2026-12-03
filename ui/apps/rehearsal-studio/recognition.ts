@@ -16,6 +16,7 @@ import {
   toIssues,
   type Issue,
 } from "../recognition-review/issues.ts";
+import { PDF_MISSING_HINT, pageLabel, readPageSources } from "./pageSources.ts";
 import { toDataUrl } from "../recognition-review/preview.ts";
 import {
   headline,
@@ -63,6 +64,8 @@ export interface RecognitionUi {
 
 interface Options {
   store: RecognitionSessionStore;
+  /** Whether omr-mcp reports its optional `pdf` feature; PDF handouts are refused without it. */
+  pdfSupported?: () => boolean;
   pollDelay?: number;
   onState?: (jobId: string, state: JobState) => void;
 }
@@ -74,6 +77,8 @@ type JobState =
   | "partial"
   | "failed"
   | "canceled";
+
+const SOURCE_KINDS: ReadonlySet<StudioReference["kind"]> = new Set(["source-image", "pdf"]);
 
 const ACTIVE: ReadonlySet<JobState> = new Set(["queued", "running"]);
 
@@ -105,7 +110,7 @@ export class StudioRecognition {
     let outcome;
     try {
       outcome = await this.host.importFiles({
-        accept: ["source-image"],
+        accept: this.pdfSupported() ? ["source-image", "pdf"] : ["source-image"],
         multiple: true,
       });
     } catch (error) {
@@ -116,15 +121,19 @@ export class StudioRecognition {
       this.status(`${outcome.error.error} (${outcome.error.code}).`);
       return;
     }
-    this.sources = [...outcome.references].filter(
-      (reference) => reference.kind === "source-image",
-    );
+    const offered = [...outcome.references].filter((reference) => SOURCE_KINDS.has(reference.kind));
+    const refused = !this.pdfSupported() && offered.some((reference) => reference.kind === "pdf");
+    this.sources = refused ? [] : offered;
     this.ui.showRecognitionSources(this.sources);
     this.ui.showRecognitionPhoto(undefined);
     this.status(
-      this.sources.length === 0
-        ? "No supported page image was selected."
-        : `${this.sources.length} page${this.sources.length === 1 ? "" : "s"} ready to recognize.`,
+      refused
+        ? PDF_MISSING_HINT
+        : this.sources.length === 0
+          ? "No supported page image or PDF was selected."
+          : this.sources.some((source) => source.kind === "pdf")
+            ? `${this.sources.length} file${this.sources.length === 1 ? "" : "s"} ready to recognize.`
+            : `${this.sources.length} page${this.sources.length === 1 ? "" : "s"} ready to recognize.`,
     );
   }
 
@@ -136,6 +145,10 @@ export class StudioRecognition {
       this.status("Choose one or more page images before recognizing.");
       return Promise.resolve();
     }
+    if (!this.pdfSupported() && sources.some((source) => source.kind === "pdf")) {
+      this.status(PDF_MISSING_HINT);
+      return Promise.resolve();
+    }
     this.sources = [...sources];
     this.engine = engine;
     this.ui.showRecognitionSources(this.sources);
@@ -143,7 +156,7 @@ export class StudioRecognition {
     const previousJob = this.jobId;
     const previousState = this.jobState;
     this.clearReview();
-    this.status(`Preparing ${sources.length} page${sources.length === 1 ? "" : "s"} for recognition.`);
+    this.status(preparing(sources));
     const operation = this.run(generation, sources, engine, previousJob, previousState);
     this.work = operation.catch(() => {});
     return this.work;
@@ -158,7 +171,7 @@ export class StudioRecognition {
       saved.jobId.length === 0 ||
       typeof saved.engine !== "string" ||
       sources.length === 0 ||
-      !sources.every((source) => isStudioReference(source) && source.kind === "source-image")
+      !sources.every((source) => isStudioReference(source) && SOURCE_KINDS.has(source.kind))
     ) {
       this.options.store.clear();
       return;
@@ -323,7 +336,7 @@ export class StudioRecognition {
       this.notify(previousJob, "canceled");
     }
     if (generation !== this.generation) return;
-    this.status(`Preparing ${sources.length} page${sources.length === 1 ? "" : "s"} for recognition.`);
+    this.status(preparing(sources));
     const images: string[] = [];
     for (const source of sources) {
       const read = await this.host.read(source);
@@ -389,9 +402,11 @@ export class StudioRecognition {
       if (state === "queued" || state === "running") {
         const progress = typeof outcome.data.progress === "number" ? outcome.data.progress : 0;
         const total = typeof outcome.data.total === "number" ? outcome.data.total : 0;
+        const pages = readPageSources(outcome.data);
+        const current = pages === undefined ? undefined : pageLabel(pages, progress);
         this.status(
           typeof outcome.data.message === "string"
-            ? `${outcome.data.message} ${progress}/${total}`.trim()
+            ? `${outcome.data.message} ${progress}/${total}${current === undefined ? "" : ` (${current})`}`.trim()
             : `Recognition ${state}.`,
         );
         await this.wait();
@@ -528,6 +543,10 @@ export class StudioRecognition {
     return toDataUrl(joined);
   }
 
+  private pdfSupported(): boolean {
+    return this.options.pdfSupported?.() ?? false;
+  }
+
   private started(outcome: InvokeOutcome): outcome is Extract<InvokeOutcome, { ok: true }> {
     if (outcome.ok) return true;
     this.status(`${outcome.error.error} (${outcome.error.code}).`);
@@ -610,6 +629,11 @@ export class StudioRecognition {
     }
     await new Promise((resolve) => setTimeout(resolve, delay));
   }
+}
+
+function preparing(sources: readonly StudioReference[]): string {
+  const unit = sources.some((source) => source.kind === "pdf") ? "file" : "page";
+  return `Preparing ${sources.length} ${unit}${sources.length === 1 ? "" : "s"} for recognition.`;
 }
 
 function sameReference(left: StudioReference, right: StudioReference): boolean {

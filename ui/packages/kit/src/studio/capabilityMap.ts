@@ -64,7 +64,7 @@ export function isStudioActionId(value: string): value is StudioActionId {
 }
 
 /** The known gaps between the Phase 2 Studio and the existing servers. */
-export const GAP_IDS = ["pdf-import", "prototype-preview", "setup-repair", "accounts"] as const;
+export const GAP_IDS = ["prototype-preview", "setup-repair", "accounts"] as const;
 export type GapId = (typeof GAP_IDS)[number];
 
 /**
@@ -89,13 +89,6 @@ export interface CapabilityGap {
 }
 
 export const CAPABILITY_GAPS: Readonly<Record<GapId, CapabilityGap>> = {
-  "pdf-import": {
-    classification: "degraded",
-    reason: {
-      code: "UNSUPPORTED_FORMAT",
-      message: "omr-mcp reads page images, not PDF files. Import a photo or scan of each page instead.",
-    },
-  },
   "prototype-preview": {
     classification: "degraded",
     reason: {
@@ -172,6 +165,13 @@ const RECOGNIZE: ToolStep[] = tools(
   "get_recognized_score",
 );
 
+/** Page images and PDF handouts start the same job; PDF needs omr-mcp's optional `pdf` feature. */
+const PDF_IMPORT: ActionOutcome = {
+  kind: "tool",
+  steps: [...RECOGNIZE, ...tools("omr-mcp", "get_source_preview")],
+  requires: [{ server: "omr-mcp", feature: "pdf" }],
+};
+
 export const PHASE2_ACTIONS: Readonly<Record<StudioActionId, ActionContract>> = {
   set_mode: HOST,
   set_library_open: HOST,
@@ -204,7 +204,7 @@ export const PHASE2_ACTIONS: Readonly<Record<StudioActionId, ActionContract>> = 
   set_import_source: {
     variants: {
       photo: HOST,
-      pdf: unsupported("pdf-import"),
+      pdf: PDF_IMPORT,
       musicxml: HOST,
     },
   },
@@ -212,7 +212,7 @@ export const PHASE2_ACTIONS: Readonly<Record<StudioActionId, ActionContract>> = 
   run_import: {
     variants: {
       photo: { kind: "tool", steps: [...RECOGNIZE, ...tools("omr-mcp", "get_source_preview")] },
-      pdf: unsupported("pdf-import"),
+      pdf: PDF_IMPORT,
       musicxml: IMPORT_FILES,
     },
   },

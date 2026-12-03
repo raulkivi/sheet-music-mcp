@@ -27,6 +27,7 @@ import {
   deliveryName,
   type StudioReference,
 } from "@sheet-music-mcp/ui-kit/studio/references";
+import handoutPdf from "../fixtures/handout.pdf?raw";
 import scoreXml from "../fixtures/satb-4bars.musicxml?raw";
 
 function editedScore(xml: string): string {
@@ -55,6 +56,8 @@ declare global {
       noPartsRecognition(): void;
       assistant(mode: "failure" | "proposal" | "export" | "malformed"): void;
       health(mode: "ready" | "mixed" | "empty" | "error"): void;
+      /** The next file pick returns the hand-written two-page handout.pdf, whatever the request accepts. */
+      offerPdf(): void;
     };
   }
 }
@@ -78,6 +81,18 @@ export class PlaywrightStudioHost implements StudioHost {
   #assistantMode: "failure" | "proposal" | "export" | "malformed" = "failure";
   #assistantProposal = 0;
   #healthMode: "ready" | "mixed" | "empty" | "error";
+  /** The studio-no-pdf scenario: omr-mcp lacks the optional pypdfium2 extra. */
+  readonly #pdfMissing = new URLSearchParams(window.location.search).get("studioPdf") === "missing";
+  #offerPdf = false;
+  readonly #pdfSeed: StudioReference = {
+    id: "studio-handout-pdf",
+    kind: "pdf",
+    lineage: "studio-handout-pdf",
+    version: 1,
+    mediaType: "application/pdf",
+    provenance: { origin: "host" },
+    label: "handout.pdf",
+  };
 
   constructor(private readonly bridge: HostBridge) {
     const health = new URLSearchParams(window.location.search).get("studioHealth");
@@ -152,6 +167,10 @@ export class PlaywrightStudioHost implements StudioHost {
         },
       });
     }
+    this.#store.set(this.#pdfSeed.id, {
+      reference: this.#pdfSeed,
+      content: { encoding: "base64", base64: btoa(handoutPdf) },
+    });
     this.#seeds = seeds;
     this.#imageSeeds = imageSeeds;
     window.__studioTestHost = {
@@ -167,6 +186,9 @@ export class PlaywrightStudioHost implements StudioHost {
       },
       health: (mode) => {
         this.#healthMode = mode;
+      },
+      offerPdf: () => {
+        this.#offerPdf = true;
       },
     };
   }
@@ -185,6 +207,9 @@ export class PlaywrightStudioHost implements StudioHost {
             server,
             availability: "reachable",
             tools: SERVER_INVENTORY[server].tools.map((tool) => tool.name),
+            ...(server === "omr-mcp"
+              ? { features: ["engine:oemer", "engine:audiveris", ...(this.#pdfMissing ? [] : ["pdf"])] }
+              : {}),
           },
         ]),
       ) as unknown as CapabilitySnapshot["servers"],
@@ -234,6 +259,20 @@ export class PlaywrightStudioHost implements StudioHost {
                 : {}
             ),
           }];
+      const pdfRow = request.server === "omr-mcp" && this.#healthMode !== "empty";
+      if (pdfRow) {
+        checks.push(
+          this.#pdfMissing
+            ? {
+                name: "PDF pages (optional)",
+                status: "warn",
+                hint: "PDF handouts are not available: install the extra to rasterize PDF pages.",
+                fix_snippet: "uv sync --extra pdf",
+                doc_url: "https://example.test/omr-pdf",
+              }
+            : { name: "PDF pages (optional)", status: "ok" },
+        );
+      }
       return {
         ok: true,
         state: "succeeded",
@@ -241,7 +280,9 @@ export class PlaywrightStudioHost implements StudioHost {
           status: this.#healthMode === "mixed" &&
             request.server === "pitch-mcp"
             ? "not_ready"
-            : "ready",
+            : pdfRow && this.#pdfMissing
+              ? "degraded"
+              : "ready",
           checks,
         },
         references: [],
@@ -367,6 +408,7 @@ export class PlaywrightStudioHost implements StudioHost {
     this.calls.push({ method: "importFiles", target: sourceImages ? "source-image" : "score" });
     const canceled = this.#canceled(options);
     if (canceled !== undefined) return { ok: false, error: canceled };
+    if (sourceImages && this.#offerPdf) return { ok: true, references: [this.#pdfSeed] };
     return {
       ok: true,
       references: sourceImages ? [...this.#imageSeeds] : [...this.#seeds],

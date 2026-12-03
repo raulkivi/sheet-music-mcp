@@ -8,6 +8,7 @@
 //             diff | diff-identical | diff-error   open with compare_scores (Diff Viewer)
 //             review | review-clean | review-error   open with recognize_sheet (Recognition Review; omr-tools.ts)
 //             studio-seeded   opens Rehearsal Studio with its Playwright StudioHost bridge
+//             studio-no-pdf   the same, with omr-mcp lacking its optional pdf extra
 //   theme     light | dark                                 (default light)
 //   csp       spec | spec-wasm                             (default spec-wasm; see server.mjs)
 //   downloads 1 | 0   adds allow-downloads to the sandbox  (default 1)
@@ -38,6 +39,7 @@ export const SCENARIOS = [
   "inline-satb",
   "path-only",
   "studio-seeded",
+  "studio-no-pdf",
   "studio-health-mixed",
   "studio-health-empty",
   "studio-health-error",

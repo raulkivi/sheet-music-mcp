@@ -463,13 +463,18 @@ export class StudioShell {
   private actionAvailable(
     action: Extract<
       Parameters<typeof resolveCapability>[0],
-      "set_playing" | "toggle_coaching"
+      "set_playing" | "toggle_coaching" | "run_import"
     >,
     capabilities: CapabilitySnapshot | undefined,
     variant: string,
   ): boolean {
     return capabilities !== undefined &&
       resolveCapability(action, variant, capabilities).capability === "supported";
+  }
+
+  /** True once discovery reports omr-mcp's `pdf` feature; PDF handouts are refused before that. */
+  pdfImportSupported(): boolean {
+    return this.actionAvailable("run_import", this.state.transient.capabilities, "pdf");
   }
 
   recognitionState(jobId: string, status: JobStatus): void {

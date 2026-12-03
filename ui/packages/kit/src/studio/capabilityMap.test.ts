@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CAPABILITY_GAPS,
+  GAP_IDS,
   PHASE2_ACTIONS,
   PHASE2_CONTROLS,
   STUDIO_ACTION_IDS,
@@ -200,13 +201,10 @@ describe("Phase 2 capability map", () => {
   });
 
   it("marks controls without a Phase 2 capability as explicitly unsupported", () => {
-    expect(outcomeOf("set_import_source", "pdf")).toEqual({ kind: "unsupported", gap: "pdf-import" });
-    expect(outcomeOf("run_import", "pdf")).toEqual({ kind: "unsupported", gap: "pdf-import" });
     expect(outcomeOf("fix_setup")).toEqual({ kind: "unsupported", gap: "setup-repair" });
     expect(outcomeOf("set_setup_scenario")).toEqual({ kind: "unsupported", gap: "prototype-preview" });
     expect(outcomeOf("set_viewport")).toEqual({ kind: "unsupported", gap: "prototype-preview" });
     expect(outcomeOf("open_profile")).toEqual({ kind: "unsupported", gap: "accounts" });
-    expect(CAPABILITY_GAPS["pdf-import"].classification).toBe("degraded");
     expect(CAPABILITY_GAPS["setup-repair"].classification).toBe("follow-up");
   });
 
@@ -304,10 +302,24 @@ describe("capability resolution", () => {
   });
 
   it("reports the gap reason for an unsupported action", () => {
-    expect(resolveCapability("set_import_source", "pdf", snapshot())).toEqual({
+    expect(resolveCapability("fix_setup", undefined, snapshot())).toEqual({
       capability: "unsupported",
-      reason: { ...CAPABILITY_GAPS["pdf-import"].reason, gap: "pdf-import" },
+      reason: { ...CAPABILITY_GAPS["setup-repair"].reason, gap: "setup-repair" },
     });
+  });
+
+  it("gates PDF import on the omr-mcp pdf feature instead of a gap", () => {
+    const pdf = { kind: "tool", requires: [{ server: "omr-mcp", feature: "pdf" }] };
+    expect(outcomeOf("run_import", "pdf")).toMatchObject(pdf);
+    expect(outcomeOf("set_import_source", "pdf")).toMatchObject(pdf);
+    expect(GAP_IDS).not.toContain("pdf-import");
+    const withPdf = snapshot({ "omr-mcp": { features: ["engine:oemer", "pdf"] } });
+    expect(resolveCapability("run_import", "pdf", withPdf).capability).toBe("supported");
+    expect(resolveCapability("run_import", "pdf", snapshot())).toMatchObject({
+      capability: "unsupported",
+      reason: { code: "FEATURE_UNAVAILABLE", server: "omr-mcp" },
+    });
+    expect(resolveCapability("run_import", "pdf", snapshot({ "omr-mcp": { features: undefined } })).capability).toBe("unknown");
   });
 
   it("depends on the assistant for assistant actions", () => {

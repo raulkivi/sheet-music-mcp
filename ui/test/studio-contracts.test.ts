@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { PHASE2_CONTROLS, STUDIO_ACTION_IDS, controlOutcomes } from "@sheet-music-mcp/ui-kit/studio/capabilityMap";
+import { PHASE2_ACTIONS, PHASE2_CONTROLS, STUDIO_ACTION_IDS, controlOutcomes } from "@sheet-music-mcp/ui-kit/studio/capabilityMap";
 import { REFERENCE_MEDIA_TYPES } from "@sheet-music-mcp/ui-kit/studio/references";
 import { SERVER_ERROR_CODES, SERVER_IDS, SERVER_INVENTORY, type ServerId } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 
@@ -73,6 +73,29 @@ describe("server inventory against the Python sources", () => {
     expect(read("synth-mcp/src/synth_mcp/server.py")).toContain(`"${REFERENCE_MEDIA_TYPES.audio}"`);
     expect(REFERENCE_MEDIA_TYPES["source-image"]).toBe("image/jpeg");
     expect(read("omr-mcp/src/omr_mcp/previews.py")).toContain('image.save(target, "JPEG"');
+  });
+});
+
+describe("omr-mcp features against its capabilities", () => {
+  const omr = read("omr-mcp/src/omr_mcp/server.py");
+
+  it("reports the pdf input format only when the optional extra imports", () => {
+    expect(omr).toMatch(/\*\(\["pdf"\] if pdf_support_available\(\) else \[\]\)/);
+    expect(read("omr-mcp/src/omr_mcp/health.py")).toContain('"PDF pages (optional)"');
+  });
+
+  it("names the pdf feature wherever the inventory or the capability map uses it", () => {
+    const formats = SERVER_INVENTORY["omr-mcp"].tools.flatMap((tool) => tool.inputFormats ?? []);
+    expect(formats.filter((input) => input.feature !== undefined).map((input) => [input.format, input.feature])).toEqual([
+      ["pdf", "pdf"],
+      ["pdf", "pdf"],
+    ]);
+    const required = Object.values(PHASE2_ACTIONS)
+      .flatMap((contract) => ("variants" in contract ? Object.values(contract.variants) : [contract]))
+      .flatMap((outcome) => (outcome.kind === "tool" ? (outcome.requires ?? []) : []))
+      .filter((requirement) => requirement.server === "omr-mcp")
+      .map((requirement) => requirement.feature);
+    expect([...new Set(required)].sort()).toEqual(["engine:audiveris", "pdf"]);
   });
 });
 
