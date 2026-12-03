@@ -342,6 +342,66 @@ test("one active part is shared by View, Practice and Coach and survives reload"
   await expect(frame.locator("#practice-focus")).toHaveValue("P3");
 });
 
+for (const layout of [
+  { width: 1360, height: 800, mixerOpen: true },
+  { width: 390, height: 844, mixerOpen: false },
+] as const) {
+  test(`Practice at ${layout.width} px: score is the hero, transport above the fold, mixer drawer, gold part (T11)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: layout.width, height: layout.height });
+    const frame = await openStudio(page, { scenario: "studio-seeded", width: String(layout.width) });
+    await frame.getByRole("tab", { name: "Library" }).click();
+    await frame.getByRole("button", { name: "Add scores" }).click();
+    await chooseScore(frame, /Ave verum current/);
+    await frame.getByRole("tab", { name: "Practice" }).click();
+    await expect(frame.locator("#practice-score > svg")).toBeVisible();
+    await expect(frame.locator("#practice-play")).toBeEnabled();
+
+    // The workspace is the panel's content box; the score pane spans it.
+    const contentWidth = await frame.locator("#panel-practice").evaluate((panel) => {
+      const style = getComputedStyle(panel);
+      return panel.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    });
+    const scorePane = await frame.locator(".practice-score-pane").boundingBox();
+    expect(scorePane!.width).toBeGreaterThanOrEqual(contentWidth * 0.9);
+
+    for (const id of ["#practice-play", "#practice-tempo", "#practice-loop"]) {
+      await expect(frame.locator(id)).toBeInViewport();
+    }
+    if (layout.width <= 540) {
+      for (const id of ["#practice-play", "#practice-loop"]) {
+        const box = await frame.locator(id).boundingBox();
+        expect(box!.height).toBeGreaterThanOrEqual(40);
+      }
+    }
+
+    const drawer = frame.locator("#practice-drawer");
+    const summary = drawer.locator("summary");
+    expect(await drawer.evaluate((element) => (element as HTMLDetailsElement).open)).toBe(layout.mixerOpen);
+    await summary.click();
+    expect(await drawer.evaluate((element) => (element as HTMLDetailsElement).open)).toBe(!layout.mixerOpen);
+    await summary.click();
+    expect(await drawer.evaluate((element) => (element as HTMLDetailsElement).open)).toBe(layout.mixerOpen);
+
+    // My part lives in the drawer: open it on phones before choosing.
+    if (!layout.mixerOpen) await summary.click();
+    await frame.locator("#practice-focus").selectOption("P2");
+    const gold = frame.locator("#practice-score g.staff.my-part");
+    await expect(gold.first()).toBeVisible();
+    await expect(frame.locator("#practice-score g.staff.dimmed").first()).toBeAttached();
+    await frame.locator("#practice-focus").selectOption("P3");
+    await expect.poll(() => frame.locator("#practice-score g.staff.my-part").count()).toBeGreaterThan(0);
+    const mine = await frame.locator("#practice-score g.staff.my-part").evaluateAll((nodes) =>
+      nodes.map((node) => [...(node.parentElement?.children ?? [])].filter((c) => c.matches("g.staff")).indexOf(node)),
+    );
+    expect(new Set(mine)).toEqual(new Set([2]));
+
+    expect(await scrollsSideways(appFrame(frame, page))).toBe(false);
+    expect(await axeViolations(appFrame(frame, page))).toEqual([]);
+  });
+}
+
 test("Task 5 keeps practice state while coaching and delivers synthesized audio", async ({
   page,
 }) => {

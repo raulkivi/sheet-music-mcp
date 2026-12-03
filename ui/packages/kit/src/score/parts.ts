@@ -134,3 +134,10 @@ export function dimmedStaffIndexes(parts: readonly ScorePart[], highlight: strin
   }
   return dimmed;
 }
+
+/** Indexes of the staves the highlighted part draws, to mark in gold; none for no highlight. */
+export function highlightedStaffIndexes(parts: readonly ScorePart[], highlight: string | null): number[] {
+  const bright = parts.find((part) => part.id === highlight);
+  if (!bright) return [];
+  return Array.from({ length: bright.staves }, (_unused, staff) => bright.firstStaff + staff);
+}

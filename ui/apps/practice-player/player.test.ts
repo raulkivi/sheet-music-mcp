@@ -504,6 +504,13 @@ describe("mixer", () => {
     expect(ui.view).toMatchObject({ preset: "learning", focus: "P2" });
   });
 
+  it("marks no staff until the user picks a part, then the part's staves", async () => {
+    const { player, ui } = await open();
+    expect(ui.view.focusStaves).toBeUndefined();
+    player.showFocus("P1");
+    expect(ui.view.focusStaves).toEqual({ bright: [0], dimmed: [] });
+  });
+
   it("changing a part after a preset makes the mix custom again", async () => {
     const { player, ui } = await open();
     player.applyPreset("karaoke", "P1");
