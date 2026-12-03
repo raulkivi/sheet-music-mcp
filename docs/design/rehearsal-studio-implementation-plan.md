@@ -1,6 +1,6 @@
 # Kannel Rehearsal Studio implementation plan
 
-**Last changed:** 2026-12-01 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-03 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Purpose
 
@@ -884,6 +884,8 @@ Additional scenarios cover:
 - Historical analytics across takes and sessions.
 - Automated visual regression baselines for the Studio chrome (manual side-by-side review is
   Task 11 and is required for Phase 2).
+- UX improvements from the 2026-12-03 review, including omr-mcp PDF pages and render-mcp's
+  system text font: [rehearsal-studio-ux-plan.md](rehearsal-studio-ux-plan.md).
 
 These candidates do not block the Phase 2 release unless a server contract requires one of
 them.
