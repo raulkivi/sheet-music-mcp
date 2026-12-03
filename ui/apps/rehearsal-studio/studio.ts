@@ -67,6 +67,7 @@ export interface StudioUi {
     toggleEditHunk(id: number): void;
     acceptEdit(): Promise<void>;
     runComparison(): Promise<void>;
+    compareWithNewer(): Promise<void>;
     toggleComparisonFilter(category: string): Promise<void>;
     selectComparison(index: number): void;
     browseRecognition(): Promise<void>;
@@ -146,6 +147,7 @@ export interface StudioComparisonPort {
     reference: StudioReference,
     counterpart: StudioReference,
     filters: readonly string[],
+    known?: readonly StudioReference[],
   ): Promise<ComparisonOutcome>;
   setFilters(filters: readonly string[]): void;
   select(index: number): void;
@@ -179,6 +181,7 @@ export class StudioShell {
   private exportRequest = 0;
   private exportAbort: AbortController | undefined;
   private contextRequest = 0;
+  private counterpartOffer: StudioReference | undefined;
   private setupRequest = 0;
   private workflowRequest = 0;
   private recognitionJobToken = 0;
@@ -266,6 +269,7 @@ export class StudioShell {
       toggleEditHunk: (id) => this.editor?.toggleHunk(id),
       acceptEdit: () => this.acceptEdit(),
       runComparison: () => this.runComparison(),
+      compareWithNewer: () => this.compareWithNewer(),
       toggleComparisonFilter: (category) => this.toggleComparisonFilter(category),
       selectComparison: (index) => this.comparison?.select(index),
       browseRecognition: () => this.recognitionAction(() => this.recognition?.choose()),
@@ -555,6 +559,7 @@ export class StudioShell {
   }
 
   private async selectCounterpart(id: string | null): Promise<void> {
+    this.counterpartOffer = undefined;
     if (id === null) {
       this.state = studioReducer(this.state, {
         type: "counterpart/selected",
@@ -1436,6 +1441,13 @@ export class StudioShell {
     return `studio-context-v3-${fingerprint(JSON.stringify(material))}`;
   }
 
+  private async compareWithNewer(): Promise<void> {
+    const newer = this.counterpartOffer;
+    if (newer === undefined) return;
+    await this.selectCounterpart(newer.id);
+    await this.runComparison();
+  }
+
   private async runComparison(): Promise<void> {
     const reference = this.state.preferences.activeScore;
     const counterpart = this.state.transient.library.counterpart;
@@ -1443,11 +1455,14 @@ export class StudioShell {
       this.ui.showOperationStatus("Choose two score editions before comparing.");
       return;
     }
+    this.counterpartOffer = undefined;
     const outcome = await this.comparison.compare(
       reference,
       counterpart,
       this.state.preferences.comparisonFilters,
+      this.state.transient.library.scores,
     );
+    if (!outcome.ok) this.counterpartOffer = outcome.offer;
     if (!outcome.ok || sameItems(
       outcome.filters,
       this.state.preferences.comparisonFilters,

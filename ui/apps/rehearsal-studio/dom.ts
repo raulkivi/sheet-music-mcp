@@ -151,6 +151,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly compareCounterpart: HTMLSelectElement;
   private readonly compareRun: HTMLButtonElement;
   private readonly compareStatus: HTMLElement;
+  private readonly compareOffer: HTMLButtonElement;
   private readonly compareFilters: HTMLElement;
   private readonly compareSummary: HTMLElement;
   private readonly compareDifferences: HTMLOListElement;
@@ -293,6 +294,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.compareCounterpart = required(doc, "#compare-counterpart");
     this.compareRun = required(doc, "#compare-run");
     this.compareStatus = required(doc, "#compare-status");
+    this.compareOffer = required(doc, "#compare-offer");
     this.compareFilters = required(doc, "#compare-filters");
     this.compareSummary = required(doc, "#compare-summary");
     this.compareDifferences = required(doc, "#compare-differences");
@@ -471,6 +473,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       void controls.selectCounterpart(this.compareCounterpart.value || null);
     });
     this.compareRun.addEventListener("click", () => void controls.runComparison());
+    this.compareOffer.addEventListener("click", () => void controls.compareWithNewer());
     this.compareFilters.addEventListener("click", (event) => {
       const button = (event.target as Element).closest<HTMLButtonElement>(
         "button[data-category]",
@@ -864,6 +867,8 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       : undefined;
     this.compareStatus.textContent = view.message;
     this.compareStatus.dataset.status = view.status;
+    this.compareOffer.hidden = view.offer === undefined;
+    this.compareOffer.textContent = view.offer?.label ?? "";
     this.compareSummary.textContent =
       view.similarity === undefined
         ? ""
@@ -884,15 +889,15 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.compareDifferences.replaceChildren(
       ...view.differences.map((difference) => {
         const item = this.doc.createElement("li");
+        item.setAttribute("role", "presentation");
         const button = this.doc.createElement("button");
         button.type = "button";
+        button.setAttribute("role", "option");
+        button.setAttribute("aria-selected", String(difference.index === view.selected));
         button.dataset.difference = String(difference.index);
         button.textContent =
           `${difference.description}. Before: ${difference.before}; ` +
           `after: ${difference.after}.`;
-        if (difference.index === view.selected) {
-          button.setAttribute("aria-current", "true");
-        }
         item.append(button);
         return item;
       }),

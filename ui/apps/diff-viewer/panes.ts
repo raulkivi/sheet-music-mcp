@@ -44,6 +44,16 @@ class Pane {
 
   showRange(start: number, end: number): void {
     this.clearSelection();
+    this.drawRange(start, end, "measure-highlight", true);
+  }
+
+  /** Quiet marks for every change; the selection draws over them. */
+  markRanges(ranges: readonly (readonly [number, number])[]): void {
+    this.body.querySelectorAll(".change-mark").forEach((mark) => mark.remove());
+    for (const [start, end] of ranges) this.drawRange(start, end, "change-mark", false);
+  }
+
+  private drawRange(start: number, end: number, className: string, scroll: boolean): void {
     for (const measure of measureRange(start, end)) {
       const index = measureIndex(this.xml, measure);
       if (index === undefined) continue;
@@ -51,13 +61,13 @@ class Pane {
       if (!target?.parentNode) continue;
       const box = target.getBBox();
       const mark = document.createElementNS(SVG_NS, "rect");
-      mark.setAttribute("class", "measure-highlight");
+      mark.setAttribute("class", className);
       mark.setAttribute("x", String(box.x));
       mark.setAttribute("y", String(box.y));
       mark.setAttribute("width", String(box.width));
       mark.setAttribute("height", String(box.height));
       target.parentNode.insertBefore(mark, target);
-      if (measure === start) this.scrollTo(mark);
+      if (scroll && measure === start) this.scrollTo(mark);
     }
   }
 
@@ -98,6 +108,7 @@ export class VerovioPanes implements ScorePanes {
   private readonly reference: Pane;
   private readonly target: Pane;
   private range: [number, number] | undefined;
+  private marks: readonly (readonly [number, number])[] = [];
 
   constructor(
     private readonly referenceBody: HTMLElement,
@@ -125,6 +136,7 @@ export class VerovioPanes implements ScorePanes {
     if (!await this.reference.load(reference, signal)) return;
     if (signal?.aborted || !await this.target.load(target, signal)) return;
     performance.mark("diff-first-scores");
+    this.markChanges(this.marks);
     if (this.range !== undefined) this.showRange(...this.range);
   }
 
@@ -138,6 +150,12 @@ export class VerovioPanes implements ScorePanes {
     this.target.showRange(start, end);
   }
 
+  markChanges(ranges: readonly (readonly [number, number])[]): void {
+    this.marks = ranges;
+    this.reference.markRanges(ranges);
+    this.target.markRanges(ranges);
+  }
+
   clearSelection(): void {
     this.range = undefined;
     this.reference.clearSelection();
@@ -146,13 +164,16 @@ export class VerovioPanes implements ScorePanes {
 
   clear(): void {
     this.range = undefined;
+    this.marks = [];
     this.reference.clear();
     this.target.clear();
   }
 
   private relayout(): void {
     const redrew = [this.reference.relayout(), this.target.relayout()].some(Boolean);
-    if (redrew && this.range !== undefined) this.showRange(...this.range);
+    if (!redrew) return;
+    this.markChanges(this.marks);
+    if (this.range !== undefined) this.showRange(...this.range);
   }
 }
 

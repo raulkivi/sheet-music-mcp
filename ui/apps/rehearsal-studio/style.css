@@ -1116,9 +1116,30 @@ select {
   text-align: left;
 }
 
-.difference-list button[aria-current="true"] {
+.difference-list button[aria-selected="true"] {
   border-color: var(--studio-accent);
   background: var(--studio-accent-soft);
+  color: var(--studio-ink);
+}
+
+/* Dashed outline: the comparison edition; solid: the reference (design-system change marks). */
+.compare-pane .change-mark {
+  fill: color-mix(in srgb, var(--studio-accent) 8%, transparent);
+  stroke: var(--studio-accent);
+  stroke-width: 1.5px;
+  pointer-events: none;
+}
+
+#compare-target .change-mark {
+  stroke-dasharray: 6 4;
+}
+
+#compare-target .measure-highlight {
+  stroke-dasharray: 6 4;
+}
+
+.compare-pane .measure-highlight {
+  stroke-width: 3px;
 }
 
 .compare-panes {
