@@ -503,7 +503,7 @@ class SvgPageRenderer:
         """
         if text_font not in TEXT_FONTS:
             raise ProcessingError(
-                f"Unknown text_font {text_font!r}.",
+                "Unknown text_font.",
                 "INVALID_PARAMETER",
                 hint="Use one of: " + ", ".join(TEXT_FONTS) + ".",
             )
