@@ -351,13 +351,14 @@ describe("Studio persisted preferences", () => {
       }),
     ).toEqual({
       format: "kannel-rehearsal-studio-preferences",
-      schemaVersion: 4,
+      schemaVersion: 5,
       preferences: {
         activeWorkflow: "coach",
         assistantOpen: false,
         activeScore: null,
         recentScores: [],
         selectedPart: null,
+        selectedBars: null,
         comparisonFilters: [],
       },
     });
@@ -417,6 +418,7 @@ describe("Studio persisted preferences", () => {
       "assistantOpen",
       "comparisonFilters",
       "recentScores",
+      "selectedBars",
       "selectedPart",
     ]);
   });
@@ -540,14 +542,136 @@ describe("Studio persisted preferences", () => {
         preferences: { activeWorkflow: "view", assistantOpen: true },
       }),
     ).toMatchObject({
-      schemaVersion: 4,
+      schemaVersion: 5,
       preferences: {
         activeWorkflow: "view",
         assistantOpen: true,
         recentScores: [],
         selectedPart: null,
+        selectedBars: null,
         comparisonFilters: [],
       },
+    });
+  });
+
+  describe("context bars", () => {
+    const ref = (id: string, lineage = `lineage-${id}`, version = 1) => ({
+      id,
+      kind: "score" as const,
+      lineage,
+      version,
+      mediaType: "application/vnd.recordare.musicxml+xml",
+      provenance: { origin: "host" },
+      label: id,
+    });
+    const outline = (scoreId: string, parts = ["P1", "P2"], bars: [number, number] | null = [1, 4]) => ({
+      scoreId,
+      parts: parts.map((id) => ({ id, name: `Name ${id}` })),
+      bars,
+    });
+    const active = () => studioReducer(createInitialState(), { type: "score/selected", reference: ref("a") });
+    const outlined = () => studioReducer(active(), { type: "context/outlined", outline: outline("a") });
+
+    it("starts with the whole piece and no outline", () => {
+      const state = createInitialState();
+      expect(state.preferences.selectedBars).toBeNull();
+      expect(state.transient.outline).toBeNull();
+    });
+
+    it("stores, clamps and rejects bar ranges against the outline", () => {
+      const pick = (bars: [number, number] | null) =>
+        studioReducer(outlined(), { type: "context/bars-selected", bars });
+      const two = pick([2, 3]);
+      expect(two.preferences.selectedBars).toEqual([2, 3]);
+      expect(two.transient.liveMessage).toBe("Bars 2 to 3 selected.");
+      expect(() => pick([3, 2])).toThrow("Invalid Studio bar range.");
+      const all = pick([0, 9]);
+      expect(all.preferences.selectedBars).toBeNull();
+      expect(all.transient.liveMessage).toBe("All bars selected.");
+      expect(pick([3, 9]).preferences.selectedBars).toEqual([3, 4]);
+      expect(() => pick([7, 9])).toThrow("Invalid Studio bar range.");
+      expect(pick([4, 4]).transient.liveMessage).toBe("Bar 4 selected.");
+    });
+
+    it("accepts bars before an outline and rejects invalid input", () => {
+      const pick = (bars: unknown) =>
+        studioReducer(active(), { type: "context/bars-selected", bars: bars as never });
+      expect(pick([2, 3]).preferences.selectedBars).toEqual([2, 3]);
+      expect(pick(null).preferences.selectedBars).toBeNull();
+      expect(() =>
+        studioReducer(createInitialState(), { type: "context/bars-selected", bars: [1, 2] }),
+      ).toThrow("Invalid Studio bar range.");
+      for (const bad of [[1.5, 2], [-1, 2], [1, 10000]]) expect(() => pick(bad)).toThrow("Invalid Studio bar range.");
+    });
+
+    it("reconciles an outline with the stored part and bars", () => {
+      const base = active();
+      expect(studioReducer(base, { type: "context/outlined", outline: outline("other") })).toBe(base);
+      expect(
+        studioReducer(base, { type: "context/outlined", outline: outline("a", ["P1"]) }).preferences.selectedPart,
+      ).toBe("P1");
+      const withPart = studioReducer(base, { type: "score/part-selected", part: "P2" });
+      expect(
+        studioReducer(withPart, { type: "context/outlined", outline: outline("a") }).preferences.selectedPart,
+      ).toBe("P2");
+      expect(
+        studioReducer(withPart, { type: "context/outlined", outline: outline("a", ["P1", "P3"]) }).preferences
+          .selectedPart,
+      ).toBeNull();
+      const bars = (range: [number, number]) =>
+        studioReducer(
+          studioReducer(base, { type: "context/bars-selected", bars: range }),
+          { type: "context/outlined", outline: outline("a") },
+        ).preferences.selectedBars;
+      expect(bars([3, 9])).toEqual([3, 4]);
+      expect(bars([7, 9])).toBeNull();
+      expect(bars([1, 4])).toBeNull();
+      const kept = studioReducer(
+        studioReducer(base, { type: "context/bars-selected", bars: [2, 3] }),
+        { type: "context/outlined", outline: outline("a", ["P1", "P2"], null) },
+      );
+      expect(kept.preferences.selectedBars).toEqual([2, 3]);
+    });
+
+    it("keeps bars for the same lineage and clears them for another score", () => {
+      const picked = studioReducer(outlined(), { type: "context/bars-selected", bars: [2, 3] });
+      const other = studioReducer(picked, { type: "score/selected", reference: ref("b") });
+      expect(other.preferences.selectedBars).toBeNull();
+      expect(other.transient.outline).toBeNull();
+      const newer = studioReducer(picked, { type: "score/selected", reference: ref("a2", "lineage-a", 2) });
+      expect(newer.preferences.selectedBars).toEqual([2, 3]);
+      expect(newer.transient.outline).toBeNull();
+    });
+
+    it("persists schema v5 and migrates v4", () => {
+      const picked = studioReducer(outlined(), { type: "context/bars-selected", bars: [2, 3] });
+      const saved = persistedPreferences(picked);
+      expect(saved.schemaVersion).toBe(5);
+      expect(saved.preferences.selectedBars).toEqual([2, 3]);
+      expect(migratePersistedPreferences(JSON.parse(JSON.stringify(saved))).preferences.selectedBars).toEqual([2, 3]);
+      const { selectedBars: _drop, ...v4Preferences } = saved.preferences;
+      const v4 = migratePersistedPreferences({ ...saved, schemaVersion: 4, preferences: v4Preferences });
+      expect(v4.schemaVersion).toBe(5);
+      expect(v4.preferences.selectedBars).toBeNull();
+      expect(v4.preferences.selectedPart).toBe(saved.preferences.selectedPart);
+      const withBars = (selectedBars: unknown, activeScore = saved.preferences.activeScore) => ({
+        ...saved,
+        preferences: { ...saved.preferences, selectedBars, activeScore },
+      });
+      expect(() => migratePersistedPreferences(withBars([3, 2]))).toThrow();
+      expect(() => migratePersistedPreferences(withBars("2-3"))).toThrow();
+      expect(() => migratePersistedPreferences(withBars([2, 3], null))).toThrow();
+    });
+
+    it("rejects a state whose outline has invalid bars", () => {
+      const state = outlined();
+      expect(isStudioState(state)).toBe(true);
+      expect(
+        isStudioState({
+          ...state,
+          transient: { ...state.transient, outline: { ...state.transient.outline, bars: [4, 1] } },
+        }),
+      ).toBe(false);
     });
   });
 });

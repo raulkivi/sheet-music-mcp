@@ -2,6 +2,8 @@ import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { listParts } from "@sheet-music-mcp/ui-kit/score/parts";
 import type { StudioHost } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { createAssistantSessionId } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import type { BarRange } from "./contextBar.ts";
+import { sameBars } from "./contextBar.ts";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import { AudioWorkletCapture, type BrowserAudioCapture } from "../practice-coach/audioCapture.ts";
 import { readSession } from "../practice-coach/messages.ts";
@@ -31,6 +33,7 @@ export class StudioCoachAdapter {
   private readonly capture: BrowserAudioCapture;
   private score: StudioReference | undefined;
   private part: CoachPart | undefined;
+  private measures: BarRange | undefined;
   private findings: StudioFinding[] = [];
   private contextRequest = 0;
   private prepared = false;
@@ -120,9 +123,17 @@ export class StudioCoachAdapter {
     this.bridge.applyHostContext(context);
   }
 
-  async setContext(score: StudioReference, selectedPart: string | null): Promise<void> {
+  async setContext(
+    score: StudioReference,
+    selectedPart: string | null,
+    measures?: BarRange,
+  ): Promise<void> {
     const request = ++this.contextRequest;
-    if (score.id !== this.score?.id || selectedPart !== this.part?.id) {
+    if (
+      score.id !== this.score?.id ||
+      selectedPart !== this.part?.id ||
+      !sameBars(measures, this.measures)
+    ) {
       await this.coach.discard();
       this.prepared = false;
       this.findings = [];
@@ -131,6 +142,7 @@ export class StudioCoachAdapter {
     if (request !== this.contextRequest) return;
     this.score = score;
     this.part = undefined;
+    this.measures = measures;
     this.bridge.setScore(score);
     const read = await this.host.read(score);
     if (!read.ok || read.content.encoding !== "text" || request !== this.contextRequest) return;
@@ -222,6 +234,7 @@ export class StudioCoachAdapter {
     const request = this.contextRequest;
     const score = this.score;
     const part = this.part;
+    const measures = this.measures;
     if (score === undefined || part === undefined) {
       this.ui.showPartHint("Choose your part to start listening.");
       return;
@@ -229,28 +242,27 @@ export class StudioCoachAdapter {
     this.starting = true;
     try {
       if (!this.prepared) {
-        const playback = this.practice.snapshot();
         const args = {
           part: part.id,
-          ...(playback?.measures === undefined ? {} : { measures: playback.measures }),
+          ...(measures === undefined ? {} : { measures: [...measures] }),
         };
         const result = await this.bridge.callTool("load_score", args);
-        if (!this.contextIsCurrent(request, score, part)) {
+        if (!this.contextIsCurrent(request, score, part, measures)) {
           await this.rejectLateSession(args, result);
           return;
         }
         const session = await this.coach.open(args, result);
-        if (!this.contextIsCurrent(request, score, part)) {
+        if (!this.contextIsCurrent(request, score, part, measures)) {
           if (session) await this.coach.discard(session);
           return;
         }
         this.prepared = !result.isError && readSession(args, result).kind === "session";
         if (!this.prepared) return;
       }
-      if (!this.contextIsCurrent(request, score, part)) return;
+      if (!this.contextIsCurrent(request, score, part, measures)) return;
       const session = this.coach.captureSession();
       await this.coach.startListening();
-      if (!this.contextIsCurrent(request, score, part) && session) {
+      if (!this.contextIsCurrent(request, score, part, measures) && session) {
         await this.coach.discard(session);
       }
     } finally {
@@ -262,12 +274,14 @@ export class StudioCoachAdapter {
     request: number,
     score: StudioReference,
     part: CoachPart,
+    measures: BarRange | undefined,
   ): boolean {
     return request === this.contextRequest
       && this.score?.id === score.id
       && this.score.lineage === score.lineage
       && this.score.version === score.version
-      && this.part?.id === part.id;
+      && this.part?.id === part.id
+      && sameBars(this.measures, measures);
   }
 
   private async rejectLateSession(

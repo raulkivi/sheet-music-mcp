@@ -54,12 +54,12 @@ function blocks(xml: string, tag: string): Block[] {
   }
 }
 
-function idOf(open: string): string | undefined {
+function attributeOf(open: string, name: string): string | undefined {
   // Sticky, so each attribute is matched where the previous one ended; the id is never searched for elsewhere.
   const attribute = /\s+([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/y;
   attribute.lastIndex = Math.max(0, open.search(/\s/));
   for (let found = attribute.exec(open); found; found = attribute.exec(open)) {
-    if (found[1] === "id") return found[2] ?? found[3];
+    if (found[1] === name) return found[2] ?? found[3];
   }
   return undefined;
 }
@@ -84,13 +84,13 @@ export function listParts(xml: string): ScorePart[] {
   if (!isPartwise(xml)) return [];
   const names = new Map<string, string>();
   for (const block of blocks(xml, "score-part")) {
-    const id = idOf(block.open);
+    const id = attributeOf(block.open, "id");
     if (id !== undefined) names.set(id, decode(textOf(xml.slice(block.start, block.end), "part-name") ?? "").trim());
   }
   const parts: ScorePart[] = [];
   let firstStaff = 0;
   for (const block of blocks(xml, "part")) {
-    const id = idOf(block.open);
+    const id = attributeOf(block.open, "id");
     if (id === undefined) continue;
     const declared = Number(textOf(xml.slice(block.start, block.end), "staves")?.trim());
     const staves = Number.isInteger(declared) && declared >= 1 ? declared : 1;
@@ -110,7 +110,7 @@ export function filterParts(xml: string, ids: readonly string[]): string {
   if (wanted.size === 0 || wanted.size === all.length) return xml;
   const dropped = [...blocks(xml, "score-part"), ...blocks(xml, "part")]
     .filter((block) => {
-      const id = idOf(block.open);
+      const id = attributeOf(block.open, "id");
       return id !== undefined && !wanted.has(id);
     })
     .sort((a, b) => a.start - b.start);
@@ -140,4 +140,25 @@ export function highlightedStaffIndexes(parts: readonly ScorePart[], highlight: 
   const bright = parts.find((part) => part.id === highlight);
   if (!bright) return [];
   return Array.from({ length: bright.staves }, (_unused, staff) => bright.firstStaff + staff);
+}
+
+/**
+ * The printed bar range `[lowest, highest]` of the first part (bar numbers are what synth, pitch and
+ * ABC take as `measures`); `undefined` for a timewise score or when no bar has a plain integer number.
+ */
+export function measureRange(xml: string): [number, number] | undefined {
+  if (!isPartwise(xml)) return undefined;
+  const part = blocks(xml, "part")[0];
+  if (!part) return undefined;
+  const body = xml.slice(part.start, part.end);
+  let lowest = Number.POSITIVE_INFINITY;
+  let highest = Number.NEGATIVE_INFINITY;
+  for (const measure of blocks(body, "measure")) {
+    const printed = attributeOf(measure.open, "number");
+    if (printed === undefined || !/^\d+$/.test(printed)) continue;
+    const value = Number(printed);
+    lowest = Math.min(lowest, value);
+    highest = Math.max(highest, value);
+  }
+  return highest < lowest ? undefined : [lowest, highest];
 }

@@ -23,6 +23,7 @@ import {
   type AssistantOutcome,
   type AssistantRequest,
 } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import { filterParts } from "@sheet-music-mcp/ui-kit/score/parts";
 import {
   deliveryName,
   type StudioReference,
@@ -58,6 +59,8 @@ declare global {
       health(mode: "ready" | "mixed" | "empty" | "error"): void;
       /** The next file pick returns the hand-written two-page handout.pdf, whatever the request accepts. */
       offerPdf(): void;
+      /** The next score import also returns "Unison melody", a one-part score. */
+      singlePartScore(): void;
     };
   }
 }
@@ -84,6 +87,16 @@ export class PlaywrightStudioHost implements StudioHost {
   /** The studio-no-pdf scenario: omr-mcp lacks the optional pypdfium2 extra. */
   readonly #pdfMissing = new URLSearchParams(window.location.search).get("studioPdf") === "missing";
   #offerPdf = false;
+  #singlePart = false;
+  readonly #unisonSeed: StudioReference = {
+    id: "studio-unison",
+    kind: "score",
+    lineage: "studio-unison",
+    version: 1,
+    mediaType: "application/vnd.recordare.musicxml+xml",
+    provenance: { origin: "host" },
+    label: "Unison melody",
+  };
   readonly #pdfSeed: StudioReference = {
     id: "studio-handout-pdf",
     kind: "pdf",
@@ -171,6 +184,10 @@ export class PlaywrightStudioHost implements StudioHost {
       reference: this.#pdfSeed,
       content: { encoding: "base64", base64: btoa(handoutPdf) },
     });
+    this.#store.set(this.#unisonSeed.id, {
+      reference: this.#unisonSeed,
+      content: { encoding: "text", text: filterParts(scoreXml, ["P1"]) },
+    });
     this.#seeds = seeds;
     this.#imageSeeds = imageSeeds;
     window.__studioTestHost = {
@@ -189,6 +206,9 @@ export class PlaywrightStudioHost implements StudioHost {
       },
       offerPdf: () => {
         this.#offerPdf = true;
+      },
+      singlePartScore: () => {
+        this.#singlePart = true;
       },
     };
   }
@@ -411,7 +431,9 @@ export class PlaywrightStudioHost implements StudioHost {
     if (sourceImages && this.#offerPdf) return { ok: true, references: [this.#pdfSeed] };
     return {
       ok: true,
-      references: sourceImages ? [...this.#imageSeeds] : [...this.#seeds],
+      references: sourceImages
+        ? [...this.#imageSeeds]
+        : [...this.#seeds, ...(this.#singlePart ? [this.#unisonSeed] : [])],
     };
   }
 

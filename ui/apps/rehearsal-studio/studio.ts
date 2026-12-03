@@ -41,6 +41,7 @@ import {
 import type {
   StudioPracticeSnapshot,
 } from "./practice.ts";
+import { normalizeBars, sameBars, type BarRange } from "./contextBar.ts";
 
 export interface StudioUi {
   bind(controls: {
@@ -54,6 +55,7 @@ export interface StudioUi {
     selectScore(id: string): Promise<void>;
     selectCounterpart(id: string | null): Promise<void>;
     selectPart(id: string | null): Promise<void>;
+    selectBars(bars: BarRange | null): Promise<void>;
     nextScorePage(): void;
     previousScorePage(): void;
     zoomIn(): void;
@@ -62,7 +64,7 @@ export interface StudioUi {
     selectExportFormat(format: string): void;
     prepareExport(format: string): Promise<void>;
     deliverExport(): Promise<void>;
-    loadEdit(part: string, start: number, end: number): Promise<void>;
+    loadEdit(): Promise<void>;
     setEditMode(mode: StudioEditMode): void;
     setEditLayout(layout: Layout): void;
     editText(text: string): void;
@@ -107,6 +109,8 @@ export interface StudioScorePort {
   filteredMusicXml(reference: StudioReference | undefined): string | undefined;
   /** The id of the part with this display name, when the open score has one. */
   partIdForName?(name: string): string | undefined;
+  /** Parts and printed bar range of the open score; undefined until an open succeeds. */
+  outline?(): { parts: { id: string; name: string }[]; bars: BarRange | null } | undefined;
 }
 
 export interface StudioPracticePort {
@@ -129,7 +133,11 @@ export interface StudioPracticePort {
 }
 
 export interface StudioCoachPort {
-  setContext(reference: StudioReference, selectedPart: string | null): Promise<void>;
+  setContext(
+    reference: StudioReference,
+    selectedPart: string | null,
+    measures?: readonly [number, number],
+  ): Promise<void>;
   suspendUnavailable?(message: string): Promise<void>;
   assistantEvidence?(): StudioAssistantEvidence;
   onContextChange?(listener: () => void): () => void;
@@ -251,6 +259,7 @@ export class StudioShell {
       selectScore: (id) => this.selectScore(id),
       selectCounterpart: (id) => this.selectCounterpart(id),
       selectPart: (id) => this.selectPart(id),
+      selectBars: (bars) => this.selectBars(bars),
       nextScorePage: () => this.score?.next(),
       previousScorePage: () => this.score?.prev(),
       zoomIn: () => this.score?.zoomIn(),
@@ -262,7 +271,7 @@ export class StudioShell {
       },
       prepareExport: (format) => this.prepareExport(format),
       deliverExport: () => this.deliverExport(),
-      loadEdit: (part, start, end) => this.loadEdit(part, start, end),
+      loadEdit: () => this.loadEdit(),
       setEditMode: (mode) => this.editor?.setMode(mode),
       setEditLayout: (layout) => this.editor?.setLayout(layout),
       editText: (text) => this.editor?.edit(text),
@@ -313,12 +322,7 @@ export class StudioShell {
     if (request !== this.contextRequest) return;
     const active = this.state.preferences.activeScore;
     if (active !== null && this.score) {
-      await this.openContext(
-        request,
-        active,
-        this.state.preferences.selectedPart,
-        true,
-      );
+      await this.openContext(request, active, true);
     }
   }
 
@@ -415,10 +419,7 @@ export class StudioShell {
     const active = this.state.preferences.activeScore;
     if (active !== null && practiceRecovered && request === this.setupRequest) {
       try {
-        await this.practice?.open(
-          active,
-          this.state.preferences.selectedPart,
-        );
+        await this.openPractice(active, this.state.preferences.selectedPart, this.contextBars());
       } catch (error) {
         this.ui.showOperationStatus(
           error instanceof Error
@@ -433,9 +434,10 @@ export class StudioShell {
       request === this.setupRequest
     ) {
       try {
-        await this.coach?.setContext(
+        await this.setCoachContext(
           active,
           this.state.preferences.selectedPart,
+          this.contextBars(),
         );
       } catch (error) {
         this.ui.showOperationStatus(
@@ -558,10 +560,9 @@ export class StudioShell {
       reference,
     });
     this.ui.render(this.state);
-    const selectedPart = this.state.preferences.selectedPart;
     await this.savePreferences();
     if (request !== this.contextRequest) return;
-    await this.openContext(request, reference, selectedPart, true);
+    await this.openContext(request, reference, true);
   }
 
   private async selectCounterpart(id: string | null): Promise<void> {
@@ -594,57 +595,132 @@ export class StudioShell {
     workflow: StudioPreferences["activeWorkflow"],
     payload: HandoffPayload | undefined,
   ): Promise<void> {
+    // The context first, so the workflow opens already showing the hand-off's part and bars.
+    if (payload?.measures !== undefined || payload?.partName !== undefined) {
+      const named = payload.partName === undefined
+        ? undefined
+        : this.score?.partIdForName?.(payload.partName);
+      await this.setContext({
+        ...(named === undefined ? {} : { part: named }),
+        ...(payload.measures === undefined ? {} : { bars: payload.measures }),
+      });
+    }
     await this.change("workflow/selected", { workflow });
     if (payload === undefined) return;
     if (payload.counterpart !== undefined) await this.selectCounterpart(payload.counterpart.id);
     if (payload.compare === true) await this.runComparison(payload.history === true);
-    if (payload.measures !== undefined) {
-      const named = payload.partName === undefined
-        ? undefined
-        : this.score?.partIdForName?.(payload.partName);
-      await this.selectPart(named ?? this.state.preferences.selectedPart, payload.measures);
-    }
   }
 
-  private async selectPart(
-    id: string | null,
-    measures?: readonly [number, number],
-  ): Promise<void> {
-    if (this.state.preferences.activeScore === null) {
-      this.ui.showOperationStatus("Choose a score before choosing a part.");
-      return;
+  private selectPart(id: string | null): Promise<void> {
+    return this.setContext({ part: id }).then(() => undefined);
+  }
+
+  private selectBars(bars: BarRange | null): Promise<void> {
+    return this.setContext({ bars }).then(() => undefined);
+  }
+
+  private contextBars(): BarRange | undefined {
+    return this.state.preferences.selectedBars ?? undefined;
+  }
+
+  private openPractice(
+    reference: StudioReference,
+    part: string | null,
+    measures: BarRange | undefined,
+  ): Promise<boolean> | undefined {
+    if (this.practice === undefined) return undefined;
+    return measures === undefined
+      ? this.practice.open(reference, part)
+      : this.practice.open(reference, part, measures);
+  }
+
+  private setCoachContext(
+    reference: StudioReference,
+    part: string | null,
+    measures: BarRange | undefined,
+  ): Promise<void> | undefined {
+    if (this.coach === undefined) return undefined;
+    return measures === undefined
+      ? this.coach.setContext(reference, part)
+      : this.coach.setContext(reference, part, measures);
+  }
+
+  /** The single write path for the Studio-wide part and bars; false when it changed nothing. */
+  private async setContext(change: {
+    part?: string | null;
+    bars?: BarRange | null;
+  }): Promise<boolean> {
+    const active = this.state.preferences.activeScore;
+    if (active === null) {
+      this.ui.showOperationStatus("Choose a score before choosing a part or bars.");
+      return false;
     }
-    if (this.score && !this.score.setPartFilter(id)) {
+    const partChanged = change.part !== undefined && change.part !== this.state.preferences.selectedPart;
+    let bars: BarRange | null | undefined;
+    if (change.bars !== undefined) {
+      const { outline } = this.state.transient;
+      const scoreBars = outline?.scoreId === active.id ? outline.bars : null;
+      const normalized = normalizeBars(change.bars, scoreBars);
+      if (!normalized.ok) {
+        this.ui.showOperationStatus(
+          `Bars ${change.bars![0]} to ${change.bars![1]} are not in this score. ` +
+          `It has bars ${scoreBars![0]} to ${scoreBars![1]}.`,
+        );
+        return false;
+      }
+      bars = normalized.bars;
+    }
+    // Last check: the score pane filter is the only side effect before the reducer runs.
+    if (partChanged && this.score && !this.score.setPartFilter(change.part!)) {
       this.ui.showOperationStatus("That part is not available in the selected score.");
-      return;
+      return false;
     }
+    const barsChanged = bars !== undefined && !sameBars(bars, this.state.preferences.selectedBars);
+    if (!partChanged && !barsChanged) return true;
     const request = ++this.contextRequest;
     this.invalidateExportPreparation();
-    this.state = studioReducer(this.state, {
-      type: "score/part-selected",
-      part: id,
-    });
+    if (partChanged) {
+      this.state = studioReducer(this.state, { type: "score/part-selected", part: change.part! });
+    }
+    if (barsChanged) {
+      this.state = studioReducer(this.state, { type: "context/bars-selected", bars: bars! });
+    }
     this.ui.render(this.state);
     await this.savePreferences();
-    if (request !== this.contextRequest) return;
-    const score = this.state.preferences.activeScore;
-    if (score !== null) {
-      await this.openContext(request, score, id, false, measures);
-    }
+    if (request !== this.contextRequest) return true;
+    await this.openContext(request, active, false);
+    return true;
   }
 
   private async openContext(
     request: number,
     reference: StudioReference,
-    selectedPart: string | null,
     openScore: boolean,
-    measures?: readonly [number, number],
   ): Promise<boolean> {
     if (request !== this.contextRequest) return false;
     if (openScore && this.score) {
-      const opened = await this.score.open(reference, selectedPart);
+      const opened = await this.score.open(reference, this.state.preferences.selectedPart);
       if (!opened || request !== this.contextRequest) return false;
+      const outline = this.score.outline?.();
+      if (outline !== undefined) {
+        const before = this.state.preferences;
+        this.state = studioReducer(this.state, {
+          type: "context/outlined",
+          outline: { scoreId: reference.id, ...outline },
+        });
+        this.ui.render(this.state);
+        const after = this.state.preferences;
+        if (
+          before.selectedPart !== after.selectedPart ||
+          !sameBars(before.selectedBars, after.selectedBars)
+        ) {
+          await this.savePreferences();
+          if (request !== this.contextRequest) return false;
+        }
+      }
     }
+    const part = this.state.preferences.selectedPart;
+    const measures = this.contextBars();
     const capabilities = this.state.transient.capabilities;
     const practice = resolveCapability(
       "set_playing",
@@ -652,10 +728,8 @@ export class StudioShell {
       capabilities,
     );
     if (this.practice && practice.capability !== "unsupported") {
-      const opened = measures === undefined
-        ? await this.practice.open(reference, selectedPart)
-        : await this.practice.open(reference, selectedPart, measures);
-      if (!opened || request !== this.contextRequest) return false;
+      const opened = await this.openPractice(reference, part, measures);
+      if (opened !== true || request !== this.contextRequest) return false;
     }
     const coach = resolveCapability(
       "toggle_coaching",
@@ -663,7 +737,7 @@ export class StudioShell {
       capabilities,
     );
     if (this.coach && coach.capability !== "unsupported") {
-      await this.coach.setContext(reference, selectedPart);
+      await this.setCoachContext(reference, part, measures);
       if (request !== this.contextRequest) return false;
     }
     return true;
@@ -674,13 +748,26 @@ export class StudioShell {
       this.state.preferences.recentScores.find((reference) => reference.id === id);
   }
 
-  private async loadEdit(part: string, start: number, end: number): Promise<void> {
+  private async loadEdit(): Promise<void> {
     const parent = this.state.preferences.activeScore;
     if (parent === null || this.editor === undefined) {
       this.ui.showOperationStatus("Choose a score before loading an ABC edit.");
       return;
     }
-    await this.editor.load(parent, part, [start, end]);
+    const { transient } = this.state;
+    const part = this.state.preferences.selectedPart;
+    if (part === null) {
+      this.ui.showOperationStatus("Choose your part above to load ABC.");
+      return;
+    }
+    const { outline } = transient;
+    const bars = this.state.preferences.selectedBars ??
+      (outline?.scoreId === parent.id ? outline.bars : null);
+    if (bars === null) {
+      this.ui.showOperationStatus("This score has no bar numbers to load.");
+      return;
+    }
+    await this.editor.load(parent, part, [bars[0], bars[1]]);
   }
 
   private async acceptEdit(): Promise<void> {
@@ -710,12 +797,7 @@ export class StudioShell {
     this.ui.showAcceptedEdit?.({ parent: active, created: outcome.reference });
     await this.savePreferences();
     if (request !== this.contextRequest) return;
-    await this.openContext(
-      request,
-      outcome.reference,
-      this.state.preferences.selectedPart,
-      true,
-    );
+    await this.openContext(request, outcome.reference, true);
   }
 
   private async acceptRecognition(): Promise<void> {
@@ -748,12 +830,7 @@ export class StudioShell {
     this.ui.render(this.state);
     await this.savePreferences();
     if (request !== this.contextRequest) return;
-    await this.openContext(
-      request,
-      reference,
-      this.state.preferences.selectedPart,
-      true,
-    );
+    await this.openContext(request, reference, true);
   }
 
   private async recognitionAction(action: () => Promise<void> | undefined): Promise<void> {
@@ -1039,9 +1116,10 @@ export class StudioShell {
           action.variant === "unprepared" &&
           this.practice?.snapshot?.() === undefined
         ) {
-          const opened = await this.practice?.open(
+          const opened = await this.openPractice(
             active,
             this.state.preferences.selectedPart,
+            this.contextBars(),
           );
           if (opened !== true) {
             return { ok: false, message: "The host did not prepare the practice track." };
@@ -1053,7 +1131,7 @@ export class StudioShell {
           : { ok: false, message: "The practice adapter rejected the confirmed playback setting." };
       }
       case "select_voice": {
-        const opened = await this.practice?.open(active, action.params.part);
+        const opened = await this.openPractice(active, action.params.part, this.contextBars());
         if (opened !== true) {
           return { ok: false, message: "The host did not create the selected practice part." };
         }
@@ -1065,7 +1143,7 @@ export class StudioShell {
           part: action.params.part,
         });
         this.ui.render(this.state);
-        await this.coach?.setContext(active, action.params.part);
+        await this.setCoachContext(active, action.params.part, this.contextBars());
         await this.savePreferences();
         return { ok: true, message: "" };
       }
@@ -1157,12 +1235,7 @@ export class StudioShell {
         "The assistant edit created a score version, but the Studio context changed before it opened.",
       );
     }
-    const opened = await this.openContext(
-      request,
-      reference,
-      this.state.preferences.selectedPart,
-      true,
-    );
+    const opened = await this.openContext(request, reference, true);
     if (!opened) {
       throw new Error(
         "The assistant edit created a score version, but the new practice context could not be opened.",
@@ -1172,6 +1245,7 @@ export class StudioShell {
 
   private assistantCheckpoint(): {
     selectedPart: string | null;
+    selectedBars: BarRange | null;
     activeScore: StudioReference | null;
     practice: StudioPracticeSnapshot | undefined;
     preparedExport: PreparedExport | undefined;
@@ -1182,6 +1256,7 @@ export class StudioShell {
     const preparedExport = this.currentPreparedExport();
     return {
       selectedPart: this.state.preferences.selectedPart,
+      selectedBars: this.state.preferences.selectedBars,
       activeScore: this.state.preferences.activeScore,
       practice: practice === undefined ? undefined : structuredClone(practice),
       preparedExport: preparedExport === undefined
@@ -1263,15 +1338,32 @@ export class StudioShell {
       });
     }
 
+    const barsChanged = !sameBars(
+      this.state.preferences.selectedBars,
+      rollbackCheckpoint.selectedBars,
+    );
+    if (barsChanged) {
+      try {
+        this.state = studioReducer(this.state, {
+          type: "context/bars-selected",
+          bars: rollbackCheckpoint.selectedBars,
+        });
+      } catch {
+        failures.push("The original bars could not be restored.");
+      }
+    }
+    const checkpointBars = rollbackCheckpoint.selectedBars ?? undefined;
+
     if (
       checkpointScore !== null &&
       rollbackCheckpoint.practice !== undefined &&
-      (scoreChanged || partChanged || trackChanged || !scoreRestored)
+      (scoreChanged || partChanged || barsChanged || trackChanged || !scoreRestored)
     ) {
       try {
-        const opened = await this.practice?.open(
+        const opened = await this.openPractice(
           checkpointScore,
           rollbackCheckpoint.selectedPart,
+          checkpointBars,
         );
         if (opened !== true) failures.push("The original practice track could not be reopened.");
       } catch (error) {
@@ -1281,11 +1373,12 @@ export class StudioShell {
       }
     }
 
-    if (checkpointScore !== null && this.coach && (scoreChanged || partChanged)) {
+    if (checkpointScore !== null && this.coach && (scoreChanged || partChanged || barsChanged)) {
       try {
-        await this.coach.setContext(
+        await this.setCoachContext(
           checkpointScore,
           rollbackCheckpoint.selectedPart,
+          checkpointBars,
         );
       } catch (error) {
         failures.push(error instanceof Error
@@ -1425,6 +1518,7 @@ export class StudioShell {
       schema: 3,
       score: referenceIdentity(score),
       part: this.state.preferences.selectedPart,
+      bars: this.state.preferences.selectedBars,
       counterpart: referenceIdentity(counterpart),
       practice: practice === undefined
         ? { present: false }
@@ -1529,13 +1623,15 @@ export class StudioShell {
     const contextVersion = this.assistantContextVersion();
     const signal = this.exportAbort?.signal;
     const score = this.state.preferences.activeScore ?? undefined;
+    const bars = this.state.preferences.selectedBars;
+    const audio = this.practice?.audioOptions();
     const outcome = await this.exports.prepare({
       format,
       score,
       counterpart: this.state.transient.library.counterpart ?? undefined,
       filteredMusicXml: this.score?.filteredMusicXml(score),
       capabilities: this.state.transient.capabilities,
-      audio: this.practice?.audioOptions(),
+      audio: audio && { ...audio, measures: bars ? [bars[0], bars[1]] : undefined },
     }, { signal });
     if (request !== this.exportRequest) {
       return {

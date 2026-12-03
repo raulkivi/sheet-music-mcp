@@ -56,11 +56,31 @@
                 <p id="workspace-summary">Choose a workflow. Workflows connect to their hosts as they are integrated.</p>
               </div>
             </div>
-            <label class="library-picker">
-              <span class="eyebrow">Scores</span>
-              <select id="library-select"></select>
-            </label>
-            <p id="active-score" class="status-chip" data-state="none">No score selected.</p>
+            <div id="context-bar" class="context-bar" role="group" aria-label="Rehearsal context">
+              <span id="active-score" class="context-score" data-state="none">No score selected.</span>
+              <label class="library-picker">
+                <span class="eyebrow">Scores</span>
+                <select id="library-select"></select>
+              </label>
+              <span class="context-sep" aria-hidden="true">·</span>
+              <label id="context-part-label" class="context-part">
+                <span class="sr-only">Part</span>
+                <select id="context-part" disabled>
+                  <option value="">All parts</option>
+                </select>
+              </label>
+              <span id="context-part-name" class="context-static" hidden></span>
+              <span class="context-sep" aria-hidden="true">·</span>
+              <button id="context-bars" type="button" aria-expanded="false" aria-controls="context-bars-editor" disabled>All bars</button>
+              <form id="context-bars-editor" class="context-bars-editor" aria-label="Choose bars" hidden novalidate>
+                <label><span>From bar</span><input id="context-first-bar" type="number" inputmode="numeric" step="1"></label>
+                <label><span>To bar</span><input id="context-last-bar" type="number" inputmode="numeric" step="1"></label>
+                <button id="context-bars-apply" type="button" class="primary">Apply</button>
+                <button id="context-bars-all" type="button">Use all bars</button>
+                <button id="context-bars-cancel" type="button">Cancel</button>
+                <span id="context-bars-message" class="context-message" role="alert" hidden></span>
+              </form>
+            </div>
           </div>
 
           <nav id="workflow-tabs" class="workflow-tabs" role="tablist" aria-label="Studio workflows">
@@ -213,7 +233,7 @@
                 <span id="coach-listen-badge" class="pill tone-neutral">Not listening</span>
               </div>
               <div class="coach-toolbar" role="toolbar" aria-label="Session controls">
-                <label class="coach-part">
+                <label id="coach-part-label" class="coach-part">
                   <span>Part</span>
                   <select id="coach-part" disabled>
                     <option value="">Choose your part</option>
@@ -290,18 +310,7 @@
               <p>Accepted edits create a new score reference instead of mutating the source.</p>
               <p id="edit-capability" class="capability-notice" role="status" hidden></p>
               <div class="edit-source" aria-label="ABC edit source">
-                <label>
-                  <span>Part</span>
-                  <select id="edit-part"></select>
-                </label>
-                <label>
-                  <span>First bar</span>
-                  <input id="edit-first-bar" type="number" min="0" value="1">
-                </label>
-                <label>
-                  <span>Last bar</span>
-                  <input id="edit-last-bar" type="number" min="0" value="4">
-                </label>
+                <p id="edit-source" class="muted"></p>
                 <button id="edit-load" type="button">Load ABC</button>
               </div>
               <div class="segmented" aria-label="ABC editor mode">
@@ -312,7 +321,7 @@
                 <button id="edit-layout-changes" type="button" aria-pressed="true">Changes only</button>
                 <button id="edit-layout-full" type="button" aria-pressed="false">Full context</button>
               </div>
-              <div id="edit-review" class="edit-review" aria-label="ABC changes"></div>
+              <div id="edit-review" class="edit-review" role="group" aria-label="ABC changes"></div>
               <div id="edit-full" class="edit-full" hidden>
                 <label for="edit-abc">ABC text</label>
                 <textarea id="edit-abc" rows="14" spellcheck="false"></textarea>
@@ -376,6 +385,7 @@
                   <button id="deliver-export" type="button" disabled>Download</button>
                 </div>
               </div>
+              <p id="export-range" class="muted" hidden></p>
               <p id="export-status" class="export-status" role="status" aria-live="polite">No export prepared.</p>
               <p id="export-capability" class="capability-notice" role="status" hidden></p>
             </section>

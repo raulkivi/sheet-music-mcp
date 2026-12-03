@@ -10,6 +10,7 @@ import type {
   StudioEditPort,
 } from "./studio.ts";
 import type {
+  ExportRequest,
   DeliverExportOutcome,
   PrepareExportOutcome,
 } from "./export.ts";
@@ -216,7 +217,7 @@ class TrackingPractice {
     this.lastOpen = { part, measures };
     return true;
   }
-  audioOptions() {
+  audioOptions(): ExportRequest["audio"] {
     return undefined;
   }
   snapshot(): TrackingPracticeSnapshot | undefined {
@@ -1781,5 +1782,210 @@ describe("Studio shell host boundary", () => {
     expect(ui.state?.preferences.activeWorkflow).toBe("compare");
     expect(ui.state?.transient.library.counterpart?.id).toBe(first!.id);
     expect(comparison.compared.map((item) => item.id)).toEqual([first!.id]);
+  });
+});
+
+describe("Studio context (part and bars)", () => {
+  const PARTS = [
+    { id: "P1", name: "Soprano" },
+    { id: "P2", name: "Alto" },
+  ];
+
+  function scorePort(outline: { parts: { id: string; name: string }[]; bars: [number, number] | null }) {
+    return {
+      open: async () => true,
+      setPartFilter: () => true,
+      next() {},
+      prev() {},
+      zoomIn() {},
+      zoomOut() {},
+      resize() {},
+      filteredMusicXml: () => undefined,
+      partIdForName: (name: string) => PARTS.find((part) => part.name === name)?.id,
+      outline: () => outline,
+    };
+  }
+
+  class ContextCoach {
+    calls: Array<{ part: string | null; measures: readonly [number, number] | undefined }> = [];
+    async setContext(_reference: StudioReference, part: string | null, measures?: readonly [number, number]) {
+      this.calls.push({ part, measures });
+    }
+  }
+
+  async function started(
+    options: {
+      parts?: typeof PARTS;
+      bars?: [number, number] | null;
+      stored?: unknown;
+      exports?: ConstructorParameters<typeof StudioShell>[4];
+      practice?: TrackingPractice;
+    } = {},
+  ) {
+    const host = new FakeStudioHost({ imports: [{ kind: "score", label: "Ave verum" }] });
+    const ui = new MemoryUi();
+    const preferences = new MemoryPreferences();
+    preferences.value = options.stored;
+    const practice = options.practice ?? new TrackingPractice();
+    const coach = new ContextCoach();
+    const editor = new TrackingEditor();
+    const load = vi.spyOn(editor, "load");
+    const shell = new StudioShell(
+      host,
+      preferences,
+      ui,
+      scorePort({ parts: options.parts ?? PARTS, bars: options.bars === undefined ? [1, 4] : options.bars }),
+      options.exports,
+      practice,
+      coach,
+      editor,
+    );
+    await shell.start();
+    await ui.controls!.importScores();
+    await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+    return { ui, practice, coach, load, preferences, host };
+  }
+
+  it("selectBars reopens practice and coach once and rejects bars outside the score", async () => {
+    const { ui, practice, coach } = await started();
+    await ui.controls!.selectBars([2, 3]);
+    expect(practice.lastOpen).toEqual({ part: null, measures: [2, 3] });
+    expect(coach.calls.at(-1)).toEqual({ part: null, measures: [2, 3] });
+    expect(ui.state?.preferences.selectedBars).toEqual([2, 3]);
+
+    const opens = practice.opens;
+    await ui.controls!.selectBars([2, 3]);
+    expect(practice.opens).toBe(opens);
+
+    await ui.controls!.selectBars([9, 12]);
+    expect(practice.opens).toBe(opens);
+    expect(ui.operations.at(-1)).toBe("Bars 9 to 12 are not in this score. It has bars 1 to 4.");
+  });
+
+  it("a hand-off sets the part and bars before opening the workflow", async () => {
+    const { ui, practice } = await started();
+    await ui.controls!.selectWorkflow("practice", { measures: [4, 4], partName: "Alto" });
+    expect(ui.state?.preferences).toMatchObject({ activeWorkflow: "practice", selectedPart: "P2", selectedBars: [4, 4] });
+    expect(practice.lastOpen).toEqual({ part: "P2", measures: [4, 4] });
+  });
+
+  it("loadEdit needs a part and falls back to the score's bar range", async () => {
+    const { ui, load } = await started();
+    await ui.controls!.loadEdit();
+    expect(load).not.toHaveBeenCalled();
+    expect(ui.operations.at(-1)).toBe("Choose your part above to load ABC.");
+
+    await ui.controls!.selectPart("P2");
+    await ui.controls!.loadEdit();
+    expect(load).toHaveBeenCalledWith(expect.anything(), "P2", [1, 4]);
+
+    await ui.controls!.selectBars([2, 3]);
+    await ui.controls!.loadEdit();
+    expect(load).toHaveBeenLastCalledWith(expect.anything(), "P2", [2, 3]);
+  });
+
+  it("loadEdit explains a score without bar numbers", async () => {
+    const { ui, load } = await started({ bars: null });
+    await ui.controls!.selectPart("P2");
+    await ui.controls!.loadEdit();
+    expect(load).not.toHaveBeenCalled();
+    expect(ui.operations.at(-1)).toBe("This score has no bar numbers to load.");
+  });
+
+  it("selects the only part of a single-part score", async () => {
+    const { ui, practice, coach } = await started({ parts: [PARTS[0]!] });
+    expect(ui.state?.preferences.selectedPart).toBe("P1");
+    expect(practice.lastOpen?.part).toBe("P1");
+    expect(coach.calls.at(-1)?.part).toBe("P1");
+  });
+
+  it("exports practice audio over the context bars", async () => {
+    const captured: Array<{ audio?: { measures: unknown } }> = [];
+    const exports = {
+      invalidate() {},
+      prepare: async (request: { audio?: { measures: unknown } }) => {
+        captured.push(request);
+        return { ok: false, state: "failed", error: { code: "X", error: "stub", recoverable: false } };
+      },
+    } as unknown as ConstructorParameters<typeof StudioShell>[4];
+    class AudioPractice extends TrackingPractice {
+      override audioOptions() {
+        return {
+          tempo: 1, partGains: {}, countInBars: 0, timbre: "score" as const, loop: false,
+          measures: undefined as [number, number] | undefined,
+        };
+      }
+    }
+    const { ui } = await started({ exports, practice: new AudioPractice() });
+    await ui.controls!.selectBars([2, 3]);
+    await ui.controls!.prepareExport("audio");
+    expect(captured.at(-1)?.audio?.measures).toEqual([2, 3]);
+  });
+
+  it("restores the checkpoint bars when an assistant action fails", async () => {
+    const host = new FakeStudioHost({
+      imports: [{ kind: "score", label: "Ave verum" }],
+      replies: {
+        chat: {
+          reply: "Prepare a slower score.",
+          proposals: [{
+            id: "bars-rollback",
+            title: "Slow score",
+            explanation: "Slow the track, then fail delivery.",
+            actions: [
+              { action: "set_tempo", params: { factor: 0.6 } },
+              { action: "prepare_export", variant: "audio", params: {} },
+              { action: "download_export", params: {} },
+            ],
+          }],
+        },
+      },
+    });
+    host.deliver = async () => ({
+      ok: false,
+      error: { code: "UNKNOWN_ERROR", error: "The host canceled download delivery.", recoverable: false },
+    });
+    const ui = new MemoryUi();
+    class BarMovingPractice extends TrackingPractice {
+      override async applyAssistantAction(action: never): Promise<boolean> {
+        await ui.controls!.selectBars([2, 3]);
+        return super.applyAssistantAction(action);
+      }
+    }
+    const practice = new BarMovingPractice();
+    const coach = new ContextCoach();
+    await new StudioShell(host, new MemoryPreferences(), ui, scorePort({ parts: PARTS, bars: [1, 4] }), undefined, practice, coach).start();
+    await ui.controls!.importScores();
+    await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
+    await ui.controls!.sendAssistantMessage("Prepare this track.");
+    await ui.controls!.reviewAssistantProposal("bars-rollback");
+    await ui.controls!.confirmAssistantProposal();
+
+    expect(ui.state?.preferences.selectedBars).toBeNull();
+    expect(practice.lastOpen?.measures).toBeUndefined();
+    expect(coach.calls.at(-1)?.measures).toBeUndefined();
+  });
+
+  it("reopens practice with the stored bars", async () => {
+    const host = new FakeStudioHost({ imports: [{ kind: "score", label: "Ave verum" }] });
+    const reference = host.seed("score", "Ave verum");
+    const practice = new TrackingPractice();
+    const preferences = new MemoryPreferences();
+    preferences.value = {
+      format: "kannel-rehearsal-studio-preferences",
+      schemaVersion: 5,
+      preferences: {
+        activeWorkflow: "practice",
+        assistantOpen: true,
+        activeScore: reference,
+        recentScores: [reference],
+        selectedPart: "P2",
+        selectedBars: [2, 3],
+        comparisonFilters: [],
+      },
+    };
+    const ui = new MemoryUi();
+    await new StudioShell(host, preferences, ui, scorePort({ parts: PARTS, bars: [1, 4] }), undefined, practice).start();
+    expect(practice.lastOpen).toEqual({ part: "P2", measures: [2, 3] });
   });
 });

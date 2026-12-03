@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { dimmedStaffIndexes, highlightedStaffIndexes, filterParts, listParts } from "./parts.ts";
+import { dimmedStaffIndexes, highlightedStaffIndexes, filterParts, listParts, measureRange } from "./parts.ts";
 
 const SATB = readFileSync(new URL("../../../../test/fixtures/satb-4bars.musicxml", import.meta.url), "utf8");
 
@@ -116,5 +116,30 @@ describe("highlightedStaffIndexes", () => {
   it("lists none without a highlight or for an unknown part", () => {
     expect(highlightedStaffIndexes(parts, null)).toEqual([]);
     expect(highlightedStaffIndexes(parts, "P9")).toEqual([]);
+  });
+});
+
+describe("measureRange", () => {
+  const partwise = (numbers: string[]): string =>
+    `<score-partwise><part-list><score-part id="P1"/></part-list><part id="P1">${numbers
+      .map((n) => `<measure number="${n}"/>`)
+      .join("")}</part><part id="P2"><measure number="99"/></part></score-partwise>`;
+
+  it("reads the printed range of the first part", () => {
+    expect(measureRange(SATB)).toEqual([1, 4]);
+  });
+
+  it("counts a pickup measure numbered 0", () => {
+    expect(measureRange(partwise(["0", "1", "2"]))).toEqual([0, 2]);
+  });
+
+  it("skips numbers that are not plain integers", () => {
+    expect(measureRange(partwise(["1", "X1", "2"]))).toEqual([1, 2]);
+    expect(measureRange(partwise(["X1", "X2"]))).toBeUndefined();
+  });
+
+  it("is undefined for a timewise score or one without measures", () => {
+    expect(measureRange('<score-timewise><measure number="1"><part id="P1"/></measure></score-timewise>')).toBeUndefined();
+    expect(measureRange(partwise([]))).toBeUndefined();
   });
 });
