@@ -74,22 +74,34 @@ export class DialogBoundary {
   }
 }
 
+/** How Kratt is laid out: beside the workspace, a modal side drawer, or a non-modal bottom sheet. */
+export type AssistantPresentation = "docked" | "drawer" | "sheet";
+
+export const DRAWER_MAX_WIDTH = 900;
+export const SHEET_MAX_WIDTH = 540;
+
+export function assistantPresentation(width: number): AssistantPresentation {
+  if (width <= SHEET_MAX_WIDTH) return "sheet";
+  if (width <= DRAWER_MAX_WIDTH) return "drawer";
+  return "docked";
+}
+
 export class ResponsiveDialogBoundary {
   private readonly returnFocus = new FocusReturn();
-  private mode: "modal" | "nonmodal" | undefined;
+  private mode: AssistantPresentation | undefined;
 
   constructor(
     private readonly dialog: HTMLDialogElement,
-    private readonly modal: () => boolean,
+    private readonly presentation: () => AssistantPresentation,
     private readonly opener: () => HTMLElement | null,
   ) {
     this.dialog.addEventListener("keydown", (event) => {
-      if (this.mode === "modal") containDialogFocus(this.dialog, event);
+      if (this.mode === "drawer") containDialogFocus(this.dialog, event);
     });
   }
 
   sync(open: boolean): void {
-    const mode = this.modal() ? "modal" : "nonmodal";
+    const mode = this.presentation();
     if (!open) {
       this.close();
       return;
@@ -97,20 +109,22 @@ export class ResponsiveDialogBoundary {
     if (this.dialog.open && this.mode === mode) return;
     if (this.dialog.open) {
       this.dialog.close();
-      if (this.mode === "modal") this.returnFocus.restore();
+      if (this.restores(this.mode)) this.returnFocus.restore();
     }
-    if (mode === "modal") {
-      this.returnFocus.capture(this.opener());
-      this.dialog.showModal();
-    } else {
-      this.dialog.show();
-    }
+    // The sheet is non-modal so the header toggle behind it stays clickable.
+    if (this.restores(mode)) this.returnFocus.capture(this.opener());
+    if (mode === "drawer") this.dialog.showModal();
+    else this.dialog.show();
     this.mode = mode;
+  }
+
+  private restores(mode: AssistantPresentation | undefined): boolean {
+    return mode === "drawer" || mode === "sheet";
   }
 
   private close(): void {
     if (!this.dialog.open) return;
-    const restore = this.mode === "modal";
+    const restore = this.restores(this.mode);
     this.dialog.close();
     this.mode = undefined;
     if (restore) this.returnFocus.restore();

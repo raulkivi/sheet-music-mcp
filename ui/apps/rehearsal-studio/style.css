@@ -234,6 +234,22 @@ button[aria-selected="true"] {
   overflow-y: auto;
 }
 
+.library-picker {
+  display: none;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.library-picker select {
+  max-width: 100%;
+  min-height: 36px;
+}
+
+.assistant-grab {
+  display: none;
+}
+
 .library-title {
   margin: 8px 8px 16px;
   font-size: 14px;
@@ -327,12 +343,22 @@ button[aria-selected="true"] {
   padding: 4px;
   border: 1px solid var(--studio-line);
   border-radius: 10px;
-  background: var(--studio-surface);
-  scrollbar-width: thin;
+  /* Fade edges appear only on the side that still has tabs to scroll to: the "local" covers
+     hide the "scroll" fades once the strip is at that end. */
+  background:
+    linear-gradient(to right, var(--studio-surface) 30%, transparent) left center / 28px 100% no-repeat local,
+    linear-gradient(to left, var(--studio-surface) 30%, transparent) right center / 28px 100% no-repeat local,
+    linear-gradient(to right, color-mix(in srgb, var(--studio-ink) 22%, transparent), transparent) left center / 14px 100% no-repeat scroll,
+    linear-gradient(to left, color-mix(in srgb, var(--studio-ink) 22%, transparent), transparent) right center / 14px 100% no-repeat scroll,
+    var(--studio-surface);
+  scroll-padding-inline: 4px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
 }
 
 .workflow-tabs button {
   flex: 0 0 auto;
+  scroll-snap-align: start;
   min-width: 70px;
   padding: 7px 11px;
   border-color: transparent;
@@ -1627,12 +1653,18 @@ dialog::backdrop {
     background: var(--assistant-layer);
   }
 
+  /* Hosts size this frame to its content, so a vh floor would feed back and grow the page. */
+  .studio-shell,
+  .studio-body {
+    min-height: 0;
+  }
+
   .library-sidebar {
-    position: static;
-    grid-column: 1 / -1;
-    max-height: 220px;
-    border-bottom: 1px solid var(--studio-line);
-    background: var(--studio-surface);
+    display: none;
+  }
+
+  .library-picker {
+    display: flex;
   }
 }
 
@@ -1659,18 +1691,6 @@ dialog::backdrop {
   .studio-body.assistant-open {
     display: block;
     background: none;
-  }
-
-  .library-sidebar {
-    padding: 10px 16px;
-  }
-
-  .library-sidebar .eyebrow {
-    display: none;
-  }
-
-  .library-title {
-    margin: 4px 8px 8px;
   }
 
   .recognition-review-layout {
@@ -1715,6 +1735,48 @@ dialog::backdrop {
 
   .workspace-heading p {
     margin-top: 8px;
+  }
+
+  .library-picker {
+    margin-top: 10px;
+  }
+
+  .library-picker select {
+    width: 100%;
+    min-height: 40px;
+  }
+
+  /* Bottom sheet: non-modal and 60 % tall, so the header toggle above it stays clickable. */
+  .assistant {
+    inset: auto 0 0 0;
+    width: 100%;
+    height: max(60dvh, 340px);
+    max-height: none;
+    border-left: 0;
+    border-top: 1px solid var(--studio-line);
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -12px 32px rgb(0 0 0 / 22%);
+    animation: sheet-up 200ms ease-out;
+  }
+
+  .assistant-grab {
+    display: block;
+    width: 40px;
+    height: 5px;
+    margin: 8px auto 0;
+    border-radius: 3px;
+    background: var(--studio-line);
+  }
+
+  .assistant-head {
+    min-height: 56px;
+    padding: 8px 12px 12px;
+  }
+
+  .assistant-messages {
+    min-height: 0;
+    max-height: none;
+    flex: 1 1 auto;
   }
 
   .workflow-tabs {
@@ -1771,6 +1833,12 @@ dialog::backdrop {
 
   .proposal-dialog-actions button {
     width: 100%;
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
   }
 }
 

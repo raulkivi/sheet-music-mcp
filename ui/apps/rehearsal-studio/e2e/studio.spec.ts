@@ -27,6 +27,28 @@ async function openStudio(
   });
 }
 
+/** Opens a library score by name: the Scores dropdown below 1100 px, the sidebar list above. */
+async function chooseScore(frame: FrameLocator, name: RegExp): Promise<void> {
+  const picker = frame.locator("#library-select");
+  if (await picker.isVisible()) {
+    const option = picker.locator("option").filter({ hasText: name }).first();
+    await picker.selectOption((await option.getAttribute("value")) ?? "");
+    return;
+  }
+  await frame.getByRole("button", { name }).click();
+}
+
+/** The empty library shows its notice in the sidebar, or a disabled Scores dropdown when narrow. */
+async function expectEmptyLibrary(frame: FrameLocator): Promise<void> {
+  const picker = frame.locator("#library-select");
+  if (await picker.isVisible()) {
+    await expect(picker).toBeDisabled();
+    await expect(picker).toContainText("No scores yet");
+    return;
+  }
+  await expect(frame.locator("#library-empty")).toBeVisible();
+}
+
 function appFrame(frame: FrameLocator, page: Parameters<typeof openHost>[0]): Frame {
   const found = page.frames().find((candidate) => candidate !== page.mainFrame());
   if (!found) throw new Error("Studio app frame is missing");
@@ -70,7 +92,7 @@ test("Task 8 degrades synth and pitch without hiding a delivered score", async (
   const frame = await openStudio(page, { scenario: "studio-health-mixed" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
 
   await frame.getByRole("tab", { name: "View", exact: true }).click();
   await expect(frame.locator("#score-page > svg")).toBeVisible();
@@ -112,7 +134,7 @@ test("Task 8 recovers unavailable capabilities on a fresh check", async ({ page 
   const frame = await openStudio(page, { scenario: "studio-health-mixed" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "Practice" }).click();
   await expect(frame.locator("#practice-play")).toBeDisabled();
 
@@ -133,7 +155,7 @@ test("Task 8 preserves pause but stops active pitch when pitch becomes unavailab
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "View", exact: true }).click();
   await frame.locator("#score-part").selectOption("P2");
   await frame.getByRole("tab", { name: "Practice" }).click();
@@ -184,7 +206,7 @@ test("the production app ignores the old seeded-host query switch", async ({ pag
     "No workflow operation has run",
   );
   await frame.getByRole("tab", { name: "Library" }).click();
-  await expect(frame.locator("#library-empty")).toBeVisible();
+  await expectEmptyLibrary(frame);
   expect(await messages(page, "tools/call")).toEqual([]);
 });
 
@@ -206,7 +228,7 @@ test("Task 3 exposes an empty library and explicit export prerequisites", async 
   const frame = await openStudio(page);
   await frame.getByRole("tab", { name: "Library" }).click();
 
-  await expect(frame.locator("#library-empty")).toBeVisible();
+  await expectEmptyLibrary(frame);
   await expect(frame.getByRole("button", { name: "Add scores" })).toBeDisabled();
   await frame.getByRole("tab", { name: "View", exact: true }).click();
   await expect(frame.locator("#score-notice")).toContainText(
@@ -240,7 +262,7 @@ test("seeded host covers score selection, render, PDF preparation and delivery",
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
 
   await frame.getByRole("tab", { name: "View", exact: true }).click();
   await expect(frame.locator("#score-page > svg")).toBeVisible();
@@ -264,7 +286,7 @@ test("seeded host rejects a stale score before PDF preparation becomes downloada
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum old/ }).click();
+  await chooseScore(frame, /Ave verum old/);
   await frame.getByRole("tab", { name: "Export" }).click();
   await frame.locator("#export-format").selectOption("pdf");
   await frame.getByRole("button", { name: "Prepare export" }).click();
@@ -280,7 +302,7 @@ test("one active part is shared by View, Practice and Coach and survives reload"
   let frame = await openStudio(page, { scenario: "studio-seeded", storage: "1" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
 
   await frame.getByRole("tab", { name: "Coach" }).click();
   await expect(frame.locator("#coach-start")).toBeDisabled();
@@ -313,7 +335,7 @@ test("Task 5 keeps practice state while coaching and delivers synthesized audio"
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
 
   await frame.getByRole("tab", { name: "View", exact: true }).click();
   await frame.locator("#score-part").selectOption("P2");
@@ -362,7 +384,7 @@ test("Task 7 invalidates prepared exports when practice context changes", async 
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "Export" }).click();
   await frame.locator("#export-format").selectOption("musicxml");
   await frame.getByRole("button", { name: "Prepare export" }).click();
@@ -380,7 +402,7 @@ test("Task 7 keeps assistant preparation and the export UI on one artifact", asy
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
   await appFrame(frame, page).evaluate(() =>
     window.__studioTestHost?.assistant("export")
   );
@@ -409,7 +431,7 @@ test("Task 7 previews, rejects and applies Kratt changes with focus and live sta
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
   await appFrame(frame, page).evaluate(() =>
     window.__studioTestHost?.assistant("proposal")
   );
@@ -477,7 +499,7 @@ test("Kratt proposal confirmation stays reachable in a wide inline host", async 
   });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "View", exact: true }).click();
   await frame.locator("#score-part").selectOption("P2");
   await frame.getByRole("tab", { name: "Practice" }).click();
@@ -511,7 +533,7 @@ test("Task 7 rejects malformed and host-failed assistant outcomes without succes
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
   const app = appFrame(frame, page);
 
   await app.evaluate(() => window.__studioTestHost?.assistant("malformed"));
@@ -634,7 +656,7 @@ test("Task 6 reviews partial ABC hunks into an immutable score version", async (
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "Edit" }).click();
   await frame.getByRole("button", { name: "Load ABC" }).click();
   await frame.getByRole("button", { name: "Full text" }).click();
@@ -664,7 +686,7 @@ test("Task 6 blocks invalid ABC and links filtered differences to both score pan
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
 
   await frame.getByRole("tab", { name: "Edit" }).click();
   await frame.getByRole("button", { name: "Load ABC" }).click();
@@ -694,7 +716,7 @@ test("Task 6 cancels a pending acceptance before a newer DOM edit can be replace
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "Edit" }).click();
   await frame.getByRole("button", { name: "Load ABC" }).click();
   await frame.getByRole("button", { name: "Full text" }).click();
@@ -730,7 +752,7 @@ test("Task 6 reconciles stale persisted filters before rendering a new compariso
   });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "Compare" }).click();
   await frame.locator("#compare-counterpart").selectOption("studio-salve-regina");
   await frame.getByRole("button", { name: "Compare editions" }).click();
@@ -783,7 +805,7 @@ test("Task 6 rejects a stale comparison counterpart with no server comparison ca
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Salve Regina/ }).click();
+  await chooseScore(frame, /Salve Regina/);
   await frame.getByRole("tab", { name: "Compare" }).click();
   await frame.locator("#compare-counterpart").selectOption("studio-ave-verum-old");
   await frame.getByRole("button", { name: "Compare editions" }).click();
@@ -858,14 +880,14 @@ for (const theme of ["light", "dark"] as const) {
   }
 }
 
-test("mobile Kratt is a focus-contained drawer that restores score context and its opener", async ({
+test("phone Kratt is a non-modal sheet that restores score context and its opener", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "View", exact: true }).click();
   await frame.locator("#score-part").selectOption("P2");
   await frame.getByRole("tab", { name: "Practice" }).click();
@@ -879,12 +901,8 @@ test("mobile Kratt is a focus-contained drawer that restores score context and i
   await expect(drawer).toBeVisible();
   await expect(drawer.getByRole("button", { name: "Close Kratt" })).toBeFocused();
 
-  for (let index = 0; index < 6; index += 1) {
-    await page.keyboard.press("Tab");
-    expect(await appFrame(frame, page).evaluate(
-      () => document.activeElement?.closest("#studio-assistant") !== null,
-    )).toBe(true);
-  }
+  // Non-modal: the header toggle behind the sheet stays operable.
+  await expect(frame.locator("#assistant-toggle")).toHaveText("Hide assistant");
   await page.keyboard.press("Escape");
 
   await expect(drawer).toBeHidden();
@@ -904,7 +922,7 @@ test("score, finding and assistant controls support directional keyboard navigat
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
 
   await frame.getByRole("tab", { name: "View", exact: true }).click();
   await frame.locator("#score-zoom-out").focus();
@@ -952,7 +970,7 @@ test("all Studio controls meet touch targets and reduced motion removes transiti
   await expect(frame.locator("#studio-shell")).toBeVisible();
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
 
   const undersized = [];
   for (const workflow of WORKFLOWS) {
@@ -1029,4 +1047,93 @@ test("wide Studio shows the library sidebar beside the workspace and Kratt compo
   expect(Math.abs(sidebarBox!.y - mainBox!.y)).toBeLessThan(2);
   await expect(frame.locator("#assistant-prompt")).toBeInViewport();
   await expect(frame.locator("#assistant-send")).toBeInViewport();
+});
+
+test("1024 px shell: Scores dropdown replaces the library list and the workspace stays above the fold", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const frame = await openStudio(page, { scenario: "studio-seeded", width: "1024" });
+  await expect(frame.locator("#studio-shell")).toBeVisible();
+  const app = appFrame(frame, page);
+  await expect(frame.locator("#studio-library")).toBeHidden();
+  const picker = frame.getByRole("combobox", { name: "Scores" });
+  await expect(picker).toBeVisible();
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await chooseScore(frame, /Ave verum current/);
+  await expect(frame.locator("#active-score")).toContainText("Ave verum current");
+  await expect(picker).toHaveValue(/.+/);
+
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-play")).toBeInViewport();
+  expect(await scrollsSideways(app)).toBe(false);
+  expect(await axeViolations(app)).toEqual([]);
+});
+
+test("workflow tabs scroll with snap and bring the selected tab into view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const frame = await openStudio(page, { scenario: "studio-seeded", width: "390" });
+  const tablist = frame.locator("#workflow-tabs");
+  await expect(tablist).toHaveCSS("scroll-snap-type", /x/);
+  await frame.getByRole("tab", { name: "Setup" }).click();
+  await expect(frame.getByRole("tab", { name: "Setup" })).toBeInViewport({ ratio: 1 });
+  expect(await tablist.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  await frame.getByRole("tab", { name: "Library" }).focus();
+  await frame.getByRole("tab", { name: "Setup" }).focus();
+  await page.keyboard.press("Home");
+  await expect(frame.getByRole("tab", { name: "Library" })).toBeInViewport({ ratio: 1 });
+});
+
+test("390 px shell: page is one workspace tall and the Kratt sheet leaves the header toggle clickable", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const frame = await openStudio(page, { scenario: "studio-seeded", width: "390" });
+  await expect(frame.locator("#studio-shell")).toBeVisible();
+  const app = appFrame(frame, page);
+  await expect(frame.locator("#studio-library")).toBeHidden();
+  await expect(frame.getByRole("combobox", { name: "Scores" })).toBeVisible();
+  for (const workflow of WORKFLOWS) {
+    await frame.locator(`[role="tab"][data-workflow="${workflow}"]`).click();
+    const height = await app.evaluate(() => document.documentElement.scrollHeight);
+    expect(height, `${workflow} page height`).toBeLessThan(844 * 2);
+    expect(await scrollsSideways(app), workflow).toBe(false);
+  }
+  await frame.getByRole("tab", { name: "Practice" }).click();
+
+  const toggle = frame.locator("#assistant-toggle");
+  await toggle.click();
+  const sheet = frame.getByRole("dialog", { name: "Kratt" });
+  await expect(sheet).toBeVisible();
+  await expect(frame.locator("#assistant-grab")).toBeVisible();
+  const box = await sheet.boundingBox();
+  const viewportHeight = await app.evaluate(() => window.innerHeight);
+  expect(box!.height).toBeGreaterThan(viewportHeight * 0.55);
+  expect(box!.height).toBeLessThanOrEqual(viewportHeight * 0.6 + 1);
+  const toggleBox = await toggle.boundingBox();
+  expect(toggleBox!.y + toggleBox!.height).toBeLessThanOrEqual(box!.y);
+  await expect(toggle).toHaveText("Hide assistant");
+  await toggle.click({ timeout: 2000 });
+  await expect(sheet).toBeHidden();
+  await expect(toggle).toHaveText("Show assistant");
+  expect(await axeViolations(app)).toEqual([]);
+});
+
+test("tablet Kratt at 700 px stays a focus-contained modal drawer", async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 800 });
+  const frame = await openStudio(page, { scenario: "studio-seeded", width: "700" });
+  const opener = frame.getByRole("button", { name: "Show assistant" });
+  await opener.click();
+  const drawer = frame.getByRole("dialog", { name: "Kratt" });
+  await expect(drawer.getByRole("button", { name: "Close Kratt" })).toBeFocused();
+  for (let index = 0; index < 6; index += 1) {
+    await page.keyboard.press("Tab");
+    expect(await appFrame(frame, page).evaluate(
+      () => document.activeElement?.closest("#studio-assistant") !== null,
+    )).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await expect(opener).toBeFocused();
 });
