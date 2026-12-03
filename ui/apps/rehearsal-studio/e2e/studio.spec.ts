@@ -2,6 +2,7 @@ import { expect, test, type Frame, type FrameLocator } from "@playwright/test";
 import { axeViolations } from "../../../test/e2e/axe.ts";
 import { focusStop } from "../../../test/e2e/focus.ts";
 import { frameWidth, scrollsSideways } from "../../../test/e2e/layout.ts";
+import { openKratt } from "./kratt.ts";
 import { messages, openHost } from "../../../test/e2e/host-helpers.ts";
 
 const WORKFLOWS = [
@@ -484,6 +485,7 @@ test("Task 7 keeps assistant preparation and the export UI on one artifact", asy
   await appFrame(frame, page).evaluate(() =>
     window.__studioTestHost?.assistant("export")
   );
+  await openKratt(frame);
   await frame.locator("#assistant-prompt").fill("Download the current MusicXML.");
   await frame.getByRole("button", { name: "Ask Kratt" }).click();
   await frame.getByRole("button", { name: "Review changes" }).click();
@@ -513,6 +515,7 @@ test("Task 7 previews, rejects and applies Kratt changes with focus and live sta
   await appFrame(frame, page).evaluate(() =>
     window.__studioTestHost?.assistant("proposal")
   );
+  await openKratt(frame);
   await frame.locator("#assistant-prompt").fill(
     "Help me focus the phrase in the current score.",
   );
@@ -541,6 +544,7 @@ test("Task 7 previews, rejects and applies Kratt changes with focus and live sta
   await frame.getByRole("tab", { name: "Practice" }).click();
   await expect(frame.locator("#practice-tempo")).toHaveValue("100");
   await expect(frame.locator("#practice-loop")).toHaveAttribute("aria-pressed", "false");
+  await openKratt(frame);
   await frame.locator("#assistant-prompt").fill(
     "Propose the same focused practice settings again.",
   );
@@ -593,6 +597,7 @@ test("Kratt proposal confirmation stays reachable in a wide inline host", async 
   await appFrame(frame, page).evaluate(() =>
     window.__studioTestHost?.assistant("proposal"),
   );
+  await openKratt(frame);
   await frame.locator("#assistant-prompt").fill(
     "Focus the difficult entrance in this score.",
   );
@@ -615,6 +620,7 @@ test("Task 7 rejects malformed and host-failed assistant outcomes without succes
   const app = appFrame(frame, page);
 
   await app.evaluate(() => window.__studioTestHost?.assistant("malformed"));
+  await openKratt(frame);
   await frame.locator("#assistant-prompt").fill("Make an unsafe change.");
   await frame.getByRole("button", { name: "Ask Kratt" }).click();
   await expect(frame.locator("#assistant-state")).toContainText(
@@ -623,6 +629,7 @@ test("Task 7 rejects malformed and host-failed assistant outcomes without succes
   await expect(frame.locator("#assistant-proposals article")).toHaveCount(0);
 
   await app.evaluate(() => window.__studioTestHost?.assistant("failure"));
+  await openKratt(frame);
   await frame.locator("#assistant-prompt").fill("Try the host again.");
   await frame.getByRole("button", { name: "Ask Kratt" }).click();
   await expect(frame.locator("#assistant-state")).toContainText(
@@ -1092,6 +1099,7 @@ test("score, finding and assistant controls support directional keyboard navigat
   await appFrame(frame, page).evaluate(() =>
     window.__studioTestHost?.assistant("proposal")
   );
+  await openKratt(frame);
   await frame.locator("#assistant-prompt").fill("Suggest a focused passage.");
   await frame.getByRole("button", { name: "Ask Kratt" }).click();
   await expect(frame.locator("#assistant-proposals button")).toHaveCount(1);
@@ -1184,6 +1192,7 @@ test("wide Studio shows the library sidebar beside the workspace and Kratt compo
   const mainBox = await main.boundingBox();
   expect(sidebarBox!.x + sidebarBox!.width).toBeLessThanOrEqual(mainBox!.x + 1);
   expect(Math.abs(sidebarBox!.y - mainBox!.y)).toBeLessThan(2);
+  await openKratt(frame);
   await expect(frame.locator("#assistant-prompt")).toBeInViewport();
   await expect(frame.locator("#assistant-send")).toBeInViewport();
 });

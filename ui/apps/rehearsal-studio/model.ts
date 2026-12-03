@@ -11,7 +11,8 @@ import {
 } from "@sheet-music-mcp/ui-kit/studio/references";
 import { SERVER_IDS } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { readAssistantReply } from "./assistant.ts";
-import { barsPhrase, normalizeBars, type BarRange } from "./contextBar.ts";
+import { barsPhrase, normalizeBars, sameBars, type BarRange } from "./contextBar.ts";
+import { updateResume, MAX_RESUME, type ScoreResume } from "./resume.ts";
 import { isStudioHealthReport, type StudioHealthReport } from "./setup.ts";
 
 export const STUDIO_WORKFLOWS = [
@@ -41,6 +42,8 @@ export interface StudioPreferences {
   /** Printed bar range for the whole Studio; null means the whole piece. */
   selectedBars: BarRange | null;
   comparisonFilters: readonly string[];
+  /** Per-score resume data, most recently used first. */
+  resume: readonly ScoreResume[];
 }
 
 export interface ScoreOutline {
@@ -124,6 +127,8 @@ export type StudioAction =
   | { type: "score/part-selected"; part: string | null }
   | { type: "context/outlined"; outline: ScoreOutline }
   | { type: "context/bars-selected"; bars: BarRange | null }
+  | { type: "practice/tempo-set"; tempo: number }
+  | { type: "coach/take-recorded"; cents: number }
   | { type: "counterpart/selected"; reference: StudioReference | null }
   | { type: "comparison/filter-toggled"; category: string }
   | { type: "comparison/filters-reconciled"; filters: readonly string[] }
@@ -153,12 +158,15 @@ export interface PreferenceStore {
 
 export interface PersistedPreferences {
   format: "kannel-rehearsal-studio-preferences";
-  schemaVersion: 5;
+  schemaVersion: 6;
   preferences: StudioPreferences;
 }
 
 const PREFERENCE_FORMAT = "kannel-rehearsal-studio-preferences";
-const PREFERENCE_SCHEMA_VERSION = 5;
+const PREFERENCE_SCHEMA_VERSION = 6;
+const MIN_TEMPO = 25;
+const MAX_TEMPO = 400;
+const MAX_TAKE_CENTS = 1200;
 const MAX_RECENT_SCORES = 6;
 const WORKFLOW_SET = new Set<string>(STUDIO_WORKFLOWS);
 const JOB_STATUSES = new Set<JobStatus>([
@@ -249,6 +257,39 @@ function validOutline(value: unknown): value is ScoreOutline {
   );
 }
 
+function validResume(value: unknown): value is ScoreResume {
+  return (
+    record(value) &&
+    typeof value.scoreId === "string" &&
+    value.scoreId.length > 0 &&
+    value.scoreId.length <= 200 &&
+    (value.part === null ||
+      (typeof value.part === "string" && value.part.length > 0 && value.part.length <= 200)) &&
+    (value.partName === null ||
+      (typeof value.partName === "string" && value.partName.length > 0 && value.partName.length <= 200)) &&
+    (value.bars === null || validBarRange(value.bars)) &&
+    (value.tempo === null || validTempo(value.tempo)) &&
+    (value.takeCents === null || validTakeCents(value.takeCents))
+  );
+}
+
+function validTempo(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= MIN_TEMPO && (value as number) <= MAX_TEMPO;
+}
+
+function validTakeCents(value: unknown): value is number {
+  return Number.isInteger(value) && Math.abs(value as number) <= MAX_TAKE_CENTS;
+}
+
+/** Part and bars a pre-v6 preference file remembered, carried over as the active score's resume entry. */
+function seededResume(old: object): ScoreResume[] {
+  const { activeScore: score, selectedPart, selectedBars } = old as Record<string, unknown>;
+  if (!validScoreReference(score)) return [];
+  const part = typeof selectedPart === "string" ? selectedPart : null;
+  const bars = validBarRange(selectedBars) ? selectedBars : null;
+  return [{ scoreId: score.id, part, partName: null, bars, tempo: null, takeCents: null }];
+}
+
 function validPreferences(value: unknown): value is StudioPreferences {
   return (
     record(value) &&
@@ -273,6 +314,9 @@ function validPreferences(value: unknown): value is StudioPreferences {
         category.length > 0 &&
         category.length <= 80,
     )
+    && Array.isArray(value.resume)
+    && value.resume.length <= MAX_RESUME
+    && value.resume.every(validResume)
   );
 }
 
@@ -442,6 +486,7 @@ export function createInitialState(
       selectedPart: preferences.selectedPart ?? null,
       selectedBars: preferences.selectedBars ?? null,
       comparisonFilters: preferences.comparisonFilters ?? [],
+      resume: preferences.resume ?? [],
     },
     transient: {
       connection: "connecting",
@@ -838,6 +883,7 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
           recentScores,
           selectedPart: sameScore ? state.preferences.selectedPart : null,
           selectedBars: sameScore ? state.preferences.selectedBars : null,
+          resume: updateResume(state.preferences.resume, action.reference.id, {}),
         },
         transient: {
           ...state.transient,
@@ -869,9 +915,21 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       ) {
         throw new Error("Invalid Studio score part.");
       }
+      const { outline } = state.transient;
+      const partName =
+        action.part === null || outline?.scoreId !== state.preferences.activeScore.id
+          ? null
+          : outline.parts.find(({ id }) => id === action.part)?.name ?? null;
       next = {
         ...state,
-        preferences: { ...state.preferences, selectedPart: action.part },
+        preferences: {
+          ...state.preferences,
+          selectedPart: action.part,
+          resume: updateResume(state.preferences.resume, state.preferences.activeScore.id, {
+            part: action.part,
+            partName,
+          }),
+        },
         transient: {
           ...state.transient,
           liveMessage:
@@ -895,9 +953,23 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         const normalized = normalizeBars(selectedBars, outline.bars);
         bars = normalized.ok ? normalized.bars : null;
       }
+      // The resume entry only follows what the outline changed, so opening a score from the
+      // library does not wipe the part and bars it remembers for "Continue".
+      const entry = state.preferences.resume.find(({ scoreId }) => scoreId === outline.scoreId);
+      const resumePart = part !== selectedPart ? part : entry?.part ?? null;
       next = {
         ...state,
-        preferences: { ...state.preferences, selectedPart: part, selectedBars: bars },
+        preferences: {
+          ...state.preferences,
+          selectedPart: part,
+          selectedBars: bars,
+          resume: updateResume(state.preferences.resume, outline.scoreId, {
+            ...(part !== selectedPart ? { part } : {}),
+            ...(sameBars(bars, selectedBars) ? {} : { bars }),
+            partName:
+              resumePart === null ? null : outline.parts.find(({ id }) => id === resumePart)?.name ?? null,
+          }),
+        },
         transient: { ...state.transient, outline },
       };
       break;
@@ -915,13 +987,49 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       if (!normalized.ok) throw new Error("Invalid Studio bar range.");
       next = {
         ...state,
-        preferences: { ...state.preferences, selectedBars: normalized.bars },
+        preferences: {
+          ...state.preferences,
+          selectedBars: normalized.bars,
+          resume: updateResume(state.preferences.resume, state.preferences.activeScore.id, {
+            bars: normalized.bars,
+          }),
+        },
         transient: {
           ...state.transient,
           liveMessage:
             normalized.bars === null
               ? "All bars selected."
               : `${barsPhrase(normalized.bars).replace(/^./, (c) => c.toUpperCase())} selected.`,
+        },
+      };
+      break;
+    }
+    case "practice/tempo-set": {
+      if (state.preferences.activeScore === null || !validTempo(action.tempo)) {
+        throw new Error("Invalid Studio practice tempo.");
+      }
+      next = {
+        ...state,
+        preferences: {
+          ...state.preferences,
+          resume: updateResume(state.preferences.resume, state.preferences.activeScore.id, {
+            tempo: action.tempo,
+          }),
+        },
+      };
+      break;
+    }
+    case "coach/take-recorded": {
+      if (state.preferences.activeScore === null || !validTakeCents(action.cents)) {
+        throw new Error("Invalid Studio coach take.");
+      }
+      next = {
+        ...state,
+        preferences: {
+          ...state.preferences,
+          resume: updateResume(state.preferences.resume, state.preferences.activeScore.id, {
+            takeCents: action.cents,
+          }),
         },
       };
       break;
@@ -1085,13 +1193,17 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
   return next;
 }
 
+const LEGACY_SCHEMA_VERSIONS = new Set<unknown>([2, 3, 4, 5]);
+
+function envelope(preferences: StudioPreferences): PersistedPreferences {
+  return { format: PREFERENCE_FORMAT, schemaVersion: PREFERENCE_SCHEMA_VERSION, preferences };
+}
+
 export function migratePersistedPreferences(value: unknown): PersistedPreferences {
   if (!record(value)) throw new Error("Unsupported Studio preferences schema.");
   if (
     "schemaVersion" in value &&
-    value.schemaVersion !== 2 &&
-    value.schemaVersion !== 3 &&
-    value.schemaVersion !== 4 &&
+    !LEGACY_SCHEMA_VERSIONS.has(value.schemaVersion) &&
     value.schemaVersion !== PREFERENCE_SCHEMA_VERSION
   ) {
     throw new Error("Unsupported Studio preferences schema.");
@@ -1100,7 +1212,7 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
     if (!isStudioWorkflow(value.mode) || typeof value.chatOpen !== "boolean") {
       throw new Error("Invalid Studio preferences.");
     }
-    const preferences: StudioPreferences = {
+    return envelope({
       activeWorkflow: value.mode,
       assistantOpen: value.chatOpen,
       activeScore: null,
@@ -1108,18 +1220,12 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
       selectedPart: null,
       selectedBars: null,
       comparisonFilters: [],
-    };
-    return {
-      format: PREFERENCE_FORMAT,
-      schemaVersion: PREFERENCE_SCHEMA_VERSION,
-      preferences,
-    };
+      resume: [],
+    });
   }
   if (
     value.format !== PREFERENCE_FORMAT ||
-    (value.schemaVersion !== 2 &&
-      value.schemaVersion !== 3 &&
-      value.schemaVersion !== 4 &&
+    (!LEGACY_SCHEMA_VERSIONS.has(value.schemaVersion) &&
       value.schemaVersion !== PREFERENCE_SCHEMA_VERSION)
   ) {
     throw new Error("Invalid Studio preferences.");
@@ -1133,19 +1239,16 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
     ) {
       throw new Error("Invalid Studio preferences.");
     }
-    return {
-      format: PREFERENCE_FORMAT,
-      schemaVersion: PREFERENCE_SCHEMA_VERSION,
-      preferences: {
-        activeWorkflow: old.activeWorkflow,
-        assistantOpen: old.assistantOpen,
-        activeScore: null,
-        recentScores: [],
-        selectedPart: null,
-        selectedBars: null,
-        comparisonFilters: [],
-      },
-    };
+    return envelope({
+      activeWorkflow: old.activeWorkflow,
+      assistantOpen: old.assistantOpen,
+      activeScore: null,
+      recentScores: [],
+      selectedPart: null,
+      selectedBars: null,
+      comparisonFilters: [],
+      resume: [],
+    });
   }
   if (value.schemaVersion === 3) {
     const old = value.preferences;
@@ -1164,55 +1267,54 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
     ) {
       throw new Error("Invalid Studio preferences.");
     }
-    return {
-      format: PREFERENCE_FORMAT,
-      schemaVersion: PREFERENCE_SCHEMA_VERSION,
-      preferences: {
-        activeWorkflow: old.activeWorkflow,
-        assistantOpen: old.assistantOpen,
-        activeScore: old.activeScore,
-        recentScores: [...old.recentScores],
-        selectedPart: old.selectedPart,
-        selectedBars: null,
-        comparisonFilters: [],
-      },
-    };
+    return envelope({
+      activeWorkflow: old.activeWorkflow,
+      assistantOpen: old.assistantOpen,
+      activeScore: old.activeScore,
+      recentScores: [...old.recentScores],
+      selectedPart: old.selectedPart,
+      selectedBars: null,
+      comparisonFilters: [],
+      resume: seededResume({ ...old, selectedBars: null }),
+    });
   }
-  if (value.schemaVersion === 4) {
+  if (value.schemaVersion === 4 || value.schemaVersion === 5) {
     const old = value.preferences;
     if (!record(old)) throw new Error("Invalid Studio preferences.");
-    const upgraded = { ...old, selectedBars: null };
-    if (!validPreferences(upgraded)) throw new Error("Invalid Studio preferences.");
-    return {
-      format: PREFERENCE_FORMAT,
-      schemaVersion: PREFERENCE_SCHEMA_VERSION,
-      preferences: {
-        activeWorkflow: upgraded.activeWorkflow,
-        assistantOpen: upgraded.assistantOpen,
-        activeScore: upgraded.activeScore,
-        recentScores: [...upgraded.recentScores],
-        selectedPart: upgraded.selectedPart,
-        selectedBars: null,
-        comparisonFilters: [...upgraded.comparisonFilters],
-      },
+    const upgraded = {
+      ...old,
+      selectedBars: value.schemaVersion === 4 ? null : old.selectedBars,
+      resume: [],
     };
+    // Validate before seeding so a malformed part or bar range is rejected, not carried over.
+    if (!validPreferences(upgraded)) throw new Error("Invalid Studio preferences.");
+    return envelope({
+      activeWorkflow: upgraded.activeWorkflow,
+      assistantOpen: upgraded.assistantOpen,
+      activeScore: upgraded.activeScore,
+      recentScores: [...upgraded.recentScores],
+      selectedPart: upgraded.selectedPart,
+      selectedBars: upgraded.selectedBars === null ? null : [...upgraded.selectedBars],
+      comparisonFilters: [...upgraded.comparisonFilters],
+      resume: seededResume(upgraded),
+    });
   }
   if (!validPreferences(value.preferences)) {
     throw new Error("Invalid Studio preferences.");
   }
-  return {
-    format: PREFERENCE_FORMAT,
-    schemaVersion: PREFERENCE_SCHEMA_VERSION,
-    preferences: {
-      activeWorkflow: value.preferences.activeWorkflow,
-      assistantOpen: value.preferences.assistantOpen,
-      activeScore: value.preferences.activeScore,
-      recentScores: [...value.preferences.recentScores],
-      selectedPart: value.preferences.selectedPart,
-      selectedBars: value.preferences.selectedBars === null ? null : [...value.preferences.selectedBars],
-      comparisonFilters: [...value.preferences.comparisonFilters],
-    },
-  };
+  return envelope({
+    activeWorkflow: value.preferences.activeWorkflow,
+    assistantOpen: value.preferences.assistantOpen,
+    activeScore: value.preferences.activeScore,
+    recentScores: [...value.preferences.recentScores],
+    selectedPart: value.preferences.selectedPart,
+    selectedBars: value.preferences.selectedBars === null ? null : [...value.preferences.selectedBars],
+    comparisonFilters: [...value.preferences.comparisonFilters],
+    resume: value.preferences.resume.map((item) => ({
+      ...item,
+      bars: item.bars === null ? null : [...item.bars],
+    })),
+  });
 }
 
 export function persistedPreferences(state: StudioState): PersistedPreferences {
@@ -1228,6 +1330,10 @@ export function persistedPreferences(state: StudioState): PersistedPreferences {
       selectedPart: state.preferences.selectedPart,
       selectedBars: state.preferences.selectedBars === null ? null : [...state.preferences.selectedBars],
       comparisonFilters: [...state.preferences.comparisonFilters],
+      resume: state.preferences.resume.map((item) => ({
+        ...item,
+        bars: item.bars === null ? null : [...item.bars],
+      })),
     },
   };
 }

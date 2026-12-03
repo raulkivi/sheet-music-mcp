@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReportView } from "../practice-coach/coach.ts";
-import { findingActions, studioFindings, type StudioFinding } from "./findings.ts";
+import { findingActions, studioFindings, takeAverageCents, type StudioFinding } from "./findings.ts";
 
 const report: ReportView = {
   report: {
@@ -107,5 +107,22 @@ describe("Studio finding actions", () => {
     expect(loop?.name).toBe("Loop bar 3");
     expect(slow?.name).toBe("Slow bar 3 to 65 %");
     expect(slow?.payload.measures).toEqual([3, 3]);
+  });
+});
+
+describe("takeAverageCents", () => {
+  it("is the signed mean of the graded bars, weighted by their samples", () => {
+    expect(takeAverageCents(report.bars)).toBe(12);
+  });
+
+  it("ignores ungraded bars and is null when nothing was graded", () => {
+    expect(takeAverageCents([{ measure: 1, status: "no_signal", avgCents: null, samples: 5 }])).toBeNull();
+    expect(takeAverageCents([])).toBeNull();
+    expect(
+      takeAverageCents([
+        { measure: 1, status: "flat", avgCents: -20, samples: 2, gradedSamples: 1 },
+        { measure: 2, status: "flat", avgCents: -10, samples: 1, gradedSamples: 3 },
+      ]),
+    ).toBe(-12);
   });
 });

@@ -59,7 +59,8 @@ import {
   type BarRange,
   type ContextBarView,
 } from "./contextBar.ts";
-import { libraryPickerChoices, type PickerChoice } from "./libraryPicker.ts";
+import { libraryPickerChoices, orderByUse, type PickerChoice } from "./libraryPicker.ts";
+import { hasResume, resumeSummary, type ScoreResume } from "./resume.ts";
 import {
   browserClipboard,
   copyText,
@@ -131,8 +132,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly libraryEmpty: HTMLElement;
   private readonly libraryScores: HTMLElement;
   private readonly libraryPicker: HTMLSelectElement;
-  private readonly recentBlock: HTMLElement;
-  private readonly recentScores: HTMLElement;
+  private readonly libraryContinue: HTMLButtonElement;
   private readonly scorePage: HTMLElement;
   private readonly scoreNotice: HTMLElement;
   private readonly scorePageLabel: HTMLElement;
@@ -288,8 +288,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.libraryEmpty = required(doc, "#library-empty");
     this.libraryScores = required(doc, "#library-scores");
     this.libraryPicker = required(doc, "#library-select");
-    this.recentBlock = required(doc, "#recent-block");
-    this.recentScores = required(doc, "#recent-scores");
+    this.libraryContinue = required(doc, "#library-continue");
     this.scorePage = required(doc, "#score-page");
     this.scoreNotice = required(doc, "#score-notice");
     this.scorePageLabel = required(doc, "#score-page-label");
@@ -437,14 +436,21 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       }
     });
     this.addScores.addEventListener("click", () => void controls.importScores());
-    const selectFromList = (event: Event) => {
-      const button = (event.target as Element).closest<HTMLButtonElement>(
-        "[data-score-id]",
-      );
+    this.libraryScores.addEventListener("click", (event) => {
+      const target = event.target as Element;
+      const resume = target.closest<HTMLButtonElement>("[data-continue-id]");
+      if (resume?.dataset.continueId) {
+        void controls.continueScore(resume.dataset.continueId);
+        return;
+      }
+      const button = target.closest<HTMLButtonElement>("[data-score-id]");
       if (button?.dataset.scoreId) void controls.selectScore(button.dataset.scoreId);
-    };
-    this.libraryScores.addEventListener("click", selectFromList);
-    this.recentScores.addEventListener("click", selectFromList);
+    });
+    this.libraryContinue.addEventListener("click", () => {
+      if (this.libraryContinue.dataset.scoreId) {
+        void controls.continueScore(this.libraryContinue.dataset.scoreId);
+      }
+    });
     // One active part: every selector writes it through the shell.
     for (const select of [this.scorePart, this.coachPart, this.practiceFocus]) {
       select.addEventListener("change", () => {
@@ -678,6 +684,12 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.persistenceLive.announce(
       "Preference persistence is unavailable in this host. Studio changes last only for this page.",
     );
+  }
+
+  prefillAssistant(text: string): void {
+    this.assistantPrompt.value = text;
+    this.assistantPrompt.focus();
+    this.assistantPrompt.setSelectionRange(text.length, text.length);
   }
 
   showOperationStatus(message: string): void {
@@ -1048,20 +1060,20 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   }
 
   private renderLibrary(state: StudioState): void {
-    const { activeScore, recentScores } = state.preferences;
+    const { activeScore, resume } = state.preferences;
     const scores = state.transient.library.scores;
     this.addScores.disabled = state.transient.connection !== "ready";
     this.libraryEmpty.hidden = scores.length > 0;
     this.libraryScores.replaceChildren(
-      ...scores.map((reference) => this.scoreItem(reference, reference.id === activeScore?.id)),
-    );
-    this.renderLibraryPicker(scores, recentScores, activeScore?.id ?? null);
-    this.recentBlock.hidden = recentScores.length === 0;
-    this.recentScores.replaceChildren(
-      ...recentScores.map((reference) =>
-        this.scoreItem(reference, reference.id === activeScore?.id),
+      ...orderByUse(scores, resume).map((reference) =>
+        this.scoreItem(
+          reference,
+          reference.id === activeScore?.id,
+          resume.find((entry) => entry.scoreId === reference.id),
+        ),
       ),
     );
+    this.renderLibraryPicker(scores, resume, activeScore?.id ?? null);
   }
 
   /** The heading's Score, Part and Bars group; everything it shows comes from `contextBarView`. */
@@ -1144,29 +1156,27 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
 
   private renderLibraryPicker(
     scores: readonly StudioReference[],
-    recent: readonly StudioReference[],
+    resume: readonly ScoreResume[],
     activeId: string | null,
   ): void {
-    const choices = libraryPickerChoices(scores, recent, activeId);
+    const choices = libraryPickerChoices(scores, resume, activeId);
     const options = (list: readonly PickerChoice[]) =>
       list.map((entry) => new Option(entry.label, entry.value));
     const placeholder = new Option(
-      scores.length + recent.length === 0 ? "No scores yet" : "Choose a score",
+      scores.length === 0 ? "No scores yet" : "Choose a score",
       "",
     );
     const children: (HTMLOptionElement | HTMLOptGroupElement)[] = [
       placeholder,
       ...options(choices.library),
     ];
-    if (choices.recent.length > 0) {
-      const group = this.doc.createElement("optgroup");
-      group.label = "Recently used";
-      group.append(...options(choices.recent));
-      children.push(group);
-    }
     this.libraryPicker.replaceChildren(...children);
     this.libraryPicker.value = choices.selected;
-    this.libraryPicker.disabled = scores.length + recent.length === 0;
+    this.libraryPicker.disabled = scores.length === 0;
+    // The dropdown stands in for the rail, so it carries the rail's Continue for the chosen score.
+    const resumable = hasResume(resume.find((entry) => entry.scoreId === activeId));
+    this.libraryContinue.hidden = !resumable;
+    this.libraryContinue.dataset.scoreId = resumable ? (activeId ?? "") : "";
   }
 
   private renderCapabilities(state: StudioState): void {
@@ -1567,7 +1577,12 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     }
   }
 
-  private scoreItem(reference: StudioReference, selected: boolean): HTMLLIElement {
+  private scoreItem(
+    reference: StudioReference,
+    selected: boolean,
+    entry: ScoreResume | undefined,
+  ): HTMLLIElement {
+    const resume = resumeSummary(entry);
     const item = this.doc.createElement("li");
     const button = this.doc.createElement("button");
     button.type = "button";
@@ -1578,7 +1593,25 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     const version = this.doc.createElement("span");
     version.textContent = `Version ${reference.version}`;
     button.append(name, version);
+    if (resume !== "") {
+      const last = this.doc.createElement("span");
+      last.className = "score-resume";
+      last.textContent = resume;
+      button.append(last);
+    }
     item.append(button);
+    if (hasResume(entry)) {
+      const continueButton = this.doc.createElement("button");
+      continueButton.type = "button";
+      continueButton.className = "score-continue";
+      continueButton.dataset.continueId = reference.id;
+      continueButton.textContent = "Continue";
+      continueButton.setAttribute(
+        "aria-label",
+        `Continue ${reference.label ?? "Untitled score"} in Practice`,
+      );
+      item.append(continueButton);
+    }
     return item;
   }
 

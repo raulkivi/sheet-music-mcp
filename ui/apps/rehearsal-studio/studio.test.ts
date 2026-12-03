@@ -46,6 +46,11 @@ class MemoryUi implements StudioUi {
   preparations: PrepareExportOutcome[] = [];
   deliveries: DeliverExportOutcome[] = [];
   preparationClears = 0;
+  prefilled: string[] = [];
+
+  prefillAssistant(text: string): void {
+    this.prefilled.push(text);
+  }
 
   bind(controls: NonNullable<MemoryUi["controls"]>): void {
     this.controls = controls;
@@ -205,6 +210,16 @@ class TrackingPractice {
   restores = 0;
   opens = 0;
   private readonly listeners = new Set<() => void>();
+  readonly tempoListeners = new Set<(percent: number) => void>();
+  restoredTempo: number | undefined;
+
+  onTempoCommit(listener: (percent: number) => void): () => void {
+    this.tempoListeners.add(listener);
+    return () => this.tempoListeners.delete(listener);
+  }
+  restoreTempo(percent: number): void {
+    this.restoredTempo = percent;
+  }
 
   lastOpen: { part: string | null | undefined; measures: unknown } | undefined;
 
@@ -1843,7 +1858,7 @@ describe("Studio context (part and bars)", () => {
     await shell.start();
     await ui.controls!.importScores();
     await ui.controls!.selectScore(ui.state!.transient.library.scores[0]!.id);
-    return { ui, practice, coach, load, preferences, host };
+    return { ui, practice, coach, load, preferences, host, shell };
   }
 
   it("selectBars reopens practice and coach once and rejects bars outside the score", async () => {
@@ -1860,6 +1875,60 @@ describe("Studio context (part and bars)", () => {
     await ui.controls!.selectBars([9, 12]);
     expect(practice.opens).toBe(opens);
     expect(ui.operations.at(-1)).toBe("Bars 9 to 12 are not in this score. It has bars 1 to 4.");
+  });
+
+  it("remembers the tempo and take per score and Continue restores part, bars and tempo", async () => {
+    const { ui, practice } = await started();
+    const id = ui.state!.preferences.activeScore!.id;
+    await ui.controls!.selectPart("P2");
+    await ui.controls!.selectBars([2, 3]);
+    for (const listener of practice.tempoListeners) listener(80);
+    expect(ui.state?.preferences.resume).toEqual([
+      { scoreId: id, part: "P2", partName: "Alto", bars: [2, 3], tempo: 80, takeCents: null },
+    ]);
+
+    await ui.controls!.selectWorkflow("library");
+    expect(practice.restoredTempo).toBeUndefined();
+
+    await ui.controls!.continueScore(id);
+
+    expect(ui.state?.preferences).toMatchObject({
+      activeWorkflow: "practice",
+      selectedPart: "P2",
+      selectedBars: [2, 3],
+    });
+    expect(practice.lastOpen).toEqual({ part: "P2", measures: [2, 3] });
+    expect(practice.restoredTempo).toBe(80);
+  });
+
+  it("Continue opens a score that is not active yet", async () => {
+    const { ui, practice } = await started();
+    const id = ui.state!.preferences.activeScore!.id;
+    await ui.controls!.selectPart("P2");
+    for (const listener of practice.tempoListeners) listener(70);
+    await ui.controls!.importScores();
+    const other = ui.state!.transient.library.scores.find((score) => score.id !== id)!;
+    await ui.controls!.selectScore(other.id);
+    expect(ui.state?.preferences.selectedPart).toBeNull();
+
+    await ui.controls!.continueScore(id);
+
+    expect(ui.state?.preferences.activeScore?.id).toBe(id);
+    expect(ui.state?.preferences.selectedPart).toBe("P2");
+    expect(practice.restoredTempo).toBe(70);
+  });
+
+  it("askKratt opens a closed assistant once and offers the question", async () => {
+    const { ui, shell } = await started({ stored: undefined });
+    expect(ui.state!.preferences.assistantOpen).toBe(true);
+    await ui.controls!.toggleAssistant();
+    expect(ui.state!.preferences.assistantOpen).toBe(false);
+
+    await shell.askKratt("How do I fix bar 3?");
+    expect(ui.state!.preferences.assistantOpen).toBe(true);
+    await shell.askKratt("Again?");
+    expect(ui.state!.preferences.assistantOpen).toBe(true);
+    expect(ui.prefilled).toEqual(["How do I fix bar 3?", "Again?"]);
   });
 
   it("a hand-off sets the part and bars before opening the workflow", async () => {

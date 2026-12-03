@@ -38,6 +38,7 @@ export class StudioPracticeAdapter {
   private request = 0;
   private abort: AbortController | undefined;
   private readonly contextListeners = new Set<() => void>();
+  private readonly tempoListeners = new Set<(percent: number) => void>();
 
   constructor(
     host: StudioHost,
@@ -68,7 +69,10 @@ export class StudioPracticeAdapter {
         this.player.setTempo(factor);
         this.contextChanged();
       },
-      commitTempo: () => this.player.commitTempo(),
+      commitTempo: () => {
+        this.player.commitTempo();
+        this.tempoCommitted();
+      },
       toggleLoop: () => {
         this.player.toggleLoop();
         this.contextChanged();
@@ -157,6 +161,7 @@ export class StudioPracticeAdapter {
   setTempo(factor: number): void {
     this.player.setTempo(factor);
     this.player.commitTempo();
+    this.tempoCommitted();
     this.contextChanged();
   }
 
@@ -167,6 +172,19 @@ export class StudioPracticeAdapter {
   onContextChange(listener: () => void): () => void {
     this.contextListeners.add(listener);
     return () => this.contextListeners.delete(listener);
+  }
+
+  /** Called with the speed in percent each time the singer or Kratt settles on a new one. */
+  onTempoCommit(listener: (percent: number) => void): () => void {
+    this.tempoListeners.add(listener);
+    return () => this.tempoListeners.delete(listener);
+  }
+
+  /** Puts a remembered speed back; it is not a new choice, so listeners are not told. */
+  restoreTempo(percent: number): void {
+    this.player.setTempo(percent / 100);
+    this.player.commitTempo();
+    this.contextChanged();
   }
 
   async applyAssistantAction(
@@ -181,6 +199,7 @@ export class StudioPracticeAdapter {
         case "set_tempo":
           this.player.setTempo(action.params.factor);
           this.player.commitTempo();
+          this.tempoCommitted();
           return true;
         case "set_loop":
           this.player.setLoop(action.params.enabled);
@@ -203,6 +222,13 @@ export class StudioPracticeAdapter {
 
   modelContext(): string {
     return this.bridge.modelContext();
+  }
+
+  private tempoCommitted(): void {
+    const tempo = this.player.stateSnapshot()?.tempo;
+    if (tempo === undefined) return;
+    const percent = Math.round(tempo * 100);
+    for (const listener of this.tempoListeners) listener(percent);
   }
 
   private contextChanged(): void {

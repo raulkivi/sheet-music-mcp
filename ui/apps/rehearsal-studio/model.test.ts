@@ -351,7 +351,7 @@ describe("Studio persisted preferences", () => {
       }),
     ).toEqual({
       format: "kannel-rehearsal-studio-preferences",
-      schemaVersion: 5,
+      schemaVersion: 6,
       preferences: {
         activeWorkflow: "coach",
         assistantOpen: false,
@@ -360,6 +360,7 @@ describe("Studio persisted preferences", () => {
         selectedPart: null,
         selectedBars: null,
         comparisonFilters: [],
+        resume: [],
       },
     });
   });
@@ -418,6 +419,7 @@ describe("Studio persisted preferences", () => {
       "assistantOpen",
       "comparisonFilters",
       "recentScores",
+      "resume",
       "selectedBars",
       "selectedPart",
     ]);
@@ -542,7 +544,7 @@ describe("Studio persisted preferences", () => {
         preferences: { activeWorkflow: "view", assistantOpen: true },
       }),
     ).toMatchObject({
-      schemaVersion: 5,
+      schemaVersion: 6,
       preferences: {
         activeWorkflow: "view",
         assistantOpen: true,
@@ -551,6 +553,105 @@ describe("Studio persisted preferences", () => {
         selectedBars: null,
         comparisonFilters: [],
       },
+    });
+  });
+
+  describe("score resume", () => {
+    const ref = (id: string) => ({
+      id,
+      kind: "score" as const,
+      lineage: `lineage-${id}`,
+      version: 1,
+      mediaType: "application/vnd.recordare.musicxml+xml",
+      provenance: { origin: "host" },
+      label: id,
+    });
+    const outline = (scoreId: string) => ({
+      scoreId,
+      parts: [
+        { id: "P1", name: "Soprano" },
+        { id: "P2", name: "Alto" },
+      ],
+      bars: [1, 8] as [number, number],
+    });
+    const practiced = () => {
+      let state = studioReducer(createInitialState(), { type: "score/selected", reference: ref("a") });
+      state = studioReducer(state, { type: "context/outlined", outline: outline("a") });
+      state = studioReducer(state, { type: "score/part-selected", part: "P2" });
+      state = studioReducer(state, { type: "context/bars-selected", bars: [2, 4] });
+      state = studioReducer(state, { type: "practice/tempo-set", tempo: 80 });
+      return studioReducer(state, { type: "coach/take-recorded", cents: -12 });
+    };
+
+    it("records the part, bars, tempo and last take for the active score", () => {
+      expect(practiced().preferences.resume).toEqual([
+        { scoreId: "a", part: "P2", partName: "Alto", bars: [2, 4], tempo: 80, takeCents: -12 },
+      ]);
+    });
+
+    it("orders scores by last use and keeps each score's own state", () => {
+      let state = practiced();
+      state = studioReducer(state, { type: "score/selected", reference: ref("b") });
+      state = studioReducer(state, { type: "practice/tempo-set", tempo: 100 });
+      expect(state.preferences.resume.map((item) => item.scoreId)).toEqual(["b", "a"]);
+      expect(state.preferences.resume[1]).toMatchObject({ part: "P2", tempo: 80, takeCents: -12 });
+      expect(state.preferences.resume[0]).toMatchObject({ part: null, bars: null, takeCents: null });
+    });
+
+    it("rejects tempo and takes without a score or with impossible values", () => {
+      const empty = createInitialState();
+      expect(() => studioReducer(empty, { type: "practice/tempo-set", tempo: 80 })).toThrow(
+        "Invalid Studio practice tempo.",
+      );
+      expect(() => studioReducer(empty, { type: "coach/take-recorded", cents: 3 })).toThrow(
+        "Invalid Studio coach take.",
+      );
+      for (const tempo of [10, 500, 80.5, Number.NaN]) {
+        expect(() => studioReducer(practiced(), { type: "practice/tempo-set", tempo })).toThrow();
+      }
+      for (const cents of [1.5, 5000, Number.NaN]) {
+        expect(() => studioReducer(practiced(), { type: "coach/take-recorded", cents })).toThrow();
+      }
+    });
+
+    it("clears the part when the part is cleared", () => {
+      const state = studioReducer(practiced(), { type: "score/part-selected", part: null });
+      expect(state.preferences.resume[0]).toMatchObject({ part: null, partName: null });
+    });
+
+    it("persists schema v6 and restores it", () => {
+      const saved = persistedPreferences(practiced());
+      expect(saved.schemaVersion).toBe(6);
+      const restored = migratePersistedPreferences(JSON.parse(JSON.stringify(saved)));
+      expect(restored.preferences.resume).toEqual(practiced().preferences.resume);
+      const bad = (resume: unknown) => ({ ...saved, preferences: { ...saved.preferences, resume } });
+      expect(() => migratePersistedPreferences(bad("nope"))).toThrow();
+      expect(() => migratePersistedPreferences(bad([{ scoreId: "a", tempo: 9000 }]))).toThrow();
+    });
+
+    it.each([4, 5])("migrates v%i by seeding the active score's part and bars", (version) => {
+      const saved = persistedPreferences(practiced());
+      const { resume: _drop, ...rest } = saved.preferences;
+      const old = migratePersistedPreferences({ ...saved, schemaVersion: version, preferences: rest });
+      expect(old.schemaVersion).toBe(6);
+      expect(old.preferences.resume).toEqual([
+        { scoreId: "a", part: "P2", partName: null, bars: version === 4 ? null : [2, 4], tempo: null, takeCents: null },
+      ]);
+    });
+
+    it("migrates v2 and v3 to an empty resume list", () => {
+      const v3 = migratePersistedPreferences({
+        format: "kannel-rehearsal-studio-preferences",
+        schemaVersion: 3,
+        preferences: {
+          activeWorkflow: "view",
+          assistantOpen: true,
+          activeScore: null,
+          recentScores: [],
+          selectedPart: null,
+        },
+      });
+      expect(v3.preferences.resume).toEqual([]);
     });
   });
 
@@ -646,12 +747,12 @@ describe("Studio persisted preferences", () => {
     it("persists schema v5 and migrates v4", () => {
       const picked = studioReducer(outlined(), { type: "context/bars-selected", bars: [2, 3] });
       const saved = persistedPreferences(picked);
-      expect(saved.schemaVersion).toBe(5);
+      expect(saved.schemaVersion).toBe(6);
       expect(saved.preferences.selectedBars).toEqual([2, 3]);
       expect(migratePersistedPreferences(JSON.parse(JSON.stringify(saved))).preferences.selectedBars).toEqual([2, 3]);
       const { selectedBars: _drop, ...v4Preferences } = saved.preferences;
       const v4 = migratePersistedPreferences({ ...saved, schemaVersion: 4, preferences: v4Preferences });
-      expect(v4.schemaVersion).toBe(5);
+      expect(v4.schemaVersion).toBe(6);
       expect(v4.preferences.selectedBars).toBeNull();
       expect(v4.preferences.selectedPart).toBe(saved.preferences.selectedPart);
       const withBars = (selectedBars: unknown, activeScore = saved.preferences.activeScore) => ({

@@ -1,3 +1,4 @@
+import type { BarSummary } from "../practice-coach/history.ts";
 import type { ReportView } from "../practice-coach/coach.ts";
 import type { HandoffPayload } from "./handoffs.ts";
 
@@ -73,4 +74,17 @@ export function findingActions(finding: StudioFinding): FindingAction[] {
       payload: { ...payload, tempo: SLOW_TEMPO },
     },
   ];
+}
+
+/** Signed mean deviation of a take in whole cents, weighted by graded samples; null when ungraded. */
+export function takeAverageCents(bars: readonly BarSummary[]): number | null {
+  let total = 0;
+  let weight = 0;
+  for (const bar of bars) {
+    if (bar.avgCents === null) continue;
+    const samples = bar.gradedSamples ?? bar.samples;
+    total += bar.avgCents * samples;
+    weight += samples;
+  }
+  return weight === 0 ? null : Math.round(total / weight);
 }

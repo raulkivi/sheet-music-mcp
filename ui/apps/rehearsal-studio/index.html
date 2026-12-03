@@ -41,10 +41,6 @@
           <h2 id="library-title" class="library-title">Scores</h2>
           <p id="library-empty" class="empty-state">No scores in this Studio library.</p>
           <ul id="library-scores" class="score-list"></ul>
-          <div id="recent-block" class="recent-block" hidden>
-            <h3>Recently used</h3>
-            <ul id="recent-scores" class="score-list compact"></ul>
-          </div>
         </aside>
 
         <main id="studio-main" class="workspace" tabindex="-1">
@@ -62,6 +58,7 @@
                 <span class="eyebrow">Scores</span>
                 <select id="library-select"></select>
               </label>
+              <button id="library-continue" class="library-continue" type="button" hidden>Continue</button>
               <span class="context-sep" aria-hidden="true">·</span>
               <label id="context-part-label" class="context-part">
                 <span class="sr-only">Part</span>

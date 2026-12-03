@@ -17,7 +17,7 @@ import { ScoreStage } from "../practice-coach/scoreStage.ts";
 import type { ScoreDom } from "../practice-coach/scoreDom.ts";
 import type { RendererFactory } from "@sheet-music-mcp/ui-kit/score/ScoreRenderer";
 import type { StudioCoachUi } from "./coachUi.ts";
-import { studioFindings, type StudioFinding } from "./findings.ts";
+import { studioFindings, takeAverageCents, type StudioFinding } from "./findings.ts";
 import { StudioHostBridge } from "./hostBridge.ts";
 import type { StudioPracticeAdapter } from "./practice.ts";
 import type { StudioAssistantEvidence } from "./studio.ts";
@@ -39,6 +39,7 @@ export class StudioCoachAdapter {
   private prepared = false;
   private starting = false;
   private readonly contextListeners = new Set<() => void>();
+  private readonly takeListeners = new Set<(cents: number) => void>();
   private readonly assistantSession = createAssistantSessionId("coach");
 
   constructor(
@@ -63,6 +64,8 @@ export class StudioCoachAdapter {
         };
         this.findings = studioFindings(this.part, view);
         this.ui.showFindings(this.findings);
+        const average = takeAverageCents(context.bars);
+        if (average !== null) for (const listener of this.takeListeners) listener(average);
         this.prepared = false;
         this.contextChanged();
       },
@@ -199,6 +202,11 @@ export class StudioCoachAdapter {
   onContextChange(listener: () => void): () => void {
     this.contextListeners.add(listener);
     return () => this.contextListeners.delete(listener);
+  }
+
+  onTake(listener: (cents: number) => void): () => void {
+    this.takeListeners.add(listener);
+    return () => this.takeListeners.delete(listener);
   }
 
   assistantEvidence(): StudioAssistantEvidence {

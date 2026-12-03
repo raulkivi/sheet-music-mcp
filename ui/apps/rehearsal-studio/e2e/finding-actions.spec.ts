@@ -39,7 +39,8 @@ async function coachReport(
 test("a finding row offers loop and slow actions that name its bars", async ({ page }) => {
   const frame = await coachReport(page);
   const row = frame.locator("#coach-findings li").first();
-  await expect(row.locator("button")).toHaveCount(2);
+  await expect(row.locator("button")).toHaveCount(3);
+  await expect(row.locator("button").last()).toHaveText("Ask Kratt");
   await expect(row.getByRole("button", { name: /^Loop bars? \d/ })).toHaveText(/^Loop th(ese|is) bars?$/);
   await expect(row.getByRole("button", { name: /^Slow bars? .* to 65 %$/ })).toHaveText("Slow to 65 %");
 });

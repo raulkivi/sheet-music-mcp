@@ -114,6 +114,7 @@ export function mountStudio(bridge: HostBridge, host: StudioHost): void {
   );
 
   coachUi.onFindingAction((payload) => void shell.selectWorkflow("practice", payload));
+  coachUi.onAskKratt((question) => void shell.askKratt(question));
 
   bridge.onHostContext((context) => {
     ui.applyHostContext(context);
@@ -131,9 +132,8 @@ export function mountStudio(bridge: HostBridge, host: StudioHost): void {
     ...(requested && isStudioWorkflow(requested)
       ? { activeWorkflow: requested }
       : {}),
-    ...(matchMedia("(max-width: 900px)").matches
-      ? { assistantOpen: false }
-      : {}),
+    // Kratt is opened on purpose (header button, "Ask Kratt"), never by a stored preference.
+    assistantOpen: false,
   };
 
   void Promise.all([
