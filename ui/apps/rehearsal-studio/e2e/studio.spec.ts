@@ -286,7 +286,7 @@ test("View shows the tempo note glyph with no CSP or font console message (F7)",
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "View", exact: true }).click();
   await expect(frame.locator("#score-page .tempo").first()).toContainText("\u2669");
   // Font only: Studio's audio blob: URL logs an unrelated media-src CSP message in this host.
