@@ -57,6 +57,14 @@ def _wait(job_id):
     raise AssertionError("job did not finish")
 
 
+def _wait_removed(path: Path) -> None:
+    # The worker marks the job finished before its cleanup runs, so poll.
+    deadline = time.monotonic() + 5
+    while path.exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert not path.exists(), f"{path} was not cleaned up"
+
+
 class TestRecognizeSheetsWithPdf:
     def test_expands_pages_in_order_and_reports_page_sources(self, make_pdf, seen):
         pdf = make_pdf(3)
@@ -156,7 +164,7 @@ class TestStartRecognitionWithPdf:
         preview = _call("get_source_preview", {"job_id": job_id, "page": 2}, _ctx(ui=True))
         assert not preview.is_error
         assert preview.structured_content["page"] == 2
-        assert not Path(seen["paths"][0]).parent.exists()
+        _wait_removed(Path(seen["paths"][0]).parent)
 
     def test_without_the_extra_the_job_is_refused(self, make_pdf, no_pdfium):
         result = _call("start_recognition", {"images": [str(make_pdf(1))]}, _ctx(ui=True))
@@ -268,4 +276,4 @@ class TestInlinePdf:
             {"file": "inline PDF", "page": 1},
             {"file": "inline PDF", "page": 2},
         ]
-        assert not Path(seen["paths"][0]).parent.exists()
+        _wait_removed(Path(seen["paths"][0]).parent)
