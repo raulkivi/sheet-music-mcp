@@ -8,7 +8,7 @@
 | **Evidence** | Canvas capture taken 2026-12-04 of `main @ cdd8ed0` in the mock MCP host, studio-seeded fixtures: score *Ave verum current* (version 2), part Alto |
 | **Code** | `ui/apps/rehearsal-studio/` (Studio shell), `ui/apps/practice-coach/` (shared Coach UI and report), `pitch-mcp/src/pitch_mcp/aligner.py` (take summary) |
 | **Scope** | Desktop Coach only. Phone Coach and the other tabs have not been reviewed yet. |
-| **Status** | In implementation. Q1, Q2, Q4 and Q6 are decided (section 9); Q3, Q5 and Q7 are still open |
+| **Status** | In implementation. Every open question in section 9 is decided |
 
 ---
 
@@ -495,9 +495,13 @@ This maps the changes onto the existing modules instead of adding new layers.
 | 1 | The take summary leads with the **percentage of notes on pitch**. Cents move to per-bar and per-finding details, each labeled with what it measures. | COACH-01, COACH-15 |
 | 2 | The UI shows the **sample count** ("based on 2 notes"); no pitch-mcp confidence change. Findings below the minimum look tentative. The minimum is still to be set in COACH-04. | COACH-04 |
 | 4 | **Kratt only.** One assistant named Kratt in the Studio; "Ask Claude for tips" is removed or folded into Ask Kratt. | COACH-11 |
+| 3 | **50 cents.** A note whose deviation is **at least 50 cents** is "possibly wrong note": it is closer to the neighboring semitone than to the target. Pure-interval tuning (a pure major third is about 14 cents below equal temperament) stays well under it. The deviation is the **median pitch of the note's stable middle**: skip the onset (scoops) and average across vibrato, not raw frames. The threshold lives in a policy object next to the evidence minimum, not in the classifier. Tests at 49, 50 and 51 cents. | COACH-04 |
+| 5 | **Both, library name first.** The library name is the main title. The MusicXML title (`movement-title`, falling back to `work-title`) is a subtitle only when it adds something: hide it when it matches after normalizing case, whitespace and punctuation, and hide placeholders such as "Untitled score" or "Title". Non-ASCII titles (for example Estonian "Mu isamaa armas" with õ, ä, ö, ü, š, ž) pass through import and display unchanged. | COACH-05 |
 | 6 | **Both tempos:** the practice tempo, labeled with the marked tempo it is based on (for example "65 % of quarter = 90"). | COACH-02 |
+| 7 | **Review the phone Coach first.** Order: (1) one tested Coach view model for the measure, evidence label, tempo label and title, which both layouts read; (2) review the phone layout against that view model's real output, including the longest strings and the 90 to 120 tempo change; (3) land desktop and phone in the same change. If the phone needs a real redesign, split that off instead of holding these fixes back. | COACH-01, 02, 04, 05 |
 
-Still open: Q3 (wrong-note threshold), Q5 (score name), Q7 (phone review timing).
+The Studio's copy is English only today; the long Estonian strings matter for score titles now and
+for a later localization.
 
 ---
 
