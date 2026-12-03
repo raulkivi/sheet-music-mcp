@@ -302,7 +302,7 @@ test("one active part is shared by View, Practice and Coach and survives reload"
   let frame = await openStudio(page, { scenario: "studio-seeded", storage: "1" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
 
   await frame.getByRole("tab", { name: "Coach" }).click();
   await expect(frame.locator("#coach-start")).toBeDisabled();
