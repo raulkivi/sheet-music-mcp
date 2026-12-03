@@ -8,7 +8,7 @@
 | **Evidence** | Canvas capture taken 2026-12-04 of `main @ cdd8ed0` in the mock MCP host, studio-seeded fixtures: score *Ave verum current* (version 2), part Alto |
 | **Code** | `ui/apps/rehearsal-studio/` (Studio shell), `ui/apps/practice-coach/` (shared Coach UI and report), `pitch-mcp/src/pitch_mcp/aligner.py` (take summary) |
 | **Scope** | Desktop Coach only. Phone Coach and the other tabs have not been reviewed yet. |
-| **Status** | Ready for implementation; the open questions in section 9 block some tickets |
+| **Status** | In implementation. Q1, Q2, Q4 and Q6 are decided (section 9); Q3, Q5 and Q7 are still open |
 
 ---
 
@@ -487,6 +487,17 @@ This maps the changes onto the existing modules instead of adding new layers.
 6. **Tempo shown:** the score's marked tempo, the practice tempo the user set, or both?
 7. **Phone Coach:** review `Phone: Coach, after a take` before implementation, so both layouts
    change together?
+
+### Decisions (2026-12-04)
+
+| Q | Decision | Affects |
+|---|---|---|
+| 1 | The take summary leads with the **percentage of notes on pitch**. Cents move to per-bar and per-finding details, each labeled with what it measures. | COACH-01, COACH-15 |
+| 2 | The UI shows the **sample count** ("based on 2 notes"); no pitch-mcp confidence change. Findings below the minimum look tentative. The minimum is still to be set in COACH-04. | COACH-04 |
+| 4 | **Kratt only.** One assistant named Kratt in the Studio; "Ask Claude for tips" is removed or folded into Ask Kratt. | COACH-11 |
+| 6 | **Both tempos:** the practice tempo, labeled with the marked tempo it is based on (for example "65 % of quarter = 90"). | COACH-02 |
+
+Still open: Q3 (wrong-note threshold), Q5 (score name), Q7 (phone review timing).
 
 ---
 
