@@ -274,6 +274,39 @@ test("seeded host rejects a stale score before PDF preparation becomes downloada
   expect(await messages(page, "tools/call")).toEqual([]);
 });
 
+test("one active part is shared by View, Practice and Coach and survives reload", async ({
+  page,
+}) => {
+  let frame = await openStudio(page, { scenario: "studio-seeded", storage: "1" });
+  await frame.getByRole("tab", { name: "Library" }).click();
+  await frame.getByRole("button", { name: "Add scores" }).click();
+  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+
+  await frame.getByRole("tab", { name: "Coach" }).click();
+  await expect(frame.locator("#coach-start")).toBeDisabled();
+  await expect(frame.locator("#coach-part-hint")).toHaveText("Choose your part to start listening.");
+
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-focus")).toBeEnabled();
+  await frame.locator("#practice-focus").selectOption("P2");
+  await frame.getByRole("tab", { name: "Coach" }).click();
+  await expect(frame.locator("#coach-part")).toHaveValue("P2");
+  await expect(frame.locator("#coach-start")).toBeEnabled();
+  await expect(frame.locator("#coach-part-hint")).toBeHidden();
+
+  await page.reload();
+  frame = page.frameLocator("iframe");
+  await frame.getByRole("tab", { name: "Coach" }).click();
+  await expect(frame.locator("#coach-part")).toHaveValue("P2");
+  await expect(frame.locator("#coach-start")).toBeEnabled();
+
+  await frame.locator("#coach-part").selectOption("P3");
+  await frame.getByRole("tab", { name: "View", exact: true }).click();
+  await expect(frame.locator("#score-part")).toHaveValue("P3");
+  await frame.getByRole("tab", { name: "Practice" }).click();
+  await expect(frame.locator("#practice-focus")).toHaveValue("P3");
+});
+
 test("Task 5 keeps practice state while coaching and delivers synthesized audio", async ({
   page,
 }) => {

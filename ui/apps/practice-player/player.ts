@@ -293,6 +293,13 @@ export class PracticePlayer {
     this.changed();
   }
 
+  /** Shows `id` as "My part" without re-rendering; the host already mixed the track for it. */
+  showFocus(id: string): void {
+    if (!this.mixer.parts.some((part) => part.id === id)) return;
+    this.focus = id;
+    this.show();
+  }
+
   toggleCountIn(): void {
     this.countInBars = this.countInBars > 0 ? 0 : Math.max(this.request.countInBars, 1);
     this.changed();

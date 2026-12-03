@@ -117,6 +117,8 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly scoreZoomLabel: HTMLElement;
   private readonly scoreEngine: HTMLElement;
   private readonly scorePart: HTMLSelectElement;
+  private readonly coachPart: HTMLSelectElement;
+  private readonly practiceFocus: HTMLSelectElement;
   private readonly scoreStatus: HTMLElement;
   private readonly previousScorePage: HTMLButtonElement;
   private readonly nextScorePage: HTMLButtonElement;
@@ -246,6 +248,8 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.scoreZoomLabel = required(doc, "#score-zoom-label");
     this.scoreEngine = required(doc, "#score-engine");
     this.scorePart = required(doc, "#score-part");
+    this.coachPart = required(doc, "#coach-part");
+    this.practiceFocus = required(doc, "#practice-focus");
     this.scoreStatus = required(doc, "#score-status");
     this.previousScorePage = required(doc, "#score-previous");
     this.nextScorePage = required(doc, "#score-next");
@@ -390,9 +394,12 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     };
     this.libraryScores.addEventListener("click", selectFromList);
     this.recentScores.addEventListener("click", selectFromList);
-    this.scorePart.addEventListener("change", () => {
-      void controls.selectPart(this.scorePart.value || null);
-    });
+    // One active part: every selector writes it through the shell.
+    for (const select of [this.scorePart, this.coachPart, this.practiceFocus]) {
+      select.addEventListener("change", () => {
+        void controls.selectPart(select.value || null);
+      });
+    }
     this.previousScorePage.addEventListener("click", controls.previousScorePage);
     this.nextScorePage.addEventListener("click", controls.nextScorePage);
     required<HTMLButtonElement>(this.doc, "#score-zoom-out").addEventListener(
@@ -727,6 +734,12 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     );
     this.scorePart.value = selected ?? "";
     this.scorePart.disabled = parts.length === 0;
+    this.coachPart.replaceChildren(
+      new Option("Choose your part", ""),
+      ...parts.map((part) => new Option(part.name, part.id)),
+    );
+    this.coachPart.value = selected ?? "";
+    this.coachPart.disabled = parts.length === 0;
     this.editPart.replaceChildren(
       ...parts.map((part) => new Option(part.name, part.id)),
     );

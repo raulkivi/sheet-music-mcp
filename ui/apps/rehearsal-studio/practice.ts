@@ -126,6 +126,7 @@ export class StudioPracticeAdapter {
     if (request !== this.request || abort.signal.aborted) return false;
     this.bridge.open(args, result);
     await this.player.idle();
+    if (selectedPart !== null) this.player.showFocus(selectedPart);
     const opened = this.player.lastOpenSucceeded() && this.player.stateSnapshot() !== undefined;
     this.contextChanged();
     return opened;
