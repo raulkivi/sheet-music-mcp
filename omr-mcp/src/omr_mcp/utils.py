@@ -194,6 +194,49 @@ def _rasterize(pdfium, path, dpi: int) -> list[Path]:
     return pages
 
 
+_PDF_MIME_PREFIX = re.compile(r"^data:application/pdf[;,]", re.IGNORECASE)
+_NO_MIME_PREFIX = re.compile(r"^data:(;|,)", re.IGNORECASE)
+
+
+def inline_pdf_bytes(value: str) -> Optional[bytes]:
+    """The decoded bytes when ``value`` is inline PDF data, else ``None``.
+
+    Inline PDF means a ``data:application/pdf;base64,`` URL, or base64 data (with or without a
+    MIME-less ``data:`` prefix) that decodes to bytes starting with ``%PDF-``. Invalid base64
+    is not a PDF: the caller reports it as an image error.
+    """
+    stripped = value.lstrip()
+    is_data_url = stripped.lower().startswith("data:")
+    declared_pdf = bool(_PDF_MIME_PREFIX.match(stripped))
+    if is_data_url and not declared_pdf and not _NO_MIME_PREFIX.match(stripped):
+        return None  # another declared type, e.g. image/png
+    try:
+        data = _decode_base64(value)
+    except (TypeError, ValueError):
+        return None
+    return data if declared_pdf or data.startswith(b"%PDF-") else None
+
+
+def rasterize_pdf_bytes(data: bytes, dpi: int = PDF_RASTER_DPI) -> list[Path]:
+    """:func:`rasterize_pdf` for PDF bytes (an inline PDF); same limits, ownership and errors.
+
+    The bytes go to a temporary ``.pdf`` that is removed before returning.
+    """
+    _load_pdfium()  # PDF_SUPPORT_MISSING before any work
+    if len(data) > MAX_IMAGE_SIZE:  # decoded size, checked before anything is written
+        raise ProcessingError(
+            f"PDF too large: {len(data)} bytes (max: {MAX_IMAGE_SIZE} bytes)",
+            "FILE_TOO_LARGE",
+        )
+    folder = Path(tempfile.mkdtemp(prefix="omr-pdf-src-"))
+    try:
+        source = folder / "inline.pdf"
+        source.write_bytes(data)
+        return rasterize_pdf(source, dpi)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def cleanup_pdf_pages(pages) -> None:
     """Remove rasterized pages and the folder :func:`rasterize_pdf` made for them."""
     folders = {Path(page).parent for page in pages}

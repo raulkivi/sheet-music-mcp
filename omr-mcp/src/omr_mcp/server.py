@@ -44,9 +44,11 @@ from .utils import (
     SUPPORTED_IMAGE_FORMATS,
     decode_base64_image,
     is_base64_image_data,
+    inline_pdf_bytes,
     is_pdf_path,
     pdf_support_available,
     rasterize_pdf,
+    rasterize_pdf_bytes,
 )
 
 # Set up logging
@@ -112,7 +114,7 @@ async def list_tools():
                 "properties": {
                     "image": {
                         "type": "string",
-                        "description": "File path or base64-encoded image data"
+                        "description": "File path or base64-encoded image data (a one-page PDF path or data:application/pdf;base64 URL also works with the pdf extra)"
                     },
                     "format": {
                         "type": "string",
@@ -182,7 +184,7 @@ async def list_tools():
                     "images": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "Ordered list of image file paths (or PDF paths when the pdf extra is installed; each PDF page becomes one page, reported in page_sources) or base64-encoded images"
+                        "description": "Ordered list of image file paths (or PDF paths when the pdf extra is installed; each PDF page becomes one page, reported in page_sources) or base64-encoded images; an inline PDF is a data:application/pdf;base64 URL, named inline PDF (numbered when there are several) in page_sources"
                     },
                     "engine": {
                         "type": "string",
@@ -403,7 +405,29 @@ def _resolve_images(images, format_hint: str | None = None, *, allow_empty: bool
     owned_paths: list[str] = []
     sources: list[dict] = []
     has_pdf = False
-    for image in images:
+    # Inline PDFs are decoded once up front: their label is numbered only when there are several.
+    inline_pdfs = {
+        index: data
+        for index, image in enumerate(images)
+        if _detect_input_format(image, format_hint) == "base64"
+        and (data := inline_pdf_bytes(image)) is not None
+    }
+    inline_seen = 0
+    for index, image in enumerate(images):
+        if index in inline_pdfs:
+            inline_seen += 1
+            label = f"inline PDF {inline_seen}" if len(inline_pdfs) > 1 else "inline PDF"
+            has_pdf = True
+            try:
+                pages = rasterize_pdf_bytes(inline_pdfs[index])
+            except ProcessingError as e:
+                _cleanup_owned_paths(owned_paths)
+                return None, _error(processing_error_content(e))
+            paths.extend(str(page) for page in pages)
+            owned_paths.extend(str(page) for page in pages)
+            owned_paths.append(str(pages[0].parent))
+            sources.extend({"file": label, "page": n} for n in range(1, len(pages) + 1))
+            continue
         if _detect_input_format(image, format_hint) != "base64":
             if not (is_pdf_path(image) and os.path.isfile(image)):
                 paths.append(image)

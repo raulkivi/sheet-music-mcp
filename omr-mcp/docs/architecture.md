@@ -162,6 +162,8 @@ Input validation and helper utilities. No engine logic.
 |----------|-------------|
 | `validate_image_path(path)` | Check file exists, extension is PNG/JPG/JPEG (PDF only when pypdfium2 imports), size ≤ 50 MB |
 | `rasterize_pdf(path, dpi=300)` | PDF rasterizer: one PNG per page in a fresh temporary folder, paths in page order; `PDF_SUPPORT_MISSING` without the `pdf` extra, `UNSUPPORTED_FORMAT` for an encrypted, damaged or empty PDF. pypdfium2 is imported lazily |
+| `inline_pdf_bytes(value)` | Decoded bytes when a value is inline PDF data (`data:application/pdf` or a `%PDF-` magic), else `None` |
+| `rasterize_pdf_bytes(data)` | Inline PDF: size check on the decoded bytes, a temporary `.pdf` (removed at once), then `rasterize_pdf` |
 | `cleanup_pdf_pages(pages)` | Remove rasterized pages and their folder |
 | `pdf_support_available()` | Whether pypdfium2 imports; gates `.pdf` input, `input_formats` and the health row |
 | `decode_base64_image(data, output_path)` | Strictly decode raw base64 or a base64 data URL, write to an owned temp file (or the caller's explicit path), and verify with Pillow |
@@ -203,7 +205,7 @@ call_tool("recognize_sheet", {image_base64: "<data>", mime_type: "image/jpeg"})
 about 2 s per A4 page at 300 DPI) before any engine runs. The page PNGs and their folder join
 `owned_paths`, so `_cleanup_owned_paths` removes them after the request or with the job. The
 resolver also records `page_sources`, which `presenter.present_recognition`, the job status and the
-`recognize_sheets` text content publish. Previews (`get_source_preview`) are made from the page PNGs.
+`recognize_sheets` text content publish. Inline PDFs (`data:application/pdf`) are detected first and go through `utils.rasterize_pdf_bytes`, labeled `inline PDF` (numbered when several). Previews (`get_source_preview`) are made from the page PNGs.
 
 ### Multi-page recognition
 
