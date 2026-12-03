@@ -25,7 +25,7 @@
         <div class="header-actions">
           <span id="connection-status" class="connection-status">Connecting to the Studio host…</span>
           <button id="studio-fullscreen" type="button" aria-pressed="false" hidden>Fullscreen</button>
-          <button id="capabilities-button" type="button">Studio capabilities</button>
+          <button id="capabilities-button" type="button">Setup</button>
           <button
             id="assistant-toggle"
             type="button"
@@ -427,43 +427,31 @@
       </div>
     </div>
 
-    <dialog id="capabilities-dialog" aria-labelledby="capabilities-title">
-      <div class="dialog-heading">
-        <div>
-          <span class="eyebrow">Studio host</span>
-          <h2 id="capabilities-title">Studio capabilities</h2>
-        </div>
-        <button id="capabilities-close" type="button" aria-label="Close" autofocus>Close</button>
-      </div>
-      <p id="capabilities-summary">Checking configured Studio capabilities…</p>
-      <ul id="capabilities-list" class="capabilities-list"></ul>
-    </dialog>
-
     <dialog id="assistant-proposal-dialog" aria-labelledby="assistant-proposal-title" aria-describedby="assistant-proposal-explanation">
       <div class="dialog-heading">
         <div>
           <span class="eyebrow">Confirmation required</span>
           <h2 id="assistant-proposal-title">Review proposed changes</h2>
         </div>
-        <button id="assistant-proposal-close" type="button" aria-label="Reject proposal" autofocus>Reject</button>
       </div>
       <div class="proposal-dialog-body">
         <p id="assistant-proposal-explanation"></p>
-        <p id="assistant-proposal-context" class="proposal-context"></p>
         <section aria-labelledby="assistant-proposal-effects-title">
-          <h3 id="assistant-proposal-effects-title">Exact ordered effects</h3>
+          <h3 id="assistant-proposal-effects-title">What will change</h3>
           <ol id="assistant-proposal-effects" class="proposal-effects"></ol>
         </section>
-        <section aria-labelledby="assistant-proposal-evidence-title">
-          <h3 id="assistant-proposal-evidence-title">Evidence references</h3>
-          <ul id="assistant-proposal-evidence" class="proposal-evidence"></ul>
-        </section>
-        <p id="assistant-proposal-expiry" class="muted"></p>
+        <p id="assistant-proposal-based-on" class="muted"></p>
+        <details id="assistant-proposal-details" class="proposal-details">
+          <summary>Details</summary>
+          <p id="assistant-proposal-session"></p>
+          <p id="assistant-proposal-capabilities"></p>
+          <p id="assistant-proposal-expires"></p>
+        </details>
         <p class="proposal-warning">Applying stops at the first failure. Earlier local settings are restored when possible; a partial host delivery is reported explicitly.</p>
       </div>
       <div class="proposal-dialog-actions">
-        <button id="assistant-proposal-reject" type="button">Reject proposal</button>
-        <button id="assistant-proposal-confirm" type="button" class="primary">Apply proposed changes</button>
+        <button id="assistant-proposal-reject" type="button" autofocus>Not now</button>
+        <button id="assistant-proposal-confirm" type="button" class="primary">Apply</button>
       </div>
     </dialog>
 

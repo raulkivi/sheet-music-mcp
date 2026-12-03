@@ -49,8 +49,6 @@ export interface StudioUi {
       payload?: HandoffPayload,
     ): Promise<void>;
     toggleAssistant(): Promise<void>;
-    openCapabilities(): void;
-    closeCapabilities(): void;
     checkSetup(): Promise<void>;
     importScores(): Promise<void>;
     selectScore(id: string): Promise<void>;
@@ -248,17 +246,6 @@ export class StudioShell {
     this.ui.bind({
       selectWorkflow: (workflow, payload) => this.selectWorkflow(workflow, payload),
       toggleAssistant: () => this.change("assistant/toggled", {}),
-      openCapabilities: () => {
-        this.state = studioReducer(this.state, {
-          type: "dialog/opened",
-          dialog: "capabilities",
-        });
-        this.ui.render(this.state);
-      },
-      closeCapabilities: () => {
-        this.state = studioReducer(this.state, { type: "dialog/closed" });
-        this.ui.render(this.state);
-      },
       checkSetup: () => this.checkSetup(),
       importScores: () => this.importScores(),
       selectScore: (id) => this.selectScore(id),

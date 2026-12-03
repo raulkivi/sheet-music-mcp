@@ -525,7 +525,7 @@ test("Task 7 previews, rejects and applies Kratt changes with focus and live sta
     "Turn the practice loop on",
   );
   expect(await axeViolations(appFrame(frame, page))).toEqual([]);
-  await expect(frame.locator("#assistant-proposal-close")).toBeFocused();
+  await expect(frame.locator("#assistant-proposal-reject")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(review).toBeFocused();
@@ -542,7 +542,7 @@ test("Task 7 previews, rejects and applies Kratt changes with focus and live sta
   await frame.getByRole("button", { name: "Ask Kratt" }).click();
   await expect(frame.getByRole("button", { name: "Review changes" })).toBeVisible();
   await frame.getByRole("button", { name: "Review changes" }).click();
-  await frame.getByRole("button", { name: /Apply 2 proposed changes/ }).click();
+  await frame.getByRole("button", { name: "Apply", exact: true }).click();
 
   await expect(dialog).toBeHidden();
   await expect(frame.locator("#practice-tempo")).toHaveValue("65");
@@ -594,7 +594,7 @@ test("Kratt proposal confirmation stays reachable in a wide inline host", async 
   await frame.getByRole("button", { name: "Ask Kratt" }).click();
   await frame.getByRole("button", { name: "Review changes" }).click();
 
-  const confirm = frame.getByRole("button", { name: /Apply 2 proposed changes/ });
+  const confirm = frame.getByRole("button", { name: "Apply", exact: true });
   await expect(confirm).toBeInViewport();
   await confirm.click();
   await expect(frame.locator("#assistant-proposal-dialog")).toBeHidden();
@@ -982,20 +982,6 @@ test("workflow tabs follow the arrow, Home and End keyboard contract", async ({ 
   await practice.focus();
   await expect(practice).toHaveCSS("outline-style", "solid");
   await expect(frame.locator("#studio-status")).toHaveAttribute("aria-live", "polite");
-});
-
-test("capabilities dialog traps focus with the native dialog and restores its opener", async ({ page }) => {
-  const frame = await openStudio(page);
-  const opener = frame.getByRole("button", { name: "Studio capabilities" });
-  const dialog = frame.getByRole("dialog", { name: "Studio capabilities" });
-
-  await opener.focus();
-  await page.keyboard.press("Enter");
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-  await expect(opener).toBeFocused();
 });
 
 for (const theme of ["light", "dark"] as const) {

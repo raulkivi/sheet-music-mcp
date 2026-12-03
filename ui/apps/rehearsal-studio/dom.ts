@@ -48,7 +48,9 @@ import {
   type Handoff,
   type RecognitionPhase,
 } from "./handoffs.ts";
-import { describeAssistantAction } from "./assistant.ts";
+import {
+  proposalCardModel,
+} from "./proposalCard.ts";
 import { libraryPickerChoices, type PickerChoice } from "./libraryPicker.ts";
 import {
   browserClipboard,
@@ -100,21 +102,18 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly assistantDialogBoundary: DialogBoundary;
   private readonly proposalTitle: HTMLElement;
   private readonly proposalExplanation: HTMLElement;
-  private readonly proposalContext: HTMLElement;
   private readonly proposalEffects: HTMLOListElement;
-  private readonly proposalEvidence: HTMLUListElement;
-  private readonly proposalExpiry: HTMLElement;
+  private readonly proposalBasedOn: HTMLElement;
+  private readonly proposalSession: HTMLElement;
+  private readonly proposalRequirementList: HTMLElement;
+  private readonly proposalExpires: HTMLElement;
   private readonly proposalReject: HTMLButtonElement;
   private readonly proposalConfirm: HTMLButtonElement;
   private readonly capabilitiesButton: HTMLButtonElement;
-  private readonly capabilitiesDialog: HTMLDialogElement;
-  private readonly dialogBoundary: DialogBoundary;
   private readonly live: LiveRegion;
   private readonly connection: HTMLElement;
   private readonly title: HTMLElement;
   private readonly summary: HTMLElement;
-  private readonly capabilitiesSummary: HTMLElement;
-  private readonly capabilitiesList: HTMLElement;
   private readonly fullscreen: HTMLButtonElement;
   private readonly preferenceError: HTMLElement;
   private readonly persistenceStatus: HTMLElement;
@@ -248,21 +247,18 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.assistantDialogBoundary = new DialogBoundary(this.assistantDialog);
     this.proposalTitle = required(doc, "#assistant-proposal-title");
     this.proposalExplanation = required(doc, "#assistant-proposal-explanation");
-    this.proposalContext = required(doc, "#assistant-proposal-context");
     this.proposalEffects = required(doc, "#assistant-proposal-effects");
-    this.proposalEvidence = required(doc, "#assistant-proposal-evidence");
-    this.proposalExpiry = required(doc, "#assistant-proposal-expiry");
+    this.proposalBasedOn = required(doc, "#assistant-proposal-based-on");
+    this.proposalSession = required(doc, "#assistant-proposal-session");
+    this.proposalRequirementList = required(doc, "#assistant-proposal-capabilities");
+    this.proposalExpires = required(doc, "#assistant-proposal-expires");
     this.proposalReject = required(doc, "#assistant-proposal-reject");
     this.proposalConfirm = required(doc, "#assistant-proposal-confirm");
     this.capabilitiesButton = required(doc, "#capabilities-button");
-    this.capabilitiesDialog = required(doc, "#capabilities-dialog");
-    this.dialogBoundary = new DialogBoundary(this.capabilitiesDialog);
     this.live = new LiveRegion(required(doc, "#studio-status"));
     this.connection = required(doc, "#connection-status");
     this.title = required(doc, "#studio-title");
     this.summary = required(doc, "#workspace-summary");
-    this.capabilitiesSummary = required(doc, "#capabilities-summary");
-    this.capabilitiesList = required(doc, "#capabilities-list");
     this.fullscreen = required(doc, "#studio-fullscreen");
     this.preferenceError = required(doc, "#preference-error");
     this.persistenceStatus = required(doc, "#persistence-status");
@@ -394,10 +390,6 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       "click",
       controls.rejectAssistantProposal,
     );
-    required<HTMLButtonElement>(
-      this.doc,
-      "#assistant-proposal-close",
-    ).addEventListener("click", controls.rejectAssistantProposal);
     this.proposalConfirm.addEventListener(
       "click",
       () => void controls.confirmAssistantProposal(),
@@ -406,15 +398,10 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       event.preventDefault();
       controls.rejectAssistantProposal();
     });
-    this.capabilitiesButton.addEventListener("click", () => controls.openCapabilities());
-    required<HTMLButtonElement>(this.doc, "#capabilities-close").addEventListener(
+    this.capabilitiesButton.addEventListener(
       "click",
-      () => controls.closeCapabilities(),
+      () => void controls.selectWorkflow("setup"),
     );
-    this.capabilitiesDialog.addEventListener("cancel", (event) => {
-      event.preventDefault();
-      controls.closeCapabilities();
-    });
     this.setupCheck.addEventListener("click", () => void controls.checkSetup());
     this.setupCopy.addEventListener("click", () => {
       if (this.setupReportsState !== undefined) {
@@ -588,8 +575,6 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.renderSetup(state);
     this.live.announce(state.transient.liveMessage);
 
-    if (state.transient.dialog === "capabilities") this.dialogBoundary.open();
-    else this.dialogBoundary.close();
     if (state.transient.dialog === "assistant") this.assistantDialogBoundary.open();
     else this.assistantDialogBoundary.close();
   }
@@ -1368,14 +1353,14 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
           title.textContent = proposal.title;
           const explanation = this.doc.createElement("p");
           explanation.textContent = proposal.explanation;
-          const count = this.doc.createElement("span");
-          count.textContent =
-            `${proposal.actions.length} confirmed action${proposal.actions.length === 1 ? "" : "s"}`;
+          const label = this.doc.createElement("span");
+          label.dataset.proposalLabel = proposal.id;
+          label.textContent = proposalCardModel(proposal, { applied: false }).label;
           const review = this.doc.createElement("button");
           review.type = "button";
           review.dataset.proposalId = proposal.id;
           review.textContent = "Review changes";
-          card.append(title, explanation, count, review);
+          card.append(title, explanation, label, review);
           return card;
         }),
       );
@@ -1387,6 +1372,16 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       button.setAttribute("aria-disabled", String(settled));
       button.textContent = settled ? "Proposal settled" : "Review changes";
     }
+    for (const span of this.assistantProposals.querySelectorAll<HTMLSpanElement>(
+      "[data-proposal-label]",
+    )) {
+      const id = span.dataset.proposalLabel ?? "";
+      const proposal = assistant.proposals.find((candidate) => candidate.id === id);
+      if (proposal === undefined) continue;
+      const applied = assistant.resolvedProposalIds.includes(id) &&
+        assistant.status === "applied";
+      span.textContent = proposalCardModel(proposal, { applied }).label;
+    }
     const busy = assistant.status === "asking" || assistant.status === "applying";
     this.assistantSend.disabled = busy;
     this.assistantPrompt.disabled = busy;
@@ -1397,41 +1392,25 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       (candidate) => candidate.id === assistant.activeProposalId,
     );
     if (proposal !== undefined) {
-      this.proposalTitle.textContent = proposal.title;
+      const model = proposalCardModel(proposal, { applied: false });
+      this.proposalTitle.textContent = model.title;
       this.proposalExplanation.textContent = proposal.explanation;
-      this.proposalContext.textContent =
-        `${proposal.score.label ?? "Score"} version ${proposal.score.version}; ` +
-        `assistant session ${proposal.sessionId}.`;
       this.proposalEffects.replaceChildren(
-        ...proposal.actions.map((action) => {
+        ...model.effects.map((effect) => {
           const item = this.doc.createElement("li");
-          item.textContent = describeAssistantAction(action);
+          item.textContent = effect;
           return item;
         }),
       );
-      this.proposalEvidence.replaceChildren(
-        ...proposal.evidence.map((reference) => {
-          const item = this.doc.createElement("li");
-          item.textContent =
-            `${reference.label ?? reference.id} — ${reference.kind}, ` +
-            `version ${reference.version}`;
-          return item;
-        }),
-      );
-      this.proposalExpiry.textContent =
-        `Expires ${new Date(proposal.expiresAt).toLocaleString()}. ` +
-        `Required capabilities: ${proposal.requiredCapabilities.map((requirement) =>
-          requirement.variant === undefined
-            ? requirement.action
-            : `${requirement.action}/${requirement.variant}`
-        ).join(", ")}.`;
+      this.proposalBasedOn.textContent = model.basedOn;
+      this.proposalSession.textContent = `Session: ${model.details.sessionId}`;
+      this.proposalRequirementList.textContent =
+        `Required capabilities: ${model.details.capabilities.join(", ")}`;
+      this.proposalExpires.textContent = `Expires ${model.details.expiresText}`;
       const applying = assistant.status === "applying";
       this.proposalReject.disabled = applying;
       this.proposalConfirm.disabled = applying;
-      this.proposalConfirm.textContent = applying
-        ? "Applying confirmed changes…"
-        : `Apply ${proposal.actions.length} proposed ` +
-          `change${proposal.actions.length === 1 ? "" : "s"}`;
+      this.proposalConfirm.textContent = applying ? "Applying..." : "Apply";
     }
   }
 
@@ -1499,30 +1478,11 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       this.connection.textContent = unavailable === 0
         ? connectionStatusText(count, this.lastOperation)
         : `${unavailable} of ${count} servers need attention. Unrelated workflows remain available.`;
-      this.capabilitiesSummary.textContent =
-        "Configured servers were discovered and checked independently through StudioHost.";
-      this.capabilitiesList.replaceChildren(
-        ...Object.values(capabilities.servers).map((server) => {
-          const item = this.doc.createElement("li");
-          const name = this.doc.createElement("strong");
-          const availability = this.doc.createElement("span");
-          name.textContent = server.server;
-          availability.textContent = [
-            server.availability.replaceAll("_", " "),
-            server.readiness?.replaceAll("_", " "),
-          ].filter(Boolean).join(" · ");
-          item.append(name, availability);
-          return item;
-        }),
-      );
       return;
     }
 
     if (connection === "unavailable") {
       this.connection.textContent = "Studio host unavailable. No workflow operation has run.";
-      this.capabilitiesSummary.textContent =
-        "No StudioHost is connected in this shell build. Workflow actions are not available.";
-      this.capabilitiesList.replaceChildren();
       return;
     }
     this.connection.textContent = "Connecting to the Studio host…";

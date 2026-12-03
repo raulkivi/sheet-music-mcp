@@ -1562,33 +1562,16 @@ dialog::backdrop {
   font-size: 18px;
 }
 
-#capabilities-summary {
-  margin: 16px 18px;
+.proposal-details summary {
+  cursor: pointer;
   color: var(--studio-muted);
+  font-size: 13px;
 }
 
-.capabilities-list {
-  display: grid;
-  gap: 7px;
-  margin: 0;
-  padding: 0 18px 18px;
-  list-style: none;
-}
-
-.capabilities-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
-}
-
-.capabilities-list span {
+.proposal-details p {
+  margin: 6px 0 0;
   color: var(--studio-muted);
   font-size: 12px;
-  text-transform: capitalize;
 }
 
 .proposal-dialog-body {
