@@ -93,7 +93,9 @@ def align(
             results.append(_no_signal_result(note))
             continue
 
-        # Compute median frequency (robust to outliers)
+        # The median of the note's stable middle: the onset (a scoop) is skipped, and the median
+        # averages across vibrato and stays robust to outliers.
+        frame_idxs = stable_middle(sorted(frame_idxs, key=lambda f: query_times[f]))
         sung_hz = float(np.median(query_hz[frame_idxs]))
         accuracy_cents = _hz_to_cents_deviation(sung_hz, note["freq_hz"])
         status = _note_status(accuracy_cents, float(np.median(query_confidence[frame_idxs])))
@@ -118,6 +120,23 @@ def align(
 # a small deviation still costs about one unit per semitone, as on the plain MIDI line.
 HELIX_RADIUS = 12 / (2 * math.pi)
 HELIX_RISE = 0.1  # per semitone; keeps octaves apart (an octave costs about one semitone)
+
+
+# A note's onset (a scoop into the pitch) is this share of its readings, skipped before the median.
+# A note with fewer than four readings keeps them all: there is too little to drop.
+ONSET_FRACTION = 0.25
+
+
+def stable_middle(readings: list) -> list:
+    """A note's time-ordered readings without the onset (Coach decision Q3)."""
+    return list(readings[int(len(readings) * ONSET_FRACTION):])
+
+
+def stable_median(cents: list[float]) -> Optional[float]:
+    """A note's deviation: the median of its stable middle, which averages across vibrato.
+    None when there is nothing to measure."""
+    middle = stable_middle(cents)
+    return statistics.median(middle) if middle else None
 
 
 def _pitch_helix(midi: np.ndarray) -> np.ndarray:
@@ -240,6 +259,7 @@ def summarize(note_results: list[dict]) -> dict:
             "avg_accuracy_cents": float | None,
             "accuracy_histogram": {"on_pitch": N, "sharp": N, "flat": N, "no_signal": N},
             "highlights": [...],  # see highlights()
+            "notes": [...],  # one per note, see note_summaries()
         }
     """
     histogram = {status: 0 for status in STATUSES}
@@ -263,6 +283,7 @@ def summarize(note_results: list[dict]) -> dict:
         "avg_accuracy_cents": avg_cents,
         "accuracy_histogram": histogram,
         "highlights": highlights(note_results),
+        "notes": note_summaries(note_results),
     }
 
 
@@ -289,28 +310,54 @@ def highlights(
     return [_highlight(run) for run in runs[:limit]]
 
 
-def _notes(note_results: list[dict]) -> list[tuple[int, str, Optional[float]]]:
-    """(measure, pitch, median cents or None) per note, merging consecutive entries of one note."""
-    notes: list[tuple[int, str, Optional[float]]] = []
-    key = None
-    cents: list[int] = []
-    for entry in note_results:
-        pitch = entry.get("expected", entry.get("expected_note"))
-        entry_key = (entry.get("measure"), entry.get("beat"), pitch)
-        if entry_key != key:
-            if key is not None:
-                notes.append(_note(key, cents))
-            key, cents = entry_key, []
-        if entry.get("status") != "uncertain" and entry.get("accuracy_cents") is not None:
-            cents.append(entry["accuracy_cents"])
-    if key is not None:
-        notes.append(_note(key, cents))
+def note_summaries(note_results: list[dict]) -> list[dict]:
+    """One entry per note, in order (live history has one entry per frame; they are merged).
+
+    ``cents`` is the stable-middle median of the note's graded readings (``stable_median``),
+    rounded; ``status`` grades it, or is ``uncertain`` / ``no_signal`` when nothing was graded:
+
+        {"measure": 2, "beat": 1.0, "expected": "B3", "cents": 31, "status": "sharp"}
+    """
+    notes: list[dict] = []
+    for (measure, beat, pitch), entries in _note_groups(note_results):
+        median = stable_median(_graded_cents(entries))
+        if median is None:
+            uncertain = any(entry.get("status") == "uncertain" for entry in entries)
+            cents, status = None, "uncertain" if uncertain else "no_signal"
+        else:
+            cents = int(round(median))
+            status = _classify(cents)
+        notes.append({"measure": measure, "beat": beat, "expected": pitch, "cents": cents, "status": status})
     return notes
 
 
-def _note(key: tuple, cents: list[int]) -> tuple[int, str, Optional[float]]:
-    measure, _beat, pitch = key
-    return measure, pitch, statistics.median(cents) if cents else None
+def _notes(note_results: list[dict]) -> list[tuple[int, str, Optional[float]]]:
+    """(measure, pitch, stable-middle median cents or None) per note, for the highlight runs."""
+    return [
+        (measure, pitch, stable_median(_graded_cents(entries)))
+        for (measure, _beat, pitch), entries in _note_groups(note_results)
+    ]
+
+
+def _note_groups(note_results: list[dict]) -> list[tuple[tuple, list[dict]]]:
+    """Consecutive entries of one note (same measure, beat and expected pitch), grouped."""
+    groups: list[tuple[tuple, list[dict]]] = []
+    for entry in note_results:
+        pitch = entry.get("expected", entry.get("expected_note"))
+        key = (entry.get("measure"), entry.get("beat"), pitch)
+        if groups and groups[-1][0] == key:
+            groups[-1][1].append(entry)
+        else:
+            groups.append((key, [entry]))
+    return groups
+
+
+def _graded_cents(entries: list[dict]) -> list[int]:
+    return [
+        entry["accuracy_cents"]
+        for entry in entries
+        if entry.get("status") != "uncertain" and entry.get("accuracy_cents") is not None
+    ]
 
 
 def _runs(notes: list[tuple[int, str, Optional[float]]], threshold: int) -> list[list[tuple]]:

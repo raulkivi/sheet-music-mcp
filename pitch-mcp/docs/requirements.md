@@ -1,6 +1,6 @@
 # pitch-mcp Requirements
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-04 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Purpose
 
@@ -34,6 +34,7 @@ Grading rules for the per-note breakdown:
 - Voiced audio before the first note or after the last (a long release, a room tail, a singer
   holding the final note) MUST NOT turn a well-sung first or last note into `no_signal`. Only frames
   within a note's time widened by max(0.15 s, 75% of its length) count for that note.
+- A note's deviation MUST be the median of its stable middle (FR-15), not of every frame.
 
 ### FR-2 — Score loading
 
@@ -171,9 +172,26 @@ least 2 consecutive notes that are all flat (< −25 cents) or all sharp (> +25 
 notes × |average cents|, each with a plain-words `text` such as
 `"flat on E5 in m.12–14 (-35 cents avg)"` (one pitch) or
 `"flat in m.12–14 (-35 cents avg over 4 notes)"`; sharp averages carry a `+`. Consecutive
-entries for the same note (measure, beat, expected pitch) count as one note with their median
-cents, so the per-frame live history and the per-note offline results give the same highlights.
+entries for the same note (measure, beat, expected pitch) count as one note with their
+stable-middle median cents (FR-15), so the per-frame live history and the per-note offline results give the same highlights.
 A `no_signal` or on-pitch note ends a run. A summary with no data has `highlights: []`.
+
+### FR-15 — Note deviation and per-note summary (Coach decision Q3, 2026-12-04)
+
+A note's deviation in cents MUST be the median of its **stable middle**: its time-ordered readings
+without the onset (the first quarter of them, so a scoop into the note does not count; a note with
+fewer than four readings keeps them all), whose median averages across vibrato
+(`aligner.stable_median`). `analyze_recording` grades each note on it, and the live summary merges
+a note's frames with it, for the highlights (FR-11) and for `notes` below.
+
+The `stop_monitoring` summary MUST carry `notes`: one entry per note sung, in order,
+`{measure, beat, expected, cents, status}` (`aligner.note_summaries`; `analyze_recording` already
+lists every note in `note_accuracy`). `cents` is the rounded stable-middle median, or null when no
+reading was graded; `status` is `on_pitch` (within ±25 cents), `sharp` or `flat`, else `uncertain`
+(only uncertain readings) or `no_signal`. A note the singer never reached is absent. The field is
+additive: every other summary field keeps its meaning. The Rehearsal Studio
+Coach counts notes from it (percentage on pitch, evidence per bar); the "possibly wrong note"
+threshold and the evidence minimum are the UI's policy, not the server's.
 
 ---
 
@@ -380,6 +398,12 @@ Output:
     avg_accuracy_cents   float
     accuracy_histogram   object (same structure as analyze_recording)
     highlights           list[object] (same structure as analyze_recording; [] with no data)
+    notes                list[object] one per note sung (FR-15)
+      measure  integer
+      beat     float
+      expected string
+      cents    integer|null  stable-middle median; null when nothing was graded
+      status   string        "on_pitch" | "sharp" | "flat" | "uncertain" | "no_signal"
   timed_out   boolean  true when the idle timeout had already closed the session (FR-7)
 ```
 
@@ -405,7 +429,7 @@ analyze_recording: the result `content` already carries, every note included
   part_id, part_name, measures_covered, avg_accuracy_cents, note_accuracy[], accuracy_histogram, highlights[]
 stop_monitoring: the unchanged JSON text result
   session_id, timed_out, summary{measures_covered, avg_accuracy_cents,
-  accuracy_histogram, highlights[]}
+  accuracy_histogram, highlights[], notes[]}
 ```
 
 `load_score`, `start_practice` and `analyze_recording` link `ui://pitch/practice-coach`

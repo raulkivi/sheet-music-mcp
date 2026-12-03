@@ -91,7 +91,7 @@
   ],
   "stop": [
     {
-      "text": "{\n  \"session_id\": \"<SESSION>\",\n  \"summary\": {\n    \"measures_covered\": 0,\n    \"avg_accuracy_cents\": null,\n    \"accuracy_histogram\": {\n      \"on_pitch\": 0,\n      \"sharp\": 0,\n      \"flat\": 0,\n      \"uncertain\": 0,\n      \"no_signal\": 0\n    },\n    \"highlights\": []\n  },\n  \"timed_out\": false\n}",
+      "text": "{\n  \"session_id\": \"<SESSION>\",\n  \"summary\": {\n    \"measures_covered\": 0,\n    \"avg_accuracy_cents\": null,\n    \"accuracy_histogram\": {\n      \"on_pitch\": 0,\n      \"sharp\": 0,\n      \"flat\": 0,\n      \"uncertain\": 0,\n      \"no_signal\": 0\n    },\n    \"highlights\": [],\n    \"notes\": []\n  },\n  \"timed_out\": false\n}",
       "type": "text"
     }
   ]
