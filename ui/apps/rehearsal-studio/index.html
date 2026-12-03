@@ -56,6 +56,10 @@
                 <p id="workspace-summary">Choose a workflow. Workflows connect to their hosts as they are integrated.</p>
               </div>
             </div>
+            <label class="library-picker">
+              <span class="eyebrow">Scores</span>
+              <select id="library-select"></select>
+            </label>
             <p id="active-score" class="status-chip" data-state="none">No score selected.</p>
           </div>
 
@@ -76,7 +80,7 @@
             <section id="panel-library" class="workflow-panel" role="tabpanel" data-workflow="library" aria-labelledby="tab-library" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">▤</span>
               <h3>Score library</h3>
-              <p>Choose an opaque score reference held by the connected Studio host. Scores appear in the library list beside this workspace.</p>
+              <p>Choose an opaque score reference held by the connected Studio host. Scores appear in the Scores list beside this workspace, or in the Scores menu above it on narrow screens.</p>
               <div class="library-actions">
                 <button id="add-scores" type="button">Add scores</button>
               </div>
@@ -391,6 +395,7 @@
         </main>
 
         <dialog id="studio-assistant" class="assistant" aria-labelledby="assistant-title">
+          <span id="assistant-grab" class="assistant-grab" aria-hidden="true"></span>
           <div class="assistant-head">
             <span class="assistant-avatar" aria-hidden="true">K</span>
             <div>

@@ -15,6 +15,9 @@ import {
   focusWorkflowTabs,
   LiveRegion,
   ResponsiveDialogBoundary,
+  DRAWER_MAX_WIDTH,
+  SHEET_MAX_WIDTH,
+  assistantPresentation,
 } from "./a11y.ts";
 import type {
   DeliverExportOutcome,
@@ -37,6 +40,7 @@ import type {
   RecognitionView,
 } from "./recognition.ts";
 import { describeAssistantAction } from "./assistant.ts";
+import { libraryPickerChoices, type PickerChoice } from "./libraryPicker.ts";
 import {
   browserClipboard,
   copyText,
@@ -109,6 +113,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly addScores: HTMLButtonElement;
   private readonly libraryEmpty: HTMLElement;
   private readonly libraryScores: HTMLElement;
+  private readonly libraryPicker: HTMLSelectElement;
   private readonly recentBlock: HTMLElement;
   private readonly recentScores: HTMLElement;
   private readonly scorePage: HTMLElement;
@@ -198,14 +203,24 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.panels = [...doc.querySelectorAll<HTMLElement>('[role="tabpanel"][data-workflow]')];
     this.assistant = required(doc, "#studio-assistant");
     this.assistantToggle = required(doc, "#assistant-toggle");
-    const mobileAssistant = matchMedia("(max-width: 900px)");
+    const presentation = () =>
+      assistantPresentation(this.doc.defaultView?.innerWidth ?? Number.POSITIVE_INFINITY);
     this.assistantBoundary = new ResponsiveDialogBoundary(
       this.assistant,
-      () => mobileAssistant.matches,
+      presentation,
       () => this.assistantToggle,
     );
-    mobileAssistant.addEventListener("change", () => {
-      this.assistantBoundary.sync(this.assistantOpen);
+    for (const query of [DRAWER_MAX_WIDTH, SHEET_MAX_WIDTH]) {
+      matchMedia(`(max-width: ${query}px)`).addEventListener("change", () => {
+        this.assistantBoundary.sync(this.assistantOpen);
+      });
+    }
+    this.assistant.addEventListener("keydown", (event) => {
+      // A non-modal dialog gets no native cancel, so the sheet closes on Escape itself.
+      if (event.key === "Escape" && presentation() === "sheet") {
+        event.preventDefault();
+        void this.controls?.toggleAssistant();
+      }
     });
     this.assistantForm = required(doc, "#assistant-form");
     this.assistantPrompt = required(doc, "#assistant-prompt");
@@ -240,6 +255,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.addScores = required(doc, "#add-scores");
     this.libraryEmpty = required(doc, "#library-empty");
     this.libraryScores = required(doc, "#library-scores");
+    this.libraryPicker = required(doc, "#library-select");
     this.recentBlock = required(doc, "#recent-block");
     this.recentScores = required(doc, "#recent-scores");
     this.scorePage = required(doc, "#score-page");
@@ -400,6 +416,9 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
         void controls.selectPart(select.value || null);
       });
     }
+    this.libraryPicker.addEventListener("change", () => {
+      if (this.libraryPicker.value) void controls.selectScore(this.libraryPicker.value);
+    });
     this.previousScorePage.addEventListener("click", controls.previousScorePage);
     this.nextScorePage.addEventListener("click", controls.nextScorePage);
     required<HTMLButtonElement>(this.doc, "#score-zoom-out").addEventListener(
@@ -521,6 +540,8 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       const selected = tab.dataset.workflow === state.preferences.activeWorkflow;
       tab.setAttribute("aria-selected", String(selected));
       tab.tabIndex = selected ? 0 : -1;
+      // The strip scrolls sideways, so the chosen tab must not sit off-screen.
+      if (selected) tab.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     }
     for (const panel of this.panels) {
       panel.hidden = panel.dataset.workflow !== state.preferences.activeWorkflow;
@@ -903,12 +924,40 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.libraryScores.replaceChildren(
       ...scores.map((reference) => this.scoreItem(reference, reference.id === activeScore?.id)),
     );
+    this.renderLibraryPicker(scores, recentScores, activeScore?.id ?? null);
     this.recentBlock.hidden = recentScores.length === 0;
     this.recentScores.replaceChildren(
       ...recentScores.map((reference) =>
         this.scoreItem(reference, reference.id === activeScore?.id),
       ),
     );
+  }
+
+  private renderLibraryPicker(
+    scores: readonly StudioReference[],
+    recent: readonly StudioReference[],
+    activeId: string | null,
+  ): void {
+    const choices = libraryPickerChoices(scores, recent, activeId);
+    const options = (list: readonly PickerChoice[]) =>
+      list.map((entry) => new Option(entry.label, entry.value));
+    const placeholder = new Option(
+      scores.length + recent.length === 0 ? "No scores yet" : "Choose a score",
+      "",
+    );
+    const children: (HTMLOptionElement | HTMLOptGroupElement)[] = [
+      placeholder,
+      ...options(choices.library),
+    ];
+    if (choices.recent.length > 0) {
+      const group = this.doc.createElement("optgroup");
+      group.label = "Recently used";
+      group.append(...options(choices.recent));
+      children.push(group);
+    }
+    this.libraryPicker.replaceChildren(...children);
+    this.libraryPicker.value = choices.selected;
+    this.libraryPicker.disabled = scores.length + recent.length === 0;
   }
 
   private renderCapabilities(state: StudioState): void {
