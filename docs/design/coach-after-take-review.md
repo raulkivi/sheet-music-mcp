@@ -158,8 +158,12 @@ were outside the range.
   count as not reached.
 
 **Acceptance criteria.**
-- [ ] The summary always says how many bars were graded out of how many.
-- [ ] A take stopped early is labeled as stopped early.
+- [x] The summary always says how many bars were graded out of how many.
+- [x] A take stopped early is labeled as stopped early.
+
+> **Done in the UI only.** pitch-mcp's live summary builds from polled frames, so notes never
+> reached are absent rather than counted as `no_signal`; `takeCoverage.ts` derives not-reached bars
+> from the session bar count and the per-bar summaries.
 
 **Tests to write first.**
 - A `takeCoverage()` helper for a full take, a take stopped early, and a take over a selected

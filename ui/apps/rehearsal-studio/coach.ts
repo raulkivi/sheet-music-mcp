@@ -147,6 +147,7 @@ export class StudioCoachAdapter {
     this.score = score;
     this.part = undefined;
     this.measures = measures;
+    this.ui.setFirstBar(measures?.[0] ?? 1);
     this.bridge.setScore(score);
     const read = await this.host.read(score);
     if (!read.ok || read.content.encoding !== "text" || request !== this.contextRequest) return;

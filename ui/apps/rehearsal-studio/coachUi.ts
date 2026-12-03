@@ -1,5 +1,6 @@
 import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { DomUi } from "../practice-coach/dom.ts";
+import { takeCoverage } from "./takeCoverage.ts";
 import { findingActions, type StudioFinding } from "./findings.ts";
 import type { HandoffPayload } from "./handoffs.ts";
 import { krattPrompt } from "./krattPrompt.ts";
@@ -14,6 +15,10 @@ export class StudioCoachUi extends DomUi {
   // The base class keeps its Document private, and Studio reaches for an element
   // the base knows nothing about.
   private readonly studioDocument: Document;
+  // What the take covers: the bar count the session reported, and the first practiced bar.
+  private sessionBars: number | undefined;
+  private firstBar = 1;
+  private readonly coverage: HTMLElement;
   private findingAction: (payload: HandoffPayload) => void = () => {};
 
   constructor(doc: Document) {
@@ -27,13 +32,15 @@ export class StudioCoachUi extends DomUi {
     const findingsEmpty = doc.getElementById("coach-findings-empty");
     const assistantReply = doc.getElementById("coach-assistant-reply");
     const partHint = doc.getElementById("coach-part-hint");
-    if (!findings || !findingsEmpty || !assistantReply || !partHint) {
+    const coverage = doc.getElementById("coach-report-coverage");
+    if (!findings || !findingsEmpty || !assistantReply || !partHint || !coverage) {
       throw new Error("Studio index is missing coach findings controls.");
     }
     this.findings = findings;
     this.findingsEmpty = findingsEmpty;
     this.assistantReply = assistantReply;
     this.partHint = partHint;
+    this.coverage = coverage;
     this.studioDocument = doc;
   }
 
@@ -48,7 +55,13 @@ export class StudioCoachUi extends DomUi {
     this.partName = name;
   }
 
+  /** First printed bar of the take: the selected range's start, else bar 1. */
+  setFirstBar(first: number): void {
+    this.firstBar = first;
+  }
+
   override showSession(session: Parameters<DomUi["showSession"]>[0]): void {
+    this.sessionBars = session?.measureCount;
     super.showSession(
       session === undefined || this.partName === undefined
         ? session
@@ -63,6 +76,13 @@ export class StudioCoachUi extends DomUi {
       const start = this.studioDocument.getElementById("coach-start");
       if (start instanceof HTMLButtonElement) start.disabled = false;
     }
+  }
+
+  override showReport(view: Parameters<DomUi["showReport"]>[0]): void {
+    super.showReport(view);
+    this.coverage.textContent =
+      takeCoverage({ first: this.firstBar, count: this.sessionBars, bars: view.bars }).text;
+    this.coverage.hidden = false;
   }
 
   showPartHint(text: string | undefined): void {
