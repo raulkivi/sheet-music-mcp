@@ -714,7 +714,7 @@ test("Compare marks every change in both panes and raises the selected one", asy
   const frame = await openStudio(page, { scenario: "studio-seeded" });
   await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
-  await frame.getByRole("button", { name: /Ave verum current/ }).click();
+  await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "Compare" }).click();
   await frame.locator("#compare-counterpart").selectOption("studio-salve-regina");
   await frame.getByRole("button", { name: "Compare editions" }).click();
