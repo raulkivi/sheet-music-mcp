@@ -16,7 +16,13 @@ import {
   toIssues,
   type Issue,
 } from "../recognition-review/issues.ts";
-import { PDF_MISSING_HINT, pageLabel, readPageSources } from "./pageSources.ts";
+import {
+  PDF_MISSING_HINT,
+  type ImportedSource,
+  pageLabel,
+  readPageSources,
+  resolvePageSources,
+} from "./pageSources.ts";
 import { toDataUrl } from "../recognition-review/preview.ts";
 import {
   headline,
@@ -403,7 +409,9 @@ export class StudioRecognition {
         const progress = typeof outcome.data.progress === "number" ? outcome.data.progress : 0;
         const total = typeof outcome.data.total === "number" ? outcome.data.total : 0;
         const pages = readPageSources(outcome.data);
-        const current = pages === undefined ? undefined : pageLabel(pages, progress);
+        const current = pages === undefined
+          ? undefined
+          : pageLabel(resolvePageSources(pages, importedSources(this.sources)), progress);
         this.status(
           typeof outcome.data.message === "string"
             ? `${outcome.data.message} ${progress}/${total}${current === undefined ? "" : ` (${current})`}`.trim()
@@ -634,6 +642,14 @@ export class StudioRecognition {
 function preparing(sources: readonly StudioReference[]): string {
   const unit = sources.some((source) => source.kind === "pdf") ? "file" : "page";
   return `Preparing ${sources.length} ${unit}${sources.length === 1 ? "" : "s"} for recognition.`;
+}
+
+/** The request's files in order; the saved references carry their labels, so this survives a reload. */
+function importedSources(sources: readonly StudioReference[]): ImportedSource[] {
+  return sources.map((source) => ({
+    name: source.label ?? "",
+    kind: source.kind === "pdf" ? "pdf" : "image",
+  }));
 }
 
 function sameReference(left: StudioReference, right: StudioReference): boolean {
