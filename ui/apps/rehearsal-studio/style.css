@@ -419,7 +419,6 @@ button[aria-selected="true"] {
 .workflow-tabs button {
   flex: 0 0 auto;
   scroll-snap-align: start;
-  min-width: 70px;
   padding: 7px 11px;
   border-color: transparent;
   background: transparent;
@@ -462,7 +461,6 @@ button[aria-selected="true"] {
   line-height: 1.5;
 }
 
-.library-actions,
 .export-actions,
 .score-toolbar {
   display: flex;
@@ -471,11 +469,6 @@ button[aria-selected="true"] {
   gap: 8px;
 }
 
-.library-actions {
-  margin: 18px 0 12px;
-}
-
-.library-actions button,
 .export-actions button,
 .score-toolbar button {
   padding: 6px 12px;
@@ -581,6 +574,28 @@ button[aria-selected="true"] {
   margin-left: 0;
 }
 
+/* One Add scores per layout: in the rail above 1100 px, beside the Scores dropdown below it. */
+.add-scores {
+  min-height: 36px;
+  margin: 0 8px 12px;
+}
+
+.add-scores-bar {
+  margin: 0;
+}
+
+/* The Scores dropdown and its Add scores button share one row; the row appears with the dropdown. */
+.library-row {
+  display: none;
+  min-width: 0;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.library-row .library-picker {
+  flex: 1 1 0;
+}
+
 .score-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -588,11 +603,6 @@ button[aria-selected="true"] {
   gap: 8px;
 }
 
-.library-actions {
-  margin: 18px 0 12px;
-}
-
-.library-actions button,
 .export-actions button,
 .score-toolbar button {
   padding: 6px 12px;
@@ -1974,7 +1984,8 @@ dialog::backdrop {
     display: none;
   }
 
-  .library-picker {
+  .library-picker,
+  .library-row {
     display: flex;
   }
 
@@ -2065,7 +2076,7 @@ dialog::backdrop {
     display: none;
   }
 
-  .library-picker {
+  .library-row {
     flex: 1 0 100%;
     margin-top: 0;
   }
@@ -2093,6 +2104,10 @@ dialog::backdrop {
 
   .library-picker select {
     width: 100%;
+    min-height: 40px;
+  }
+
+  .add-scores-bar {
     min-height: 40px;
   }
 

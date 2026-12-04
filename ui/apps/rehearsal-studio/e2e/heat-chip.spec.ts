@@ -15,7 +15,6 @@ async function chooseScore(frame: FrameLocator, name: RegExp): Promise<void> {
 test("heat chips separate the bar label from the result", async ({ page }) => {
   await page.setViewportSize({ width: 1360, height: 800 });
   const frame = await openHost(page, { app: "rehearsal-studio", scenario: "studio-seeded", width: "1360" });
-  await frame.getByRole("tab", { name: "Library", exact: true }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "Practice", exact: true }).click();

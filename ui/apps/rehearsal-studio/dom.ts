@@ -24,7 +24,7 @@ import type {
   PrepareExportOutcome,
 } from "./export.ts";
 import type { StudioState, StudioWorkflow } from "./model.ts";
-import { isStudioWorkflow, workflowLabel } from "./model.ts";
+import { isStudioWorkflow, shownWorkflow, workflowLabel } from "./model.ts";
 import type { StudioScoreUi } from "./score.ts";
 import type { StudioUi } from "./studio.ts";
 import type {
@@ -82,8 +82,7 @@ function required<T extends HTMLElement>(root: ParentNode, selector: string): T 
   return element;
 }
 
-const WORKFLOW_SUMMARIES: Readonly<Record<StudioWorkflow, string>> = {
-  library: "Build a versioned library of scores and recent work.",
+const WORKFLOW_SUMMARIES: Readonly<Record<Exclude<StudioWorkflow, "library">, string>> = {
   import: "Choose source files through the host and track recognition jobs.",
   review: "Review warnings before a recognized score is accepted.",
   view: "Read and navigate an opaque score reference.",
@@ -129,7 +128,8 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly persistenceStatus: HTMLElement;
   private readonly persistenceLive: LiveRegion;
   private readonly activeScore: HTMLElement;
-  private readonly addScores: HTMLButtonElement;
+  // The rail and the narrow-screen context bar each hold one; CSS shows the one that fits.
+  private readonly addScores: readonly HTMLButtonElement[];
   private readonly libraryEmpty: HTMLElement;
   private readonly libraryScores: HTMLElement;
   private readonly libraryPicker: HTMLSelectElement;
@@ -285,7 +285,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.persistenceStatus = required(doc, "#persistence-status");
     this.persistenceLive = new LiveRegion(this.persistenceStatus);
     this.activeScore = required(doc, "#active-score");
-    this.addScores = required(doc, "#add-scores");
+    this.addScores = [required<HTMLButtonElement>(doc, "#add-scores"), required<HTMLButtonElement>(doc, "#add-scores-bar")];
     this.libraryEmpty = required(doc, "#library-empty");
     this.libraryScores = required(doc, "#library-scores");
     this.libraryPicker = required(doc, "#library-select");
@@ -436,7 +436,9 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
         void this.copyDiagnostics(this.setupReportsState);
       }
     });
-    this.addScores.addEventListener("click", () => void controls.importScores());
+    for (const button of this.addScores) {
+      button.addEventListener("click", () => void controls.importScores());
+    }
     this.libraryScores.addEventListener("click", (event) => {
       const target = event.target as Element;
       const resume = target.closest<HTMLButtonElement>("[data-continue-id]");
@@ -633,19 +635,20 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
 
   render(state: StudioState): void {
     this.renderedState = state;
+    const workflow = shownWorkflow(state.preferences.activeWorkflow);
     for (const tab of this.tabs) {
-      const selected = tab.dataset.workflow === state.preferences.activeWorkflow;
+      const selected = tab.dataset.workflow === workflow;
       tab.setAttribute("aria-selected", String(selected));
       tab.tabIndex = selected ? 0 : -1;
       // The strip scrolls sideways, so the chosen tab must not sit off-screen.
       if (selected) tab.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     }
     for (const panel of this.panels) {
-      panel.hidden = panel.dataset.workflow !== state.preferences.activeWorkflow;
+      panel.hidden = panel.dataset.workflow !== workflow;
     }
 
-    this.title.textContent = workflowLabel(state.preferences.activeWorkflow);
-    this.summary.textContent = WORKFLOW_SUMMARIES[state.preferences.activeWorkflow];
+    this.title.textContent = workflowLabel(workflow);
+    this.summary.textContent = WORKFLOW_SUMMARIES[workflow];
     this.assistantOpen = state.preferences.assistantOpen;
     this.assistantBoundary.sync(this.assistantOpen);
     this.assistant.parentElement?.classList.toggle(
@@ -1058,7 +1061,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private renderLibrary(state: StudioState): void {
     const { activeScore, resume } = state.preferences;
     const scores = state.transient.library.scores;
-    this.addScores.disabled = state.transient.connection !== "ready";
+    for (const button of this.addScores) button.disabled = state.transient.connection !== "ready";
     this.libraryEmpty.hidden = scores.length > 0;
     this.libraryScores.replaceChildren(
       ...orderByUse(scores, resume).map((reference) =>

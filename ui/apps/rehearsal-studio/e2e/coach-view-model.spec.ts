@@ -22,7 +22,6 @@ async function chooseScore(frame: FrameLocator, name: RegExp): Promise<void> {
 /** A steady take sung up to bar 4, so bar 2 has both of its notes (+32 and +70 cents). */
 async function takeReport(page: Page, width: number): Promise<FrameLocator> {
   const frame = await openHost(page, { app: "rehearsal-studio", scenario: "studio-seeded", width: String(width) });
-  await frame.getByRole("tab", { name: "Library", exact: true }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await frame.locator("#context-part").selectOption("P2");
@@ -90,7 +89,6 @@ for (const size of SIZES) {
       const frame = await takeReport(page, size.width);
       const summary = (await frame.locator("#coach-report-avg").textContent()) ?? "";
       const percent = /^(\d+) % of notes on pitch/.exec(summary)![1];
-      await frame.getByRole("tab", { name: "Library", exact: true }).click();
       const line = `last take ${percent} % on pitch`;
       if (size.width >= 1100) {
         await expect(frame.locator("#library-scores")).toContainText(line);

@@ -24,7 +24,6 @@ async function chooseScore(frame: FrameLocator, name: RegExp): Promise<void> {
 
 async function askForProposal(page: Parameters<typeof openHost>[0]): Promise<FrameLocator> {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await appFrame(page).evaluate(() => window.__studioTestHost?.assistant("proposal"));

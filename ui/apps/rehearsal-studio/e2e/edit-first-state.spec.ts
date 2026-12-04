@@ -18,7 +18,6 @@ async function chooseContextPart(frame: FrameLocator, id: string): Promise<void>
 
 test("T10 Load ABC opens full text and review unlocks on change", async ({ page }) => {
   const frame = await openHost(page, { app: "rehearsal-studio", scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await chooseContextPart(frame, "P1");

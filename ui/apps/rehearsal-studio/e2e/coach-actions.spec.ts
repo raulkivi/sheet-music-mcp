@@ -22,7 +22,6 @@ async function chooseScore(frame: FrameLocator, name: RegExp): Promise<void> {
 
 async function readyCoach(page: Page, width: number): Promise<FrameLocator> {
   const frame = await openHost(page, { app: "rehearsal-studio", scenario: "studio-seeded", width: String(width) });
-  await frame.getByRole("tab", { name: "Library", exact: true }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await frame.locator("#context-part").selectOption("P2");

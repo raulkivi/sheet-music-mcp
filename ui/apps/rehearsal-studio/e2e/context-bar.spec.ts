@@ -27,7 +27,6 @@ async function toolCalls(page: Page, name: string): Promise<Array<Record<string,
 }
 
 async function openLibraryScore(frame: FrameLocator, name: RegExp): Promise<void> {
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, name);
 }
