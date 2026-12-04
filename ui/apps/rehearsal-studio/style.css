@@ -2446,28 +2446,38 @@ dialog::backdrop {
 
 .coach-cents-help-row {
   position: relative;
-  padding-inline-end: 32px;
+  padding-inline-end: calc(var(--kannel-target-min) + 8px);
 }
 
 .coach-cents-help-button {
   flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
-  /* The 24 px target hangs beside the coverage line without making it taller. */
+  min-width: var(--kannel-target-min);
+  min-height: var(--kannel-target-min);
+  /* The target hangs beside the coverage line without making it taller. */
   position: absolute;
   inset-block-start: 50%;
   inset-inline-end: 0;
-  margin-block-start: -12px;
+  margin-block-start: calc(var(--kannel-target-min) / -2);
   padding: 0;
-  border: 1px solid var(--studio-line);
-  border-radius: 50%;
+  border: 0;
   background: none;
   color: var(--studio-accent);
   font-size: 12px;
   font-weight: 600;
   line-height: 1;
   cursor: pointer;
+}
+
+/* The 24 px ring is the glyph; the button around it is the tap target. */
+.coach-cents-help-button::before {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--studio-line);
+  border-radius: 50%;
 }
 
 .coach-report .coach-highlights li {

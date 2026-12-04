@@ -19,6 +19,8 @@ export interface TouchTargetApp {
   app: string;
   /** Mock-host scenario that opens the app with content. */
   scenario?: string;
+  /** Suffix for the test titles when one app registers several states. */
+  label?: string;
   /** Resolves once the app has drawn its first state. */
   ready: (frame: FrameLocator) => Promise<void>;
   /** Selectors of controls that are inline text links in prose; the reason goes next to each. */
@@ -79,10 +81,11 @@ async function check(
 
 /** Registers the three touch-target tests for one app. */
 export function touchTargetSpecs(spec: TouchTargetApp): void {
-  test(`every control is at least 40 x 40 px at 390 px`, ({ page }) => check(page, spec, 390, false, 40, 40));
-  test(`every control is at least 40 x 40 px at 1280 px on a touch host`, ({ page }) =>
+  const suffix = spec.label ? ` (${spec.label})` : "";
+  test(`every control is at least 40 x 40 px at 390 px${suffix}`, ({ page }) => check(page, spec, 390, false, 40, 40));
+  test(`every control is at least 40 x 40 px at 1280 px on a touch host${suffix}`, ({ page }) =>
     check(page, spec, 1280, true, 40, 40));
   // Width has no minimum with a pointer: a text button is as wide as its label.
-  test(`every control is at least 32 px tall at 1280 px with a pointer`, ({ page }) =>
+  test(`every control is at least 32 px tall at 1280 px with a pointer${suffix}`, ({ page }) =>
     check(page, spec, 1280, false, 32, 0));
 }
