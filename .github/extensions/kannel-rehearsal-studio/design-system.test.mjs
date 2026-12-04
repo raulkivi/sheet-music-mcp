@@ -168,12 +168,21 @@ test("canvas controls use the target token and the phone state is touch", async 
   assert.match(html, /document\.documentElement\.dataset\.touch\s*=/);
 });
 
+/** Repeats a removal until nothing changes, so a removal cannot leave a new match behind. */
+function removeAll(text, pattern) {
+  let previous;
+  do {
+    previous = text;
+    text = text.replace(pattern, "");
+  } while (text !== previous);
+  return text;
+}
+
 /** The markup a singer reads: no styles, style attributes or scripts. */
 function visibleMarkup(html) {
-  return html
-    .replace(/<style[^>]*>[\s\S]*?<\/style>/g, "")
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/g, "")
-    .replace(/\sstyle="[^"]*"/g, "");
+  let text = removeAll(html, /<style\b[^>]*>[\s\S]*?<\/style\s*>/gi);
+  text = removeAll(text, /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi);
+  return removeAll(text, /\sstyle="[^"]*"/gi);
 }
 
 /** The source of the Coach panel: <section ... data-panel="coach"> to its closing tag. */

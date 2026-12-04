@@ -76,8 +76,18 @@ function tricolorViolations(name: string): string[] {
   return [...rules, ...gradients];
 }
 
+/** Repeats the removal until nothing changes, so removing one comment cannot form another. */
+function withoutHtmlComments(html: string): string {
+  let previous: string;
+  do {
+    previous = html;
+    html = html.replace(/<!--[\s\S]*?-->/g, "");
+  } while (html !== previous);
+  return html;
+}
+
 function tricolorMarkupViolations(name: string): string[] {
-  const html = stripComments(readFileSync(`${appDir(name)}index.html`, "utf8").replace(/<!--[\s\S]*?-->/g, ""));
+  const html = stripComments(withoutHtmlComments(readFileSync(`${appDir(name)}index.html`, "utf8")));
   const first = /<body[^>]*>\s*<(\w+)([^>]*)>/.exec(html);
   const attributes = first?.[2] ?? "";
   const ok = /\bclass="[^"]*\bkannel-tricolor\b[^"]*"/.test(attributes) && /\baria-hidden="true"/.test(attributes);
