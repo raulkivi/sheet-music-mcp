@@ -15,14 +15,14 @@ type CaseId = "imports" | "localTokens" | "fallbacks" | "hex" | "fontSize" | "tr
 
 const ALL: string[] = Object.keys(APPS);
 const PENDING: Record<CaseId, Set<string>> = {
-  imports: new Set(ALL),
+  imports: new Set(),
   localTokens: new Set(["score-viewer", "practice-player", "setup-doctor", "abc-workbench", "practice-coach"]),
   fallbacks: new Set(["rehearsal-studio", "setup-doctor"]),
   hex: new Set(["score-viewer", "practice-player", "setup-doctor", "abc-workbench", "practice-coach", "rehearsal-studio"]),
   fontSize: new Set(ALL),
   tricolor: new Set(["score-viewer", "practice-coach", "rehearsal-studio"]),
   tricolorMarkup: new Set(ALL),
-  device: new Set(ALL),
+  device: new Set(),
 };
 
 const appDir = (name: string): string => fileURLToPath(new URL(`../../apps/${name}/`, import.meta.url));

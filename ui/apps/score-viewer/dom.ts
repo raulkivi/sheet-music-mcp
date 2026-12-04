@@ -3,6 +3,7 @@
 import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import type { RendererEngine } from "@sheet-music-mcp/ui-kit/score/ScoreRenderer";
 import { applyTheme } from "@sheet-music-mcp/ui-kit/theme";
+import { applyDeviceCapabilities } from "@sheet-music-mcp/ui-kit/device";
 import type { ViewerUi } from "./viewer.ts";
 
 export interface Controls {
@@ -201,6 +202,7 @@ export class DomUi implements ViewerUi {
 
   applyHostContext(context: HostContext): void {
     applyTheme(this.doc.documentElement, context);
+    applyDeviceCapabilities(this.doc.documentElement, context);
   }
 
   containerWidth(): number {

@@ -10,6 +10,7 @@ import {
   type StudioActionId,
 } from "@sheet-music-mcp/ui-kit/studio/capabilityMap";
 import { applyTheme } from "@sheet-music-mcp/ui-kit/theme";
+import { applyDeviceCapabilities } from "@sheet-music-mcp/ui-kit/device";
 import {
   DialogBoundary,
   focusControlGroup,
@@ -931,6 +932,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
 
   applyHostContext(context: HostContext): void {
     applyTheme(this.doc.documentElement, context);
+    applyDeviceCapabilities(this.doc.documentElement, context);
     this.displayMode = context.displayMode ?? this.displayMode;
     this.fullscreenAvailable =
       context.availableDisplayModes?.includes("fullscreen") ??

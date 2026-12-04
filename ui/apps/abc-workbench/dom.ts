@@ -3,6 +3,7 @@
 
 import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { applyTheme } from "@sheet-music-mcp/ui-kit/theme";
+import { applyDeviceCapabilities } from "@sheet-music-mcp/ui-kit/device";
 import type { HunkRow, Layout, Row } from "./review.ts";
 import type { ValidationState } from "./validation.ts";
 import type { Mode, WorkbenchUi, WorkbenchView } from "./workbench.ts";
@@ -111,6 +112,7 @@ export class DomUi implements WorkbenchUi {
 
   applyHostContext(context: HostContext): void {
     applyTheme(this.doc.documentElement, context);
+    applyDeviceCapabilities(this.doc.documentElement, context);
   }
 
   download(filename: string, content: string, mime: string): void {

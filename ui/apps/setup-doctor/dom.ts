@@ -3,6 +3,7 @@
 
 import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { applyTheme } from "@sheet-music-mcp/ui-kit/theme";
+import { applyDeviceCapabilities } from "@sheet-music-mcp/ui-kit/device";
 import type { DoctorUi } from "./doctor.ts";
 import type { Row, ViewModel } from "./report.ts";
 
@@ -110,6 +111,7 @@ export class DomUi implements DoctorUi {
 
   applyHostContext(context: HostContext): void {
     applyTheme(this.doc.documentElement, context);
+    applyDeviceCapabilities(this.doc.documentElement, context);
   }
 
   private showNotice(text: string, isError: boolean): void {
