@@ -180,8 +180,8 @@ function removeAll(text, pattern) {
 
 /** The markup a singer reads: no styles, style attributes or scripts. */
 function visibleMarkup(html) {
-  let text = removeAll(html, /<style\b[^>]*>[\s\S]*?<\/style\s*>/gi);
-  text = removeAll(text, /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi);
+  let text = removeAll(html, /<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi);
+  text = removeAll(text, /<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi);
   return removeAll(text, /\sstyle="[^"]*"/gi);
 }
 
