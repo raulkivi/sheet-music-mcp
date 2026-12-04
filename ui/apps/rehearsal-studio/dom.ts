@@ -52,6 +52,7 @@ import {
   proposalCardModel,
 } from "./proposalCard.ts";
 import {
+  coachPartText,
   contextBarView,
   editSourceText,
   exportRangeNote,
@@ -139,7 +140,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly scoreZoomLabel: HTMLElement;
   private readonly scoreEngine: HTMLElement;
   private readonly scorePart: HTMLSelectElement;
-  private readonly coachPart: HTMLSelectElement;
+  private readonly coachPart: HTMLElement;
   private readonly practiceFocus: HTMLSelectElement;
   private readonly scoreStatus: HTMLElement;
   private readonly previousScorePage: HTMLButtonElement;
@@ -451,8 +452,9 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
         void controls.continueScore(this.libraryContinue.dataset.scoreId);
       }
     });
-    // One active part: every selector writes it through the shell.
-    for (const select of [this.scorePart, this.coachPart, this.practiceFocus]) {
+    // One active part: every selector writes it through the shell. The Coach
+    // panel only displays the chosen part, so it is not a selector here.
+    for (const select of [this.scorePart, this.practiceFocus]) {
       select.addEventListener("change", () => {
         void controls.selectPart(select.value || null);
       });
@@ -896,12 +898,6 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     );
     this.scorePart.value = selected ?? "";
     this.scorePart.disabled = parts.length === 0;
-    this.coachPart.replaceChildren(
-      new Option("Choose your part", ""),
-      ...parts.map((part) => new Option(part.name, part.id)),
-    );
-    this.coachPart.value = selected ?? "";
-    this.coachPart.disabled = parts.length === 0;
   }
 
   showScoreStatus(text: string): void {
@@ -1100,6 +1096,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.contextPart.value = part.value;
     this.contextPart.disabled = part.mode !== "choice";
     this.coachPartLabel.hidden = part.mode !== "choice";
+    this.coachPart.textContent = coachPartText(part);
     this.contextBars.textContent = view.bars.text;
     this.contextBars.disabled = !view.bars.enabled;
     if (!view.bars.enabled && this.contextEditorOpen) this.closeBarsEditor(false);

@@ -757,6 +757,10 @@ select {
   border-block: 1px solid var(--studio-line);
 }
 
+.coach-part-value {
+  font-weight: 600;
+}
+
 .practice-toolbar input[type="range"],
 .practice-seek input[type="range"] {
   width: min(160px, 30vw);

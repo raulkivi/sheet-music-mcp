@@ -57,7 +57,7 @@ test("T2 disabled Coach Start looks disabled and a second take can start", async
   expect(look.opacity).toBeLessThan(0.5);
   expect(look.cursor).toBe("not-allowed");
 
-  await frame.locator("#coach-part").selectOption("P2");
+  await frame.locator("#context-part").selectOption("P2");
   await expect(start).toBeEnabled();
   await start.click();
   await expect(frame.locator("#coach-listen-badge")).toHaveText("Listening");
@@ -66,5 +66,5 @@ test("T2 disabled Coach Start looks disabled and a second take can start", async
   await expect(start).toBeEnabled();
   await start.click();
   await expect(frame.locator("#coach-listen-badge")).toHaveText("Listening");
-  await expect(frame.locator("#coach-part")).toHaveValue("P2");
+  await expect(frame.locator("#coach-part")).toHaveText("Alto");
 });

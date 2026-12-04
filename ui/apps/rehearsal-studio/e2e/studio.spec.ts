@@ -331,17 +331,17 @@ test("one active part is shared by View, Practice and Coach and survives reload"
   await expect(frame.locator("#practice-focus")).toBeEnabled();
   await frame.locator("#practice-focus").selectOption("P2");
   await frame.getByRole("tab", { name: "Coach" }).click();
-  await expect(frame.locator("#coach-part")).toHaveValue("P2");
+  await expect(frame.locator("#coach-part")).toHaveText("Alto");
   await expect(frame.locator("#coach-start")).toBeEnabled();
   await expect(frame.locator("#coach-part-hint")).toBeHidden();
 
   await page.reload();
   frame = page.frameLocator("iframe");
   await frame.getByRole("tab", { name: "Coach" }).click();
-  await expect(frame.locator("#coach-part")).toHaveValue("P2");
+  await expect(frame.locator("#coach-part")).toHaveText("Alto");
   await expect(frame.locator("#coach-start")).toBeEnabled();
 
-  await frame.locator("#coach-part").selectOption("P3");
+  await frame.locator("#context-part").selectOption("P3");
   await frame.getByRole("tab", { name: "View", exact: true }).click();
   await expect(frame.locator("#score-part")).toHaveValue("P3");
   await frame.getByRole("tab", { name: "Practice" }).click();

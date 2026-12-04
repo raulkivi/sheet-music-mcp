@@ -60,7 +60,7 @@ test("the context bar drives Practice, Coach, Edit and survives a reload", async
   });
 
   await frame.getByRole("tab", { name: "Coach" }).click();
-  await expect(frame.locator("#coach-part")).toHaveValue("P2");
+  await expect(frame.locator("#coach-part")).toHaveText("Alto");
   await expect(frame.locator("#coach-start")).toBeEnabled();
   await frame.locator("#coach-start").click();
   await expect(frame.locator("#coach-listen-badge")).toHaveText("Listening");
@@ -76,8 +76,9 @@ test("the context bar drives Practice, Coach, Edit and survives a reload", async
   });
 
   await frame.getByRole("tab", { name: "Coach" }).click();
-  await frame.locator("#coach-part").selectOption("P3");
+  await frame.locator("#context-part").selectOption("P3");
   await expect(frame.locator("#context-part")).toHaveValue("P3");
+  await expect(frame.locator("#coach-part")).toHaveText("Tenor");
 
   await page.reload();
   frame = page.frameLocator("iframe");

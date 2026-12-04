@@ -384,7 +384,13 @@ and one in the Coach control row (`Part: Alto`). They can end up showing differe
 the control row, show the part as read-only text or remove it.
 
 **Acceptance criteria.**
-- [ ] The selected part has one store, and every display of it reads from that store.
+- [x] The selected part has one store, and every display of it reads from that store.
+
+> **Done** (implemented by setup6). The Coach's `<select id="coach-part">` is now read-only text
+> (`#coach-part`, `coachPartText()` in `contextBar.ts`) set from the same `contextBarView` that
+> fills the header select; changing the header part updates it. A Playwright test checks that the
+> Coach panel holds no `select`. The Practice tab's "My part" and the View tab's Part selects are
+> outside this ticket and still write the same store.
 
 **Tests to write first.**
 - `studio.test.ts`: changing the part in the header updates the Coach card, and the Coach has
