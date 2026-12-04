@@ -103,7 +103,8 @@ const mockup = ".github/extensions/kannel-rehearsal-studio";
 
 /** Every interactive control in the Phase 2 mock-up, by the id the capability map uses. */
 function mockupControls(html: string): string[] {
-  const actions = [...html.matchAll(/data-action="([a-z-]+)"/g)].map((match) => match[1] as string);
+  // Controls the page builds in script set `dataset.action` instead of writing the attribute.
+  const actions = [...html.matchAll(/data-action="([a-z-]+)"|dataset\.action = "([a-z-]+)"/g)].map((match) => (match[1] ?? match[2]) as string);
   const fields = [...html.matchAll(/<(?:input|form|select)\b(?![^>]*data-action)[^>]*\bid="([a-z-]+)"/g)].map((match) => `#${match[1]}`);
   const extras = [
     [/data-prompt="/, "[data-prompt]"],
