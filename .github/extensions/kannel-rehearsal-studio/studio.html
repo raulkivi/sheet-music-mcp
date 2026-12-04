@@ -112,7 +112,7 @@
       border-radius: var(--radius-sm); display: inline-flex; align-items: center;
       justify-content: center; gap: 6px; cursor: pointer; position: relative;
     }
-    .icon-button { width: 34px; padding: 0; }
+    .icon-button { width: max(34px, var(--kannel-target-min, 32px)); padding: 0; }
     .icon-button svg { width: 19px; height: 19px; }
     .icon-button .notify-dot {
       position: absolute; top: 5px; right: 5px; width: 7px; height: 7px;
@@ -617,6 +617,7 @@
     .prototype[data-viewport="mobile"] .device-controls button[data-value="desktop"]::after { content: "▣"; }
     .prototype[data-viewport="mobile"] .device-controls button[data-value="mobile"]::after { content: "▯"; }
     .prototype[data-viewport="mobile"] button { min-height: var(--kannel-target-min, 32px); }
+    .prototype[data-viewport="mobile"] input[type="range"] { min-height: var(--kannel-target-min, 32px); }
     .prototype[data-viewport="mobile"] .tool-toolbar { padding: 8px; }
     body:has(.prototype[data-viewport="mobile"]),
     .prototype[data-viewport="mobile"] .message,
@@ -634,7 +635,9 @@
     .prototype[data-viewport="mobile"] .status-chip { font-size: var(--font-size-xs, 12px); }
     .prototype[data-viewport="mobile"] .mode-tabs { position: sticky; top: -14px; z-index: 4; background: var(--surface); padding-top: 5px; }
     .prototype[data-viewport="mobile"] .score-card { border-radius: 12px; box-shadow: none; }
-    .prototype[data-viewport="mobile"] .score-toolbar { min-height: 43px; gap: 8px; flex-wrap: wrap; padding: 8px; }
+    .prototype[data-viewport="mobile"] .score-toolbar { min-height: 43px; gap: 4px; flex-wrap: wrap; padding: 8px; }
+    .prototype[data-viewport="mobile"] .score-toolbar .page-label { white-space: nowrap; }
+    .prototype[data-viewport="mobile"] .score-toolbar-group { gap: 2px; }
     .prototype[data-viewport="mobile"] .score-toolbar-group:last-child { margin-left: auto; }
     .prototype[data-viewport="mobile"] .score-toolbar .quiet-button span { display: none; }
     .prototype[data-viewport="mobile"] .score-toolbar .quiet-button { min-width: 40px; padding: 4px; }
@@ -696,6 +699,10 @@
       .workspace-heading { align-items: flex-start; }
       .status-chip { display: none; }
       .score-toolbar .quiet-button span { display: none; }
+      .score-toolbar .quiet-button { min-width: var(--kannel-target-min, 32px); padding: 4px; }
+      .score-toolbar .page-label { white-space: nowrap; }
+      .score-toolbar { gap: 4px; }
+      input[type="range"] { min-height: var(--kannel-target-min, 32px); }
       .score-stage { padding: 18px 12px; overflow-x: auto; }
       .score-paper { width: 520px; min-width: 520px; }
       .control-deck, .context-grid, .overview-grid, .task-grid, .review-layout, .import-layout, .editor-shell, .editor-panes, .export-grid { grid-template-columns: 1fr; }
