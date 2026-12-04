@@ -25,7 +25,16 @@ test("canvas server serves the repository design tokens", async () => {
   const server = await readFile(new URL("server.mjs", root), "utf8");
 
   assert.match(server, /\/design-tokens\.css/);
-  assert.match(server, /docs.*design.*tokens\.css/);
+  assert.match(server, /ui\/packages\/kit\/src\/tokens\.css/);
+  assert.match(server, /\/design-chrome\.css/);
+  assert.match(server, /ui\/packages\/kit\/src\/chrome\.css/);
+});
+
+test("canvas links the kit chrome after the tokens", async () => {
+  const html = await readFile(new URL("studio.html", root), "utf8");
+  const tokens = html.indexOf('href="/design-tokens.css"');
+  const chrome = html.indexOf('href="/design-chrome.css"');
+  assert.ok(tokens >= 0 && chrome > tokens);
 });
 
 test("canvas fixes key UX and accessibility regressions", async () => {
