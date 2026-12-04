@@ -7,8 +7,8 @@ import { randomUUID } from "node:crypto";
 
 const FORMAT = "kannel-rehearsal-studio";
 const VERSION = 1;
+// No "library" mode: the rail and its one "Add scores" button are the library (COACH-17).
 const MODES = new Set([
-  "library",
   "import",
   "review",
   "view",
@@ -23,6 +23,10 @@ const VOICES = new Set(["Soprano", "Alto", "Tenor", "Bass"]);
 const MIX_MODES = new Set(["lead", "solo", "mute", "balanced"]);
 const SCORES = new Set(["ave-verum", "koome-kokku", "mu-suda"]);
 const VIEWPORTS = new Set(["desktop", "mobile"]);
+// The three Coach states the shipped Studio tells apart (primaryAction.ts): idle, listening, report.
+const COACH_PHASES = new Set(["idle", "listening", "report"]);
+// Practice speed a finding's "Slow" asks for (findings.ts SLOW_TEMPO), in percent.
+const SLOW_TEMPO = 65;
 const extensionDir = path.dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = path.resolve(extensionDir, "../../..");
 const copilotHome = process.env.COPILOT_HOME?.trim() || path.join(os.homedir(), ".copilot");
@@ -54,7 +58,10 @@ export const initialState = Object.freeze({
   },
   viewport: "desktop",
   theme: "light",
-  chatOpen: true,
+  // Kratt is opened on purpose (header button, a finding's Ask Kratt), never by a stored preference.
+  chatOpen: false,
+  // The question a finding's "Ask Kratt" puts in the composer.
+  krattDraft: "",
   applied: false,
   messages: [
     {
@@ -67,7 +74,7 @@ export const initialState = Object.freeze({
     },
     {
       role: "assistant",
-      text: "Bars 19–22 crept ~8–18¢ sharp on the Alto entrance. I can narrow the loop to bars 19–22 and slow it to 65% so you can lock the pitch.",
+      text: "Bars 19–22 crept 8 to 18 cents sharp on the Alto entrance. I can narrow the loop to bars 19–22 and slow it to 65 % so you can lock the pitch.",
     },
   ],
   import: {
@@ -85,10 +92,11 @@ export const initialState = Object.freeze({
       { id: "breath-mark", bar: 23, severity: "review", title: "Possible breath mark", resolved: false },
     ],
   },
+  // The part is not here: the Coach reads the one part store, `voice` (COACH-10).
   coach: {
-    listening: false,
-    accuracy: 86,
-    deviation: 8,
+    phase: "idle",
+    /** What the last take sang: { score, voice, loop }; the report is built from it. */
+    lastTake: null,
   },
   editor: {
     applied: false,
@@ -127,7 +135,7 @@ export const initialState = Object.freeze({
   activity: [
     { label: "Learning track ready", detail: "Today, 20:14", type: "success" },
     { label: "Recognition reviewed", detail: "2 items to confirm", type: "info" },
-    { label: "Take 3 analyzed", detail: "86% note accuracy", type: "marker" },
+    { label: "Take 3 analyzed", detail: "Alto · bars 17–24", type: "marker" },
   ],
 });
 
@@ -137,6 +145,22 @@ function cloneInitialState() {
 
 function isString(value, max = 1000) {
   return typeof value === "string" && value.length <= max;
+}
+
+function isLoop(loop) {
+  return (
+    Array.isArray(loop) &&
+    loop.length === 2 &&
+    Number.isInteger(loop[0]) &&
+    Number.isInteger(loop[1]) &&
+    loop[0] >= 1 &&
+    loop[1] >= loop[0]
+  );
+}
+
+/** A host asking for the old library workflow opens Practice, as the Studio's shownWorkflow does. */
+function shownMode(mode) {
+  return mode === "library" ? "practice" : mode;
 }
 
 export function validateState(value) {
@@ -158,14 +182,7 @@ export function validateState(value) {
   if (!Number.isInteger(value.tempo) || value.tempo < 40 || value.tempo > 140) {
     throw new Error("Stored prototype state has an invalid tempo.");
   }
-  if (
-    !Array.isArray(value.loop) ||
-    value.loop.length !== 2 ||
-    !Number.isInteger(value.loop[0]) ||
-    !Number.isInteger(value.loop[1]) ||
-    value.loop[0] < 1 ||
-    value.loop[1] < value.loop[0]
-  ) {
+  if (!isLoop(value.loop)) {
     throw new Error("Stored prototype state has an invalid loop.");
   }
   if (
@@ -174,7 +191,8 @@ export function validateState(value) {
     value.progress > 1 ||
     !VIEWPORTS.has(value.viewport) ||
     !new Set(["light", "dark"]).has(value.theme) ||
-    typeof value.chatOpen !== "boolean"
+    typeof value.chatOpen !== "boolean" ||
+    !isString(value.krattDraft, 500)
   ) {
     throw new Error("Stored prototype state has invalid display settings.");
   }
@@ -220,11 +238,12 @@ export function validateState(value) {
   ) {
     throw new Error("Stored prototype state has invalid recognition data.");
   }
+  const take = value.coach?.lastTake;
   if (
     !value.coach ||
-    typeof value.coach.listening !== "boolean" ||
-    !Number.isFinite(value.coach.accuracy) ||
-    !Number.isFinite(value.coach.deviation)
+    !COACH_PHASES.has(value.coach.phase) ||
+    (take !== null && (!take || !SCORES.has(take.score) || !VOICES.has(take.voice) || !isLoop(take.loop))) ||
+    (value.coach.phase === "report" && take === null)
   ) {
     throw new Error("Stored prototype state has invalid coach data.");
   }
@@ -254,10 +273,26 @@ export function validateState(value) {
   return value;
 }
 
-function migrateState(value) {
+/** A page (re)opening: Kratt closed, and a take that was running cannot go on. */
+export function resumeState(value) {
+  const next = structuredClone(value);
+  next.chatOpen = false;
+  next.krattDraft = "";
+  if (next.coach.phase === "listening") next.coach.phase = "idle";
+  return next;
+}
+
+/** Reads a stored state of any earlier shape, then resumes it. */
+export function migrateState(value) {
+  // Before the Coach redesign: { listening, accuracy, deviation }; the part lived nowhere else.
+  const storedTake = value?.coach?.lastTake ?? null;
+  const phase = COACH_PHASES.has(value?.coach?.phase)
+    ? value.coach.phase
+    : value?.coach?.listening === true ? "listening" : "idle";
   const migrated = {
     ...cloneInitialState(),
     ...value,
+    mode: shownMode(value?.mode ?? initialState.mode),
     import: { ...initialState.import, ...value?.import },
     score: { ...initialState.score, ...value?.score },
     practice: { ...initialState.practice, ...value?.practice },
@@ -266,7 +301,7 @@ function migrateState(value) {
       ...value?.recognition,
       issues: value?.recognition?.issues ?? initialState.recognition.issues,
     },
-    coach: { ...initialState.coach, ...value?.coach },
+    coach: { phase: phase === "report" && storedTake === null ? "idle" : phase, lastTake: storedTake },
     editor: {
       ...initialState.editor,
       ...value?.editor,
@@ -285,7 +320,7 @@ function migrateState(value) {
     },
     activity: value?.activity ?? initialState.activity,
   };
-  return validateState(migrated);
+  return validateState(resumeState(migrated));
 }
 
 export async function loadState() {
@@ -338,6 +373,15 @@ function assistantReply(message) {
   return "I’m ready. I can set up a learning track, explain a difficult passage, review recognition, compare editions, or summarize a practice take.";
 }
 
+function selectScore(next, id) {
+  // Another score is another Coach session.
+  if (next.activeScore !== id) next.coach.phase = "idle";
+  next.activeScore = id;
+  next.playing = false;
+  next.progress = 0;
+  next.score.page = 1;
+}
+
 function addActivity(next, label, detail, type = "success") {
   next.activity = [{ label, detail, type }, ...next.activity].slice(0, 8);
 }
@@ -346,18 +390,24 @@ export function applyAction(state, name, input = {}) {
   const next = structuredClone(state);
 
   switch (name) {
-    case "set_mode":
-      if (!MODES.has(input.mode)) throw new Error("Choose a valid studio mode.");
-      next.mode = input.mode;
+    case "set_mode": {
+      const mode = shownMode(input.mode);
+      if (!MODES.has(mode)) throw new Error("Choose a valid studio mode.");
+      next.mode = mode;
       next.playing = false;
       break;
+    }
     case "select_score":
       if (!SCORES.has(input.id)) throw new Error("Choose a valid score.");
-      next.activeScore = input.id;
-      next.playing = false;
-      next.progress = 0;
-      next.score.page = 1;
+      selectScore(next, input.id);
       break;
+    case "continue_score":
+      if (!SCORES.has(input.id)) throw new Error("Choose a valid score.");
+      selectScore(next, input.id);
+      next.mode = "practice";
+      break;
+    case "resume":
+      return validateState(resumeState(next));
     case "select_voice":
       if (!VOICES.has(input.voice)) throw new Error("Choose a valid voice.");
       next.voice = input.voice;
@@ -468,14 +518,37 @@ export function applyAction(state, name, input = {}) {
         issue.id === input.id ? { ...issue, resolved: !issue.resolved } : issue,
       );
       break;
-    case "toggle_coaching":
-      next.coach.listening = !next.coach.listening;
-      addActivity(
-        next,
-        next.coach.listening ? "Coaching started" : "Take 4 analyzed",
-        next.coach.listening ? "Browser microphone active" : "86% note accuracy",
-        next.coach.listening ? "info" : "success",
-      );
+    case "start_take":
+      // From idle, or "Try again" from a report.
+      if (next.coach.phase === "listening") throw new Error("A take is already running.");
+      next.coach.phase = "listening";
+      next.mode = "coach";
+      next.playing = false;
+      addActivity(next, "Coaching started", "Browser microphone active", "info");
+      break;
+    case "stop_take":
+      if (next.coach.phase !== "listening") throw new Error("Start a take before stopping it.");
+      next.coach.phase = "report";
+      next.coach.lastTake = { score: next.activeScore, voice: next.voice, loop: [...next.loop] };
+      addActivity(next, "Take analyzed", `${next.voice} · bars ${next.loop[0]}–${next.loop[1]}`, "success");
+      break;
+    case "coach_finding_action":
+      // A finding's Loop or Slow: Practice on its bars, slowed for Slow (COACH-08).
+      if (!isLoop(input.bars) || typeof input.slow !== "boolean") {
+        throw new Error("A finding action needs its bars and whether to slow down.");
+      }
+      next.mode = "practice";
+      next.playing = false;
+      next.loop = [...input.bars];
+      next.practice.loopEnabled = true;
+      if (input.slow) next.tempo = SLOW_TEMPO;
+      break;
+    case "ask_kratt":
+      if (!isString(input.question, 500) || !input.question.trim()) {
+        throw new Error("Ask Kratt needs a question of 1 to 500 characters.");
+      }
+      next.chatOpen = true;
+      next.krattDraft = input.question.trim();
       break;
     case "toggle_hunk": {
       const hunk = next.editor.hunks.find((candidate) => candidate.id === input.id);
@@ -575,7 +648,7 @@ export function applyAction(state, name, input = {}) {
       next.practice.mixMode = "lead";
       next.practice.loopEnabled = true;
       next.applied = true;
-      addActivity(next, "Focused phrase applied", "Alto · 65% · bars 19–22", "success");
+      addActivity(next, "Focused phrase applied", "Alto · speed 65 % · bars 19–22", "success");
       break;
     case "send_message": {
       if (!isString(input.message, 500) || !input.message.trim()) {
@@ -588,6 +661,7 @@ export function applyAction(state, name, input = {}) {
         { role: "assistant", text: assistantReply(message) },
       ].slice(-40);
       next.chatOpen = true;
+      next.krattDraft = "";
       break;
     }
     default:
