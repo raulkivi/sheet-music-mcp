@@ -74,7 +74,13 @@ import {
   setupDiagnosticsText,
   type StudioHealthReport,
 } from "./setup.ts";
-import { connectionStatusText, type LastOperation } from "./status.ts";
+import {
+  CONNECTING_TEXT,
+  NOT_CONNECTED_TEXT,
+  SERVERS_ATTENTION_TEXT,
+  connectionStatus,
+  type LastOperation,
+} from "./status.ts";
 
 function required<T extends HTMLElement>(root: ParentNode, selector: string): T {
   const element = root.querySelector<T>(selector);
@@ -126,7 +132,11 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private readonly fullscreen: HTMLButtonElement;
   private readonly preferenceError: HTMLElement;
   private readonly persistenceStatus: HTMLElement;
+  private readonly persistenceMessage: HTMLElement;
+  private readonly persistenceDismiss: HTMLButtonElement;
   private readonly persistenceLive: LiveRegion;
+  /** Set when the user dismisses the banner; in memory only, per page session. */
+  private persistenceDismissed = false;
   private readonly activeScore: HTMLElement;
   // The rail and the narrow-screen context bar each hold one; CSS shows the one that fits.
   private readonly addScores: readonly HTMLButtonElement[];
@@ -283,7 +293,13 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.fullscreen = required(doc, "#studio-fullscreen");
     this.preferenceError = required(doc, "#preference-error");
     this.persistenceStatus = required(doc, "#persistence-status");
-    this.persistenceLive = new LiveRegion(this.persistenceStatus);
+    this.persistenceMessage = required(doc, "#persistence-message");
+    this.persistenceDismiss = required<HTMLButtonElement>(doc, "#persistence-dismiss");
+    this.persistenceLive = new LiveRegion(this.persistenceMessage);
+    this.persistenceDismiss.addEventListener("click", () => {
+      this.persistenceDismissed = true;
+      this.persistenceStatus.hidden = true;
+    });
     this.activeScore = required(doc, "#active-score");
     this.addScores = [required<HTMLButtonElement>(doc, "#add-scores"), required<HTMLButtonElement>(doc, "#add-scores-bar")];
     this.libraryEmpty = required(doc, "#library-empty");
@@ -681,14 +697,15 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
 
   showPersistenceStatus(status: "available" | "unavailable"): void {
     if (status === "available") {
-      this.persistenceStatus.textContent = "";
+      this.persistenceMessage.textContent = "";
       this.persistenceStatus.hidden = true;
       return;
     }
+    if (this.persistenceDismissed) return;
+    this.persistenceMessage.textContent =
+      "Your settings won't be saved after you close this page.";
     this.persistenceStatus.hidden = false;
-    this.persistenceLive.announce(
-      "Preference persistence is unavailable in this host. Studio changes last only for this page.",
-    );
+    this.persistenceLive.announce(this.persistenceMessage.textContent);
   }
 
   prefillAssistant(text: string): void {
@@ -1655,23 +1672,29 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   private renderConnection(state: StudioState): void {
     const { capabilities, connection } = state.transient;
     if (connection === "ready" && capabilities) {
-      const count = Object.keys(capabilities.servers).length;
       const unavailable = Object.values(capabilities.servers).filter((server) =>
         server.availability !== "reachable" ||
         server.readiness === "not_ready" ||
         server.readiness === "unavailable"
       ).length;
-      this.connection.textContent = unavailable === 0
-        ? connectionStatusText(count, this.lastOperation)
-        : `${unavailable} of ${count} servers need attention. Unrelated workflows remain available.`;
+      if (unavailable === 0) {
+        const status = connectionStatus(this.lastOperation);
+        this.connection.textContent = status.text;
+        this.connection.dataset.tone = status.tone;
+        return;
+      }
+      this.connection.textContent = SERVERS_ATTENTION_TEXT;
+      this.connection.dataset.tone = "warning";
       return;
     }
 
     if (connection === "unavailable") {
-      this.connection.textContent = "Studio host unavailable. No workflow operation has run.";
+      this.connection.textContent = NOT_CONNECTED_TEXT;
+      this.connection.dataset.tone = "error";
       return;
     }
-    this.connection.textContent = "Connecting to the Studio host…";
+    this.connection.textContent = CONNECTING_TEXT;
+    this.connection.dataset.tone = "neutral";
   }
 }
 

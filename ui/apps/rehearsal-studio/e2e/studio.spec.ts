@@ -85,7 +85,9 @@ test("opens every workflow mode without simulating a successful backend result",
     await expect(frame.locator("#studio-status")).toHaveText(
       `${workflow.slice(0, 1).toUpperCase()}${workflow.slice(1)} workflow selected.`,
     );
-    await expect(frame.locator("#connection-status")).toContainText("No workflow operation has run");
+    await expect(frame.locator("#connection-status")).toHaveText(
+      "Studio is not connected. Open Setup for details.",
+    );
   }
   expect(await messages(page, "tools/call")).toEqual([]);
 });
@@ -147,7 +149,7 @@ test("Task 8 recovers unavailable capabilities on a fresh check", async ({ page 
   );
   await frame.getByRole("tab", { name: "Setup" }).click();
   await frame.getByRole("button", { name: "Check again" }).click();
-  await expect(frame.locator("#connection-status")).toContainText("6 servers ready");
+  await expect(frame.locator("#connection-status")).toHaveText("Ready");
   await frame.getByRole("tab", { name: "Practice" }).click();
   await expect(frame.locator("#practice-capability")).toBeHidden();
   await expect(frame.locator("#practice-play")).toBeEnabled();
@@ -207,8 +209,8 @@ test("Task 8 keeps zero-report diagnostics copyable after total host failure", a
 test("the production app ignores the old seeded-host query switch", async ({ page }) => {
   const frame = await openStudio(page, { studio: "seeded" });
 
-  await expect(frame.locator("#connection-status")).toContainText(
-    "No workflow operation has run",
+  await expect(frame.locator("#connection-status")).toHaveText(
+    "Studio is not connected. Open Setup for details.",
   );
   await expectEmptyLibrary(frame);
   expect(await messages(page, "tools/call")).toEqual([]);
@@ -221,8 +223,10 @@ test("reports opaque-origin storage as unavailable while shell state remains in 
 
   await expect(frame.locator("#persistence-status")).toBeVisible();
   await expect(frame.locator("#persistence-status")).toContainText(
-    "Preference persistence is unavailable",
+    "Your settings won't be saved after you close this page.",
   );
+  await frame.getByRole("button", { name: "Dismiss the settings notice" }).click();
+  await expect(frame.locator("#persistence-status")).toBeHidden();
   await frame.getByRole("tab", { name: "Coach" }).click();
   await expect(frame.getByRole("tab", { name: "Coach" })).toHaveAttribute("aria-selected", "true");
   await expect(frame.locator("#studio-status")).toHaveText("Coach workflow selected.");

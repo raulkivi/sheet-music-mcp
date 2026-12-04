@@ -40,11 +40,23 @@ function operationSentence(last: LastOperation): string {
   }
 }
 
-export function connectionStatusText(
-  serverCount: number,
+export type StatusTone = "neutral" | "ok" | "warning" | "error";
+
+export const CONNECTING_TEXT = "Connecting to the Studio host…";
+export const NOT_CONNECTED_TEXT = "Studio is not connected. Open Setup for details.";
+export const SERVERS_ATTENTION_TEXT = "Some Studio features are unavailable. Open Setup for details.";
+
+export function connectionStatus(
   last: LastOperation | null,
-): string {
-  return `${serverCount} servers ready. ${
-    last === null ? "No workflow operation has run." : operationSentence(last)
-  }`;
+): { text: string; tone: StatusTone } {
+  if (last === null) return { text: "Ready", tone: "ok" };
+  if (last.kind === "recognition") {
+    return last.warnings === 0
+      ? { text: "Recognition finished.", tone: "ok" }
+      : { text: operationSentence(last), tone: "warning" };
+  }
+  if (last.kind === "export") {
+    return { text: operationSentence(last), tone: last.ok ? "ok" : "error" };
+  }
+  return { text: operationSentence(last), tone: last.ok ? "ok" : "error" };
 }

@@ -75,7 +75,7 @@ for (const size of SIZES) {
     await frame.locator("#export-format").selectOption("pdf");
     await frame.getByRole("button", { name: "Prepare export" }).click();
     await expect(frame.locator("#export-status")).toContainText("ready");
-    await expect(frame.locator("#connection-status")).toHaveText("6 servers ready. Export ready: PDF.");
+    await expect(frame.locator("#connection-status")).toHaveText("Export ready: PDF.");
     await noSidewaysScroll();
   });
 }

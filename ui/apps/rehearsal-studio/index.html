@@ -23,7 +23,7 @@
           </div>
         </div>
         <div class="header-actions">
-          <span id="connection-status" class="connection-status">Connecting to the Studio host…</span>
+          <span id="connection-status" class="connection-status" data-tone="neutral">Connecting to the Studio host…</span>
           <button id="studio-fullscreen" type="button" aria-pressed="false" hidden>Fullscreen</button>
           <button id="capabilities-button" type="button">Setup</button>
           <button
@@ -403,7 +403,7 @@
           </div>
           <p id="operation-status" class="preference-error" role="status" aria-live="polite" aria-atomic="true" hidden></p>
           <p id="preference-error" class="preference-error" role="status" hidden></p>
-          <p id="persistence-status" class="preference-error" role="status" aria-live="polite" hidden></p>
+          <div id="persistence-status" class="preference-error persistence-banner" hidden><span id="persistence-message" role="status" aria-live="polite"></span><button id="persistence-dismiss" type="button" aria-label="Dismiss the settings notice">Dismiss</button></div>
           <p id="studio-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true">Connecting to the Studio host.</p>
         </main>
 
