@@ -1,72 +1,96 @@
 import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { DomUi } from "../practice-coach/dom.ts";
-import { takeCoverage } from "./takeCoverage.ts";
-import { findingActions, type StudioFinding } from "./findings.ts";
+import { COACH_POLICY, type CoachPolicy } from "./coachPolicy.ts";
+import {
+  coachHeaderView,
+  coachReportView,
+  type CoachReportView,
+  type CoachScore,
+  type FindingView,
+} from "./coachView.ts";
+import type { BarRange } from "./contextBar.ts";
+import type { FindingAction, StudioFinding } from "./findings.ts";
 import type { HandoffPayload } from "./handoffs.ts";
 import { krattPrompt } from "./krattPrompt.ts";
 
+/**
+ * The Studio's Coach rendering. Every string and tone comes from the view model in coachView.ts;
+ * this class only puts it in the DOM, so the desktop and phone layouts show the same words.
+ */
 export class StudioCoachUi extends DomUi {
   private readonly findings: HTMLElement;
   private readonly findingsEmpty: HTMLElement;
   private readonly assistantReply: HTMLElement;
   private readonly partHint: HTMLElement;
-  // The chosen part's name wins over the session's, so header and findings agree.
-  private partName: string | undefined;
-  // The base class keeps its Document private, and Studio reaches for an element
-  // the base knows nothing about.
-  private readonly studioDocument: Document;
-  // What the take covers: the bar count the session reported, and the first practiced bar.
-  private sessionBars: number | undefined;
-  private firstBar = 1;
   private readonly coverage: HTMLElement;
+  private readonly title: HTMLElement;
+  private readonly subtitle: HTMLElement;
+  // The base class keeps its Document and elements private, and Studio renders elements the base
+  // knows nothing about (and replaces the text of a few it does).
+  private readonly studioDocument: Document;
+  private score: CoachScore | undefined;
+  // The chosen part wins over the session's, so heading and findings agree.
+  private part: { id: string; name: string } | undefined;
+  private range: BarRange | undefined;
+  private session: Parameters<DomUi["showSession"]>[0];
   private findingAction: (payload: HandoffPayload) => void = () => {};
+  private askKratt: ((question: string) => void) | undefined;
+  private readonly reportListeners = new Set<(view: CoachReportView) => void>();
 
-  constructor(doc: Document) {
+  constructor(doc: Document, private readonly policy: CoachPolicy = COACH_POLICY) {
     super(
       doc,
       () => matchMedia("(prefers-reduced-motion: reduce)").matches,
       () => performance.now(),
       "coach-",
     );
-    const findings = doc.getElementById("coach-findings");
-    const findingsEmpty = doc.getElementById("coach-findings-empty");
-    const assistantReply = doc.getElementById("coach-assistant-reply");
-    const partHint = doc.getElementById("coach-part-hint");
-    const coverage = doc.getElementById("coach-report-coverage");
-    if (!findings || !findingsEmpty || !assistantReply || !partHint || !coverage) {
-      throw new Error("Studio index is missing coach findings controls.");
-    }
-    this.findings = findings;
-    this.findingsEmpty = findingsEmpty;
-    this.assistantReply = assistantReply;
-    this.partHint = partHint;
-    this.coverage = coverage;
+    const found = (id: string): HTMLElement => {
+      const element = doc.getElementById(id);
+      if (!element) throw new Error("Studio index is missing coach findings controls.");
+      return element;
+    };
+    this.findings = found("coach-findings");
+    this.findingsEmpty = found("coach-findings-empty");
+    this.assistantReply = found("coach-assistant-reply");
+    this.partHint = found("coach-part-hint");
+    this.coverage = found("coach-report-coverage");
+    this.title = found("coach-score-title");
+    this.subtitle = found("coach-score-subtitle");
     this.studioDocument = doc;
   }
-
-  private askKratt: ((question: string) => void) | undefined;
 
   /** What "Ask Kratt" on a finding row does with the suggested question. */
   onAskKratt(handler: (question: string) => void): void {
     this.askKratt = handler;
   }
 
-  setPartName(name: string | undefined): void {
-    this.partName = name;
+  /** Told the view model of every take report shown. */
+  onReport(listener: (view: CoachReportView) => void): () => void {
+    this.reportListeners.add(listener);
+    return () => this.reportListeners.delete(listener);
   }
 
-  /** First printed bar of the take: the selected range's start, else bar 1. */
-  setFirstBar(first: number): void {
-    this.firstBar = first;
+  /** The score the Coach is on: its titles and tempo marks; undefined while none is read. */
+  setScore(score: CoachScore | undefined): void {
+    this.score = score;
+    this.renderHeading();
+  }
+
+  setPart(part: { id: string; name: string } | undefined): void {
+    this.part = part;
+    this.renderHeading();
+  }
+
+  /** The practiced bars; undefined for the whole score. */
+  setRange(range: BarRange | undefined): void {
+    this.range = range;
+    this.renderHeading();
   }
 
   override showSession(session: Parameters<DomUi["showSession"]>[0]): void {
-    this.sessionBars = session?.measureCount;
-    super.showSession(
-      session === undefined || this.partName === undefined
-        ? session
-        : { ...session, partName: this.partName },
-    );
+    this.session = session;
+    if (session === undefined) super.showSession(undefined);
+    this.renderHeading();
   }
 
   override showMode(mode: Parameters<DomUi["showMode"]>[0]): void {
@@ -79,10 +103,30 @@ export class StudioCoachUi extends DomUi {
   }
 
   override showReport(view: Parameters<DomUi["showReport"]>[0]): void {
-    super.showReport(view);
-    this.coverage.textContent =
-      takeCoverage({ first: this.firstBar, count: this.sessionBars, bars: view.bars }).text;
+    const model = coachReportView({
+      ...(this.score === undefined ? {} : { score: this.score }),
+      ...(this.part === undefined ? {} : { part: this.part }),
+      report: view.report,
+      bars: view.bars,
+      first: this.range?.[0] ?? 1,
+      ...(this.session?.measureCount === undefined ? {} : { count: this.session.measureCount }),
+      policy: this.policy,
+    });
+    super.showReport({
+      ...view,
+      report: { ...view.report, histogram: model.histogram, highlights: model.highlights.map((item) => item.text) },
+    });
+    this.byId("coach-report-avg").textContent = model.summary;
+    this.coverage.textContent = model.coverage;
     this.coverage.hidden = false;
+    this.renderHeat(model);
+    this.showFindings(model.findings);
+    model.highlights.forEach((highlight, index) => {
+      const item = this.byId("coach-highlights").children[index];
+      if (highlight.finding === undefined || highlight.title === null || item === undefined) return;
+      item.append(this.actionButtons(highlight.finding, highlight.actions, highlight.title));
+    });
+    for (const listener of this.reportListeners) listener(model);
   }
 
   showPartHint(text: string | undefined): void {
@@ -98,64 +142,96 @@ export class StudioCoachUi extends DomUi {
     this.findingAction = handler;
   }
 
-  showFindings(findings: readonly StudioFinding[]): void {
+  showFindings(findings: readonly FindingView[]): void {
     this.findingsEmpty.hidden = findings.length > 0;
-    this.findings.replaceChildren(...findings.map((finding) => {
-      const item = document.createElement("li");
-      const title = document.createElement("strong");
-      title.textContent =
-        `${finding.partName}, bar ${finding.barStart}` +
-        (finding.barEnd === finding.barStart ? "" : `–${finding.barEnd}`);
-      const detail = document.createElement("span");
-      const signed = finding.deviationCents > 0
-        ? `+${finding.deviationCents}`
-        : String(finding.deviationCents);
-      detail.textContent =
-        `${finding.status} ${signed} cents · ${Math.round(finding.confidence * 100)}% confidence`;
-      const actions = this.actionButtons(finding, title.textContent ?? "");
-      item.append(title, detail, actions);
+    this.findings.replaceChildren(...findings.map((view) => {
+      const item = this.studioDocument.createElement("li");
+      item.dataset.tone = view.tone;
+      item.dataset.tentative = String(view.tentative);
+      const title = this.studioDocument.createElement("strong");
+      title.textContent = view.title;
+      const detail = this.studioDocument.createElement("span");
+      detail.textContent = view.detail;
+      item.append(title, detail, this.actionButtons(view.finding, view.actions, view.title));
       return item;
     }));
   }
 
-  /** Adds Loop / Slow / Ask Kratt to each "Where to work" row that has a bar range. */
-  showHighlightActions(findings: readonly (StudioFinding | undefined)[]): void {
-    findings.forEach((finding, index) => {
-      const item = this.studioDocument.getElementById("coach-highlights")?.children[index];
-      if (finding === undefined || item === undefined) return;
-      const label = `${finding.partName}, ` + (finding.barEnd === finding.barStart
-        ? `bar ${finding.barStart}`
-        : `bars ${finding.barStart}–${finding.barEnd}`);
-      item.append(this.actionButtons(finding, label));
-    });
+  showAssistantReply(text: string): void {
+    this.assistantReply.textContent = text;
+    this.assistantReply.hidden = text.trim() === "";
   }
 
-  private actionButtons(finding: StudioFinding, title: string): HTMLElement {
-    const actions = document.createElement("span");
-    actions.className = "finding-actions";
-    for (const action of findingActions(finding)) {
-      const button = document.createElement("button");
+  private renderHeading(): void {
+    const partName = this.part?.name ?? this.session?.partName;
+    const view = coachHeaderView({
+      ...(this.score === undefined ? {} : { score: this.score }),
+      ...(partName === undefined ? {} : { partName }),
+      ...(this.session?.measureCount === undefined ? {} : { measureCount: this.session.measureCount }),
+      ...(this.range === undefined ? {} : { range: this.range }),
+    });
+    this.title.textContent = view.title;
+    this.title.hidden = view.title === "";
+    this.subtitle.textContent = view.subtitle ?? "";
+    this.subtitle.hidden = view.subtitle === null;
+    if (this.session !== undefined) this.byId("coach-session-label").textContent = view.sessionLabel;
+  }
+
+  private renderHeat(model: CoachReportView): void {
+    this.byId("coach-heat").replaceChildren(...model.bars.map((bar) => {
+      const cell = this.studioDocument.createElement("li");
+      cell.className = `tone-${bar.tone}`;
+      cell.dataset.tentative = String(bar.tentative);
+      const name = this.studioDocument.createElement("span");
+      name.textContent = `Bar ${bar.measure}`;
+      const word = this.studioDocument.createElement("span");
+      word.textContent = bar.label;
+      cell.append(name, this.separator(), word);
+      if (bar.detail !== null) {
+        const detail = this.studioDocument.createElement("span");
+        detail.className = "coach-heat-detail";
+        detail.textContent = bar.detail;
+        cell.append(this.separator(), detail);
+      }
+      return cell;
+    }));
+  }
+
+  /** Hidden ", " so a screen reader says "Bar 1, On pitch" and not "Bar 1On pitch". */
+  private separator(): HTMLElement {
+    const separator = this.studioDocument.createElement("span");
+    separator.className = "sr-only";
+    separator.textContent = ", ";
+    return separator;
+  }
+
+  private byId(id: string): HTMLElement {
+    const element = this.studioDocument.getElementById(id);
+    if (!element) throw new Error(`Studio index is missing #${id}.`);
+    return element;
+  }
+
+  private actionButtons(finding: StudioFinding, actions: readonly FindingAction[], title: string): HTMLElement {
+    const group = this.studioDocument.createElement("span");
+    group.className = "finding-actions";
+    for (const action of actions) {
+      const button = this.studioDocument.createElement("button");
       button.type = "button";
       button.className = "handoff";
       button.dataset.findingAction = action.id;
       button.textContent = action.label;
       button.setAttribute("aria-label", action.name);
       button.addEventListener("click", () => this.findingAction(action.payload));
-      actions.append(button);
+      group.append(button);
     }
     // After the practice actions: Ask Kratt is the open-ended one.
-    const ask = document.createElement("button");
+    const ask = this.studioDocument.createElement("button");
     ask.type = "button";
     ask.className = "handoff finding-ask";
     ask.textContent = "Ask Kratt";
     ask.setAttribute("aria-label", `Ask Kratt about ${title}`);
     ask.addEventListener("click", () => this.askKratt?.(krattPrompt(finding)));
-    actions.append(ask);
-    return actions;
-  }
-
-  showAssistantReply(text: string): void {
-    this.assistantReply.textContent = text;
-    this.assistantReply.hidden = text.trim() === "";
+    group.append(ask);
+    return group;
   }
 }

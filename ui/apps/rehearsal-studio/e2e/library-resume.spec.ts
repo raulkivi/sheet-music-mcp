@@ -64,7 +64,7 @@ for (const layout of LAYOUTS) {
     await frame.getByRole("tab", { name: "Library" }).click();
     await expect(frame.getByRole("button", { name: "Add scores" })).toBeEnabled();
     await frame.getByRole("button", { name: "Add scores" }).click();
-    const resume = /Alto · 80 % · last take [−+]?\d+ cents?/;
+    const resume = /Alto · 80 % · last take \d+ % on pitch/;
     if (layout.width >= 1100) {
       await expect(frame.locator("#library-scores")).toContainText(resume);
       await expect(frame.locator("#recent-block")).toHaveCount(0);
@@ -118,7 +118,7 @@ for (const layout of LAYOUTS) {
     await ask.click();
     await expect(reloaded.getByRole("dialog", { name: "Kratt" })).toBeVisible();
     await expect(reloaded.locator("#assistant-prompt")).toHaveValue(
-      /^How do I fix bars? \d+( to \d+)? in the Alto part\? We were (flat|sharp) by \d+ cents?\.$/,
+      /^How do I fix bars? \d+( to \d+)? in the Alto part\? We were (flat|sharp) by \d+ cents? on average over \d+ (notes?|samples?)(, possibly a wrong note)?\.$/,
     );
   });
 }

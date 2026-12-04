@@ -1,7 +1,126 @@
+// The Coach's take measure, bar results, findings and their actions (COACH-01, -02, -04). Pure: no
+// DOM. Every threshold comes from the injected CoachPolicy; the cents come from pitch-mcp's per-note
+// results (the median of each note's stable middle), else from the bars the page polled.
+
 import type { BarSummary } from "../practice-coach/history.ts";
-import type { ReportView } from "../practice-coach/coach.ts";
-import type { HighlightRun } from "../practice-coach/messages.ts";
+import type { HighlightRun, SummaryNote } from "../practice-coach/messages.ts";
+import { classifyCents, isTentative, type CoachPolicy, type PitchResult } from "./coachPolicy.ts";
 import type { HandoffPayload } from "./handoffs.ts";
+import { effectiveTempo, practiceTempo, type TempoMark } from "./tempoMarks.ts";
+
+/** What a figure rests on: graded notes, or polled samples from a server without per-note results. */
+export interface Evidence {
+  count: number;
+  unit: "note" | "sample";
+}
+
+/** The take measure (Coach decision Q1): the share of graded notes on pitch. */
+export interface TakeMeasure {
+  /** Whole percent; null, not 0, when no note was graded. */
+  percent: number | null;
+  onPitch: number;
+  graded: number;
+}
+
+const GRADED = ["on_pitch", "sharp", "flat"];
+
+export function takeMeasure(
+  take: { notes?: readonly SummaryNote[]; histogram: Readonly<Record<string, number>> },
+  policy: CoachPolicy,
+): TakeMeasure {
+  let onPitch: number;
+  let graded: number;
+  if (take.notes === undefined) {
+    onPitch = take.histogram.on_pitch ?? 0;
+    graded = GRADED.reduce((sum, status) => sum + (take.histogram[status] ?? 0), 0);
+  } else {
+    const cents = gradedCents(take.notes);
+    onPitch = cents.filter((value) => Math.abs(value) <= policy.onPitchCents).length;
+    graded = cents.length;
+  }
+  return { percent: graded === 0 ? null : Math.round((onPitch / graded) * 100), onPitch, graded };
+}
+
+export type BarResultKind = PitchResult | "uncertain" | "no_signal";
+
+export interface BarResult {
+  measure: number;
+  result: BarResultKind;
+  /** Signed mean of the bar's graded notes (or samples), whole cents; null when none was graded. */
+  avgCents: number | null;
+  evidence: Evidence;
+  /** An off-pitch result on too little evidence. */
+  tentative: boolean;
+}
+
+/** One result per bar reached, in bar order. */
+export function barResults(
+  take: { notes?: readonly SummaryNote[]; bars: readonly BarSummary[] },
+  policy: CoachPolicy,
+): BarResult[] {
+  const results = take.notes === undefined
+    ? take.bars.map((bar) => fromPolledBar(bar, policy))
+    : fromNotes(take.notes, take.bars, policy);
+  return results.sort((a, b) => a.measure - b.measure);
+}
+
+function fromNotes(notes: readonly SummaryNote[], bars: readonly BarSummary[], policy: CoachPolicy): BarResult[] {
+  const byMeasure = new Map<number, SummaryNote[]>();
+  for (const note of notes) {
+    const group = byMeasure.get(note.measure);
+    if (group) group.push(note);
+    else byMeasure.set(note.measure, [note]);
+  }
+  const results = [...byMeasure].map(([measure, group]): BarResult => {
+    const cents = gradedCents(group);
+    if (cents.length === 0) {
+      const result = group.some((note) => note.status === "uncertain") ? "uncertain" : "no_signal";
+      return ungraded(measure, result, "note");
+    }
+    const avgCents = Math.round(cents.reduce((sum, value) => sum + value, 0) / cents.length);
+    // A single note at the wrong-note distance makes the bar a possible wrong note.
+    const result = cents.some((value) => Math.abs(value) >= policy.wrongNoteCents)
+      ? "wrong_note"
+      : classifyCents(avgCents, policy);
+    return graded(measure, result, avgCents, { count: cents.length, unit: "note" }, policy);
+  });
+  // Bars the page saw but the server has no note for: silence is never in the server's history.
+  for (const bar of bars) {
+    if (byMeasure.has(bar.measure)) continue;
+    results.push(ungraded(bar.measure, bar.status === "no_signal" ? "no_signal" : "uncertain", "note"));
+  }
+  return results;
+}
+
+function fromPolledBar(bar: BarSummary, policy: CoachPolicy): BarResult {
+  if (bar.avgCents === null) {
+    return ungraded(bar.measure, bar.status === "uncertain" ? "uncertain" : "no_signal", "sample");
+  }
+  const evidence: Evidence = { count: bar.gradedSamples ?? bar.samples, unit: "sample" };
+  return graded(bar.measure, classifyCents(bar.avgCents, policy), bar.avgCents, evidence, policy);
+}
+
+const ungraded = (measure: number, result: BarResultKind, unit: Evidence["unit"]): BarResult => ({
+  measure,
+  result,
+  avgCents: null,
+  evidence: { count: 0, unit },
+  tentative: false,
+});
+
+function graded(
+  measure: number,
+  result: PitchResult,
+  avgCents: number,
+  evidence: Evidence,
+  policy: CoachPolicy,
+): BarResult {
+  return { measure, result, avgCents, evidence, tentative: result !== "on_pitch" && isTentative(evidence.count, policy) };
+}
+
+function gradedCents(notes: readonly SummaryNote[]): number[] {
+  return notes.flatMap((note) => (note.cents === null ? [] : [note.cents]));
+}
 
 export interface StudioFinding {
   id: string;
@@ -9,21 +128,24 @@ export interface StudioFinding {
   partName: string;
   barStart: number;
   barEnd: number;
+  /** Signed mean over the graded notes of these bars, whole cents. */
   deviationCents: number;
-  confidence: number;
+  /** Direction of the deviation. */
   status: "sharp" | "flat";
+  result: "sharp" | "flat" | "wrong_note";
+  evidence: Evidence;
+  /** Too little evidence: shown neutral, never the main next step. */
+  tentative: boolean;
 }
 
+/** A finding per off-pitch bar; findings with enough evidence come first. */
 export function studioFindings(
   part: { id: string; name: string } | undefined,
-  report: ReportView,
+  bars: readonly BarResult[],
 ): StudioFinding[] {
   if (part === undefined) return [];
-  return report.bars.flatMap((bar) => {
-    if (
-      (bar.status !== "sharp" && bar.status !== "flat") ||
-      bar.avgCents === null
-    ) {
+  const findings = bars.flatMap((bar): StudioFinding[] => {
+    if (bar.avgCents === null || (bar.result !== "sharp" && bar.result !== "flat" && bar.result !== "wrong_note")) {
       return [];
     }
     return [{
@@ -33,20 +155,34 @@ export function studioFindings(
       barStart: bar.measure,
       barEnd: bar.measure,
       deviationCents: bar.avgCents,
-      confidence: bar.confidence ?? Math.min(1, (bar.gradedSamples ?? bar.samples) / 10),
-      status: bar.status,
+      status: bar.avgCents > 0 ? "sharp" : "flat",
+      result: bar.result,
+      evidence: bar.evidence,
+      tentative: bar.tentative,
     }];
   });
+  return [...findings.filter((finding) => !finding.tentative), ...findings.filter((finding) => finding.tentative)];
+}
+
+/** pitch-mcp only names runs of at least two notes (highlights' min_run). */
+const MIN_RUN_NOTES = 2;
+
+/** What a pitch-mcp highlight run rests on. */
+export function runEvidence(run: HighlightRun, policy: CoachPolicy): { evidence: Evidence; tentative: boolean } {
+  const count = run.notes ?? MIN_RUN_NOTES;
+  return { evidence: { count, unit: "note" }, tentative: isTentative(count, policy) };
 }
 
 /** A finding per pitch-mcp highlight (a run of bars), in highlight order; undefined where none can be made. */
 export function highlightFindings(
   part: { id: string; name: string } | undefined,
   runs: readonly (HighlightRun | undefined)[],
+  policy: CoachPolicy,
 ): (StudioFinding | undefined)[] {
   return runs.map((run) => {
     if (part === undefined || run === undefined) return undefined;
     const [barStart, barEnd] = run.measures;
+    const graded = classifyCents(run.avgCents, policy);
     return {
       id: `${part.id}:${barStart}-${barEnd}`,
       part: part.id,
@@ -54,25 +190,74 @@ export function highlightFindings(
       barStart,
       barEnd,
       deviationCents: run.avgCents,
-      confidence: 1,
       status: run.direction,
+      result: graded === "on_pitch" ? run.direction : graded,
+      ...runEvidence(run, policy),
     };
   });
 }
 
-/** Practice tempo a "slow" action asks for, as a factor of the score tempo. */
+const RESULT_LABELS: Record<BarResultKind, string> = {
+  on_pitch: "On pitch",
+  sharp: "Sharp",
+  flat: "Flat",
+  wrong_note: "Possibly wrong note",
+  uncertain: "Not sure",
+  no_signal: "No sound",
+};
+
+/** "Sharp"; a tentative result says "Possibly sharp". */
+export function resultLabel(result: BarResultKind, tentative: boolean): string {
+  if (tentative && (result === "sharp" || result === "flat")) return `Possibly ${result}`;
+  return RESULT_LABELS[result];
+}
+
+const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/** "+51 cents", "−1 cent", "0 cents". */
+export function signedCents(cents: number): string {
+  const sign = cents > 0 ? "+" : cents < 0 ? "−" : "";
+  return `${sign}${plural(Math.abs(cents), "cent")}`;
+}
+
+/** "2 notes". */
+export const evidenceCount = (evidence: Evidence): string => plural(evidence.count, evidence.unit);
+
+/** "based on 2 notes"; a tentative figure adds that it is too little. */
+export function evidenceText(evidence: Evidence, tentative: boolean): string {
+  return `based on ${evidenceCount(evidence)}${tentative ? ", too few to be sure" : ""}`;
+}
+
+/** What the cents of a finding measure: "bar average +51 cents", "average +33 cents over bars 2–4". */
+export function averagePhrase(finding: Pick<StudioFinding, "barStart" | "barEnd" | "deviationCents">): string {
+  return finding.barStart === finding.barEnd
+    ? `bar average ${signedCents(finding.deviationCents)}`
+    : `average ${signedCents(finding.deviationCents)} over bars ${finding.barStart}–${finding.barEnd}`;
+}
+
+/** "possibly wrong note, bar average +51 cents, based on 2 notes": for the assistant's context. */
+export function findingSentence(finding: StudioFinding): string {
+  return [
+    resultLabel(finding.result, finding.tentative).toLowerCase(),
+    averagePhrase(finding),
+    evidenceText(finding.evidence, finding.tentative),
+  ].join(", ");
+}
+
+/** Practice tempo a "slow" action asks for, as a factor of the marked tempo. */
 export const SLOW_TEMPO = 0.65;
 
 export interface FindingAction {
   id: "loop" | "slow";
   /** Visible text; the row already says which bars. */
   label: string;
-  /** Accessible name; carries the bars. */
+  /** Accessible name; carries the bars and the resulting tempo. */
   name: string;
   payload: HandoffPayload;
 }
 
-export function findingActions(finding: StudioFinding): FindingAction[] {
+/** Loop and slow-down for a finding; the slow-down names the tempo marked at the finding's first bar. */
+export function findingActions(finding: StudioFinding, marks: readonly TempoMark[] = []): FindingAction[] {
   const single = finding.barStart === finding.barEnd;
   const bars = single
     ? `bar ${finding.barStart}`
@@ -81,7 +266,8 @@ export function findingActions(finding: StudioFinding): FindingAction[] {
     measures: [finding.barStart, finding.barEnd],
     partName: finding.partName,
   };
-  const percent = Math.round(SLOW_TEMPO * 100);
+  const { start } = effectiveTempo(marks, [finding.barStart, finding.barEnd]);
+  const slow = practiceTempo(SLOW_TEMPO, start);
   return [
     {
       id: "loop",
@@ -91,22 +277,9 @@ export function findingActions(finding: StudioFinding): FindingAction[] {
     },
     {
       id: "slow",
-      label: `Slow to ${percent} %`,
-      name: `Slow ${bars} to ${percent} %`,
+      label: `Slow to ${slow.label}`,
+      name: `Slow ${bars} to ${slow.label}${slow.resulting === null ? "" : ` (${slow.resulting})`}`,
       payload: { ...payload, tempo: SLOW_TEMPO },
     },
   ];
-}
-
-/** Signed mean deviation of a take in whole cents, weighted by graded samples; null when ungraded. */
-export function takeAverageCents(bars: readonly BarSummary[]): number | null {
-  let total = 0;
-  let weight = 0;
-  for (const bar of bars) {
-    if (bar.avgCents === null) continue;
-    const samples = bar.gradedSamples ?? bar.samples;
-    total += bar.avgCents * samples;
-    weight += samples;
-  }
-  return weight === 0 ? null : Math.round(total / weight);
 }

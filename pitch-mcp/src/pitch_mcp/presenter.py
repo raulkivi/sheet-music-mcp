@@ -103,6 +103,8 @@ STOP_OUTPUT_SCHEMA = {
                     "required": STATUSES,
                 },
                 "highlights": {"type": "array", "items": {"type": "object"}},
+                # One per note sung (FR-15); additive, so not required of older summaries.
+                "notes": {"type": "array", "items": {"type": "object"}},
             },
             "required": [
                 "measures_covered",

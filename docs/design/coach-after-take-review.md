@@ -7,7 +7,7 @@
 | **Screen** | Rehearsal Studio › Coach tab, report state after Stop (desktop, 1360 px) |
 | **Evidence** | Canvas capture taken 2026-12-04 of `main @ cdd8ed0` in the mock MCP host, studio-seeded fixtures: score *Ave verum current* (version 2), part Alto |
 | **Code** | `ui/apps/rehearsal-studio/` (Studio shell), `ui/apps/practice-coach/` (shared Coach UI and report), `pitch-mcp/src/pitch_mcp/aligner.py` (take summary) |
-| **Scope** | Desktop Coach only. Phone Coach and the other tabs have not been reviewed yet. |
+| **Scope** | Desktop Coach. The phone Coach report (390 px) was reviewed against the view model for COACH-01, -02, -04 and -05 (section 9, Q7); the other tabs have not been reviewed yet. |
 | **Status** | In implementation. Every open question in section 9 is decided |
 
 ---
@@ -71,6 +71,7 @@ These follow [AGENTS.md](../../AGENTS.md) and [docs/conventions.md](../conventio
 | COACH-15 | Consistent wording and number formats | P2 | Copy |
 | COACH-16 | Replace developer wording in status and banners | P2 | Copy |
 | COACH-17 | Tab bar: remove the Library tab, fix the spacing | P2 | Navigation |
+| COACH-18 | Follow-ups from the Coach view model | P2 | UI domain + copy |
 
 ---
 
@@ -104,10 +105,16 @@ showing, so the singer sees +25, 28 and +51 for the same take.
   graded notes only").
 
 **Acceptance criteria.**
-- [ ] For a given take, the sidebar and the take summary show the same number with the same
+- [x] For a given take, the sidebar and the take summary show the same number with the same
       sign convention.
-- [ ] Every deviation figure on screen says whether it is per take, per bar or per note.
-- [ ] The take measure is defined in one place and every view that shows it reads from there.
+- [x] Every deviation figure on screen says whether it is per take, per bar or per note.
+- [x] The take measure is defined in one place and every view that shows it reads from there.
+
+> **Done** (Coach view model). `findings.ts` `takeMeasure()` is the share of graded notes on pitch
+> (Q1), from pitch-mcp's per-note `notes` (FR-15). The take summary ("40 % of notes on pitch
+> (2 of 5 graded notes within 25 cents)") and the library line ("last take 40 % on pitch",
+> preferences schema v7; a v6 signed average is dropped) both read it. Per-bar and per-finding
+> cents say "bar average" or "average … over bars 2–4" and carry a note count.
 
 **Tests to write first.**
 - `findings.test.ts` / `resume.test.ts`: for a take with bars of -1 and +51 cents, the resume
@@ -133,9 +140,16 @@ header tempo comes from somewhere other than the score's tempo marks.
   **"Practice at quarter = 59"**.
 
 **Acceptance criteria.**
-- [ ] The header tempo and the score's tempo marks never contradict each other for the
+- [x] The header tempo and the score's tempo marks never contradict each other for the
       selected bar range.
-- [ ] The slow action's label and accessible name include the resulting bpm.
+- [x] The slow action's label and accessible name include the resulting bpm.
+
+> **Done** (Coach view model). `tempoMarks.ts` reads the marked tempos; the Coach heading shows the
+> tempo in force at the first practiced bar and names a change inside the range ("quarter = 90,
+> then 120 from bar 3"). Per Q6 the slow action's label names its base ("Slow to 65 % of
+> quarter = 90", from the tempo in force at the finding's first bar) and its accessible name adds
+> the result ("… (quarter = 59)"). The Coach takes no tempo override, so none is shown; the
+> Practice speed factor is labeled by `practiceTempo()`.
 
 **Tests to write first.**
 - An `effectiveTempo(score, barRange)` helper handles a single tempo, a tempo change inside the
@@ -203,10 +217,19 @@ than sung sharp.
   name the nearest pitch ("sang about C4, expected B3").
 
 **Acceptance criteria.**
-- [ ] No on-screen "confidence" figure is derived from sample count alone.
-- [ ] A finding below the threshold is never red and never becomes the main next step.
-- [ ] `studioFindings()` and `highlightFindings()` produce the same evidence value for the same
+- [x] No on-screen "confidence" figure is derived from sample count alone.
+- [x] A finding below the threshold is never red and never becomes the main next step.
+- [x] `studioFindings()` and `highlightFindings()` produce the same evidence value for the same
       bars.
+
+> **Done** (Coach view model). Findings carry `evidence` ("based on 2 notes") instead of a
+> confidence. `coachPolicy.ts` holds the thresholds in one injected object: on pitch within
+> 25 cents, "possibly wrong note" from 50 cents (Q3), and an evidence minimum of **2 notes** (one
+> note can be a slide, a consonant or a detector slip; pitch-mcp's highlights need two notes too).
+> A finding below it reads "Possibly flat · … · based on 1 note, too few to be sure", is neutral
+> with a dashed edge, comes after the actionable findings and never reaches "Where to work". The
+> deviation is the median of each note's stable middle, computed in pitch-mcp (FR-15). Naming the
+> nearest pitch of a wrong note is left to COACH-18.
 
 **Tests to write first.**
 - `findings.test.ts`: a bar with 2 graded samples and no adapter confidence is marked as
@@ -229,7 +252,12 @@ Studio (the page header already names the score), or show both clearly ("Ave ver
 from *Practice SATB*").
 
 **Acceptance criteria.**
-- [ ] The singer never sees two different names for the score without knowing why.
+- [x] The singer never sees two different names for the score without knowing why.
+
+> **Done** (Coach view model). `scoreTitle.ts`: the Coach heading leads with the library name and
+> adds "Printed title: Practice SATB" only when the MusicXML title (`movement-title`, else
+> `work-title`) differs after normalizing case, whitespace and punctuation and is not a
+> placeholder. Non-ASCII titles pass through unchanged (unit-tested with Estonian õ ä ö ü š ž).
 
 **Tests to write first.**
 - A Studio e2e check that the visible score name equals the selected library entry, or that
@@ -465,6 +493,18 @@ This maps the changes onto the existing modules instead of adding new layers.
 - Ten tabs is a lot. As a follow-up, consider grouping them by stage (Prepare: Import, Review,
   Edit · Rehearse: View, Practice, Coach, Compare · Share: Export).
 
+### COACH-18: Follow-ups from the Coach view model
+Found while landing COACH-01, -02, -04 and -05; none needs a phone redesign.
+- **"Where to work" is server prose.** pitch-mcp's highlight text ("sharp in m.2 (+51 cents avg
+  over 2 notes)") says "sharp" where the finding for the same bar says "Possibly wrong note", and
+  "m.2" where the UI says "bar 2". Build the row text from the view model (with COACH-15).
+- **Name the nearest pitch** of a possibly wrong note ("sang about C4, expected B3"), from the
+  note's `expected` and `cents` in pitch-mcp's `notes`.
+- **Two percentages in the library line.** "Alto · 80 % · last take 40 % on pitch": label the
+  first one as the practice speed.
+- **Standalone Practice Coach histogram.** Its "Notes by result" still counts live frames (the
+  Studio now counts notes); move it to `notes` when the standalone Coach adopts the view model.
+
 ---
 
 ## 8. What already works (keep)
@@ -506,6 +546,15 @@ This maps the changes onto the existing modules instead of adding new layers.
 
 The Studio's copy is English only today; the long Estonian strings matter for score titles now and
 for a later localization.
+
+**Q7 phone review (2026-12-04).** `rehearsal-studio/coachView.ts` is the one view model; desktop
+and phone render it. Captured after a take at 1360 and 390 px in the mock host (steady and wide
+takes, plus a long Estonian library name and printed title): no sideways scroll, the tempo line
+"Alto · 4 bars · quarter = 90, then 120 from bar 3" wraps onto two lines on the phone, heat chips
+stay two per row, finding actions wrap below their text with 40 px targets. The "Where to work"
+row squeezed its text beside the longer slow-down label, so its actions now wrap below the text
+on both widths (part of COACH-12). No phone redesign was needed; the remaining items are in
+COACH-13 (panel length) and COACH-18.
 
 ---
 

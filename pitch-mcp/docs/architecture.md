@@ -1,6 +1,6 @@
 # pitch-mcp — Technical Architecture
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-04 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 > The Practice Coach page lives in `ui/apps/practice-coach/` (not in this package): `coach.ts`
 > (behavior over ports), `audioCapture.ts` (AudioWorklet PCM capture), `polling.ts` (adaptive
@@ -173,8 +173,10 @@ Maps detected pitch sequence against the reference note sequence.
 | Function | Description |
 |----------|-------------|
 | `align(detected, note_sequence)` | DTW (dtaidistance) pitch-space alignment, gated by per-note temporal plausibility; per-note accuracy |
-| `summarize(results)` | Aggregate: measures covered, average cents, histogram, `highlights(results)` |
-| `highlights(results, *, threshold=25, min_run=2, limit=3)` | Merge consecutive entries of one note (same measure, beat and `expected` / `expected_note`) into its median cents; runs of ≥ `min_run` notes all flat or all sharp (no_signal or on-pitch ends a run); top `limit` by notes × \|avg cents\| as `{direction, measures, notes, avg_cents, text}` |
+| `summarize(results)` | Aggregate: measures covered, average cents, histogram, `highlights(results)`, `notes` (`note_summaries(results)`) |
+| `stable_middle(readings)` / `stable_median(cents)` | A note's time-ordered readings without the onset (first quarter, kept whole below four readings); their median is the note's deviation (FR-15) |
+| `note_summaries(results)` | One `{measure, beat, expected, cents, status}` per note, consecutive entries of one note merged with the stable median |
+| `highlights(results, *, threshold=25, min_run=2, limit=3)` | Merge consecutive entries of one note (same measure, beat and `expected` / `expected_note`) into its stable-middle median cents; runs of ≥ `min_run` notes all flat or all sharp (no_signal or on-pitch ends a run); top `limit` by notes × \|avg cents\| as `{direction, measures, notes, avg_cents, text}` |
 | `_hz_to_cents_deviation(sung, expected)` | `1200 * log2(sung / expected)` |
 | `_classify(cents, threshold=25)` | `"on_pitch"` / `"sharp"` / `"flat"` |
 
@@ -251,7 +253,7 @@ analyze_recording(audio_path, musicxml_str, part_id, measures=None)
   │                                         least one frame; this gate catches
   │                                         notes the singer never attempted
   │           else:
-  │               sung_hz = median(frame.freq for frame in frames)
+  │               sung_hz = median(frame.freq for frame in stable_middle(frames))
   │               cents   = _hz_to_cents_deviation(sung_hz, ref_note.freq_hz)
   │               status  = _classify(cents, threshold=25)
   │           emit: {measure, beat, expected, sung_hz, accuracy_cents, status}

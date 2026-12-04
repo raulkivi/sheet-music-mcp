@@ -44,7 +44,8 @@ test("a finding row offers loop and slow actions that name its bars", async ({ p
   await expect(row.locator("button")).toHaveCount(3);
   await expect(row.locator("button").last()).toHaveText("Ask Kratt");
   await expect(row.getByRole("button", { name: /^Loop bars? \d/ })).toHaveText(/^Loop th(ese|is) bars?$/);
-  await expect(row.getByRole("button", { name: /^Slow bars? .* to 65 %$/ })).toHaveText("Slow to 65 %");
+  await expect(row.getByRole("button", { name: /^Slow bars? .* to 65 % of quarter = \d+ \(quarter = \d+\)$/ }))
+    .toHaveText(/^Slow to 65 % of quarter = \d+$/);
 });
 
 test("Loop these bars opens Practice with the finding's bars looped", async ({ page }) => {

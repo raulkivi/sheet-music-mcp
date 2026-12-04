@@ -128,7 +128,7 @@ export type StudioAction =
   | { type: "context/outlined"; outline: ScoreOutline }
   | { type: "context/bars-selected"; bars: BarRange | null }
   | { type: "practice/tempo-set"; tempo: number }
-  | { type: "coach/take-recorded"; cents: number }
+  | { type: "coach/take-recorded"; onPitch: number }
   | { type: "counterpart/selected"; reference: StudioReference | null }
   | { type: "comparison/filter-toggled"; category: string }
   | { type: "comparison/filters-reconciled"; filters: readonly string[] }
@@ -158,15 +158,15 @@ export interface PreferenceStore {
 
 export interface PersistedPreferences {
   format: "kannel-rehearsal-studio-preferences";
-  schemaVersion: 6;
+  schemaVersion: 7;
   preferences: StudioPreferences;
 }
 
 const PREFERENCE_FORMAT = "kannel-rehearsal-studio-preferences";
-const PREFERENCE_SCHEMA_VERSION = 6;
+const PREFERENCE_SCHEMA_VERSION = 7;
 const MIN_TEMPO = 25;
 const MAX_TEMPO = 400;
-const MAX_TAKE_CENTS = 1200;
+const MAX_TAKE_PERCENT = 100;
 const MAX_RECENT_SCORES = 6;
 const WORKFLOW_SET = new Set<string>(STUDIO_WORKFLOWS);
 const JOB_STATUSES = new Set<JobStatus>([
@@ -269,7 +269,7 @@ function validResume(value: unknown): value is ScoreResume {
       (typeof value.partName === "string" && value.partName.length > 0 && value.partName.length <= 200)) &&
     (value.bars === null || validBarRange(value.bars)) &&
     (value.tempo === null || validTempo(value.tempo)) &&
-    (value.takeCents === null || validTakeCents(value.takeCents))
+    (value.takeOnPitch === null || validTakeOnPitch(value.takeOnPitch))
   );
 }
 
@@ -277,8 +277,20 @@ function validTempo(value: unknown): value is number {
   return Number.isInteger(value) && (value as number) >= MIN_TEMPO && (value as number) <= MAX_TEMPO;
 }
 
-function validTakeCents(value: unknown): value is number {
-  return Number.isInteger(value) && Math.abs(value as number) <= MAX_TAKE_CENTS;
+function validTakeOnPitch(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= MAX_TAKE_PERCENT;
+}
+
+/** v6 kept a signed take average in cents; it measured something else, so it is dropped. */
+const V6_MAX_TAKE_CENTS = 1200;
+
+function v6Resume(value: unknown): unknown {
+  if (!record(value) || !("takeCents" in value)) return value;
+  const { takeCents, ...rest } = value;
+  if (takeCents !== null && !(Number.isInteger(takeCents) && Math.abs(takeCents as number) <= V6_MAX_TAKE_CENTS)) {
+    return value;
+  }
+  return { ...rest, takeOnPitch: null };
 }
 
 /** Part and bars a pre-v6 preference file remembered, carried over as the active score's resume entry. */
@@ -287,7 +299,7 @@ function seededResume(old: object): ScoreResume[] {
   if (!validScoreReference(score)) return [];
   const part = typeof selectedPart === "string" ? selectedPart : null;
   const bars = validBarRange(selectedBars) ? selectedBars : null;
-  return [{ scoreId: score.id, part, partName: null, bars, tempo: null, takeCents: null }];
+  return [{ scoreId: score.id, part, partName: null, bars, tempo: null, takeOnPitch: null }];
 }
 
 function validPreferences(value: unknown): value is StudioPreferences {
@@ -1020,7 +1032,7 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
       break;
     }
     case "coach/take-recorded": {
-      if (state.preferences.activeScore === null || !validTakeCents(action.cents)) {
+      if (state.preferences.activeScore === null || !validTakeOnPitch(action.onPitch)) {
         throw new Error("Invalid Studio coach take.");
       }
       next = {
@@ -1028,7 +1040,7 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
         preferences: {
           ...state.preferences,
           resume: updateResume(state.preferences.resume, state.preferences.activeScore.id, {
-            takeCents: action.cents,
+            takeOnPitch: action.onPitch,
           }),
         },
       };
@@ -1193,7 +1205,7 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
   return next;
 }
 
-const LEGACY_SCHEMA_VERSIONS = new Set<unknown>([2, 3, 4, 5]);
+const LEGACY_SCHEMA_VERSIONS = new Set<unknown>([2, 3, 4, 5, 6]);
 
 function envelope(preferences: StudioPreferences): PersistedPreferences {
   return { format: PREFERENCE_FORMAT, schemaVersion: PREFERENCE_SCHEMA_VERSION, preferences };
@@ -1297,6 +1309,15 @@ export function migratePersistedPreferences(value: unknown): PersistedPreference
       selectedBars: upgraded.selectedBars === null ? null : [...upgraded.selectedBars],
       comparisonFilters: [...upgraded.comparisonFilters],
       resume: seededResume(upgraded),
+    });
+  }
+  if (value.schemaVersion === 6) {
+    const old = value.preferences;
+    if (!record(old) || !Array.isArray(old.resume)) throw new Error("Invalid Studio preferences.");
+    return migratePersistedPreferences({
+      ...value,
+      schemaVersion: PREFERENCE_SCHEMA_VERSION,
+      preferences: { ...old, resume: old.resume.map(v6Resume) },
     });
   }
   if (!validPreferences(value.preferences)) {

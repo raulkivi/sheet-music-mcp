@@ -12,7 +12,7 @@ const resume = (scoreId: string, patch: Partial<ScoreResume> = {}): ScoreResume 
   partName: null,
   bars: null,
   tempo: null,
-  takeCents: null,
+  takeOnPitch: null,
   ...patch,
 });
 
@@ -35,13 +35,13 @@ describe("libraryPickerChoices", () => {
     const choices = libraryPickerChoices(
       [ref("a", "Ave verum", 3), ref("b", "Locus iste"), ref("c", "Kyrie")],
       [
-        resume("b", { partName: "Alto", tempo: 80, takeCents: -12 }),
+        resume("b", { partName: "Alto", tempo: 80, takeOnPitch: 40 }),
         resume("a", { tempo: 100 }),
       ],
       "a",
     );
     expect(choices.library).toEqual([
-      { value: "b", label: "Locus iste (version 1): Alto \u00b7 80 % \u00b7 last take \u221212 cents" },
+      { value: "b", label: "Locus iste (version 1): Alto \u00b7 80 % \u00b7 last take 40 % on pitch" },
       { value: "a", label: "Ave verum (version 3): 100 %" },
       { value: "c", label: "Kyrie (version 1)" },
     ]);
