@@ -76,6 +76,17 @@ function currentOutline(state: StudioState): ScoreOutline | null {
   return outline !== null && active !== null && outline.scoreId === active.id ? outline : null;
 }
 
+/**
+ * The Coach panel's read-only part text. It echoes the single part choice made
+ * in the header, so the two views can never disagree.
+ */
+export function coachPartText(part: ContextBarView["part"]): string {
+  if (part.mode === "none") return "";
+  if (part.mode === "single") return part.name;
+  if (part.value === "") return "Choose your part in the header";
+  return part.options.find(({ value }) => value === part.value)?.label ?? "";
+}
+
 export function contextBarView(state: StudioState): ContextBarView {
   const active = state.preferences.activeScore;
   const outline = currentOutline(state);

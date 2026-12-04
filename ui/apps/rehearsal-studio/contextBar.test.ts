@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   barsPhrase,
   barsText,
+  coachPartText,
   contextBarView,
   editSourceText,
   exportRangeNote,
@@ -120,6 +121,34 @@ describe("contextBarView", () => {
     expect(view.bars).toEqual({ text: "All bars", enabled: true, first: 1, last: 4, min: 1, max: 4 });
     const chosen = contextBarView(stateWith({ selectedBars: [2, 3], outline: { scoreId: "s1", parts: PARTS, bars: [1, 4] } }));
     expect(chosen.bars).toMatchObject({ text: "Bars 2–3", first: 2, last: 3 });
+  });
+});
+
+describe("coachPartText", () => {
+  const options = [
+    { value: "", label: "All parts" },
+    { value: "P1", label: "Soprano" },
+    { value: "P2", label: "Alto" },
+  ];
+
+  it("names the chosen option in choice mode", () => {
+    expect(coachPartText({ mode: "choice", options, value: "P2", name: "" })).toBe("Alto");
+  });
+
+  it("points at the header when nothing is chosen", () => {
+    expect(coachPartText({ mode: "choice", options, value: "", name: "" })).toBe("Choose your part in the header");
+  });
+
+  it("shows the part name in single mode", () => {
+    expect(coachPartText({ mode: "single", options: [], value: "", name: "Soprano" })).toBe("Soprano");
+  });
+
+  it("is empty in none mode", () => {
+    expect(coachPartText({ mode: "none", options: [], value: "", name: "" })).toBe("");
+  });
+
+  it("is empty when a choice value matches no option", () => {
+    expect(coachPartText({ mode: "choice", options, value: "P9", name: "" })).toBe("");
   });
 });
 
