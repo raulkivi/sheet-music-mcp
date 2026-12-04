@@ -2,6 +2,7 @@
 // no DOM. The scan walks `<measure>` elements with indexOf and runs short patterns only inside one
 // measure, so a large score never meets a backtracking pattern.
 
+import { formatPercent } from "@sheet-music-mcp/ui-kit/format";
 import type { BarRange } from "./contextBar.ts";
 
 export interface TempoMark {
@@ -94,7 +95,7 @@ export function tempoHeader(tempo: TempoInRange): string | null {
 
 /** "65 % of quarter = 90" and the tempo it gives ("quarter = 59"), rounded as the Practice player rounds. */
 export function practiceTempo(factor: number, base: TempoMark | null): { label: string; resulting: string | null } {
-  const percent = `${Math.round(factor * 100)} %`;
+  const percent = formatPercent(factor * 100);
   if (base === null) return { label: percent, resulting: null };
   return {
     label: `${percent} of ${markText(base)}`,

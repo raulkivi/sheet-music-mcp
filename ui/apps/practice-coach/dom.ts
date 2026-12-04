@@ -4,6 +4,7 @@
 
 import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import type { MicrophoneSource } from "./audioCapture.ts";
+import { formatSignedCents } from "@sheet-music-mcp/ui-kit/format";
 import { applyTheme } from "@sheet-music-mcp/ui-kit/theme";
 import type { CoachUi, Mode, Reading, ReportView } from "./coach.ts";
 import type { BarSummary } from "./history.ts";
@@ -193,7 +194,7 @@ export class DomUi implements CoachUi {
         const name = this.doc.createElement("span");
         name.textContent = `Bar ${bar.measure}`;
         const word = this.doc.createElement("span");
-        word.textContent = bar.avgCents === null ? status.label : `${status.label} (${bar.avgCents > 0 ? "+" : ""}${bar.avgCents})`;
+        word.textContent = bar.avgCents === null ? status.label : `${status.label} (${formatSignedCents(bar.avgCents)})`;
         // Hidden separator so a screen reader says "Bar 1, On pitch" and not "Bar 1On pitch".
         const separator = this.doc.createElement("span");
         separator.className = "sr-only";

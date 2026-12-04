@@ -2,6 +2,7 @@
 // DOM. Every threshold comes from the injected CoachPolicy; the cents come from pitch-mcp's per-note
 // results (the median of each note's stable middle), else from the bars the page polled.
 
+import { formatSignedCents } from "@sheet-music-mcp/ui-kit/format";
 import type { BarSummary } from "../practice-coach/history.ts";
 import type { HighlightRun, SummaryNote } from "../practice-coach/messages.ts";
 import { classifyCents, isTentative, type CoachPolicy, type PitchResult } from "./coachPolicy.ts";
@@ -247,12 +248,6 @@ export function resultLabel(result: BarResultKind, tentative: boolean): string {
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-/** "+51 cents", "−1 cent", "0 cents". */
-export function signedCents(cents: number): string {
-  const sign = cents > 0 ? "+" : cents < 0 ? "−" : "";
-  return `${sign}${plural(Math.abs(cents), "cent")}`;
-}
-
 /** "2 notes". */
 export const evidenceCount = (evidence: Evidence): string => plural(evidence.count, evidence.unit);
 
@@ -264,8 +259,8 @@ export function evidenceText(evidence: Evidence, tentative: boolean): string {
 /** What the cents of a finding measure: "bar average +51 cents", "average +33 cents over bars 2–4". */
 export function averagePhrase(finding: Pick<StudioFinding, "barStart" | "barEnd" | "deviationCents">): string {
   return finding.barStart === finding.barEnd
-    ? `bar average ${signedCents(finding.deviationCents)}`
-    : `average ${signedCents(finding.deviationCents)} over bars ${finding.barStart}–${finding.barEnd}`;
+    ? `bar average ${formatSignedCents(finding.deviationCents)}`
+    : `average ${formatSignedCents(finding.deviationCents)} over bars ${finding.barStart}–${finding.barEnd}`;
 }
 
 /** "possibly wrong note, bar average +51 cents, based on 2 notes": for the assistant's context. */

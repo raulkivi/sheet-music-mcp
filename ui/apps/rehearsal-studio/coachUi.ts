@@ -1,4 +1,5 @@
 import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
+import { CENTS_HELP } from "@sheet-music-mcp/ui-kit/format";
 import { DomUi } from "../practice-coach/dom.ts";
 import { COACH_POLICY, type CoachPolicy } from "./coachPolicy.ts";
 import {
@@ -26,6 +27,8 @@ export class StudioCoachUi extends DomUi implements FindingSelectionUi {
   private readonly assistantReply: HTMLElement;
   private readonly partHint: HTMLElement;
   private readonly coverage: HTMLElement;
+  private readonly centsHelpButton: HTMLElement;
+  private readonly centsHelp: HTMLElement;
   private readonly title: HTMLElement;
   private readonly subtitle: HTMLElement;
   // The base class keeps its Document and elements private, and Studio renders elements the base
@@ -67,6 +70,16 @@ export class StudioCoachUi extends DomUi implements FindingSelectionUi {
     this.title = found("coach-score-title");
     this.subtitle = found("coach-score-subtitle");
     this.studioDocument = doc;
+    this.centsHelpButton = found("coach-cents-help-button");
+    this.centsHelp = found("coach-cents-help");
+    this.centsHelp.textContent = CENTS_HELP;
+    this.centsHelpButton.addEventListener("click", () => this.setCentsHelp(this.centsHelpButton.getAttribute("aria-expanded") !== "true"));
+  }
+
+  /** "100 cents = one semitone", opened from a real button so keyboard and screen readers reach it. */
+  private setCentsHelp(open: boolean): void {
+    this.centsHelp.hidden = !open;
+    this.centsHelpButton.setAttribute("aria-expanded", String(open));
   }
 
   /** What "Ask Kratt" on a finding row does with the suggested question. */
@@ -175,6 +188,9 @@ export class StudioCoachUi extends DomUi implements FindingSelectionUi {
     // The work rows below replace the shared list, so the base class gets no highlight words.
     super.showReport({ ...view, report: { ...view.report, histogram: model.histogram, highlights: [] } });
     this.byId("coach-report-avg").textContent = model.summary;
+    // Cents appear only once something was graded; the help starts closed for each take.
+    this.setCentsHelp(false);
+    this.centsHelpButton.hidden = model.measure.percent === null;
     this.coverage.textContent = model.coverage;
     this.coverage.hidden = false;
     this.renderHeat(model);

@@ -1,3 +1,4 @@
+import { formatPercent } from "@sheet-music-mcp/ui-kit/format";
 import {
   resolveCapability,
   type CapabilityReason,
@@ -480,7 +481,7 @@ export function describeAssistantAction(action: ProposedAction): string {
     case "set_playing":
       return action.params.playing ? "Start playback." : "Pause playback.";
     case "set_tempo":
-      return `Set practice tempo to ${Math.round(action.params.factor * 100)}%.`;
+      return `Set practice tempo to ${formatPercent(action.params.factor * 100)}.`;
     case "set_loop":
       return action.params.enabled ? "Turn the practice loop on." : "Turn the practice loop off.";
     case "select_voice":

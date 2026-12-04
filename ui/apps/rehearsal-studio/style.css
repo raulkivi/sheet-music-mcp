@@ -2448,9 +2448,39 @@ dialog::backdrop {
   text-align: end;
 }
 
-/* The summary leads, so its blocks sit close together; section headings add the separation. */
-.coach-report h5 {
-  margin: 12px 0 4px;
+/* The summary leads, so its blocks sit close together; section titles add the separation. The
+   three headings and the Details disclosure share one look (COACH-15). */
+.coach-report .coach-section-title {
+  margin: 10px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.coach-cents-help-row {
+  position: relative;
+  padding-inline-end: 32px;
+}
+
+.coach-cents-help-button {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  /* The 24 px target hangs beside the coverage line without making it taller. */
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 0;
+  margin-block-start: -12px;
+  padding: 0;
+  border: 1px solid var(--studio-line);
+  border-radius: 50%;
+  background: none;
+  color: var(--studio-accent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
 }
 
 .coach-report .coach-highlights li {

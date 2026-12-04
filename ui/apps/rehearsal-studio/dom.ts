@@ -1,3 +1,4 @@
+import { formatPercent } from "@sheet-music-mcp/ui-kit/format";
 import type {
   DisplayMode,
   HostContext,
@@ -89,7 +90,7 @@ function required<T extends HTMLElement>(root: ParentNode, selector: string): T 
 }
 
 const WORKFLOW_SUMMARIES: Readonly<Record<Exclude<StudioWorkflow, "library">, string>> = {
-  import: "Choose source files through the host and track recognition jobs.",
+  import: "Choose source files and follow their recognition.",
   review: "Review warnings before a recognized score is accepted.",
   view: "Read and navigate an opaque score reference.",
   practice: "Set a local mix, tempo, count-in and loop.",
@@ -97,7 +98,7 @@ const WORKFLOW_SUMMARIES: Readonly<Record<Exclude<StudioWorkflow, "library">, st
   edit: "Preview typed edits and create a new score version.",
   compare: "Compare score editions with linked, filtered findings.",
   export: "Coordinate delivery of supported score artifacts.",
-  setup: "Separate server availability from workflow capability.",
+  setup: "Check which servers and features are available.",
 };
 
 export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, ComparisonUi, RecognitionUi {
@@ -897,7 +898,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   }
 
   showScoreZoom(factor: number): void {
-    this.scoreZoomLabel.textContent = `${Math.round(factor * 100)}%`;
+    this.scoreZoomLabel.textContent = formatPercent(factor * 100);
   }
 
   showScoreEngine(engine: RendererEngine): void {
@@ -1024,8 +1025,8 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
       view.similarity === undefined
         ? ""
         : view.identical
-          ? `${Math.round(view.similarity * 100)}% similar, identical editions`
-          : `${Math.round(view.similarity * 100)}% similar`;
+          ? `${formatPercent(view.similarity * 100)} similar, identical editions`
+          : `${formatPercent(view.similarity * 100)} similar`;
     const selected = new Set(view.filters);
     this.compareFilters.replaceChildren(
       ...view.kinds.map((kind) => {
@@ -1308,8 +1309,8 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   ): string | undefined {
     if (state.transient.connection !== "ready") {
       return state.transient.connection === "connecting"
-        ? "The Studio host is still connecting."
-        : "The Studio host is unavailable. Open Setup for diagnostics.";
+        ? "Studio is still connecting."
+        : "Studio is not connected. Open Setup for details.";
     }
     const resolution = resolveCapability(
       action,
@@ -1319,7 +1320,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     return resolution.capability === "unsupported"
       ? resolution.reason.message
       : resolution.capability === "unknown"
-        ? "This capability has not been reported by the Studio host."
+        ? "Studio has not reported this feature yet."
         : undefined;
   }
 

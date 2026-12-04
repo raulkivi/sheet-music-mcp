@@ -543,6 +543,22 @@ This maps the changes onto the existing modules instead of adding new layers.
 | `Accuracy by bar` / `Notes by result` / `Alto, bar 2` in different heading styles | One heading level for panel sections |
 | `cents` with no explanation | Tooltip: "100 cents = one semitone" |
 
+> **Done** (Coach wording). Already solved before this ticket: the `20% confidence` text (gone with
+> COACH-04; the Studio shows evidence counts) and the hyphen/minus split inside the Studio (COACH-07
+> and the view model already used U+2212). Changed: `ui/packages/kit/src/format.ts` holds
+> `formatPercent` ("65 %"), `formatSignedNumber` ("+12", "−12", "0") and `formatSignedCents`
+> ("+51 cents", "−1 cent"); resume line, take summary, tempo labels, proposal and Kratt texts,
+> zoom and similarity labels, finding rows, score cents labels and the standalone Practice Coach
+> (meter text, bar heat) all call them. Standalone Practice Coach now shows the minus sign too
+> ("Flat (−1 cent)", was "(-1)"). The summary's sections share `.coach-section-title` (three h5
+> headings and the Details summary); finding titles are bold row labels in both lists. A "?" button
+> beside the coverage line ("What are cents?", `aria-expanded`) opens "100 cents = one semitone".
+> Developer wording in singer-visible Studio text is reworded ("Studio is not connected. Open Setup
+> for details.", "Connecting to Studio…", Setup and workspace blurbs, score and edit notices).
+> Left for COACH-18: pitch-mcp's highlight prose ("sharp on G3 in m.3–4 (+33 cents avg)") still says
+> "m." and uses ASCII signs in Where to work when no part is chosen and in the standalone Practice
+> Coach; the standalone histogram and its "Average deviation" line stay as they are.
+
 ### COACH-16: Replace developer wording in status and banners
 - `6 servers ready. No workflow operation has run.` is developer wording, shown in a **yellow
   warning** style even though nothing is wrong. Show nothing when everything is fine, use a

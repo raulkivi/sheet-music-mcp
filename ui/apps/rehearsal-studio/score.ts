@@ -26,7 +26,7 @@ export const SCORE_VIEW_NOTICES = {
   noScore: "Choose a score from the Studio library to view it.",
   unreadable: "The viewer could not read this score.",
   engineBlocked:
-    "The viewer could not start a notation engine in this host. No score was rendered.",
+    "Studio could not start the score display. No score was shown.",
   pageFailed: "The viewer could not render this page.",
 } as const;
 
@@ -191,13 +191,13 @@ export class StudioScoreController {
     } catch (error) {
       if (request !== this.openRequest) return false;
       this.openAbort = undefined;
-      this.ui.showScoreNotice(this.hostFailure(error, "The Studio host could not read this score."));
+      this.ui.showScoreNotice(this.hostFailure(error, "Studio could not read this score."));
       return false;
     }
     if (request !== this.openRequest || abort.signal.aborted) return false;
     if (!read.ok) {
       this.openAbort = undefined;
-      this.ui.showScoreNotice(this.hostFailure(read.error, "The Studio host could not read this score."));
+      this.ui.showScoreNotice(this.hostFailure(read.error, "Studio could not read this score."));
       return false;
     }
     if (

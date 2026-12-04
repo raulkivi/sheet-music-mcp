@@ -3,6 +3,7 @@
 // once from pure inputs. The desktop and phone layouts both render this; StudioCoachUi only puts it
 // in the DOM.
 
+import { formatPercent } from "@sheet-music-mcp/ui-kit/format";
 import { listParts } from "@sheet-music-mcp/ui-kit/score/parts";
 import type { BarSummary } from "../practice-coach/history.ts";
 import type { SummaryReport } from "../practice-coach/messages.ts";
@@ -186,7 +187,7 @@ function summaryText(measure: TakeMeasure, policy: CoachPolicy): string {
   if (measure.percent === null) return "Nothing was graded in this take.";
   const notes = measure.graded === 1 ? "note" : "notes";
   return (
-    `${measure.percent} % of notes on pitch ` +
+    `${formatPercent(measure.percent)} of notes on pitch ` +
     `(${measure.onPitch} of ${measure.graded} graded ${notes} within ${policy.onPitchCents} cents)`
   );
 }

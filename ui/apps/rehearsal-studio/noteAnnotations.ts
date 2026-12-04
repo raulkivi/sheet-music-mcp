@@ -2,10 +2,10 @@
 // graded note gets its result from the same CoachPolicy the bar results use, and finds its place
 // among the part's notes as the score draws them.
 
+import { formatSignedCents, formatSignedNumber } from "@sheet-music-mcp/ui-kit/format";
 import type { SummaryNote } from "../practice-coach/messages.ts";
 import type { MarkResult, ScoreMark } from "../practice-coach/scoreAnnotator.ts";
 import { classifyCents, type CoachPolicy } from "./coachPolicy.ts";
-import { signedCents } from "./findings.ts";
 
 /** One note of a part as the score draws it. */
 export interface PartNote {
@@ -121,13 +121,13 @@ export function shadedBars(bars: readonly number[], graded: readonly number[]): 
 export function noteReadout(mark: NoteAnnotation): string {
   const sung = mark.cents === null
     ? "sung, not sure (not graded)"
-    : `sung ${signedCents(mark.cents)} (${RESULT_WORDS[mark.result]})`;
+    : `sung ${formatSignedCents(mark.cents)} (${RESULT_WORDS[mark.result]})`;
   return `Bar ${mark.measure} · beat ${mark.beat} · expected ${mark.expected} · ${sung}`;
 }
 
 /** What the singer is singing now, for the live readout: "sung +12 cents". */
 export function sungPhrase(cents: number | null, status: string): string {
-  if (cents !== null) return `sung ${signedCents(cents)}`;
+  if (cents !== null) return `sung ${formatSignedCents(cents)}`;
   return status === "uncertain" ? "sung, not sure" : "nothing heard";
 }
 
@@ -145,11 +145,11 @@ function noteResult(note: SummaryNote, policy: CoachPolicy): MarkResult | undefi
 }
 
 function markText(result: MarkResult, cents: number | null): string {
-  return cents === null ? `${RESULT_WORDS[result]}, not graded` : `${RESULT_WORDS[result]}, ${signedCents(cents)}`;
+  return cents === null ? `${RESULT_WORDS[result]}, not graded` : `${RESULT_WORDS[result]}, ${formatSignedCents(cents)}`;
 }
 
 /** "+51", "−30": the cents label above an off note. */
-const shortCents = (cents: number): string => `${cents > 0 ? "+" : cents < 0 ? "−" : ""}${Math.abs(cents)}`;
+const shortCents = formatSignedNumber;
 
 const RANK: Record<MarkResult, number> = { uncertain: 0, on_pitch: 1, sharp: 2, flat: 2, wrong_note: 3 };
 const severity = (mark: NoteAnnotation): number => RANK[mark.result] * 10_000 + Math.abs(mark.cents ?? 0);

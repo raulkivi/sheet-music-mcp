@@ -2,6 +2,8 @@
 // aligner.STATUSES; a state added there shows as "Unknown" (neutral) until it gets a row here.
 // An uncertain frame is never an error: it is neutral and carries no grade.
 
+import { formatSignedCents } from "@sheet-music-mcp/ui-kit/format";
+
 export type Tone = "ok" | "warn" | "danger" | "neutral" | "muted";
 
 export interface StatusView {
@@ -38,6 +40,5 @@ export function readingText(status: string, cents: number | null): string {
   if (status === "no_signal") return "No sound heard";
   const word = status.replace(/_/g, " ");
   if (cents === null) return `${word}, no cents value`;
-  const signed = cents > 0 ? `+${cents}` : `${cents}`;
-  return `${signed} cents, ${word}`;
+  return `${formatSignedCents(cents)}, ${word}`;
 }

@@ -216,7 +216,7 @@ describe("polling a take", () => {
     await h.poller().request();
     await h.poller().request();
     expect(h.ui.readings.map((r) => r.needle)).toEqual([30, null]);
-    expect(h.ui.readings[0]?.text).toBe("-20 cents, flat");
+    expect(h.ui.readings[0]?.text).toBe("\u221220 cents, flat");
   });
 
   it("keeps a history and shows the last bars", async () => {

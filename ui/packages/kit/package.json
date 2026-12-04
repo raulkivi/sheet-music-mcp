@@ -9,6 +9,7 @@
     "./host/FakeBridge": "./src/host/FakeBridge.ts",
     "./host/toolErrors": "./src/host/toolErrors.ts",
     "./theme": "./src/theme.ts",
+    "./format": "./src/format.ts",
     "./audio/loadAudio": "./src/audio/loadAudio.ts",
     "./abc/hunks": "./src/abc/hunks.ts",
     "./score/ScoreView": "./src/score/ScoreView.ts",
