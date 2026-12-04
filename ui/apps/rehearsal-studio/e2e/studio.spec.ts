@@ -198,7 +198,9 @@ test("Task 8 keeps zero-report diagnostics copyable after total host failure", a
   );
   await expect(frame.getByRole("button", { name: "Copy diagnostics" })).toBeEnabled();
   await frame.getByRole("button", { name: "Copy diagnostics" }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText()))
+  // The copy resolves after the click, so poll instead of reading once.
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toContain("Studio setup report: The Studio host is unavailable.");
 });
 
