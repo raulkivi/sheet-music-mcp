@@ -1,7 +1,6 @@
 import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { listParts } from "@sheet-music-mcp/ui-kit/score/parts";
 import type { StudioHost } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
-import { createAssistantSessionId } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import type { BarRange } from "./contextBar.ts";
 import { sameBars } from "./contextBar.ts";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
@@ -37,7 +36,6 @@ export class StudioCoachAdapter {
   private starting = false;
   private readonly contextListeners = new Set<() => void>();
   private readonly takeListeners = new Set<(onPitch: number) => void>();
-  private readonly assistantSession = createAssistantSessionId("coach");
 
   constructor(
     private readonly host: StudioHost,
@@ -58,32 +56,11 @@ export class StudioCoachAdapter {
       const { percent } = view.measure;
       if (percent !== null) for (const listener of this.takeListeners) listener(percent);
     });
+    // No `ask`: Kratt is the only assistant in the Studio (COACH-11).
     const tips: TipsHandler = {
       stopped: async () => {
         this.prepared = false;
         this.contextChanged();
-      },
-      ask: async (_report, context) => {
-        const playback = this.practice.modelContext() ||
-          "No local practice track settings were recorded.";
-        const evidence = this.findings.map((finding) =>
-          `${finding.partName} bar ${finding.barStart}: ${findingSentence(finding)}`
-        ).join("; ");
-        const outcome = await this.host.ask({
-          kind: "explain",
-          text:
-            `Explain this take using the current playback and loop state. ` +
-            `${playback} Findings: ${evidence || "none"}. ` +
-            `Samples by bar: ${context.bars.map((bar) => `${bar.measure}:${bar.samples}`).join(", ")}.`,
-          sessionId: this.assistantSession,
-          contextVersion: this.score === undefined
-            ? "no-score"
-            : `${this.score.id}:${this.score.version}:${this.part?.id ?? "all-parts"}`,
-          history: [],
-          context: this.score === undefined ? {} : { score: this.score },
-        });
-        if (!outcome.ok) throw new Error(outcome.error.error);
-        this.ui.showAssistantReply(outcome.reply);
       },
     };
     this.coach = new PracticeCoach(
