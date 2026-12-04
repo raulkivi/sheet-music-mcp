@@ -109,7 +109,7 @@ describe("summarizeTake", () => {
     expect(summary.avg_accuracy_cents).toBe(25);
     expect(summary.accuracy_histogram).toEqual({ on_pitch: 1, sharp: 2, flat: 0, uncertain: 1, no_signal: 0 });
     expect(summary.highlights).toHaveLength(1);
-    expect(summary.highlights[0]).toMatchObject({ direction: "sharp", measures: [2, 2], notes: 2 });
+    expect(summary.highlights[0]).toMatchObject({ direction: "sharp", measures: [2, 2], notes: 2, pitch: "B3" });
   });
 
   it("lists one note per step sung, as the server's notes (a silent step is no note)", () => {

@@ -11,7 +11,7 @@ status while a singer sings. This is the most complex server in the project: it 
 **Status:** Phase A (offline analysis) + Phase B (real-time, audio-driven position tracking)
 complete, plus:
 - UX Wave 2: score references (`musicxml_path`, `describe_score`).
-- UX Wave 3: `measures` ranges, `start_practice`, `highlights`.
+- UX Wave 3: `measures` ranges, `start_practice`, `highlights` (each with `pitch`, the expected pitch of a one-pitch run, else null).
 - MCP Apps Practice Coach (`ui://pitch/practice-coach`, server or browser microphone;
   `structuredContent`, app-only `get_score_for_session`; page in `ui/apps/practice-coach/`,
   see requirements IR-5b).

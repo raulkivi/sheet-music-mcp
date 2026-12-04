@@ -164,7 +164,7 @@ describe("shadedBars", () => {
 describe("readouts", () => {
   it("adds what was sung to the bar, beat and expected note", () => {
     const marks = noteAnnotations({ notes: STEADY }, ALTO, COACH_POLICY);
-    expect(noteReadout(marks[3]!)).toBe("Bar 2 · beat 3 · expected B3 · sung +70 cents (possibly wrong note)");
+    expect(noteReadout(marks[3]!)).toBe("Bar 2 · beat 3 · expected B3 · sung +70 cents, about C4 (possibly wrong note)");
     expect(noteReadout(marks[0]!)).toBe("Bar 1 · beat 1 · expected A3 · sung +4 cents (on pitch)");
     expect(noteReadout(marks[5]!)).toBe("Bar 3 · beat 3 · expected C4 · sung, not sure (not graded)");
   });

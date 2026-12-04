@@ -138,7 +138,7 @@ describe("selecting a marked note", () => {
     stage.pick("m2b3");
     expect(ui.selected.at(-1)).toBe("P2:2");
     expect(stage.calls.slice(-2)).toEqual([["showBar", [2, 2]], ["selectMark", "m2b3"]]);
-    expect(ui.readouts.at(-1)).toBe("Bar 2 · beat 3 · expected B3 · sung +70 cents (possibly wrong note)");
+    expect(ui.readouts.at(-1)).toBe("Bar 2 · beat 3 · expected B3 · sung +70 cents, about C4 (possibly wrong note)");
   });
 
   it("prefers the finding in Where to work over the bar's detail", () => {

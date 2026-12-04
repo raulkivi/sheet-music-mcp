@@ -137,9 +137,12 @@ test.describe("Coach layout at 1360 x 800", () => {
     await expect(frame.locator("#coach-highlights li").first().getByRole("button", { name: /Loop/ })).toBeInViewport();
   });
 
-  test("the summary panel is shorter than before: under 850 px, was about 935 px", async ({ page }) => {
+  // Guard: the panel was about 935 px before COACH-13 and measures about 845 px locally. The limit
+  // sits at 900 px so CI font metrics (a line or two more) cannot trip it, while a regression to
+  // the old tall layout (935 px) still fails.
+  test("the summary panel is shorter than before: under 900 px, was about 935 px", async ({ page }) => {
     const frame = await takeReport(page, 1360);
     const report = await box(frame.locator("#coach-report"));
-    expect(report.height).toBeLessThanOrEqual(850);
+    expect(report.height).toBeLessThanOrEqual(900);
   });
 });

@@ -8,7 +8,7 @@
 | **Evidence** | Canvas capture taken 2026-12-04 of `main @ cdd8ed0` in the mock MCP host, studio-seeded fixtures: score *Ave verum current* (version 2), part Alto |
 | **Code** | `ui/apps/rehearsal-studio/` (Studio shell), `ui/apps/practice-coach/` (shared Coach UI and report), `pitch-mcp/src/pitch_mcp/aligner.py` (take summary) |
 | **Scope** | Desktop Coach. The phone Coach report (390 px) was reviewed against the view model for COACH-01, -02, -04 and -05 (section 9, Q7); the other tabs have not been reviewed yet. |
-| **Status** | In implementation. Every open question in section 9 is decided |
+| **Status** | All tickets (COACH-01 to COACH-18) are done. Open follow-ups: group the tabs by stage; standalone Practice Coach wording (see COACH-18) |
 
 ---
 
@@ -555,9 +555,9 @@ This maps the changes onto the existing modules instead of adding new layers.
 > beside the coverage line ("What are cents?", `aria-expanded`) opens "100 cents = one semitone".
 > Developer wording in singer-visible Studio text is reworded ("Studio is not connected. Open Setup
 > for details.", "Connecting to Studio…", Setup and workspace blurbs, score and edit notices).
-> Left for COACH-18: pitch-mcp's highlight prose ("sharp on G3 in m.3–4 (+33 cents avg)") still says
-> "m." and uses ASCII signs in Where to work when no part is chosen and in the standalone Practice
-> Coach; the standalone histogram and its "Average deviation" line stay as they are.
+> Left for COACH-18 (done there): pitch-mcp's highlight prose ("sharp on G3 in m.3–4 (+33 cents avg)")
+> in Where to work when no part is chosen; the standalone histogram. The standalone Practice
+> Coach keeps the prose in its highlights and its "Average deviation" line.
 
 ### COACH-16: Replace developer wording in status and banners
 - `6 servers ready. No workflow operation has run.` is developer wording, shown in a **yellow
@@ -603,6 +603,35 @@ Found while landing COACH-01, -02, -04 and -05; none needs a phone redesign.
   first one as the practice speed.
 - **Standalone Practice Coach histogram.** Its "Notes by result" still counts live frames (the
   Studio now counts notes); move it to `notes` when the standalone Coach adopts the view model.
+
+> **Done** (COACH-18, all four bullets plus the CI headroom item left by COACH-15).
+> - **Where to work without server prose.** The rows are built by the view model from the
+>   structured highlight runs (`runFinding()`, `findingDetail()` in `findings.ts`). With a part
+>   chosen they already were; without one, `unattributed` is now a list of rows
+>   `{title, detail, tone}` ("Bars 3–4" / "Flat on G3 · average −33 cents over bars 3–4 · based on
+>   3 notes"): "Possibly wrong note" at 50 cents or more, "bar N" / "bars N–M", kit formatters.
+>   The pitch name came only from pitch-mcp's prose, so pitch-mcp changed, backward compatibly:
+>   each highlight now carries `pitch` (the expected pitch when every note of the run has the
+>   same one, else `null`; FR-11, `test_highlights.py` first). A highlight the UI cannot read as
+>   a run (an older server) keeps the server's words. The standalone Practice Coach highlights
+>   stay server prose: it has no findings vocabulary or policy, so switching would mean copying
+>   the Studio's rules; its e2e is unchanged and green.
+> - **Nearest pitch.** `nearestPitch.ts` (pure, tested at 49, 50 and 51 cents and across the
+>   B3/C4 boundary) shifts the written pitch by the cents rounded to the nearest semitone and
+>   spells it like the written note (sharps after a sharp or an upward shift, flats after a flat
+>   or a downward one). A possibly wrong note says "sang about C4, expected B3" in its finding
+>   (the bar's furthest note, or a one-pitch run's average) and "sung +70 cents, about C4" in the
+>   marked-note readout.
+> - **Library line.** "Alto · speed 80 % · last take 40 % on pitch" in the rail and the Scores
+>   dropdown (`resume.ts`).
+> - **Standalone histogram.** `practice-coach/histogram.ts` counts the summary's `notes` (the
+>   Studio uses the same function) and falls back to the frame counts for a server without
+>   `notes`; the tips text reads the same counts. The standalone "Average deviation" line stays:
+>   it is the mean absolute cents over graded notes, a different measure from the Studio's share
+>   on pitch, and it already says "Average deviation".
+> - **CI headroom.** The "summary panel under 850 px" guard measured about 845 px; it is now
+>   900 px, still below the 935 px of the old layout, so a regression still fails and font
+>   metrics on CI cannot.
 
 ---
 

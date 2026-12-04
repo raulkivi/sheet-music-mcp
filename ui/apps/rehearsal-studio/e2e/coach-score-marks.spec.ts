@@ -127,7 +127,7 @@ for (const size of SIZES) {
       await frame.locator('#coach-score [data-mark-id="m2b3"]').click();
       await expect(frame.locator("#coach-highlights li").first()).toHaveAttribute("aria-current", "true");
       await expect(frame.locator('#coach-score [data-mark-id="m2b3"]')).toHaveClass(/selected/);
-      await expect(frame.locator("#coach-where")).toHaveText("Bar 2 · beat 3 · expected B3 · sung +70 cents (possibly wrong note)");
+      await expect(frame.locator("#coach-where")).toHaveText("Bar 2 · beat 3 · expected B3 · sung +70 cents, about C4 (possibly wrong note)");
 
       // Bar 3's finding is tentative, so it lives in the Details: picking its note opens them.
       await frame.locator('#coach-score [data-mark-id="m3b1"]').click();

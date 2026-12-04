@@ -69,7 +69,14 @@ describe("barResults", () => {
   it("summarizes each bar from its notes: signed average, result and note count", () => {
     expect(barResults({ notes: NOTES, bars: [] }, COACH_POLICY)).toEqual([
       { measure: 1, result: "on_pitch", avgCents: -1, evidence: { count: 2, unit: "note" }, tentative: false },
-      { measure: 2, result: "wrong_note", avgCents: 51, evidence: { count: 2, unit: "note" }, tentative: false },
+      {
+        measure: 2,
+        result: "wrong_note",
+        avgCents: 51,
+        evidence: { count: 2, unit: "note" },
+        tentative: false,
+        wrongNote: { expected: "B3", cents: 70 },
+      },
       { measure: 3, result: "flat", avgCents: -30, evidence: { count: 1, unit: "note" }, tentative: true },
     ]);
   });
@@ -126,6 +133,7 @@ describe("studioFindings", () => {
         status: "sharp",
         result: "wrong_note",
         evidence: { count: 2, unit: "note" },
+        wrongNote: { expected: "B3", cents: 70 },
         tentative: false,
       },
       {

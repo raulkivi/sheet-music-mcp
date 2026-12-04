@@ -5,21 +5,23 @@
 
 import { formatPercent } from "@sheet-music-mcp/ui-kit/format";
 import { listParts } from "@sheet-music-mcp/ui-kit/score/parts";
+import { reportHistogram } from "../practice-coach/histogram.ts";
 import type { BarSummary } from "../practice-coach/history.ts";
 import type { SummaryReport } from "../practice-coach/messages.ts";
 import type { Tone } from "../practice-coach/status.ts";
 import type { CoachPolicy } from "./coachPolicy.ts";
 import type { BarRange } from "./contextBar.ts";
 import {
-  averagePhrase,
   barResults,
+  barSpan,
   evidenceCount,
-  evidenceText,
   findingActions,
+  findingDetail,
   highlightFindings,
   rankFindings,
   resultLabel,
-  runEvidence,
+  runFinding,
+  averagePhrase,
   studioFindings,
   takeMeasure,
   whereToWork,
@@ -113,6 +115,13 @@ export interface FindingView {
   actions: FindingAction[];
 }
 
+/** A "Where to work" row that names no part: "Bar 2" and its detail; no title for server prose. */
+export interface UnattributedRow {
+  title: string;
+  detail: string;
+  tone: Tone;
+}
+
 export interface CoachReportView {
   measure: TakeMeasure;
   /** "40 % of notes on pitch (2 of 5 graded notes within 25 cents)". */
@@ -123,8 +132,8 @@ export interface CoachReportView {
   histogram: Record<string, number>;
   /** "Where to work": the short ranked list of actionable findings, each with its actions. */
   workItems: FindingView[];
-  /** pitch-mcp's highlight words that cannot be a finding (no part chosen); shown without actions. */
-  unattributed: string[];
+  /** pitch-mcp's runs when no part is chosen, in the findings' words; shown without actions. */
+  unattributed: UnattributedRow[];
   /** Every finding, ranked, tentative ones last in a neutral tone; no actions (the "Details"). */
   findings: FindingView[];
   /** The one filled button once the report is showing. */
@@ -146,9 +155,9 @@ export function coachReportView(input: CoachReportInput): CoachReportView {
     summary: summaryText(measure, policy),
     coverage: takeCoverage({ first: input.first, count: input.count, bars: input.bars }).text,
     bars: bars.map(barView),
-    histogram: report.notes === undefined ? report.histogram : histogram(report.notes, policy),
+    histogram: reportHistogram(report, policy.onPitchCents),
     workItems: work.map((finding) => findingView(finding, marks, true)),
-    unattributed: part === undefined ? report.highlights : [],
+    unattributed: part === undefined ? unattributedRows(report, policy) : [],
     findings: barFindings.map((finding) => findingView(finding, marks, false)),
     primary: primaryAction("report", work),
     marks: scoreMarks(input, bars),
@@ -171,16 +180,27 @@ function findingView(finding: StudioFinding, marks: readonly TempoMark[], withAc
   return {
     finding,
     title: findingTitle(finding),
-    detail: [
-      resultLabel(finding.result, finding.tentative),
-      averagePhrase(finding),
-      evidenceText(finding.evidence, finding.tentative),
-    ].join(" · "),
+    detail: findingDetail(finding),
     tone: tone(finding.result, finding.tentative),
     tentative: finding.tentative,
     // A tentative finding is not actionable (COACH-04), and the details carry no buttons.
     actions: withActions && !finding.tentative ? findingActions(finding, marks) : [],
   };
+}
+
+/** Rows for the runs of a take with no part chosen; an unreadable highlight keeps the server's words. */
+function unattributedRows(report: SummaryReport, policy: CoachPolicy): UnattributedRow[] {
+  return report.highlights.map((text, index): UnattributedRow => {
+    const run = report.highlightRuns?.[index];
+    if (run === undefined) return { title: "", detail: text, tone: "neutral" };
+    const finding = runFinding({ id: "", name: "" }, run, policy);
+    const span = barSpan(finding);
+    return {
+      title: span.charAt(0).toUpperCase() + span.slice(1),
+      detail: findingDetail(finding),
+      tone: tone(finding.result, finding.tentative),
+    };
+  });
 }
 
 function summaryText(measure: TakeMeasure, policy: CoachPolicy): string {
@@ -217,17 +237,4 @@ const TONES: Record<BarResultKind, Tone> = {
 /** A tentative result is never red or amber: it is neutral. */
 const tone = (result: BarResultKind, tentative: boolean): Tone => (tentative ? "neutral" : TONES[result]);
 
-function histogram(notes: NonNullable<SummaryReport["notes"]>, policy: CoachPolicy): Record<string, number> {
-  const counts: Record<string, number> = { on_pitch: 0, sharp: 0, flat: 0, uncertain: 0, no_signal: 0 };
-  for (const note of notes) {
-    const state = note.cents === null
-      ? note.status === "uncertain" ? "uncertain" : "no_signal"
-      : Math.abs(note.cents) <= policy.onPitchCents ? "on_pitch" : note.cents > 0 ? "sharp" : "flat";
-    counts[state] = (counts[state] ?? 0) + 1;
-  }
-  return counts;
-}
-
-const findingTitle = (finding: StudioFinding): string =>
-  `${finding.partName}, ` +
-  (finding.barEnd === finding.barStart ? `bar ${finding.barStart}` : `bars ${finding.barStart}–${finding.barEnd}`);
+const findingTitle = (finding: StudioFinding): string => `${finding.partName}, ${barSpan(finding)}`;

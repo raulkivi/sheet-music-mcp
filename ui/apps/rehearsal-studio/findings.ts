@@ -7,6 +7,7 @@ import type { BarSummary } from "../practice-coach/history.ts";
 import type { HighlightRun, SummaryNote } from "../practice-coach/messages.ts";
 import { classifyCents, isTentative, type CoachPolicy, type PitchResult } from "./coachPolicy.ts";
 import type { HandoffPayload } from "./handoffs.ts";
+import { nearestPitchPhrase } from "./nearestPitch.ts";
 import { effectiveTempo, practiceTempo, type TempoMark } from "./tempoMarks.ts";
 
 /** What a figure rests on: graded notes, or polled samples from a server without per-note results. */
@@ -52,6 +53,14 @@ export interface BarResult {
   evidence: Evidence;
   /** An off-pitch result on too little evidence. */
   tentative: boolean;
+  /** The note furthest off, for a possibly wrong note. */
+  wrongNote?: WrongNote;
+}
+
+/** The note a possibly-wrong-note result stands for: what was written and how far the singer was off. */
+export interface WrongNote {
+  expected: string;
+  cents: number;
 }
 
 /** One result per bar reached, in bar order. */
@@ -83,7 +92,9 @@ function fromNotes(notes: readonly SummaryNote[], bars: readonly BarSummary[], p
     const result = cents.some((value) => Math.abs(value) >= policy.wrongNoteCents)
       ? "wrong_note"
       : classifyCents(avgCents, policy);
-    return graded(measure, result, avgCents, { count: cents.length, unit: "note" }, policy);
+    const bar = graded(measure, result, avgCents, { count: cents.length, unit: "note" }, policy);
+    const wrongNote = result === "wrong_note" ? furthestNote(group) : undefined;
+    return wrongNote === undefined ? bar : { ...bar, wrongNote };
   });
   // Bars the page saw but the server has no note for: silence is never in the server's history.
   for (const bar of bars) {
@@ -119,6 +130,17 @@ function graded(
   return { measure, result, avgCents, evidence, tentative: result !== "on_pitch" && isTentative(evidence.count, policy) };
 }
 
+function furthestNote(notes: readonly SummaryNote[]): WrongNote | undefined {
+  let furthest: WrongNote | undefined;
+  for (const note of notes) {
+    if (note.cents === null || note.expected === "") continue;
+    if (furthest === undefined || Math.abs(note.cents) > Math.abs(furthest.cents)) {
+      furthest = { expected: note.expected, cents: note.cents };
+    }
+  }
+  return furthest;
+}
+
 function gradedCents(notes: readonly SummaryNote[]): number[] {
   return notes.flatMap((note) => (note.cents === null ? [] : [note.cents]));
 }
@@ -137,6 +159,10 @@ export interface StudioFinding {
   evidence: Evidence;
   /** Too little evidence: shown neutral, never the main next step. */
   tentative: boolean;
+  /** The expected pitch of a run on one pitch ("G3"). */
+  pitch?: string;
+  /** For a possibly wrong note: the note to name the nearest pitch from. */
+  wrongNote?: WrongNote;
 }
 
 /** A finding per off-pitch bar; findings with enough evidence come first. */
@@ -160,6 +186,7 @@ export function studioFindings(
       result: bar.result,
       evidence: bar.evidence,
       tentative: bar.tentative,
+      ...(bar.result === "wrong_note" && bar.wrongNote !== undefined ? { wrongNote: bar.wrongNote } : {}),
     }];
   });
   return [...findings.filter((finding) => !finding.tentative), ...findings.filter((finding) => finding.tentative)];
@@ -213,22 +240,29 @@ export function highlightFindings(
   runs: readonly (HighlightRun | undefined)[],
   policy: CoachPolicy,
 ): (StudioFinding | undefined)[] {
-  return runs.map((run) => {
-    if (part === undefined || run === undefined) return undefined;
-    const [barStart, barEnd] = run.measures;
-    const graded = classifyCents(run.avgCents, policy);
-    return {
-      id: `${part.id}:${barStart}-${barEnd}`,
-      part: part.id,
-      partName: part.name,
-      barStart,
-      barEnd,
-      deviationCents: run.avgCents,
-      status: run.direction,
-      result: graded === "on_pitch" ? run.direction : graded,
-      ...runEvidence(run, policy),
-    };
-  });
+  return runs.map((run) => (part === undefined || run === undefined ? undefined : runFinding(part, run, policy)));
+}
+
+/** The finding one pitch-mcp highlight stands for; `part` may be a blank when no part is chosen. */
+export function runFinding(part: { id: string; name: string }, run: HighlightRun, policy: CoachPolicy): StudioFinding {
+  const [barStart, barEnd] = run.measures;
+  const graded = classifyCents(run.avgCents, policy);
+  const result = graded === "on_pitch" ? run.direction : graded;
+  return {
+    id: `${part.id}:${barStart}-${barEnd}`,
+    part: part.id,
+    partName: part.name,
+    barStart,
+    barEnd,
+    deviationCents: run.avgCents,
+    status: run.direction,
+    result,
+    ...runEvidence(run, policy),
+    ...(run.pitch === undefined ? {} : { pitch: run.pitch }),
+    ...(result === "wrong_note" && run.pitch !== undefined
+      ? { wrongNote: { expected: run.pitch, cents: run.avgCents } }
+      : {}),
+  };
 }
 
 const RESULT_LABELS: Record<BarResultKind, string> = {
@@ -261,6 +295,25 @@ export function averagePhrase(finding: Pick<StudioFinding, "barStart" | "barEnd"
   return finding.barStart === finding.barEnd
     ? `bar average ${formatSignedCents(finding.deviationCents)}`
     : `average ${formatSignedCents(finding.deviationCents)} over bars ${finding.barStart}–${finding.barEnd}`;
+}
+
+/** "bar 2", "bars 3–4". */
+export const barSpan = (finding: Pick<StudioFinding, "barStart" | "barEnd">): string =>
+  finding.barEnd === finding.barStart ? `bar ${finding.barStart}` : `bars ${finding.barStart}–${finding.barEnd}`;
+
+/** "Possibly wrong note · sang about C4, expected B3 · bar average +51 cents · based on 2 notes". */
+export function findingDetail(finding: StudioFinding): string {
+  const label = resultLabel(finding.result, finding.tentative);
+  const nearest = finding.wrongNote === undefined
+    ? null
+    : nearestPitchPhrase(finding.wrongNote.expected, finding.wrongNote.cents);
+  return [
+    // A possibly wrong note names the pitch in the nearest-pitch phrase; sharp and flat name it here.
+    finding.pitch !== undefined && finding.result !== "wrong_note" ? `${label} on ${finding.pitch}` : label,
+    ...(nearest === null ? [] : [nearest]),
+    averagePhrase(finding),
+    evidenceText(finding.evidence, finding.tentative),
+  ].join(" · ");
 }
 
 /** "possibly wrong note, bar average +51 cents, based on 2 notes": for the assistant's context. */

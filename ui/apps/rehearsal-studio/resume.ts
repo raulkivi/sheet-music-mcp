@@ -46,12 +46,12 @@ export function hasResume(entry: ScoreResume | undefined): boolean {
   );
 }
 
-/** "Alto · 80 % · last take 40 % on pitch"; empty when nothing is known. */
+/** "Alto · speed 80 % · last take 40 % on pitch"; empty when nothing is known. */
 export function resumeSummary(entry: ScoreResume | undefined): string {
   if (entry === undefined) return "";
   const pieces: string[] = [];
   if (entry.partName !== null) pieces.push(entry.partName);
-  if (entry.tempo !== null) pieces.push(formatPercent(entry.tempo));
+  if (entry.tempo !== null) pieces.push(`speed ${formatPercent(entry.tempo)}`);
   // The same measure, from the same function, as the Coach's take summary.
   if (entry.takeOnPitch !== null) pieces.push(`last take ${formatPercent(entry.takeOnPitch)} on pitch`);
   return pieces.join(" · ");

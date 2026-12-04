@@ -5,6 +5,7 @@
 import { formatSignedCents, formatSignedNumber } from "@sheet-music-mcp/ui-kit/format";
 import type { SummaryNote } from "../practice-coach/messages.ts";
 import type { MarkResult, ScoreMark } from "../practice-coach/scoreAnnotator.ts";
+import { nearestPitch } from "./nearestPitch.ts";
 import { classifyCents, type CoachPolicy } from "./coachPolicy.ts";
 
 /** One note of a part as the score draws it. */
@@ -119,9 +120,11 @@ export function shadedBars(bars: readonly number[], graded: readonly number[]): 
 
 /** "Bar 2 · beat 3 · expected B3 · sung +70 cents (possibly wrong note)". */
 export function noteReadout(mark: NoteAnnotation): string {
+  // A possibly wrong note names the pitch it was nearest to.
+  const nearest = mark.cents !== null && mark.result === "wrong_note" ? nearestPitch(mark.expected, mark.cents) : null;
   const sung = mark.cents === null
     ? "sung, not sure (not graded)"
-    : `sung ${formatSignedCents(mark.cents)} (${RESULT_WORDS[mark.result]})`;
+    : `sung ${formatSignedCents(mark.cents)}${nearest === null ? "" : `, about ${nearest}`} (${RESULT_WORDS[mark.result]})`;
   return `Bar ${mark.measure} · beat ${mark.beat} · expected ${mark.expected} · ${sung}`;
 }
 
