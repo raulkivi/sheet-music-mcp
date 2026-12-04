@@ -9,8 +9,9 @@ const embed = embedTokens as (html: string, css: string) => string;
 const stale = boardsOutOfDate as (dir: string, css: string) => string[];
 
 // "$&" and "$1" catch accidental interpretation of css as a replacement pattern.
-const CSS = ":root{--ink:#000;$&;$1}\n";
-const TRIMMED = ":root{--ink:#000;$&;$1}";
+// A plain rule, not :root: a :root rule would also be emitted as a light frame copy.
+const CSS = ".ink{color:#000;$&;$1}\n";
+const TRIMMED = ".ink{color:#000;$&;$1}";
 const BLOCK = `<style id="kannel-tokens">\n${TRIMMED}\n</style>`;
 const PAGE = (inner: string) =>
   `<!doctype html>\n<html>\n<head>\n${inner}\n<meta charset="utf-8">\n<script type="application/json" id="fixture">{"$ref":"$.a"}</script>\n</head><body>ok</body></html>`;

@@ -101,6 +101,18 @@ describe("embedTokens frame-scoped copies", () => {
     expect(tail).toMatch(/\n\[data-touch="true"\] \{\s*--t: 40px;\s*\}/);
   });
 
+  it("re-emits the light root under the light frame attribute, before the dark copy", () => {
+    const block = out.match(/<style id="kannel-tokens">([\s\S]*?)<\/style>/)![1] ?? "";
+    const light = block.indexOf('[data-theme="light"] {');
+    expect(light).toBeGreaterThan(block.indexOf(KIT.trimEnd()));
+    expect(light).toBeLessThan(block.indexOf('\n[data-theme="dark"] {'));
+    expect(block.slice(light)).toMatch(/^\[data-theme="light"\] \{\s*--a:\s*1;?\s*\}/);
+  });
+
+  it("explains that the frame-scoped copies are generated", () => {
+    expect(out).toMatch(/Frame-scoped copies[^*]*generated/);
+  });
+
   it("is idempotent and adds nothing when the kit has no such rules", () => {
     expect(embed(out, KIT)).toBe(out);
     expect(embed(PAGE, CSS)).not.toContain('[data-theme="dark"]');
@@ -155,6 +167,12 @@ describe("real boards follow the Kannel rules", () => {
     it("draws every staff inside kannel-paper", () => {
       const staves = body.match(/<svg\b[^>]*viewBox="0 0 600[^>]*>/g) ?? [];
       for (const tag of staves) expect(tag).toMatch(/class="[^"]*\bkannel-paper\b/);
+    });
+
+    it("passes no var() through an SVG presentation attribute", () => {
+      // Presentation attributes take plain paint values; var() works only in style="".
+      const attrs = [...body.matchAll(/\s([a-z][a-z-]*)="[^"]*var\(/g)].map((m) => m[1]);
+      expect(attrs.filter((a) => a !== "style")).toEqual([]);
     });
 
     it("sizes controls from the target token, not pixels", () => {
