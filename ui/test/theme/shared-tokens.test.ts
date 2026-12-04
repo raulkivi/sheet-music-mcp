@@ -16,9 +16,9 @@ type CaseId = "imports" | "localTokens" | "fallbacks" | "hex" | "fontSize" | "tr
 const ALL: string[] = Object.keys(APPS);
 const PENDING: Record<CaseId, Set<string>> = {
   imports: new Set(),
-  localTokens: new Set(["setup-doctor", "abc-workbench"]),
-  fallbacks: new Set(["setup-doctor"]),
-  hex: new Set(["setup-doctor", "abc-workbench", "rehearsal-studio"]),
+  localTokens: new Set(),
+  fallbacks: new Set(),
+  hex: new Set(["rehearsal-studio"]),
   fontSize: new Set(ALL),
   tricolor: new Set(["score-viewer", "practice-coach", "rehearsal-studio"]),
   tricolorMarkup: new Set(ALL),

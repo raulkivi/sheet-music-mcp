@@ -2,15 +2,6 @@
    colors are fixed pairs (Kannel tokens, docs/design/design-system.md) so a badge's text always
    clears 4.5:1 on its own tint; the badge also says the status in words. */
 
-:root {
-  --ok-bg: light-dark(#e4f2e8, #17301f);
-  --ok-fg: light-dark(#1e6b3a, #8fd3a4);
-  --warn-bg: light-dark(#fbf0d2, #3a2d0c);
-  --warn-fg: light-dark(#7a5300, #f2c14e);
-  --fail-bg: light-dark(#f9e3e1, #3a1c1a);
-  --fail-fg: light-dark(#a8322d, #f09a94);
-}
-
 *,
 *::before,
 *::after {
@@ -60,18 +51,18 @@ h2 {
 }
 
 .ok {
-  background: var(--ok-bg);
-  color: var(--ok-fg);
+  background: var(--kannel-success-tint);
+  color: var(--kannel-success-text);
 }
 
 .warn {
-  background: var(--warn-bg);
-  color: var(--warn-fg);
+  background: var(--kannel-warning-tint);
+  color: var(--kannel-warning-text);
 }
 
 .fail {
-  background: var(--fail-bg);
-  color: var(--fail-fg);
+  background: var(--kannel-danger-tint);
+  color: var(--kannel-danger-text);
 }
 
 .toolbar {
@@ -137,7 +128,7 @@ main {
 }
 
 #notice.error {
-  color: var(--fail-fg);
+  color: var(--kannel-danger-text);
 }
 
 .checks {
