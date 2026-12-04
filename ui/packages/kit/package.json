@@ -9,6 +9,7 @@
     "./host/FakeBridge": "./src/host/FakeBridge.ts",
     "./host/toolErrors": "./src/host/toolErrors.ts",
     "./theme": "./src/theme.ts",
+    "./device": "./src/device.ts",
     "./tokens.css": "./src/tokens.css",
     "./chrome.css": "./src/chrome.css",
     "./format": "./src/format.ts",
