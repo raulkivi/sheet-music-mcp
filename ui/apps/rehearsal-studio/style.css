@@ -6,6 +6,7 @@
   --studio-success-soft: var(--kannel-success-tint, #e4f2e8);
   --studio-warning: var(--kannel-warning-text, #7a5300);
   --studio-warning-soft: var(--kannel-warning-tint, #fbf0d2);
+  --studio-danger: var(--kannel-danger-text, #a8322d);
   --studio-surface: var(--color-background-primary, #ffffff);
   --studio-canvas: var(--color-background-secondary, #f4f6fa);
   --studio-ink: var(--color-text-primary, #15171c);
@@ -22,6 +23,7 @@
   --studio-success-soft: var(--kannel-success-tint, #17301f);
   --studio-warning: var(--kannel-warning-text, #f2c14e);
   --studio-warning-soft: var(--kannel-warning-tint, #3a2d0c);
+  --studio-danger: var(--kannel-danger-text, #f09a94);
   --studio-surface: var(--color-background-primary, #101217);
   --studio-canvas: var(--color-background-secondary, #1a1e27);
   --studio-ink: var(--color-text-primary, #eef2f7);
@@ -1102,7 +1104,7 @@ select {
 }
 
 .edit-columns del {
-  background: color-mix(in srgb, #b42318 10%, var(--studio-surface));
+  background: color-mix(in srgb, var(--studio-danger) 10%, var(--studio-surface));
 }
 
 .edit-columns ins {
@@ -1135,7 +1137,7 @@ select {
 
 .validation-state[data-status="invalid"],
 .operation-state[data-status="failed"] {
-  border-color: color-mix(in srgb, #b42318 55%, var(--studio-line));
+  border-color: color-mix(in srgb, var(--studio-danger) 55%, var(--studio-line));
 }
 
 .compare-filters {
@@ -1692,7 +1694,7 @@ button.primary:disabled {
 }
 
 .assistant-state[data-status="failed"] {
-  box-shadow: inset 3px 0 0 #b42318;
+  box-shadow: inset 3px 0 0 var(--studio-danger);
 }
 
 .assistant-form {
@@ -1883,7 +1885,7 @@ dialog::backdrop {
 .setup-report[data-status="not_ready"],
 .setup-report[data-status="unavailable"],
 .setup-check.fail {
-  border-color: color-mix(in srgb, #b42318 55%, var(--studio-line));
+  border-color: color-mix(in srgb, var(--studio-danger) 55%, var(--studio-line));
 }
 
 .setup-report-heading {
