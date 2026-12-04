@@ -61,7 +61,7 @@ test("T9 dialog hides developer detail under Details and offers one way out", as
   expect(visibleText).not.toContain("Required capabilities");
   expect(visibleText).not.toContain("Expires");
   expect(visibleText).toContain("Based on");
-  expect(visibleText).toContain("65%");
+  expect(visibleText).toContain("65 %");
 
   await expect(dialog.getByRole("button", { name: "Apply", exact: true })).toHaveCount(1);
   await expect(dialog.getByRole("button", { name: "Not now", exact: true })).toHaveCount(1);

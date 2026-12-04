@@ -42,7 +42,7 @@ function operationSentence(last: LastOperation): string {
 
 export type StatusTone = "neutral" | "ok" | "warning" | "error";
 
-export const CONNECTING_TEXT = "Connecting to the Studio host…";
+export const CONNECTING_TEXT = "Connecting to Studio…";
 export const NOT_CONNECTED_TEXT = "Studio is not connected. Open Setup for details.";
 export const SERVERS_ATTENTION_TEXT = "Some Studio features are unavailable. Open Setup for details.";
 

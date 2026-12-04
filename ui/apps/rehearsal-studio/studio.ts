@@ -362,7 +362,7 @@ export class StudioShell {
       if (request !== this.setupRequest) return;
       this.state = studioReducer(this.state, {
         type: "host/unavailable",
-        message: "Studio host is not connected. No workflow operation has run.",
+        message: "Studio is not connected. Open Setup for details.",
       });
       this.ui.render(this.state);
       if (
@@ -373,7 +373,7 @@ export class StudioShell {
         )
       ) {
         await this.suspendUnavailableCoach(
-          "The Studio host became unavailable and the active take was stopped.",
+          "Studio became unavailable and the active take was stopped.",
         );
       }
       return;
@@ -426,7 +426,7 @@ export class StudioShell {
     } catch {
       this.state = studioReducer(this.state, {
         type: "host/unavailable",
-        message: "Studio host is not connected. No workflow operation has run.",
+        message: "Studio is not connected. Open Setup for details.",
       });
       this.ui.render(this.state);
       return;
@@ -821,7 +821,7 @@ export class StudioShell {
   private async acceptEdit(): Promise<void> {
     const active = this.state.preferences.activeScore;
     if (this.editor === undefined || active === null) {
-      this.ui.showOperationStatus("The edit adapter is unavailable in this Studio host.");
+      this.ui.showOperationStatus("Editing is not available right now.");
       return;
     }
     const outcome = await this.editor.acceptSelected(active);
@@ -901,7 +901,7 @@ export class StudioShell {
     );
     if (capability.capability !== "supported") {
       const message = capability.capability === "unknown"
-        ? "Assistant capabilities are still being discovered."
+        ? "Kratt is still getting ready."
         : capability.reason.message;
       this.ui.showOperationStatus(message);
       this.state = studioReducer(this.state, {
@@ -1198,7 +1198,7 @@ export class StudioShell {
       case "apply_edit": {
         const editor = this.editor;
         if (editor?.applyAssistantProposal === undefined) {
-          return { ok: false, message: "The edit adapter is unavailable in this Studio host." };
+          return { ok: false, message: "Editing is not available right now." };
         }
         const edit = await editor.applyAssistantProposal(active, action.params);
         if (!edit.ok) return { ok: false, message: edit.message };

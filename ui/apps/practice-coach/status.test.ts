@@ -32,7 +32,7 @@ describe("statusView", () => {
 describe("readingText", () => {
   it("is what a screen reader hears: signed cents and the word", () => {
     expect(readingText("sharp", 12)).toBe("+12 cents, sharp");
-    expect(readingText("flat", -14)).toBe("-14 cents, flat");
+    expect(readingText("flat", -14)).toBe("\u221214 cents, flat");
     expect(readingText("on_pitch", 0)).toBe("0 cents, on pitch");
   });
 

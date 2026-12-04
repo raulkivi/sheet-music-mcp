@@ -517,7 +517,7 @@ export function createInitialState(
         counterpart: null,
       },
       dialog: "none",
-      liveMessage: "Connecting to the Studio host.",
+      liveMessage: "Connecting to Studio.",
       assistant: {
         sessionId: createAssistantSessionId(),
         status: "idle",

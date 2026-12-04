@@ -280,7 +280,7 @@ describe("assistant proposal schema", () => {
 
     expect(actions.map(describeAssistantAction)).toEqual([
       "Start playback.",
-      "Set practice tempo to 65%.",
+      "Set practice tempo to 65 %.",
       "Select score part P2 and prepare a new practice track.",
       expect.stringContaining("Apply these ABC changes to P2, bars 19–22:"),
       "Prepare a practice-audio export.",

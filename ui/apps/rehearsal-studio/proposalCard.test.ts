@@ -28,7 +28,7 @@ const loop: ProposedAction = { action: "set_loop", params: { enabled: true } };
 
 describe("effectText", () => {
   it("describes every action kind in plain words without a trailing period", () => {
-    expect(effectText(tempo)).toBe("Set tempo to 65%");
+    expect(effectText(tempo)).toBe("Set tempo to 65 %");
     expect(effectText(loop)).toBe("Turn the practice loop on");
     expect(effectText({ action: "set_loop", params: { enabled: false } })).toBe("Turn the practice loop off");
     expect(effectText({ action: "set_playing", variant: "prepared", params: { playing: true } })).toBe("Start playback");
@@ -52,7 +52,7 @@ describe("proposalCardModel", () => {
 
   it("carries title, one effect line per action and the evidence line", () => {
     expect(model.title).toBe("Focus the phrase");
-    expect(model.effects).toEqual(["Set tempo to 65%", "Turn the practice loop on"]);
+    expect(model.effects).toEqual(["Set tempo to 65 %", "Turn the practice loop on"]);
     expect(model.basedOn).toBe("Based on: Ave verum, Coach report");
   });
 

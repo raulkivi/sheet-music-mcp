@@ -1,3 +1,4 @@
+import { formatPercent } from "@sheet-music-mcp/ui-kit/format";
 import type {
   AssistantProposal,
   ProposedAction,
@@ -20,7 +21,7 @@ export function effectText(action: ProposedAction): string {
     case "set_playing":
       return action.params.playing ? "Start playback" : "Pause playback";
     case "set_tempo":
-      return `Set tempo to ${Math.round(action.params.factor * 100)}%`;
+      return `Set tempo to ${formatPercent(action.params.factor * 100)}`;
     case "set_loop":
       return action.params.enabled
         ? "Turn the practice loop on"

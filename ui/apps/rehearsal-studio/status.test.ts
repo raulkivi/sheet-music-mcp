@@ -51,7 +51,7 @@ describe("connectionStatus", () => {
     });
   });
   it("exposes the connection banner constants", () => {
-    expect(CONNECTING_TEXT).toBe("Connecting to the Studio host…");
+    expect(CONNECTING_TEXT).toBe("Connecting to Studio…");
     expect(NOT_CONNECTED_TEXT).toBe("Studio is not connected. Open Setup for details.");
     expect(SERVERS_ATTENTION_TEXT).toBe("Some Studio features are unavailable. Open Setup for details.");
   });

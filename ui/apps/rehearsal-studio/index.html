@@ -23,7 +23,7 @@
           </div>
         </div>
         <div class="header-actions">
-          <span id="connection-status" class="connection-status" data-tone="neutral">Connecting to the Studio host…</span>
+          <span id="connection-status" class="connection-status" data-tone="neutral">Connecting to Studio…</span>
           <button id="studio-fullscreen" type="button" aria-pressed="false" hidden>Fullscreen</button>
           <button id="capabilities-button" type="button">Setup</button>
           <button
@@ -50,7 +50,7 @@
               <span class="eyebrow">Your rehearsal workspace</span>
               <div class="title-row">
                 <h2 id="studio-title">Practice</h2>
-                <p id="workspace-summary">Choose a workflow. Workflows connect to their hosts as they are integrated.</p>
+                <p id="workspace-summary">Choose a task to get started.</p>
               </div>
             </div>
             <div id="context-bar" class="context-bar" role="group" aria-label="Rehearsal context">
@@ -281,17 +281,21 @@
                 </aside>
                 <aside id="coach-report" class="coach-report" aria-label="Take summary" hidden>
                   <h4 id="coach-report-title">Take summary</h4>
-                  <p id="coach-report-coverage" class="coach-coverage" hidden></p>
+                  <div class="coach-cents-help-row">
+                    <p id="coach-report-coverage" class="coach-coverage" hidden></p>
+                    <button id="coach-cents-help-button" type="button" class="coach-cents-help-button" aria-expanded="false" aria-controls="coach-cents-help" aria-label="What are cents?" title="What are cents?">?</button>
+                  </div>
+                  <p id="coach-cents-help" class="muted" hidden>100 cents = one semitone</p>
                   <p id="coach-report-avg" class="coach-measure"></p>
                   <p id="coach-report-timeout" class="muted" hidden></p>
-                  <h5>Where to work</h5>
+                  <h5 class="coach-section-title">Where to work</h5>
                   <ul id="coach-highlights" class="coach-highlights"></ul>
-                  <h5>Accuracy by bar</h5>
+                  <h5 class="coach-section-title">Accuracy by bar</h5>
                   <ol id="coach-heat" class="coach-heat"></ol>
-                  <h5>Notes by result</h5>
+                  <h5 class="coach-section-title">Notes by result</h5>
                   <ul id="coach-histogram" class="coach-histogram"></ul>
                   <details id="coach-details" class="coach-details">
-                    <summary>Details</summary>
+                    <summary class="coach-section-title">Details</summary>
                     <p id="coach-findings-empty" class="muted">No graded pitch finding was produced.</p>
                     <ul id="coach-findings" class="coach-findings"></ul>
                   </details>
@@ -391,7 +395,7 @@
             <section id="panel-setup" class="workflow-panel" role="tabpanel" data-workflow="setup" aria-labelledby="tab-setup" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">⚙</span>
               <h3>Check Studio setup</h3>
-              <p>Setup distinguishes server availability, workflow support and job state.</p>
+              <p>Setup shows which servers and features are available.</p>
               <div class="setup-actions">
                 <button id="setup-check" type="button">Check again</button>
                 <button id="setup-copy" type="button" disabled>Copy diagnostics</button>
@@ -407,7 +411,7 @@
           <p id="operation-status" class="preference-error" role="status" aria-live="polite" aria-atomic="true" hidden></p>
           <p id="preference-error" class="preference-error" role="status" hidden></p>
           <div id="persistence-status" class="preference-error persistence-banner" hidden><span id="persistence-message" role="status" aria-live="polite"></span><button id="persistence-dismiss" type="button" aria-label="Dismiss the settings notice">Dismiss</button></div>
-          <p id="studio-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true">Connecting to the Studio host.</p>
+          <p id="studio-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true">Connecting to Studio.</p>
         </main>
 
         <dialog id="studio-assistant" class="assistant" aria-labelledby="assistant-title">

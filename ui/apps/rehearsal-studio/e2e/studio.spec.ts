@@ -196,7 +196,7 @@ test("Task 8 keeps zero-report diagnostics copyable after total host failure", a
   await frame.getByRole("tab", { name: "Setup" }).click();
 
   await expect(frame.locator("#setup-summary")).toContainText(
-    "Studio host is not connected",
+    "Studio is not connected. Open Setup for details.",
   );
   await expect(frame.getByRole("button", { name: "Copy diagnostics" })).toBeEnabled();
   await frame.getByRole("button", { name: "Copy diagnostics" }).click();
@@ -246,7 +246,7 @@ test("Task 3 exposes an empty library and explicit export prerequisites", async 
   await frame.locator("#export-format").selectOption("audio");
   await expect(frame.getByRole("button", { name: "Prepare export" })).toBeDisabled();
   await expect(frame.locator("#export-capability")).toContainText(
-    "Studio host is unavailable",
+    "Studio is not connected. Open Setup for details.",
   );
   await expect(frame.getByRole("button", { name: "Download" })).toBeDisabled();
   expect(await messages(page, "tools/call")).toEqual([]);
@@ -520,7 +520,7 @@ test("Task 7 previews, rejects and applies Kratt changes with focus and live sta
   const dialog = frame.locator("#assistant-proposal-dialog");
   await expect(dialog).toBeVisible();
   await expect(dialog.locator("#assistant-proposal-effects")).toContainText(
-    "65%",
+    "65 %",
   );
   await expect(dialog.locator("#assistant-proposal-effects")).toContainText(
     "Turn the practice loop on",
