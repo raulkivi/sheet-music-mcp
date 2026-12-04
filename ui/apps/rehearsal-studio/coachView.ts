@@ -14,16 +14,19 @@ import {
   evidenceText,
   findingActions,
   highlightFindings,
+  rankFindings,
   resultLabel,
   runEvidence,
   studioFindings,
   takeMeasure,
+  whereToWork,
   type BarResult,
   type BarResultKind,
   type FindingAction,
   type StudioFinding,
   type TakeMeasure,
 } from "./findings.ts";
+import { primaryAction, type PrimaryAction } from "./primaryAction.ts";
 import { musicXmlTitle, scoreTitle, type ScoreTitle } from "./scoreTitle.ts";
 import { takeCoverage } from "./takeCoverage.ts";
 import { effectiveTempo, tempoHeader, tempoMarks, type TempoMark } from "./tempoMarks.ts";
@@ -103,15 +106,6 @@ export interface FindingView {
   actions: FindingAction[];
 }
 
-export interface HighlightView {
-  /** pitch-mcp's own words for the run. */
-  text: string;
-  /** "Alto, bars 2–4"; null when no part is chosen. */
-  title: string | null;
-  finding: StudioFinding | undefined;
-  actions: FindingAction[];
-}
-
 export interface CoachReportView {
   measure: TakeMeasure;
   /** "40 % of notes on pitch (2 of 5 graded notes within 25 cents)". */
@@ -120,10 +114,14 @@ export interface CoachReportView {
   bars: BarView[];
   /** Notes by result, for the histogram. */
   histogram: Record<string, number>;
-  /** "Where to work": the runs with enough evidence. */
-  highlights: HighlightView[];
-  /** Actionable findings first; tentative ones after, in a neutral tone. */
+  /** "Where to work": the short ranked list of actionable findings, each with its actions. */
+  workItems: FindingView[];
+  /** pitch-mcp's highlight words that cannot be a finding (no part chosen); shown without actions. */
+  unattributed: string[];
+  /** Every finding, ranked, tentative ones last in a neutral tone; no actions (the "Details"). */
   findings: FindingView[];
+  /** The one filled button once the report is showing. */
+  primary: PrimaryAction;
 }
 
 export function coachReportView(input: CoachReportInput): CoachReportView {
@@ -131,25 +129,35 @@ export function coachReportView(input: CoachReportInput): CoachReportView {
   const marks = input.score?.marks ?? [];
   const measure = takeMeasure(report, policy);
   const bars = barResults({ ...(report.notes === undefined ? {} : { notes: report.notes }), bars: input.bars }, policy);
+  const barFindings = rankFindings(studioFindings(part, bars));
+  const runs = highlightFindings(part, report.highlightRuns ?? [], policy);
+  const work = whereToWork(barFindings, runs);
   return {
     measure,
     summary: summaryText(measure, policy),
     coverage: takeCoverage({ first: input.first, count: input.count, bars: input.bars }).text,
     bars: bars.map(barView),
     histogram: report.notes === undefined ? report.histogram : histogram(report.notes, policy),
-    highlights: highlightViews(input, marks),
-    findings: studioFindings(part, bars).map((finding) => ({
-      finding,
-      title: findingTitle(finding),
-      detail: [
-        resultLabel(finding.result, finding.tentative),
-        averagePhrase(finding),
-        evidenceText(finding.evidence, finding.tentative),
-      ].join(" · "),
-      tone: tone(finding.result, finding.tentative),
-      tentative: finding.tentative,
-      actions: findingActions(finding, marks),
-    })),
+    workItems: work.map((finding) => findingView(finding, marks, true)),
+    unattributed: part === undefined ? report.highlights : [],
+    findings: barFindings.map((finding) => findingView(finding, marks, false)),
+    primary: primaryAction("report", work),
+  };
+}
+
+function findingView(finding: StudioFinding, marks: readonly TempoMark[], withActions: boolean): FindingView {
+  return {
+    finding,
+    title: findingTitle(finding),
+    detail: [
+      resultLabel(finding.result, finding.tentative),
+      averagePhrase(finding),
+      evidenceText(finding.evidence, finding.tentative),
+    ].join(" · "),
+    tone: tone(finding.result, finding.tentative),
+    tentative: finding.tentative,
+    // A tentative finding is not actionable (COACH-04), and the details carry no buttons.
+    actions: withActions && !finding.tentative ? findingActions(finding, marks) : [],
   };
 }
 
@@ -198,26 +206,6 @@ function histogram(notes: NonNullable<SummaryReport["notes"]>, policy: CoachPoli
   return counts;
 }
 
-function highlightViews(input: CoachReportInput, marks: readonly TempoMark[]): HighlightView[] {
-  const { report, part, policy } = input;
-  const runs = report.highlightRuns ?? [];
-  const findings = highlightFindings(part, runs, policy);
-  return report.highlights.flatMap((text, index): HighlightView[] => {
-    const run = runs[index];
-    if (run !== undefined && runEvidence(run, policy).tentative) return [];
-    const finding = findings[index];
-    return [{
-      text,
-      title: finding === undefined ? null : highlightTitle(finding),
-      finding,
-      actions: finding === undefined ? [] : findingActions(finding, marks),
-    }];
-  });
-}
-
 const findingTitle = (finding: StudioFinding): string =>
-  `${finding.partName}, bar ${finding.barStart}` + (finding.barEnd === finding.barStart ? "" : `–${finding.barEnd}`);
-
-const highlightTitle = (finding: StudioFinding): string =>
   `${finding.partName}, ` +
   (finding.barEnd === finding.barStart ? `bar ${finding.barStart}` : `bars ${finding.barStart}–${finding.barEnd}`);

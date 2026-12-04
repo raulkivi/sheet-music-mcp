@@ -432,7 +432,7 @@ test("Task 5 keeps practice state while coaching and delivers synthesized audio"
   await expect(frame.locator("#coach-score > svg")).toBeVisible();
   await frame.locator("#coach-stop").click();
   await expect(frame.locator("#coach-report")).toBeVisible();
-  await expect(frame.locator("#coach-findings li").first()).toBeVisible();
+  await expect(frame.locator("#coach-highlights li").first()).toBeVisible();
   // Kratt is the only assistant in the Studio (COACH-11): no Claude tips button.
   await expect(frame.getByRole("button", { name: "Ask Claude for tips" })).toHaveCount(0);
   await expect(frame.locator("#coach-tips")).toBeHidden();

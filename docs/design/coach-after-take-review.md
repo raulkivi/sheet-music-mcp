@@ -342,13 +342,22 @@ rendered from `coach.ts`).
   (evidence, raw values) with no buttons.
 
 **Acceptance criteria.**
-- [ ] Each action appears once per finding.
-- [ ] Findings are ranked by an agreed rule (for example size × evidence).
+- [x] Each action appears once per finding.
+- [x] Findings are ranked by an agreed rule (for example size × evidence).
 
 **Tests to write first.**
 - Playwright: after a take with one finding, there is exactly one "Loop bar 2" button
   (match by accessible name).
 - A ranking test for the "Where to work" ordering with several findings.
+
+> **Done** (Coach actions). "Where to work" is the short ranked list of findings, each with Loop,
+> Slow and Ask Kratt once; "Structured findings" is now a collapsed "Details" with every finding's
+> evidence and raw values and no buttons. `findings.ts` `rankFindings()` ranks by |deviation in
+> cents| x evidence notes, the earlier bar first on a tie, tentative findings last; `whereToWork()`
+> keeps only actionable findings (a tentative finding gets no actions, as COACH-04 decided), lets a
+> pitch-mcp multi-bar run stand for the single bars inside it, and shows at most 3
+> (`WHERE_TO_WORK_LIMIT`). Titles say "bars 2–4" for a range. Specs: `e2e/coach-actions.spec.ts`
+> and the updated finding specs.
 
 ---
 
@@ -365,13 +374,21 @@ work on the main finding.
   action is **"Try again"** or **"Next section"**.
 
 **Acceptance criteria.**
-- [ ] Exactly one main (filled) button in each state.
-- [ ] After a take, the main action comes from the top finding when there is one.
+- [x] Exactly one main (filled) button in each state.
+- [x] After a take, the main action comes from the top finding when there is one.
 
 **Tests to write first.**
 - A pure `primaryAction(mode, findings)` for idle, listening, report with a finding, and
   report with no finding.
 - Playwright: in the report state, the filled button's name matches `primaryAction()`.
+
+> **Done** (Coach actions). `primaryAction.ts` is pure: `primaryAction(mode, findings)` names
+> "Start listening" (idle), "Stop and see summary" (listening), the top actionable finding's loop
+> ("Loop bar 2"; the same wording as its row) or "Try again" (report, nothing actionable).
+> `StudioCoachUi` only moves the `primary` class to the named button; the loop stays a plain loop
+> (the slow-down, with its "quarter = 59", is its own button). In Studio the toolbar's start button
+> reads "Try again" in the report state, because Practice again is not offered there. The standalone
+> Practice Coach is unchanged.
 
 ---
 

@@ -164,6 +164,39 @@ export function studioFindings(
   return [...findings.filter((finding) => !finding.tentative), ...findings.filter((finding) => finding.tentative)];
 }
 
+/** "Where to work" stays short: the biggest problems first; the rest are in the details. */
+export const WHERE_TO_WORK_LIMIT = 3;
+
+/** How much a finding matters: how far off it is, times how many notes say so. */
+const weight = (finding: StudioFinding): number => Math.abs(finding.deviationCents) * finding.evidence.count;
+
+/**
+ * Ranks findings by size of deviation times evidence notes, biggest first; ties go to the earlier
+ * bar. A tentative finding (too little evidence) ranks after every actionable one.
+ */
+export function rankFindings(findings: readonly StudioFinding[]): StudioFinding[] {
+  return [...findings].sort(
+    (a, b) =>
+      Number(a.tentative) - Number(b.tentative) || weight(b) - weight(a) || a.barStart - b.barStart,
+  );
+}
+
+/**
+ * The short ranked list of findings worth working on: actionable only, a pitch-mcp run standing
+ * for the single bars inside it, capped at WHERE_TO_WORK_LIMIT.
+ */
+export function whereToWork(
+  barFindings: readonly StudioFinding[],
+  runFindings: readonly (StudioFinding | undefined)[] = [],
+): StudioFinding[] {
+  const runs = runFindings.filter((run): run is StudioFinding => run !== undefined && !run.tentative);
+  const alone = barFindings.filter(
+    (finding) =>
+      !finding.tentative && !runs.some((run) => run.barStart <= finding.barStart && finding.barEnd <= run.barEnd),
+  );
+  return rankFindings([...runs, ...alone]).slice(0, WHERE_TO_WORK_LIMIT);
+}
+
 /** pitch-mcp only names runs of at least two notes (highlights' min_run). */
 const MIN_RUN_NOTES = 2;
 

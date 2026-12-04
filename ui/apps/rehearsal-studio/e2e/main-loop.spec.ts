@@ -54,15 +54,15 @@ for (const size of SIZES) {
     await expect(frame.locator("#coach-start")).toBeEnabled();
     await frame.locator("#coach-start").click();
     await expect(frame.locator("#coach-listen-badge")).toHaveText("Listening");
-    await expect(frame.locator("#coach-where")).toContainText("Bar 2");
+    await expect(frame.locator("#coach-where")).toContainText("Bar 3");
     await frame.locator("#coach-stop").click();
     await expect(frame.locator("#coach-report")).toBeVisible();
-    const row = frame.locator("#coach-findings li").first();
+    const row = frame.locator("#coach-highlights li").first();
     await expect(row).toBeVisible();
     await noSidewaysScroll();
 
     // 4. A finding loops its bars in Practice.
-    const bars = (await row.locator("strong").textContent())!.match(/bar (\d+)(?:–(\d+))?/)!;
+    const bars = (await row.locator("strong").textContent())!.match(/bars? (\d+)(?:–(\d+))?/)!;
     await row.getByRole("button", { name: /^Loop bars? / }).click();
     await expect(tab("Practice")).toHaveAttribute("aria-selected", "true");
     await expect(frame.locator("#context-bars")).toHaveText(

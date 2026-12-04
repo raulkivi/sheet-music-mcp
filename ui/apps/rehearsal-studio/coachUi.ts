@@ -12,6 +12,7 @@ import type { BarRange } from "./contextBar.ts";
 import type { FindingAction, StudioFinding } from "./findings.ts";
 import type { HandoffPayload } from "./handoffs.ts";
 import { krattPrompt } from "./krattPrompt.ts";
+import { primaryAction, primaryMode, type PrimaryAction } from "./primaryAction.ts";
 
 /**
  * The Studio's Coach rendering. Every string and tone comes from the view model in coachView.ts;
@@ -35,6 +36,9 @@ export class StudioCoachUi extends DomUi {
   private session: Parameters<DomUi["showSession"]>[0];
   private findingAction: (payload: HandoffPayload) => void = () => {};
   private askKratt: ((question: string) => void) | undefined;
+  // Where the Coach is and what the last report asked for, so the one filled button follows both.
+  private mode: Parameters<DomUi["showMode"]>[0] = "empty";
+  private reportPrimary: PrimaryAction | undefined;
   private readonly reportListeners = new Set<(view: CoachReportView) => void>();
 
   constructor(doc: Document, private readonly policy: CoachPolicy = COACH_POLICY) {
@@ -100,6 +104,8 @@ export class StudioCoachUi extends DomUi {
       const start = this.studioDocument.getElementById("coach-start");
       if (start instanceof HTMLButtonElement) start.disabled = false;
     }
+    this.mode = mode;
+    this.renderPrimary();
   }
 
   override showReport(view: Parameters<DomUi["showReport"]>[0]): void {
@@ -112,20 +118,16 @@ export class StudioCoachUi extends DomUi {
       ...(this.session?.measureCount === undefined ? {} : { count: this.session.measureCount }),
       policy: this.policy,
     });
-    super.showReport({
-      ...view,
-      report: { ...view.report, histogram: model.histogram, highlights: model.highlights.map((item) => item.text) },
-    });
+    // The work rows below replace the shared list, so the base class gets no highlight words.
+    super.showReport({ ...view, report: { ...view.report, histogram: model.histogram, highlights: [] } });
     this.byId("coach-report-avg").textContent = model.summary;
     this.coverage.textContent = model.coverage;
     this.coverage.hidden = false;
     this.renderHeat(model);
+    this.showWork(model);
     this.showFindings(model.findings);
-    model.highlights.forEach((highlight, index) => {
-      const item = this.byId("coach-highlights").children[index];
-      if (highlight.finding === undefined || highlight.title === null || item === undefined) return;
-      item.append(this.actionButtons(highlight.finding, highlight.actions, highlight.title));
-    });
+    this.reportPrimary = model.primary;
+    this.renderPrimary();
     for (const listener of this.reportListeners) listener(model);
   }
 
@@ -142,24 +144,75 @@ export class StudioCoachUi extends DomUi {
     this.findingAction = handler;
   }
 
+  /** The Details: every finding with its evidence and raw values, and no buttons. */
   showFindings(findings: readonly FindingView[]): void {
     this.findingsEmpty.hidden = findings.length > 0;
-    this.findings.replaceChildren(...findings.map((view) => {
-      const item = this.studioDocument.createElement("li");
-      item.dataset.tone = view.tone;
-      item.dataset.tentative = String(view.tentative);
-      const title = this.studioDocument.createElement("strong");
-      title.textContent = view.title;
-      const detail = this.studioDocument.createElement("span");
-      detail.textContent = view.detail;
-      item.append(title, detail, this.actionButtons(view.finding, view.actions, view.title));
-      return item;
-    }));
+    this.findings.replaceChildren(...findings.map((view) => this.row(view, false)));
+  }
+
+  /** "Where to work": the ranked findings, each with its actions. */
+  private showWork(model: CoachReportView): void {
+    const list = this.byId("coach-highlights");
+    const empty = model.workItems.length === 0 && model.unattributed.length === 0;
+    list.replaceChildren(
+      ...model.workItems.map((view) => this.row(view, true)),
+      ...(empty ? ["Nothing stood out to work on."] : model.unattributed).map((text) => {
+        const item = this.studioDocument.createElement("li");
+        item.textContent = text;
+        return item;
+      }),
+    );
+  }
+
+  private row(view: FindingView, withActions: boolean): HTMLLIElement {
+    const item = this.studioDocument.createElement("li");
+    item.dataset.findingId = view.finding.id;
+    item.dataset.tone = view.tone;
+    item.dataset.tentative = String(view.tentative);
+    const title = this.studioDocument.createElement("strong");
+    title.textContent = view.title;
+    const detail = this.studioDocument.createElement("span");
+    detail.textContent = view.detail;
+    item.append(title, detail);
+    if (withActions) item.append(this.actionButtons(view.finding, view.actions, view.title));
+    return item;
   }
 
   showAssistantReply(text: string): void {
     this.assistantReply.textContent = text;
     this.assistantReply.hidden = text.trim() === "";
+  }
+
+  /** Exactly one filled button: the one primaryAction() names for the state. */
+  private renderPrimary(): void {
+    const mode = primaryMode(this.mode);
+    const action = mode === "report" ? this.reportPrimary : primaryAction(mode, []);
+    if (action === undefined) return;
+    // After a take with no Practice again (the usual Studio case), the toolbar's start button is
+    // the way to take again, and says so.
+    const again = this.studioDocument.getElementById("coach-again");
+    const retryFromStart = mode === "report" && (again === null || again.hidden);
+    this.byId("coach-start").textContent = retryFromStart ? "Try again" : "Start listening";
+    const buttons = [...this.studioDocument.querySelectorAll<HTMLButtonElement>("#panel-coach button.primary")];
+    for (const button of buttons) button.classList.remove("primary");
+    this.primaryButton(action)?.classList.add("primary");
+  }
+
+  private primaryButton(action: PrimaryAction): HTMLButtonElement | null {
+    const byId = (id: string): HTMLButtonElement | null =>
+      this.studioDocument.getElementById(id) as HTMLButtonElement | null;
+    if (action.kind === "loop") {
+      const row = [...this.byId("coach-highlights").children].find(
+        (child) => (child as HTMLElement).dataset.findingId === action.finding.id,
+      );
+      return row?.querySelector<HTMLButtonElement>('[data-finding-action="loop"]') ?? null;
+    }
+    if (action.kind === "start") return byId("coach-start");
+    if (action.kind === "stop") return byId("coach-stop");
+    // Without a way to practice again (the session was not opened by start_practice), the next
+    // step is a fresh take from the toolbar.
+    const again = byId("coach-again");
+    return again !== null && !again.hidden ? again : byId("coach-start");
   }
 
   private renderHeading(): void {
