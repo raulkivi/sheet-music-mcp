@@ -12,7 +12,7 @@ body {
   background: var(--color-background-primary);
   color: var(--color-text-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--font-size-sm);
 }
 
 [hidden] {
@@ -25,13 +25,13 @@ body {
 
 h1 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--font-size-md);
   font-weight: 600;
 }
 
 h2 {
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--color-text-secondary);
 }
@@ -109,7 +109,7 @@ button[aria-pressed="true"] {
   border: 1px solid var(--color-text-secondary);
   border-radius: 999px;
   font-family: ui-monospace, monospace;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .layout {

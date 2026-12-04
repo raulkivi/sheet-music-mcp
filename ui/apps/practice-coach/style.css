@@ -14,7 +14,7 @@ body {
   background: var(--color-background-primary);
   color: var(--color-text-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--font-size-sm);
   line-height: 1.4;
 }
 
@@ -34,19 +34,19 @@ body {
 
 h1 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--font-size-md);
   line-height: 1.2;
 }
 
 h2,
 h3 {
   margin: 16px 0 8px;
-  font-size: 14px;
+  font-size: var(--font-size-sm);
   line-height: 1.2;
 }
 
 h3 {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
 }
 
@@ -55,14 +55,14 @@ h3 {
 }
 
 .small {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .pill {
   margin-left: auto;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -228,7 +228,7 @@ input:focus-visible {
 
 .where {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -240,7 +240,7 @@ input:focus-visible {
 
 .note-line {
   margin: 8px 0 2px;
-  font-size: 32px;
+  font-size: var(--font-size-2xl);
   font-weight: 700;
   line-height: 1.1;
 }
@@ -342,7 +342,7 @@ input:focus-visible {
   min-width: 64px;
   padding: 4px 8px;
   border-radius: var(--border-radius-md);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
 }
 

@@ -19,7 +19,7 @@ const PENDING: Record<CaseId, Set<string>> = {
   localTokens: new Set(),
   fallbacks: new Set(),
   hex: new Set(),
-  fontSize: new Set(ALL),
+  fontSize: new Set(),
   tricolor: new Set(),
   tricolorMarkup: new Set(),
   device: new Set(),

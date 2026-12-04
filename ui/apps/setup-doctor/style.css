@@ -14,7 +14,7 @@ body {
   background: var(--color-background-primary);
   color: var(--color-text-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--font-size-sm);
 }
 
 .head {
@@ -29,12 +29,12 @@ body {
 
 h1 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--font-size-md);
 }
 
 h2 {
   margin: 0 0 8px;
-  font-size: 14px;
+  font-size: var(--font-size-sm);
 }
 
 .pill,
@@ -42,7 +42,7 @@ h2 {
   display: inline-block;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 
@@ -177,7 +177,7 @@ main {
   border: 1px solid var(--color-border-primary);
   border-radius: var(--border-radius-md);
   background: var(--color-background-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-xs);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -209,7 +209,7 @@ textarea {
   border-radius: var(--border-radius-md);
   background: var(--color-background-primary);
   color: var(--color-text-primary);
-  font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: var(--font-size-xs) ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 [hidden] {

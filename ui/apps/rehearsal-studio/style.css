@@ -49,7 +49,7 @@ body {
   background: var(--studio-canvas);
   color: var(--studio-ink);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--font-size-sm);
 }
 
 body {
@@ -160,7 +160,7 @@ button[aria-selected="true"] {
 }
 
 .brand h1 {
-  font-size: 15px;
+  font-size: var(--font-size-sm);
   letter-spacing: -0.02em;
 }
 
@@ -172,7 +172,7 @@ button[aria-selected="true"] {
 }
 
 .brand p {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .header-actions {
@@ -194,7 +194,7 @@ button[aria-selected="true"] {
   border-radius: 999px;
   background: var(--studio-surface);
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 
@@ -276,7 +276,7 @@ button[aria-selected="true"] {
 
 .library-title {
   margin: 8px 8px 16px;
-  font-size: 14px;
+  font-size: var(--font-size-sm);
 }
 
 .library-sidebar .eyebrow,
@@ -287,7 +287,7 @@ button[aria-selected="true"] {
 .library-sidebar .empty-state {
   margin-top: 0;
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .workspace {
@@ -324,7 +324,7 @@ button[aria-selected="true"] {
 
 .workspace-heading h2 {
   margin: 2px 0;
-  font-size: 24px;
+  font-size: var(--font-size-xl);
   line-height: 1.2;
   letter-spacing: -0.03em;
 }
@@ -332,7 +332,7 @@ button[aria-selected="true"] {
 .workspace-heading p {
   max-width: 480px;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-size-xs);
 }
 
 .context-bar {
@@ -351,7 +351,7 @@ button[aria-selected="true"] {
   border-radius: 999px;
   background: var(--studio-canvas);
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 
@@ -377,7 +377,7 @@ button[aria-selected="true"] {
 }
 
 .context-static {
-  font-size: 13px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 
@@ -390,7 +390,7 @@ button[aria-selected="true"] {
 
 .context-bars-editor label {
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .context-bars-editor input {
@@ -407,12 +407,12 @@ button[aria-selected="true"] {
 .context-message {
   flex: 1 0 100%;
   color: var(--studio-warning);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .eyebrow {
   color: var(--studio-muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -473,13 +473,13 @@ button[aria-selected="true"] {
 
 .workflow-panel h3 {
   margin-bottom: 6px;
-  font-size: 18px;
+  font-size: var(--font-size-md);
   letter-spacing: -0.02em;
 }
 
 .workflow-panel p {
   max-width: 72ch;
-  font-size: 14px;
+  font-size: var(--font-size-sm);
   line-height: 1.5;
 }
 
@@ -547,17 +547,17 @@ button[aria-selected="true"] {
   background: var(--studio-surface);
   color: var(--studio-ink);
   content: "♫" / "";
-  font-size: 16px;
+  font-size: var(--font-size-md);
 }
 
 .score-list strong {
-  font-size: 14px;
+  font-size: var(--font-size-sm);
   line-height: 1.3;
 }
 
 .score-list span {
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .score-list li {
@@ -681,17 +681,17 @@ button[aria-selected="true"] {
   background: var(--studio-surface);
   color: var(--studio-ink);
   content: "♫" / "";
-  font-size: 16px;
+  font-size: var(--font-size-md);
 }
 
 .score-list strong {
-  font-size: 14px;
+  font-size: var(--font-size-sm);
   line-height: 1.3;
 }
 
 .score-list span {
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .recent-block {
@@ -703,7 +703,7 @@ button[aria-selected="true"] {
 .recent-block h3 {
   margin: 0 8px;
   color: var(--studio-muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -721,7 +721,7 @@ button[aria-selected="true"] {
   display: grid;
   gap: 4px;
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .score-toolbar label {
@@ -740,7 +740,7 @@ select {
 
 .score-engine {
   margin-top: 10px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .studio-score {
@@ -832,7 +832,7 @@ select {
   border-radius: 999px;
   background: var(--studio-accent-soft);
   color: var(--studio-accent-text);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
 }
 
@@ -1044,7 +1044,7 @@ select {
   display: grid;
   gap: 4px;
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .edit-source input,
@@ -1427,7 +1427,7 @@ a.finding-show {
 
 .coach-note-line {
   margin: 8px 0 2px;
-  font-size: 32px;
+  font-size: var(--font-size-2xl);
   font-weight: 700;
   line-height: 1.1;
 }
@@ -1507,7 +1507,7 @@ a.finding-show {
 
 .coach-heat-detail {
   color: var(--studio-muted);
-  font-size: 0.85em;
+  font-size: var(--font-size-xs);
 }
 
 /* Tentative results differ by their words and a dashed edge, not by color alone. */
@@ -1704,7 +1704,7 @@ button.primary:disabled {
   gap: 6px;
   margin-top: 2px;
   color: var(--studio-success);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .assistant-role::before {
@@ -1718,7 +1718,7 @@ button.primary:disabled {
 .assistant-close {
   display: none;
   margin-left: auto;
-  font-size: 18px;
+  font-size: var(--font-size-md);
   line-height: 1;
 }
 
@@ -1734,13 +1734,13 @@ button.primary:disabled {
 }
 
 .assistant h2 {
-  font-size: 14px;
+  font-size: var(--font-size-sm);
 }
 
 .assistant-copy {
   margin: 0;
   padding: 14px 14px 0;
-  font-size: 13px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
 }
 
@@ -1760,7 +1760,7 @@ button.primary:disabled {
 
 .assistant-note span {
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .assistant-messages,
@@ -1799,7 +1799,7 @@ button.primary:disabled {
   border: 1px solid var(--studio-line);
   border-radius: 10px;
   background: var(--studio-surface);
-  font-size: 13px;
+  font-size: var(--font-size-xs);
   line-height: 1.45;
   box-shadow: 0 2px 6px rgb(31 44 69 / 5%);
 }
@@ -1821,7 +1821,7 @@ button.primary:disabled {
 .assistant-messages strong {
   display: block;
   margin-bottom: 4px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .assistant-messages p,
@@ -1840,13 +1840,13 @@ button.primary:disabled {
 
 .assistant-proposal h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-size-sm);
   line-height: 1.25;
 }
 
 .assistant-proposal span {
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .assistant-proposal button {
@@ -1865,7 +1865,7 @@ button.primary:disabled {
   border-top: 1px solid var(--studio-line);
   background: var(--studio-surface);
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .assistant-state[data-status="failed"] {
@@ -1957,19 +1957,19 @@ dialog::backdrop {
 }
 
 .dialog-heading h2 {
-  font-size: 18px;
+  font-size: var(--font-size-md);
 }
 
 .proposal-details summary {
   cursor: pointer;
   color: var(--studio-muted);
-  font-size: 13px;
+  font-size: var(--font-size-xs);
 }
 
 .proposal-details p {
   margin: 6px 0 0;
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .proposal-dialog-body {
@@ -1983,7 +1983,7 @@ dialog::backdrop {
 
 .proposal-dialog-body h3 {
   margin: 0 0 8px;
-  font-size: 14px;
+  font-size: var(--font-size-sm);
 }
 
 .proposal-context,
@@ -2439,7 +2439,7 @@ dialog::backdrop {
    three headings and the Details disclosure share one look (COACH-15). */
 .coach-report .coach-section-title {
   margin: 10px 0 2px;
-  font-size: 13px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1.3;
 }
@@ -2462,7 +2462,7 @@ dialog::backdrop {
   border: 0;
   background: none;
   color: var(--studio-accent);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1;
   cursor: pointer;

@@ -14,7 +14,7 @@ body {
   background: var(--color-background-primary);
   color: var(--color-text-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--font-size-sm);
 }
 
 .toolbar {
@@ -137,7 +137,7 @@ select:focus-visible {
 .engine {
   margin: 0;
   padding: 2px 12px 8px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
 }
 
