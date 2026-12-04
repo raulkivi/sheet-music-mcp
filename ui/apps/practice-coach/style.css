@@ -1,5 +1,5 @@
 /* Surfaces and text come from theme.ts custom properties (host values or fallbacks). The status,
-   marker and accent colors are the Kannel brand tokens (docs/design/tokens.css); hosts never send
+   marker and accent colors are the Kannel brand tokens (packages/kit/src/tokens.css); hosts never send
    them, so they are declared here for both themes. Keep them equal to tokens.css. */
 
 :root {

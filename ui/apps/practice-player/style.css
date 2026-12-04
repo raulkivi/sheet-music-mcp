@@ -1,5 +1,5 @@
 /* Colors and fonts come from theme.ts custom properties (host values or fallbacks). The gold
-   marker is a Kannel brand token (docs/design/tokens.css): playhead and current note only. */
+   marker is a Kannel brand token (packages/kit/src/tokens.css): playhead and current note only. */
 
 :root {
   --kannel-marker: #b7850f;

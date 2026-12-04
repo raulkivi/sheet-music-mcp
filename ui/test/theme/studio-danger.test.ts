@@ -3,12 +3,12 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { declaredValue } from "./css-vars.ts";
 
-// Rehearsal Studio's failure marks must use the Kannel danger token (docs/design/tokens.css),
+// Rehearsal Studio's failure marks must use the Kannel danger token (packages/kit/src/tokens.css),
 // which has a light and a dark value, instead of a literal red that ignores the theme.
 
 const read = (path: string): string => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
 
-const TOKENS_CSS = read("../../../docs/design/tokens.css");
+const TOKENS_CSS = read("../../packages/kit/src/tokens.css");
 const STUDIO_CSS = read("../../apps/rehearsal-studio/style.css");
 
 describe("Rehearsal Studio danger color", () => {

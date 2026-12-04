@@ -1,0 +1,6 @@
+/* Kannel chrome shared by every app. The tricolor bar is the first element in <body>:
+   <div class="kannel-tricolor" aria-hidden="true"></div>. Colors come from tokens.css. */
+.kannel-tricolor {
+  height: 3px;
+  background: linear-gradient(var(--kannel-flag-blue) 0 33.33%, var(--kannel-flag-black) 33.33% 66.66%, var(--kannel-tricolor-white) 66.66% 100%);
+}

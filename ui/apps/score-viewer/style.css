@@ -1,5 +1,5 @@
 /* Colors and fonts come from theme.ts custom properties (host values or fallbacks). The flag
-   white is the one Kannel brand token hosts never send (docs/design/tokens.css), so it is
+   white is the one Kannel brand token hosts never send (packages/kit/src/tokens.css), so it is
    declared here for both themes. */
 
 :root {
