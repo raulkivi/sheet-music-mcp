@@ -31,16 +31,16 @@ async function coachReport(
   await frame.getByRole("tab", { name: "Coach" }).click();
   await frame.locator("#coach-start").click();
   await expect(frame.locator("#coach-listen-badge")).toHaveText("Listening");
-  await expect(frame.locator("#coach-where")).toContainText(take === "wide" ? "Bar 4" : "Bar 2");
+  await expect(frame.locator("#coach-where")).toContainText("Bar 4");
   await frame.locator("#coach-stop").click();
   await expect(frame.locator("#coach-report")).toBeVisible();
-  await expect(frame.locator("#coach-findings li").first()).toBeVisible();
+  await expect(frame.locator("#coach-highlights li").first()).toBeVisible();
   return frame;
 }
 
 test("a finding row offers loop and slow actions that name its bars", async ({ page }) => {
   const frame = await coachReport(page);
-  const row = frame.locator("#coach-findings li").first();
+  const row = frame.locator("#coach-highlights li").first();
   await expect(row.locator("button")).toHaveCount(3);
   await expect(row.locator("button").last()).toHaveText("Ask Kratt");
   await expect(row.getByRole("button", { name: /^Loop bars? \d/ })).toHaveText(/^Loop th(ese|is) bars?$/);
@@ -50,8 +50,8 @@ test("a finding row offers loop and slow actions that name its bars", async ({ p
 
 test("Loop these bars opens Practice with the finding's bars looped", async ({ page }) => {
   const frame = await coachReport(page);
-  const row = frame.locator("#coach-findings li").first();
-  const bars = (await row.locator("strong").textContent())!.match(/bar (\d+)(?:–(\d+))?/)!;
+  const row = frame.locator("#coach-highlights li").first();
+  const bars = (await row.locator("strong").textContent())!.match(/bars? (\d+)(?:–(\d+))?/)!;
   const first = bars[1]!;
   const last = bars[2] ?? first;
   await row.getByRole("button", { name: /^Loop bars? / }).click();
@@ -65,7 +65,7 @@ test("Loop these bars opens Practice with the finding's bars looped", async ({ p
 
 test("Slow to 65 % also sets the Practice tempo", async ({ page }) => {
   const frame = await coachReport(page);
-  await frame.locator("#coach-findings li").first().getByRole("button", { name: /^Slow / }).click();
+  await frame.locator("#coach-highlights li").first().getByRole("button", { name: /^Slow / }).click();
   await expect(frame.getByRole("tab", { name: "Practice" })).toHaveAttribute("aria-selected", "true");
   await expect(frame.locator("#practice-loop")).toHaveAttribute("aria-pressed", "true");
   await expect(frame.locator("#practice-tempo-label")).toHaveText("65 %");
@@ -73,7 +73,7 @@ test("Slow to 65 % also sets the Practice tempo", async ({ page }) => {
 
 test("finding actions are 40 px targets that fit at 390 px", async ({ page }) => {
   const frame = await coachReport(page, "390");
-  for (const button of await frame.locator("#coach-findings li").first().locator("button").all()) {
+  for (const button of await frame.locator("#coach-highlights li").first().locator("button").all()) {
     expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(40);
   }
 });

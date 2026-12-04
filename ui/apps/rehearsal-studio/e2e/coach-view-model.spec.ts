@@ -77,11 +77,13 @@ for (const size of SIZES) {
 
     test("slow-down names its marked base tempo and the resulting tempo", async ({ page }) => {
       const frame = await takeReport(page, size.width);
-      const slow = frame.locator("#coach-findings li").first().locator('[data-finding-action="slow"]');
+      const slow = frame.locator("#coach-highlights li").first().locator('[data-finding-action="slow"]');
       await expect(slow).toHaveText("Slow to 65 % of quarter = 90");
       await expect(slow).toHaveAccessibleName("Slow bar 2 to 65 % of quarter = 90 (quarter = 59)");
+      // The tentative bar 3 is not actionable: it only appears in the details, without buttons.
       const bar3 = frame.locator("#coach-findings li").filter({ hasText: "Alto, bar 3" });
-      await expect(bar3.locator('[data-finding-action="slow"]')).toHaveText("Slow to 65 % of quarter = 120");
+      await expect(bar3.locator("button")).toHaveCount(0);
+      await expect(frame.locator("#coach-highlights li").filter({ hasText: "Alto, bar 3" })).toHaveCount(0);
     });
 
     test("the library shows the same take measure as the summary", async ({ page }) => {

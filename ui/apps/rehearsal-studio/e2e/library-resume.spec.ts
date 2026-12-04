@@ -48,7 +48,7 @@ async function practiceAndTakeOne(frame: FrameLocator): Promise<void> {
   await frame.getByRole("tab", { name: "Coach" }).click();
   await frame.locator("#coach-start").click();
   await expect(frame.locator("#coach-listen-badge")).toHaveText("Listening");
-  await expect(frame.locator("#coach-where")).toContainText("Bar 2");
+  await expect(frame.locator("#coach-where")).toContainText("Bar 4");
   await frame.locator("#coach-stop").click();
   await expect(frame.locator("#coach-report")).toBeVisible();
 }
@@ -113,7 +113,7 @@ for (const layout of LAYOUTS) {
 
     const reloaded = page.frameLocator("iframe");
     await practiceAndTakeOne(reloaded);
-    const ask = reloaded.locator("#coach-findings button.finding-ask").first();
+    const ask = reloaded.locator("#coach-highlights button.finding-ask").first();
     await expect(reloaded.locator("#coach-report")).toBeVisible();
     await ask.click();
     await expect(reloaded.getByRole("dialog", { name: "Kratt" })).toBeVisible();

@@ -8,7 +8,10 @@ import {
   findingActions,
   findingSentence,
   highlightFindings,
+  rankFindings,
   studioFindings,
+  whereToWork,
+  WHERE_TO_WORK_LIMIT,
   takeMeasure,
   type StudioFinding,
 } from "./findings.ts";
@@ -238,5 +241,78 @@ describe("findingActions", () => {
     expect(slow?.label).toBe("Slow to 65 %");
     expect(slow?.name).toBe("Slow bar 3 to 65 %");
     expect(slow?.payload.measures).toEqual([3, 3]);
+  });
+});
+
+const made = (
+  barStart: number,
+  barEnd: number,
+  deviationCents: number,
+  count: number,
+  policy = COACH_POLICY,
+): StudioFinding => ({
+  id: `P2:${barStart}-${barEnd}`,
+  part: "P2",
+  partName: "Alto",
+  barStart,
+  barEnd,
+  deviationCents,
+  status: deviationCents > 0 ? "sharp" : "flat",
+  result: Math.abs(deviationCents) >= policy.wrongNoteCents ? "wrong_note" : deviationCents > 0 ? "sharp" : "flat",
+  evidence: { count, unit: "note" },
+  tentative: count < policy.minEvidenceNotes,
+});
+
+describe("rankFindings", () => {
+  it("ranks by size of deviation times evidence notes, the biggest first", () => {
+    const small = made(1, 1, 30, 2); // 60
+    const big = made(2, 2, 51, 4); // 204
+    const mid = made(3, 3, -40, 3); // 120
+    expect(rankFindings([small, big, mid]).map((f) => f.barStart)).toEqual([2, 3, 1]);
+  });
+
+  it("counts a flat deviation by its size, not its sign", () => {
+    expect(rankFindings([made(1, 1, 30, 2), made(2, 2, -45, 2)]).map((f) => f.barStart)).toEqual([2, 1]);
+  });
+
+  it("breaks a tie by the earlier bar", () => {
+    expect(rankFindings([made(4, 4, 30, 2), made(2, 2, 30, 2)]).map((f) => f.barStart)).toEqual([2, 4]);
+  });
+
+  it("puts tentative findings last, whatever their size", () => {
+    const tentative = made(1, 1, 90, 1);
+    const modest = made(2, 2, 30, 2);
+    expect(rankFindings([tentative, modest]).map((f) => f.barStart)).toEqual([2, 1]);
+  });
+
+  it("does not change its input", () => {
+    const input = [made(1, 1, 30, 2), made(2, 2, 51, 4)];
+    rankFindings(input);
+    expect(input.map((f) => f.barStart)).toEqual([1, 2]);
+  });
+});
+
+describe("whereToWork", () => {
+  it("keeps only actionable findings, ranked, up to the limit", () => {
+    const many = [1, 2, 3, 4, 5].map((bar) => made(bar, bar, 30 + bar, 2));
+    const tentative = made(6, 6, 80, 1);
+    const picked = whereToWork([...many, tentative]);
+    expect(picked).toHaveLength(WHERE_TO_WORK_LIMIT);
+    expect(picked.map((f) => f.barStart)).toEqual([5, 4, 3]);
+  });
+
+  it("lets a multi-bar run stand for the single bars it covers", () => {
+    const run = made(2, 4, 33, 6); // 198
+    const picked = whereToWork([made(2, 2, 51, 2), made(3, 3, 30, 2), made(6, 6, 31, 2)], [run]);
+    expect(picked.map((f) => `${f.barStart}-${f.barEnd}`)).toEqual(["2-4", "6-6"]);
+  });
+
+  it("ignores a tentative or missing run", () => {
+    const picked = whereToWork([made(2, 2, 51, 2)], [undefined, made(2, 4, 33, 1)]);
+    expect(picked.map((f) => `${f.barStart}-${f.barEnd}`)).toEqual(["2-2"]);
+  });
+
+  it("is empty when nothing is actionable", () => {
+    expect(whereToWork([made(1, 1, 60, 1)])).toEqual([]);
   });
 });

@@ -132,10 +132,8 @@ describe("coachReportView: findings", () => {
     });
   });
 
-  it("gives each finding its actions with the tempo in force at its bars", () => {
-    const [first, second] = coachReportView(input()).findings;
-    expect(first?.actions.map((action) => action.label)).toEqual(["Loop this bar", "Slow to 65 % of quarter = 90"]);
-    expect(second?.actions[1]?.label).toBe("Slow to 65 % of quarter = 120");
+  it("carries no actions in the details: the actions live on Where to work", () => {
+    expect(coachReportView(input()).findings.flatMap((view) => view.actions)).toEqual([]);
   });
 
   it("never shows a confidence percentage", () => {
@@ -148,20 +146,42 @@ describe("coachReportView: findings", () => {
 });
 
 describe("coachReportView: where to work", () => {
-  it("keeps the server's highlights with enough notes, with their actions", () => {
-    const [highlight] = coachReportView(input()).highlights;
-    expect(highlight?.text).toBe("sharp on B3 in m.2 (+51 cents avg)");
-    expect(highlight?.title).toBe("Alto, bar 2");
-    expect(highlight?.actions[1]?.label).toBe("Slow to 65 % of quarter = 90");
+  it("lists the actionable findings, ranked, each with its actions", () => {
+    const { workItems } = coachReportView(input());
+    expect(workItems.map((item) => item.title)).toEqual(["Alto, bar 2"]);
+    expect(workItems[0]?.actions.map((action) => action.label)).toEqual([
+      "Loop this bar",
+      "Slow to 65 % of quarter = 90",
+    ]);
+  });
+
+  it("lets the server's multi-bar run stand for the bars it covers", () => {
+    const report: SummaryReport = {
+      ...REPORT,
+      highlights: ["sharp in m.2-3"],
+      highlightRuns: [{ direction: "sharp", measures: [2, 3], avgCents: 40, notes: 4 }],
+    };
+    expect(coachReportView(input({ report })).workItems.map((item) => item.title)).toEqual(["Alto, bars 2–3"]);
   });
 
   it("is empty when every finding is below the evidence minimum", () => {
-    expect(coachReportView(input({ policy: { ...COACH_POLICY, minEvidenceNotes: 3 } })).highlights).toEqual([]);
+    const view = coachReportView(input({ policy: { ...COACH_POLICY, minEvidenceNotes: 3 } }));
+    expect(view.workItems).toEqual([]);
   });
 
   it("keeps a highlight's text when no part is chosen, without actions", () => {
-    expect(coachReportView(input({ part: undefined })).highlights).toEqual([
-      { text: "sharp on B3 in m.2 (+51 cents avg)", title: null, finding: undefined, actions: [] },
-    ]);
+    const view = coachReportView(input({ part: undefined }));
+    expect(view.workItems).toEqual([]);
+    expect(view.unattributed).toEqual(["sharp on B3 in m.2 (+51 cents avg)"]);
+  });
+
+  it("gives tentative findings no actions: they only show in the details", () => {
+    const tentative = coachReportView(input()).findings.find((view) => view.tentative);
+    expect(tentative?.actions).toEqual([]);
+  });
+
+  it("offers the top finding as the primary action", () => {
+    expect(coachReportView(input()).primary).toMatchObject({ kind: "loop", name: "Loop bar 2" });
+    expect(coachReportView(input({ part: undefined })).primary).toMatchObject({ kind: "again" });
   });
 });

@@ -1338,11 +1338,13 @@ select {
 
 /* Tentative results differ by their words and a dashed edge, not by color alone. */
 .coach-heat li[data-tentative="true"],
+.coach-highlights li[data-tentative="true"],
 .coach-findings li[data-tentative="true"] {
   outline: 1px dashed var(--studio-line);
   outline-offset: -1px;
 }
 
+.coach-highlights li,
 .coach-findings li {
   align-items: flex-start;
   flex-direction: column;
@@ -1350,10 +1352,12 @@ select {
   border-inline-start: 3px solid var(--studio-line);
 }
 
+.coach-highlights li[data-tone="danger"],
 .coach-findings li[data-tone="danger"] {
   border-inline-start-color: #a8322d;
 }
 
+.coach-highlights li[data-tone="warn"],
 .coach-findings li[data-tone="warn"] {
   border-inline-start-color: var(--studio-warning);
 }
@@ -2214,13 +2218,14 @@ dialog::backdrop {
   padding: 7px 12px;
 }
 
-/* A "Where to work" row reads like a finding: the text first, the actions below it. Side by side,
-   the slow-down label (which names its base tempo) squeezed the text into a narrow column. */
-.coach-highlights li {
-  flex-wrap: wrap;
-  justify-content: flex-start;
-}
-
+/* A "Where to work" row is a finding: the text first, the actions below it, so the slow-down label
+   (which names its base tempo) never squeezes the text into a narrow column. */
 .coach-highlights .finding-actions {
   flex-basis: 100%;
+}
+
+.coach-details > summary {
+  min-height: 40px;
+  cursor: pointer;
+  font-weight: 600;
 }
