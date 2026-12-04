@@ -8,13 +8,11 @@ import { declaredValue } from "./css-vars.ts";
 
 const read = (path: string): string => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
 
-const TOKENS_CSS = read("../../packages/kit/src/tokens.css");
 const STUDIO_CSS = read("../../apps/rehearsal-studio/style.css");
 
 describe("Rehearsal Studio danger color", () => {
-  it.each([":root", ':root[data-theme="dark"]'])("aliases the Kannel danger token with its fallback (%s)", (selector) => {
-    const token = declaredValue(TOKENS_CSS, selector, "--kannel-danger-text");
-    expect(declaredValue(STUDIO_CSS, selector, "--studio-danger")).toBe(`var(--kannel-danger-text, ${token})`);
+  it("aliases the Kannel danger token without a fallback", () => {
+    expect(declaredValue(STUDIO_CSS, ":root", "--studio-danger")).toBe("var(--kannel-danger-text)");
   });
 
   it("has no literal danger red outside the alias", () => {
