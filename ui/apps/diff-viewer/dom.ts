@@ -3,6 +3,7 @@
 
 import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { applyTheme } from "@sheet-music-mcp/ui-kit/theme";
+import { applyDeviceCapabilities } from "@sheet-music-mcp/ui-kit/device";
 import { describeChange, type Change, type KindOption } from "./model.ts";
 import type { DiffUi } from "./viewer.ts";
 
@@ -156,6 +157,7 @@ export class DomUi implements DiffUi {
 
   applyHostContext(context: HostContext): void {
     applyTheme(this.doc.documentElement, context);
+    applyDeviceCapabilities(this.doc.documentElement, context);
   }
 
   private showTab(which: "scores" | "report"): void {

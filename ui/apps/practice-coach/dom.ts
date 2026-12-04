@@ -6,6 +6,7 @@ import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import type { MicrophoneSource } from "./audioCapture.ts";
 import { formatSignedCents } from "@sheet-music-mcp/ui-kit/format";
 import { applyTheme } from "@sheet-music-mcp/ui-kit/theme";
+import { applyDeviceCapabilities } from "@sheet-music-mcp/ui-kit/device";
 import type { CoachUi, Mode, Reading, ReportView } from "./coach.ts";
 import type { BarSummary } from "./history.ts";
 import { METER_RANGE_CENTS, needleAt, shouldRefreshText } from "./meter.ts";
@@ -96,6 +97,7 @@ export class DomUi implements CoachUi {
 
   applyHostContext(context: HostContext): void {
     applyTheme(this.doc.documentElement, context);
+    applyDeviceCapabilities(this.doc.documentElement, context);
   }
 
   showMode(mode: Mode): void {

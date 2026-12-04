@@ -3,6 +3,8 @@
 // through var(), light-dark() and rgba(). Parsing and normalising after raulkivi/agent-cost-analyzer,
 // packages/mcp-apps/test/theme/css-vars.ts (MIT, Raul Kivi). Colour maths lives in contrast.ts.
 
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { resolveCssColor, splitArguments, type Rgb } from "./contrast.ts";
 
 export type Theme = "light" | "dark";
@@ -87,4 +89,37 @@ export function normalizeColorFunctions(value: string, theme: Theme): string {
 export function resolveColor(value: string, vars: Record<string, string>, theme: Theme, backdrop?: Rgb): Rgb {
   const normalized = Object.fromEntries(Object.entries(vars).map(([name, declared]) => [name, normalizeColorFunctions(declared, theme)]));
   return resolveCssColor(normalizeColorFunctions(value, theme), { vars: normalized, ...(backdrop ? { backdrop } : {}) });
+}
+
+/** Drops at-rules such as @media, with their nested rules, which parseRules does not model. */
+function withoutAtRules(source: string): string {
+  const css = source.replace(/\/\*[\s\S]*?\*\//g, "");
+  let out = "";
+  for (let index = 0; index < css.length; ) {
+    if (css[index] !== "@") {
+      out += css[index++];
+      continue;
+    }
+    const open = css.indexOf("{", index);
+    index = closingParen(css.replace(/[{}]/g, (c) => (c === "{" ? "(" : ")")), open) + 1;
+  }
+  return out;
+}
+
+const TOKENS_CSS = readFileSync(fileURLToPath(new URL("../../packages/kit/src/tokens.css", import.meta.url)), "utf8");
+
+/**
+ * The kit's token declarations for a theme: `:root` for light; `:root` overlaid with
+ * `:root[data-theme="dark"]` for dark. Media queries, `data-touch` and `.kannel-paper` are left out.
+ */
+export function tokenVariables(theme: Theme): Record<string, string> {
+  const selectors = theme === "light" ? [":root"] : [":root", ':root[data-theme="dark"]'];
+  const variables: Record<string, string> = {};
+  const rules = parseRules(withoutAtRules(TOKENS_CSS));
+  for (const selector of selectors) {
+    for (const rule of rules.filter((candidate) => candidate.selectors.includes(selector))) {
+      for (const [name, value] of rule.declarations) if (name.startsWith("--")) variables[name] = value;
+    }
+  }
+  return variables;
 }

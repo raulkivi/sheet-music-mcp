@@ -3,6 +3,7 @@
 
 import type { HostContext } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { applyTheme } from "@sheet-music-mcp/ui-kit/theme";
+import { applyDeviceCapabilities } from "@sheet-music-mcp/ui-kit/device";
 import { engineLabel } from "./advice.ts";
 import type { Issue } from "./issues.ts";
 import type { ReviewUi } from "./reviewer.ts";
@@ -149,6 +150,7 @@ export class DomUi implements ReviewUi {
 
   applyHostContext(context: HostContext): void {
     applyTheme(this.doc.documentElement, context);
+    applyDeviceCapabilities(this.doc.documentElement, context);
   }
 
   private paintActions(): void {

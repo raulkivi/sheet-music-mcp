@@ -5,20 +5,17 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Kannel Rehearsal Studio — Phase 2 mock-up</title>
   <link rel="stylesheet" href="/design-tokens.css">
+  <link rel="stylesheet" href="/design-chrome.css">
   <style>
     :root {
       color-scheme: light;
       --accent: var(--kannel-accent, #0072ce);
       --accent-strong: var(--kannel-accent-text, #005fae);
       --accent-soft: var(--kannel-tint, #eaf2fb);
-      --kannel-on-accent: #ffffff;
-      --kannel-accent-pressed: #00569e;
-      --color-ring-primary: #0072ce;
-      --border-radius-md: 8px;
       --ink: var(--color-text-primary, #15171c);
       --muted: var(--color-text-secondary, #4b5563);
       --line: var(--color-border-primary, #d5dce6);
-      --surface: var(--color-background-primary, #fff);
+      --surface: var(--color-background-primary, #ffffff);
       --surface-2: var(--color-background-secondary, #f4f6fa);
       --surface-3: color-mix(in srgb, var(--surface-2) 72%, var(--line));
       --gold: var(--kannel-marker, #b7850f);
@@ -32,29 +29,17 @@
       --radius-sm: var(--border-radius-md);
       --radius: 10px;
       --radius-lg: 12px;
-      font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+      font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
     }
     :root[data-theme="dark"] {
       color-scheme: dark;
-      --ink: var(--color-text-primary, #f1f5f9);
-      --muted: var(--color-text-secondary, #94a3b8);
-      --line: var(--color-border-primary, #2c3545);
-      --surface: var(--color-background-primary, #151a23);
-      --surface-2: var(--color-background-secondary, #0f131b);
-      --accent-soft: var(--kannel-tint, #1b2b40);
-      --accent-strong: var(--kannel-accent-text, #60b0f4);
-      --gold: var(--kannel-marker, #f2c14e);
-      --success: var(--kannel-success-text, #6ee7a0);
-      --success-soft: var(--kannel-success-tint, #143222);
-      --warning: var(--kannel-warning-text, #f6c453);
-      --warning-soft: var(--kannel-warning-tint, #33270d);
-      --danger: var(--kannel-danger-text, #f88b86);
-      --danger-soft: var(--kannel-danger-tint, #3a1818);
       --shadow: 0 18px 48px rgba(0, 0, 0, .35);
     }
     * { box-sizing: border-box; }
+    /* A component's own display never shows what the page hid. */
+    [hidden] { display: none !important; }
     html, body { min-width: 320px; width: 100%; height: 100%; margin: 0; overflow-x: clip; }
-    body { background: var(--surface-2); color: var(--ink); overflow: hidden; font-size: 14px; line-height: 1.4; }
+    body { background: var(--surface-2); color: var(--ink); overflow: hidden; font-size: var(--font-size-sm, 14px); line-height: 1.4; }
     button, input, textarea { font: inherit; }
     button { color: inherit; }
     button, [role="button"] { -webkit-tap-highlight-color: transparent; }
@@ -82,31 +67,29 @@
       gap: 12px;
       padding: 8px 16px;
       border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, var(--accent));
-      background:
-        linear-gradient(to bottom, #0072ce 0 1px, #15171c 1px 2px, #fff 2px 3px) top / 100% 3px no-repeat,
-        linear-gradient(90deg, var(--accent-soft), var(--surface) 45%);
+      background: linear-gradient(90deg, var(--accent-soft), var(--surface) 45%);
       position: relative;
       z-index: 20;
     }
     .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .brand-mark {
       width: 36px; height: 36px; display: grid; place-items: center;
-      border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); border-radius: 50%; color: #0072ce;
+      border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); border-radius: 50%; color: var(--kannel-accent, #0072ce);
       background: var(--surface);
       box-shadow: 0 3px 10px rgba(0, 81, 143, .1);
       flex-shrink: 0;
     }
     .brand-mark svg { width: 28px; height: 24px; }
     .brand-copy { min-width: 0; }
-    .brand-name { font-size: 15px; font-weight: 700; letter-spacing: -.02em; }
-    .brand-context { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .brand-name { font-size: var(--font-size-sm, 14px); font-weight: 700; letter-spacing: -.02em; }
+    .brand-context { color: var(--muted); font-size: var(--font-size-xs, 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .global-nav {
       display: flex; align-items: center; gap: 4px; justify-self: start;
       padding-left: 12px; border-left: 1px solid var(--line);
     }
     .global-nav-btn {
-      min-height: 32px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm);
-      background: transparent; color: var(--muted); font-size: 13px; font-weight: 600;
+      min-height: var(--kannel-target-min, 32px); padding: 6px 10px; border: 0; border-radius: var(--radius-sm);
+      background: transparent; color: var(--muted); font-size: var(--font-size-xs, 12px); font-weight: 600;
       cursor: pointer; white-space: nowrap;
     }
     .global-nav-btn:hover { background: var(--surface-2); color: var(--ink); }
@@ -121,21 +104,21 @@
       background: var(--surface-2);
     }
     .device-tag {
-      font-size: 11px; font-weight: 600; color: var(--muted); padding: 0 4px 0 8px;
+      font-size: var(--font-size-xs, 12px); font-weight: 600; color: var(--muted); padding: 0 4px 0 8px;
       text-transform: uppercase; letter-spacing: .04em;
     }
     .icon-button, .segmented button, .quiet-button {
-      min-height: 34px; border: 1px solid var(--line); background: var(--surface);
+      min-height: var(--kannel-target-min, 32px); border: 1px solid var(--line); background: var(--surface);
       border-radius: var(--radius-sm); display: inline-flex; align-items: center;
       justify-content: center; gap: 6px; cursor: pointer; position: relative;
     }
-    .icon-button { width: 34px; padding: 0; }
+    .icon-button { width: max(34px, var(--kannel-target-min, 32px)); padding: 0; }
     .icon-button svg { width: 19px; height: 19px; }
     .icon-button .notify-dot {
       position: absolute; top: 5px; right: 5px; width: 7px; height: 7px;
       border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface);
     }
-    .segmented button { min-height: 28px; border: 0; padding: 4px 9px; background: transparent; color: var(--muted); border-radius: 999px; font-size: 12px; }
+    .segmented button { min-height: var(--kannel-target-min, 32px); border: 0; padding: 4px 9px; background: transparent; color: var(--muted); border-radius: 999px; font-size: var(--font-size-xs, 12px); }
     .segmented button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.1); font-weight: 600; }
     .studio {
       flex: 1;
@@ -162,9 +145,14 @@
     }
     .assistant { border-left: 1px solid var(--line); display: flex; flex-direction: column; }
     .studio.chat-closed .assistant { visibility: hidden; }
-    .eyebrow { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
-    .library-title { margin: 8px 8px 16px; font-size: 14px; }
+    .eyebrow { color: var(--muted); font-size: var(--font-size-xs, 12px); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+    .library-title { margin: 8px 8px 16px; font-size: var(--font-size-sm, 14px); }
     .score-list, .activity-list { display: grid; gap: 6px; }
+    .score-list { margin: 0; padding: 0; list-style: none; }
+    .score-entry { display: grid; gap: 4px; }
+    .score-item-copy > span { display: block; }
+    .score-resume { color: var(--accent-strong); font-size: var(--font-size-xs, 12px); margin-top: 4px; }
+    .score-continue { justify-self: start; margin-left: 50px; }
     .score-item {
       width: 100%; border: 0; background: transparent; border-radius: var(--radius);
       padding: 10px; text-align: left; display: grid; grid-template-columns: 30px 1fr; gap: 10px;
@@ -174,18 +162,18 @@
     .score-item.active { background: var(--accent-soft); color: var(--ink); box-shadow: inset 3px 0 0 var(--accent); }
     .score-glyph {
       width: 30px; height: 36px; border: 1px solid var(--line); border-radius: 5px;
-      display: grid; place-items: center; font-size: 16px; background: var(--surface);
+      display: grid; place-items: center; font-size: var(--font-size-md, 16px); background: var(--surface);
     }
-    .score-name { font-size: 14px; font-weight: 600; line-height: 1.3; }
-    .score-meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
-    .library-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 0 0 18px; }
+    .score-name { font-size: var(--font-size-sm, 14px); font-weight: 600; line-height: 1.3; }
+    .score-meta { color: var(--muted); font-size: var(--font-size-xs, 12px); margin-top: 4px; }
+    .add-scores { width: 100%; margin: 0 0 14px; }
     .library-action {
-      min-height: 40px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2);
-      color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 600;
+      min-height: var(--kannel-target-min, 32px); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2);
+      color: var(--muted); cursor: pointer; font-size: var(--font-size-xs, 12px); font-weight: 600;
     }
     .library-action:hover { background: var(--accent-soft); color: var(--accent-strong); }
     .section-rule { height: 1px; background: var(--line); margin: 20px 8px; }
-    .activity-item { display: grid; grid-template-columns: 9px 1fr; gap: 9px; padding: 4px 8px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+    .activity-item { display: grid; grid-template-columns: 9px 1fr; gap: 9px; padding: 4px 8px; color: var(--muted); font-size: var(--font-size-xs, 12px); line-height: 1.4; }
     .activity-dot { width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: var(--success); }
     .workspace {
       min-width: 0;
@@ -203,14 +191,18 @@
     }
     .title-group { min-width: 0; }
     .title-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-    .title-group h1 { font-size: 24px; font-weight: 700; letter-spacing: -.03em; margin: 2px 0; line-height: 1.2; }
-    .title-group p { margin: 0; color: var(--muted); font-size: 13px; }
+    .title-group h1 { font-size: var(--font-size-xl, 24px); font-weight: 700; letter-spacing: -.03em; margin: 2px 0; line-height: 1.2; }
+    .title-group p { margin: 0; color: var(--muted); font-size: var(--font-size-xs, 12px); }
     .heading-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .status-chip, .pill {
-      display: inline-flex; align-items: center; gap: 6px; min-height: 28px;
-      border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 6px; min-height: var(--kannel-target-min, 32px);
+      border-radius: 999px; padding: 4px 10px; font-size: var(--font-size-xs, 12px); font-weight: 600;
     }
-    .status-chip { color: var(--success); background: var(--success-soft); white-space: nowrap; }
+    .status-chip { color: var(--muted); background: var(--surface-2); white-space: nowrap; }
+    .status-chip[data-tone="ok"] { color: var(--success); background: var(--success-soft); }
+    .status-chip[data-tone="warning"] { color: var(--warning); background: var(--warning-soft); }
+    .status-chip[data-tone="error"] { color: var(--danger); background: var(--danger-soft); }
+    .persistence-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--muted); font-size: var(--font-size-xs, 12px); }
     .status-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
     .mode-tabs {
       display: flex; gap: 4px; overflow-x: auto; padding: 4px; margin-bottom: 12px;
@@ -219,15 +211,15 @@
       scrollbar-width: thin;
     }
     .mode-tab {
-      min-height: 36px; padding: 6px 12px; border: 0; border-radius: var(--radius-sm);
+      min-height: var(--kannel-target-min, 32px); padding: 6px 12px; border: 0; border-radius: var(--radius-sm);
       background: transparent; color: var(--muted); cursor: pointer; white-space: nowrap;
-      font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;
+      font-size: var(--font-size-xs, 12px); font-weight: 600; display: inline-flex; align-items: center; gap: 6px;
     }
     .mode-tab:hover { background: var(--surface-2); color: var(--ink); }
     .mode-tab[aria-selected="true"] { color: var(--kannel-on-accent); background: var(--accent); box-shadow: 0 2px 8px rgba(0,81,143,.18); font-weight: 700; }
     .tab-badge {
       display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px;
-      padding: 0 5px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      padding: 0 5px; border-radius: 999px; font-size: var(--font-size-xs, 12px); font-weight: 700;
       background: var(--warning-soft); color: var(--warning);
     }
     .mode-tab[aria-selected="true"] .tab-badge { background: rgba(255,255,255,.22); color: var(--kannel-on-accent); }
@@ -244,10 +236,10 @@
       background: var(--surface-2);
     }
     .score-toolbar-group { display: flex; align-items: center; gap: 6px; min-width: 0; }
-    .quiet-button { min-height: 32px; padding: 5px 9px; border-color: transparent; background: transparent; color: var(--muted); font-size: 13px; }
+    .quiet-button { min-height: var(--kannel-target-min, 32px); padding: 5px 9px; border-color: transparent; background: transparent; color: var(--muted); font-size: var(--font-size-xs, 12px); }
     .quiet-button:hover { background: var(--surface); color: var(--ink); border-color: var(--line); }
-    .page-label { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-    .score-stage { padding: 14px 28px 12px; min-height: 280px; background: var(--surface); position: relative; overflow: hidden; }
+    .page-label { color: var(--muted); font-size: var(--font-size-xs, 12px); font-variant-numeric: tabular-nums; }
+    .score-stage { padding: 14px 28px 12px; min-height: 280px; position: relative; overflow: hidden; }
     .score-card.fullscreen {
       position: fixed; inset: 16px; z-index: 70; display: flex; flex-direction: column;
       border-radius: 10px;
@@ -255,17 +247,33 @@
     .score-card.fullscreen .score-stage { flex: 1; overflow: auto; }
     .score-card.fullscreen .score-paper { max-width: none; }
     .score-paper { width: 100%; max-width: 820px; min-height: 240px; margin: 0 auto; }
-    .score-paper svg { display: block; width: 100%; height: auto; color: var(--ink); }
-    .score-caption { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-family: var(--font-sans, sans-serif); font-size: 12px; margin-top: 6px; gap: 8px; }
-    .playhead { fill: var(--gold); opacity: .95; }
+    .score-paper svg { display: block; width: 100%; height: auto; color: var(--kannel-paper-ink, #15171c); }
+    .score-caption { display: flex; justify-content: space-between; align-items: center; color: var(--color-text-secondary, #4b5563); font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif); font-size: var(--font-size-xs, 12px); margin-top: 6px; gap: 8px; }
+    .playhead { fill: var(--kannel-marker, #b7850f); opacity: .95; }
+    /* The singer's part gold and the other staves softened, as the Studio draws Practice and Coach. */
+    .score-paper .staff.my-part { color: var(--kannel-marker, #b7850f); }
+    .score-paper .staff.dimmed { opacity: .35; }
+    .score-loop-box { fill: var(--kannel-accent, #0072ce); fill-opacity: .08; stroke: var(--kannel-accent, #0072ce); stroke-width: 1.4; stroke-opacity: .35; }
+    /* COACH-07: the take on the white paper. A shape per result (never color alone), the cents of
+       off notes, bars with nothing graded shaded, a picked finding's bars ringed. */
+    .score-paper .coach-mark { cursor: pointer; }
+    .coach-mark[data-result="on_pitch"] { color: var(--kannel-success-text, #1e6b3a); }
+    .coach-mark[data-result="sharp"], .coach-mark[data-result="flat"] { color: var(--kannel-warning-text, #7a5300); }
+    .coach-mark[data-result="wrong_note"] { color: var(--kannel-danger-text, #a8322d); }
+    .coach-mark[data-result="uncertain"] { color: var(--color-text-secondary, #4b5563); }
+    .coach-mark-shape { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+    .coach-mark-shape.shape-up, .coach-mark-shape.shape-down { fill: currentColor; }
+    .coach-mark-cents, .coach-mark-q { fill: currentColor; font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif); font-weight: 700; }
+    .coach-shade { fill: var(--kannel-paper-ink, #15171c); fill-opacity: .07; pointer-events: none; }
+    .coach-mark-ring { fill: var(--kannel-tint, #eaf2fb); stroke: var(--kannel-accent, #0072ce); stroke-width: 1.5; pointer-events: none; }
     .control-deck { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 12px; margin-top: 12px; }
     .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: 0 3px 10px rgba(31,44,69,.04); }
     .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
-    .panel h2 { font-size: 14px; margin: 0; }
+    .panel h2 { font-size: var(--font-size-sm, 14px); margin: 0; }
     .mix-presets { display: inline-flex; gap: 3px; background: var(--surface-2); padding: 2px; border-radius: 8px; border: 1px solid var(--line); }
     .mix-preset {
-      min-height: 26px; padding: 3px 8px; border: 0; border-radius: 6px;
-      background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+      min-height: var(--kannel-target-min, 32px); padding: 3px 8px; border: 0; border-radius: 6px;
+      background: transparent; color: var(--muted); font-size: var(--font-size-xs, 12px); font-weight: 600; cursor: pointer;
     }
     .mix-preset[aria-pressed="true"] { background: var(--surface); color: var(--accent-strong); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
     .voice-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
@@ -273,15 +281,15 @@
       min-height: 52px; border: 1px solid var(--line); border-radius: 10px;
       background: var(--surface); padding: 8px 10px; cursor: pointer; text-align: left;
     }
-    .voice-chip strong { display: block; font-size: 13px; }
-    .voice-chip span { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .voice-chip strong { display: block; font-size: var(--font-size-xs, 12px); }
+    .voice-chip span { display: block; font-size: var(--font-size-xs, 12px); color: var(--muted); margin-top: 2px; }
     .voice-chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
     .voice-level { margin-top: 7px; height: 4px; background: var(--surface-3); border-radius: 99px; overflow: hidden; }
     .voice-level > i { display: block; height: 100%; background: var(--accent); width: 55%; border-radius: 99px; }
     .transport { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
     .play-button {
-      min-width: 102px; min-height: 40px; border: 0; border-radius: var(--radius-sm);
-      background: var(--accent); color: white; font-weight: 700; font-size: 14px; cursor: pointer;
+      min-width: 102px; min-height: var(--kannel-target-min, 32px); border: 0; border-radius: var(--radius-sm);
+      background: var(--accent); color: var(--kannel-on-accent, #ffffff); font-weight: 700; font-size: var(--font-size-sm, 14px); cursor: pointer;
     }
     .play-button:hover, .primary:hover { background: var(--kannel-accent-pressed); }
     .timeline { min-width: 0; flex: 1; }
@@ -293,40 +301,40 @@
     .timeline-range {
       width: 100%; margin: 0; accent-color: var(--accent); cursor: pointer; position: relative; z-index: 1;
     }
-    .timeline-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .timeline-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: var(--font-size-xs, 12px); margin-top: 2px; font-variant-numeric: tabular-nums; }
     .settings-grid { display: grid; gap: 10px; }
-    .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 13px; }
+    .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: var(--font-size-xs, 12px); }
     .setting-row strong { color: var(--ink); font-variant-numeric: tabular-nums; }
     .tempo-presets { display: flex; gap: 4px; }
     .tempo-chip {
-      flex: 1; min-height: 28px; border: 1px solid var(--line); border-radius: 6px;
-      background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+      flex: 1; min-height: var(--kannel-target-min, 32px); border: 1px solid var(--line); border-radius: 6px;
+      background: var(--surface-2); color: var(--muted); font-size: var(--font-size-xs, 12px); font-weight: 600; cursor: pointer;
     }
     .tempo-chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
     .range-control { width: 100%; accent-color: var(--accent); margin: 0; }
     .passage-toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
     .loop-range-row {
-      display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
+      display: flex; align-items: center; gap: 6px; font-size: var(--font-size-xs, 12px); color: var(--muted);
     }
     .loop-input {
-      width: 54px; min-height: 30px; padding: 2px 6px; border: 1px solid var(--line);
-      border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 13px;
+      width: 54px; min-height: var(--kannel-target-min, 32px); padding: 2px 6px; border: 1px solid var(--line);
+      border-radius: 6px; background: var(--surface); color: var(--ink); font-size: var(--font-size-xs, 12px);
       font-variant-numeric: tabular-nums; text-align: center;
     }
-    .loop-box { display: flex; align-items: center; gap: 8px; background: var(--surface-2); padding: 8px 12px; border-radius: var(--radius-sm); font-size: 12px; }
+    .loop-box { display: flex; align-items: center; gap: 8px; background: var(--surface-2); padding: 8px 12px; border-radius: var(--radius-sm); font-size: var(--font-size-xs, 12px); }
     .loop-box strong { color: var(--warning); }
     .workflow-panel { display: none; }
     .workflow-panel.active { display: block; }
     .context-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
     .metric-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 15px; }
-    .metric-value { font-size: 32px; font-weight: 700; letter-spacing: -.04em; margin: 4px 0; }
-    .metric-label { color: var(--muted); font-size: 12px; }
+    .metric-value { font-size: var(--font-size-2xl, 32px); font-weight: 700; letter-spacing: -.04em; margin: 4px 0; }
+    .metric-label { color: var(--muted); font-size: var(--font-size-xs, 12px); }
     .meter { height: 17px; border-radius: 99px; background: linear-gradient(90deg, var(--danger-soft), var(--success-soft), var(--warning-soft)); position: relative; margin: 17px 0 9px; }
     .meter::before { content: ""; position: absolute; inset: 0 50% 0 auto; width: 2px; background: var(--ink); opacity: .45; }
     .meter-needle { position: absolute; left: 58%; top: -5px; width: 10px; height: 27px; border-radius: 99px; background: var(--gold); }
-    .meter-labels { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+    .meter-labels { display: flex; justify-content: space-between; font-size: var(--font-size-xs, 12px); color: var(--muted); }
     .bar-chart { display: grid; grid-template-columns: repeat(8, 1fr); gap: 7px; align-items: end; height: 96px; margin-top: 12px; }
-    .bar { border-radius: 5px 5px 2px 2px; background: var(--accent-soft); min-height: 20px; display: flex; justify-content: center; align-items: flex-start; padding-top: 4px; font-size: 11px; font-weight: 600; color: var(--accent-strong); border: 1px solid var(--line); }
+    .bar { border-radius: 5px 5px 2px 2px; background: var(--accent-soft); min-height: 20px; display: flex; justify-content: center; align-items: flex-start; padding-top: 4px; font-size: var(--font-size-xs, 12px); font-weight: 600; color: var(--accent-strong); border: 1px solid var(--line); }
     .bar.warn { background: var(--warning-soft); color: var(--warning); }
     .issue-list { display: grid; gap: 10px; }
     .issue {
@@ -334,71 +342,143 @@
       padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
     }
     .issue-icon { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--warning-soft); color: var(--warning); font-weight: 700; }
-    .issue strong { font-size: 12px; }
-    .issue p { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
-    .issue button { min-height: 32px; border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; }
-    .diff-row { display: grid; grid-template-columns: 1.2fr 1fr auto; gap: 10px; align-items: center; border-bottom: 1px solid var(--line); padding: 11px 0; font-size: 12px; }
+    .issue strong { font-size: var(--font-size-xs, 12px); }
+    .issue p { margin: 4px 0 0; color: var(--muted); font-size: var(--font-size-xs, 12px); line-height: 1.4; }
+    .issue button { min-height: var(--kannel-target-min, 32px); border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius-sm); cursor: pointer; font-size: var(--font-size-xs, 12px); }
+    .diff-row { display: grid; grid-template-columns: 1.2fr 1fr auto; gap: 10px; align-items: center; border-bottom: 1px solid var(--line); padding: 11px 0; font-size: var(--font-size-xs, 12px); }
     .diff-row:last-child { border: 0; }
-    .change-mark { font-size: 12px; font-weight: 700; color: var(--accent-strong); }
+    .change-mark { font-size: var(--font-size-xs, 12px); font-weight: 700; color: var(--accent-strong); }
     .tool-toolbar {
       display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 0;
       padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
     }
     .tool-toolbar .spacer { flex: 1; }
     .toggle-button {
-      min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm);
-      background: var(--surface-2); color: var(--muted); cursor: pointer; font-size: 12px; font-weight: 600;
+      min-height: var(--kannel-target-min, 32px); padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+      background: var(--surface-2); color: var(--muted); cursor: pointer; font-size: var(--font-size-xs, 12px); font-weight: 600;
     }
     .toggle-button[aria-pressed="true"] { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); color: var(--accent-strong); }
     .edition-badge {
       display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 6px;
-      font-size: 11px; font-weight: 600; border: 1px solid var(--accent); color: var(--accent-strong); background: var(--accent-soft);
+      font-size: var(--font-size-xs, 12px); font-weight: 600; border: 1px solid var(--accent); color: var(--accent-strong); background: var(--accent-soft);
     }
     .edition-badge.edition-b { border-style: dashed; border-color: var(--warning); color: var(--warning); background: var(--warning-soft); }
-    .engine-note { color: var(--muted); font-size: 12px; }
-    .live-note { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 8px 0 12px; }
-    .live-note strong { font-size: 32px; line-height: 1.2; font-weight: 700; }
-    .live-note span { color: var(--muted); font-size: 12px; }
-    .coach-state { font-size: 12px; color: var(--muted); margin-top: 8px; }
-    .diff-legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+    .engine-note { color: var(--muted); font-size: var(--font-size-xs, 12px); }
+    /* Coach (as the shipped Studio Coach, ui/apps/rehearsal-studio/style.css). */
+    .coach-stack { display: grid; gap: 12px; margin-top: 12px; min-width: 0; }
+    .coach-heading { display: grid; gap: 2px; }
+    .coach-score-title { margin: 0; font-size: var(--font-size-md, 16px); font-weight: 700; }
+    .coach-score-subtitle, .coach-session-label { margin: 0; color: var(--muted); font-size: var(--font-size-xs, 12px); }
+    .coach-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: var(--font-size-xs, 12px); }
+    .coach-toolbar .pill { min-height: 0; }
+    .coach-mic { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+    .coach-mic-label { font-weight: 600; }
+    .coach-mic label { display: inline-flex; align-items: center; gap: 6px; min-height: var(--kannel-target-min, 32px); }
+    .coach-mic input { margin: 0; accent-color: var(--accent); }
+    .coach-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--font-size-xs, 12px); }
+    .coach-note-line { margin: 8px 0 2px; font-size: var(--font-size-2xl, 32px); font-weight: 700; line-height: 1.1; }
+    .coach-note-line .muted, .coach-meter-panel .muted { color: var(--muted); font-size: var(--font-size-xs, 12px); font-weight: 400; }
+    .coach-meter-panel p { margin: 4px 0; }
+    .coach-meter { position: relative; height: 40px; margin-top: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); overflow: hidden; }
+    .coach-zone { position: absolute; inset-block: 0; left: 25%; width: 50%; background: var(--accent-soft); }
+    .coach-center { position: absolute; inset-block: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--gold); }
+    .coach-needle { position: absolute; inset-block: 6px; width: 4px; margin-left: -2px; border-radius: 2px; background: var(--ink); }
+    .coach-scale { display: flex; justify-content: space-between; margin-top: 4px; color: var(--muted); font-size: var(--font-size-xs, 12px); font-variant-numeric: tabular-nums; }
+    .coach-report h4 { margin: 0 0 4px; font-size: var(--font-size-sm, 14px); }
+    .coach-report p { margin: 4px 0; font-size: var(--font-size-xs, 12px); }
+    .coach-report .coach-section-title { margin: 10px 0 4px; font-size: var(--font-size-xs, 12px); font-weight: 700; line-height: 1.3; }
+    .coach-cents-help-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .coach-cents-help-button {
+      flex: none; width: var(--kannel-target-min, 32px); min-height: var(--kannel-target-min, 32px); padding: 0;
+      border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--accent-strong);
+      font-weight: 700; cursor: pointer;
+    }
+    .coach-measure { font-weight: 600; }
+    .coach-report .coach-measure { font-size: var(--font-size-sm, 14px); }
+    .coach-highlights, .coach-heat, .coach-histogram, .coach-findings { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: var(--font-size-xs, 12px); }
+    .coach-highlights li, .coach-findings li {
+      display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+      padding: 4px 0 4px 10px; border-left: 3px solid var(--line); cursor: pointer;
+    }
+    .coach-highlights li[data-tone="danger"], .coach-findings li[data-tone="danger"] { border-left-color: var(--danger); }
+    .coach-highlights li[data-tone="warn"], .coach-findings li[data-tone="warn"] { border-left-color: var(--warning); }
+    .coach-highlights li[aria-current="true"], .coach-findings li[aria-current="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .coach-heat li[data-tentative="true"], .coach-highlights li[data-tentative="true"], .coach-findings li[data-tentative="true"] { outline: 1px dashed var(--line); outline-offset: -1px; }
+    a.finding-show { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+    .finding-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; flex-basis: 100%; }
+    .finding-actions button { min-height: var(--kannel-target-min, 32px); padding: 6px 10px; }
+    .coach-heat { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
+    .coach-heat li { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: var(--radius-sm); }
+    .coach-heat-detail { color: var(--muted); }
+    .coach-histogram li { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+    .coach-histogram .label { flex: 0 0 11em; }
+    .coach-histogram .track { flex: 1 1 auto; height: 10px; min-width: 40px; border-radius: 5px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+    .coach-histogram .fill { display: block; height: 100%; background: var(--ink); }
+    .coach-histogram li > span:last-child { flex: 0 0 1.5em; text-align: end; }
+    .coach-details > summary { min-height: var(--kannel-target-min, 32px); display: flex; align-items: center; cursor: pointer; }
+    .tone-ok { background: var(--success-soft); color: var(--success); }
+    .tone-warn { background: var(--warning-soft); color: var(--warning); }
+    .tone-danger { background: var(--danger-soft); color: var(--danger); }
+    .tone-neutral, .tone-muted { background: var(--surface-2); color: var(--muted); }
+    .coach-score-extras { padding: 0 14px 12px; }
+    .coach-where { margin: 8px 0 4px; color: var(--muted); font-size: var(--font-size-xs, 12px); }
+    .coach-marks > summary { min-height: var(--kannel-target-min, 32px); display: flex; align-items: center; cursor: pointer; font-size: var(--font-size-xs, 12px); font-weight: 700; }
+    .coach-marks-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+    .coach-mark-item {
+      display: flex; width: 100%; align-items: center; gap: 8px; min-height: var(--kannel-target-min, 32px);
+      padding: 4px 8px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent;
+      text-align: left; font-size: var(--font-size-xs, 12px); cursor: pointer;
+    }
+    .coach-mark-item:hover { border-color: var(--line); background: var(--surface-2); }
+    .coach-mark-icon { flex: none; width: 20px; height: 20px; }
+    .coach-mark-item[data-result="on_pitch"] .coach-mark-icon { color: var(--success); }
+    .coach-mark-item[data-result="sharp"] .coach-mark-icon, .coach-mark-item[data-result="flat"] .coach-mark-icon { color: var(--warning); }
+    .coach-mark-item[data-result="wrong_note"] .coach-mark-icon { color: var(--danger); }
+    .coach-mark-item[data-result="uncertain"] .coach-mark-icon { color: var(--muted); }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    /* Wide enough: score on the left, the Coach column on the right (360 px, as in the Studio). */
+    .workspace { container: workspace / inline-size; }
+    /* As in the Studio: the session card (title, part, start and stop) first, then the score, then
+       the live readout or the take summary; beside the score when there is room. */
+    .prototype[data-mode="coach"] .workspace-inner { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 16px; align-items: start; }
+    .prototype[data-mode="coach"] .workspace-inner > * { grid-column: 1 / -1; }
+    .prototype[data-mode="coach"] #workflow-panel,
+    .prototype[data-mode="coach"] [data-panel="coach"].active,
+    .prototype[data-mode="coach"] .coach-stack { display: contents; }
+    .prototype[data-mode="coach"] .coach-card { grid-column: 1 / -1; grid-row: 3; margin-bottom: 12px; }
+    .prototype[data-mode="coach"] .workspace-inner > .score-card { grid-row: 4; }
+    .prototype[data-mode="coach"] .coach-meter-panel,
+    .prototype[data-mode="coach"] .coach-report { grid-row: 5; margin-top: 12px; }
+    @container workspace (min-width: 860px) {
+      .prototype[data-mode="coach"] .workspace-inner { grid-template-columns: minmax(0, 1fr) 360px; }
+      .prototype[data-mode="coach"] .workspace-inner > .score-card { grid-column: 1; }
+      .prototype[data-mode="coach"] .coach-meter-panel,
+      .prototype[data-mode="coach"] .coach-report { grid-column: 2; grid-row: 4; margin-top: 0; }
+    }
+    .coach-card { display: grid; grid-template-columns: minmax(0, 1fr); }
+    .diff-legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: var(--font-size-xs, 12px); margin: 8px 0 0; }
     .diff-key { display: inline-block; width: 24px; border-top: 2px solid var(--accent-strong); vertical-align: middle; margin-right: 4px; }
     .diff-key.dashed { border-color: var(--warning); border-top-style: dashed; }
     .change-row-button { border-left: 3px solid transparent; }
     .change-row-button[aria-current="true"] { border-left-color: var(--accent); background: var(--accent-soft); }
     .repair-panel { margin-top: 12px; padding: 12px; border: 1px solid var(--warning); border-radius: 10px; background: var(--warning-soft); }
-    .repair-panel ol { margin: 8px 0 12px; padding-left: 20px; color: var(--ink); font-size: 12px; line-height: 1.4; }
+    .repair-panel ol { margin: 8px 0 12px; padding-left: 20px; color: var(--ink); font-size: var(--font-size-xs, 12px); line-height: 1.4; }
     .health-card[data-state="check"] .health-icon { background: var(--warning-soft); color: var(--warning); }
     .health-card[data-state="must-fix"] .health-icon { background: var(--danger-soft); color: var(--danger); }
     .health-card[data-state="check"] small { color: var(--warning); }
     .health-card[data-state="must-fix"] small { color: var(--danger); }
-    .prototype[data-mode="library"] .score-card,
-    .prototype[data-mode="library"] .mode-tabs,
     .prototype[data-mode="import"] .score-card,
     .prototype[data-mode="import"] .mode-tabs,
     .prototype[data-mode="export"] .score-card,
     .prototype[data-mode="export"] .mode-tabs,
     .prototype[data-mode="setup"] .score-card,
     .prototype[data-mode="setup"] .mode-tabs { display: none; }
-    .hero-card {
-      position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 24px;
-      color: var(--ink); background: var(--surface);
-      box-shadow: var(--shadow);
-    }
-    .hero-card::after {
-      content: ""; position: absolute; width: 190px; height: 190px; right: -42px; top: -68px;
-      border: 32px solid var(--accent-soft); border-radius: 50%;
-    }
-    .hero-card h2 { font-size: clamp(24px, 3vw, 32px); font-weight: 600; letter-spacing: -.035em; margin: 8px 0; line-height: 1.2; }
-    .hero-card p { max-width: 520px; margin: 0 0 16px; line-height: 1.4; color: var(--muted); }
-    .hero-actions { display: flex; gap: 8px; flex-wrap: wrap; position: relative; z-index: 1; }
-    .hero-actions .primary { background: var(--kannel-accent); color: var(--kannel-on-accent); border-color: var(--kannel-accent); }
-    .hero-actions .secondary { background: var(--surface); color: var(--accent-strong); border-color: var(--line); }
     .overview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
     .overview-card, .task-card, .drop-zone, .export-card, .health-card {
       background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px;
     }
-    .overview-card h3, .task-card h3, .export-card h3, .health-card h3 { font-size: 14px; font-weight: 600; margin: 8px 0 4px; }
-    .overview-card p, .task-card p, .export-card p, .health-card p { color: var(--muted); font-size: 12px; line-height: 1.4; margin: 0; }
+    .overview-card h3, .task-card h3, .export-card h3, .health-card h3 { font-size: var(--font-size-sm, 14px); font-weight: 600; margin: 8px 0 4px; }
+    .overview-card p, .task-card p, .export-card p, .health-card p { color: var(--muted); font-size: var(--font-size-xs, 12px); line-height: 1.4; margin: 0; }
     .overview-icon, .task-icon {
       width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px;
       color: var(--ink); background: var(--accent-soft); font-weight: 700;
@@ -412,7 +492,7 @@
     .stepper { display: flex; gap: 6px; margin: 0 0 16px; overflow-x: auto; }
     .step {
       display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 999px;
-      color: var(--muted); background: var(--surface); border: 1px solid var(--line); white-space: nowrap; font-size: 12px;
+      color: var(--muted); background: var(--surface); border: 1px solid var(--line); white-space: nowrap; font-size: var(--font-size-xs, 12px);
     }
     .step.active { color: var(--accent-strong); background: var(--accent-soft); border-color: var(--accent); font-weight: 700; }
     .step.done { color: var(--success); }
@@ -421,19 +501,19 @@
       min-height: 232px; display: grid; place-items: center; text-align: center; border-style: dashed;
       background: linear-gradient(var(--surface), var(--surface)), repeating-linear-gradient(45deg, transparent, transparent 8px, var(--surface-3) 8px, var(--surface-3) 9px);
     }
-    .drop-zone-icon { width: 56px; height: 56px; margin: 0 auto 12px; border-radius: 50%; display: grid; place-items: center; color: var(--accent-strong); background: var(--accent-soft); font-size: 24px; }
-    .drop-zone h2 { font-size: 16px; margin: 0 0 6px; }
-    .drop-zone p { color: var(--muted); font-size: 12px; max-width: 360px; line-height: 1.5; margin: 0 auto 14px; }
+    .drop-zone-icon { width: 56px; height: 56px; margin: 0 auto 12px; border-radius: 50%; display: grid; place-items: center; color: var(--accent-strong); background: var(--accent-soft); font-size: var(--font-size-xl, 24px); }
+    .drop-zone h2 { font-size: var(--font-size-md, 16px); margin: 0 0 6px; }
+    .drop-zone p { color: var(--muted); font-size: var(--font-size-xs, 12px); max-width: 360px; line-height: 1.5; margin: 0 auto 14px; }
     .source-list { display: grid; gap: 8px; }
     .source-button {
       width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
       padding: 11px; text-align: left; cursor: pointer;
     }
     .source-button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
-    .source-button strong { display: block; font-size: 12px; }
-    .source-button span { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
+    .source-button strong { display: block; font-size: var(--font-size-xs, 12px); }
+    .source-button span { display: block; color: var(--muted); font-size: var(--font-size-xs, 12px); margin-top: 4px; }
     .file-list { display: grid; gap: 7px; margin-top: 14px; }
-    .file-row { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; padding: 8px; border-radius: var(--radius-sm); background: var(--surface-2); }
+    .file-row { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--font-size-xs, 12px); padding: 8px; border-radius: var(--radius-sm); background: var(--surface-2); }
     .file-row b { color: var(--ink); margin-right: auto; }
     .review-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
     .source-preview { min-height: 210px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); position: relative; overflow: hidden; }
@@ -447,39 +527,39 @@
     .editor-panes { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
     .code-pane { min-width: 0; }
     .code-pane + .code-pane { border-left: 1px solid var(--line); }
-    .code-title { padding: 8px 12px; color: var(--muted); font-size: 12px; font-weight: 700; background: var(--surface-2); border-bottom: 1px solid var(--line); }
-    .abc-code { margin: 0; padding: 12px; min-height: 260px; overflow: auto; font: 11px/1.75 var(--font-mono, ui-monospace, monospace); color: var(--muted); white-space: pre; }
+    .code-title { padding: 8px 12px; color: var(--muted); font-size: var(--font-size-xs, 12px); font-weight: 700; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+    .abc-code { margin: 0; padding: 12px; min-height: 260px; overflow: auto; font: var(--font-size-xs, 12px)/1.75 var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace); color: var(--muted); white-space: pre; }
     .changed-line { background: var(--warning-soft); color: var(--ink); }
     .added-line { background: var(--success-soft); color: var(--ink); }
     .hunk-list { display: grid; gap: 8px; }
     .hunk {
       display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: start;
-      border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--surface); font-size: 12px; line-height: 1.4;
+      border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--surface); font-size: var(--font-size-xs, 12px); line-height: 1.4;
     }
     .hunk input { margin-top: 2px; accent-color: var(--accent); }
     .compare-summary { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); margin-bottom: 3px; }
-    .similarity { font-size: 32px; font-weight: 700; letter-spacing: -.04em; color: var(--success); }
+    .similarity { font-size: var(--font-size-2xl, 32px); font-weight: 700; letter-spacing: -.04em; color: var(--success); }
     .edition-pair { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; margin: 12px 0; }
-    .edition-card { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); font-size: 12px; }
+    .edition-card { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); font-size: var(--font-size-xs, 12px); }
     .export-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .export-card { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; }
     .export-card[aria-current="true"] { border-color: var(--accent); background: var(--accent-soft); }
     .export-card button { grid-column: 1 / -1; justify-self: start; }
-    .export-meta { color: var(--accent-strong); font-size: 12px; margin-top: 8px; }
+    .export-meta { color: var(--accent-strong); font-size: var(--font-size-xs, 12px); margin-top: 8px; }
     .health-grid { display: grid; gap: 9px; }
     .health-card { display: grid; grid-template-columns: auto 1fr auto; gap: 11px; align-items: center; }
     .health-icon { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--success-soft); color: var(--success); font-weight: 700; }
     .health-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
     .health-card small { color: var(--success); font-weight: 700; }
-    .notice-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; margin-bottom: 12px; border-radius: 10px; background: var(--success-soft); color: var(--success); font-size: 12px; }
-    .muted-action { color: var(--muted); font-size: 12px; }
+    .notice-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; margin-bottom: 12px; border-radius: 10px; background: var(--success-soft); color: var(--success); font-size: var(--font-size-xs, 12px); }
+    .muted-action { color: var(--muted); font-size: var(--font-size-xs, 12px); }
     .assistant-header { min-height: 68px; padding: 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line)); background: linear-gradient(135deg, var(--accent-soft), var(--surface)); }
     .assistant-identity { display: flex; align-items: center; gap: 10px; }
     .kratt-avatar { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--ink); font-weight: 700; }
-    .assistant-name { font-size: 14px; font-weight: 700; }
-    .assistant-state { color: var(--success); font-size: 12px; margin-top: 4px; }
+    .assistant-name { font-size: var(--font-size-sm, 14px); font-weight: 700; }
+    .assistant-state { color: var(--success); font-size: var(--font-size-xs, 12px); margin-top: 4px; }
     .assistant-thread { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: color-mix(in srgb, var(--accent-soft) 14%, var(--surface-2)); }
-    .message { max-width: 92%; flex-shrink: 0; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.45; white-space: pre-wrap; box-shadow: 0 2px 6px rgba(31,44,69,.05); }
+    .message { max-width: 92%; flex-shrink: 0; padding: 10px 12px; border-radius: 10px; font-size: var(--font-size-xs, 12px); line-height: 1.45; white-space: pre-wrap; box-shadow: 0 2px 6px rgba(31,44,69,.05); }
     .message.agent { align-self: flex-start; background: var(--surface); border: 1px solid var(--line); border-bottom-left-radius: 3px; }
     .message.user { align-self: flex-end; background: var(--accent); color: var(--kannel-on-accent); border-bottom-right-radius: 3px; }
     .suggestion-dock {
@@ -490,28 +570,27 @@
       background: color-mix(in srgb, var(--accent-soft) 35%, var(--surface));
     }
     .suggestion-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .suggestion-label { color: var(--accent-strong); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-    .suggestion h3 { font-size: 14px; font-weight: 600; margin: 6px 0 4px; line-height: 1.25; }
-    .suggestion p { color: var(--muted); font-size: 12px; line-height: 1.4; margin: 0; }
+    .suggestion-label { color: var(--accent-strong); font-size: var(--font-size-xs, 12px); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .suggestion h3 { font-size: var(--font-size-sm, 14px); font-weight: 600; margin: 6px 0 4px; line-height: 1.25; }
+    .suggestion p { color: var(--muted); font-size: var(--font-size-xs, 12px); line-height: 1.4; margin: 0; }
     .suggestion-details { display: flex; gap: 5px; flex-wrap: wrap; margin: 8px 0 10px; }
-    .pill { min-height: 24px; padding: 4px 8px; background: var(--surface); border: 1px solid var(--line); font-size: 12px; }
+    .pill { min-height: var(--kannel-target-min, 32px); padding: 4px 8px; background: var(--surface); border: 1px solid var(--line); font-size: var(--font-size-xs, 12px); }
     .suggestion-actions { display: flex; gap: 7px; }
-    .primary, .secondary { min-height: 32px; border-radius: var(--radius-sm); padding: 8px 12px; cursor: pointer; font-size: 12px; font-weight: 600; }
+    .primary, .secondary { min-height: var(--kannel-target-min, 32px); border-radius: var(--radius-sm); padding: 8px 12px; cursor: pointer; font-size: var(--font-size-xs, 12px); font-weight: 600; }
     .primary { border: 1px solid var(--accent); background: var(--accent); color: var(--kannel-on-accent); }
     .secondary { border: 1px solid var(--line); background: var(--surface); }
-    .applied-notice { color: var(--success); background: var(--success-soft); border-radius: var(--radius-sm); padding: 8px 12px; font-size: 12px; margin-top: 8px; }
+    .applied-notice { color: var(--success); background: var(--success-soft); border-radius: var(--radius-sm); padding: 8px 12px; font-size: var(--font-size-xs, 12px); margin-top: 8px; }
     .assistant-composer { padding: 16px; border-top: 1px solid var(--line); background: var(--surface); box-shadow: 0 -6px 18px rgba(31,44,69,.05); }
     .quick-prompts { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 8px; scrollbar-width: none; }
-    .quick-prompts button { white-space: nowrap; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); padding: 4px 8px; color: var(--muted); cursor: pointer; font-size: 12px; }
+    .quick-prompts button { white-space: nowrap; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); padding: 4px 8px; color: var(--muted); cursor: pointer; font-size: var(--font-size-xs, 12px); }
     .compose-row { display: grid; grid-template-columns: 1fr 36px; gap: 7px; align-items: end; }
-    .compose-input { width: 100%; min-height: 44px; max-height: 90px; resize: vertical; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); padding: 10px 12px; font-size: 14px; }
-    .send-button { min-height: 40px; border-radius: var(--radius-sm); border: 0; background: var(--accent); color: var(--kannel-on-accent); cursor: pointer; }
-    .mobile-chat-button { display: none; }
+    .compose-input { width: 100%; min-height: 44px; max-height: 90px; resize: vertical; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); padding: 10px 12px; font-size: var(--font-size-sm, 14px); }
+    .send-button { min-height: var(--kannel-target-min, 32px); border-radius: var(--radius-sm); border: 0; background: var(--accent); color: var(--kannel-on-accent); cursor: pointer; }
     .screen-reader-status { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .toast {
       position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(90px);
       background: var(--ink); color: var(--surface); padding: 12px 16px; border-radius: 10px;
-      font-size: 12px; box-shadow: var(--shadow); transition: transform 120ms ease; z-index: 80;
+      font-size: var(--font-size-xs, 12px); box-shadow: var(--shadow); transition: transform 120ms ease; z-index: 80;
     }
     .toast.visible { transform: translateX(-50%) translateY(0); }
     .prototype[data-viewport="mobile"] {
@@ -533,15 +612,16 @@
     .prototype[data-viewport="mobile"] .library-toggle { display: inline-flex; }
     .prototype[data-viewport="mobile"] .top-controls { gap: 5px; }
     .prototype[data-viewport="mobile"] .device-controls { padding: 3px; gap: 2px; }
-    .prototype[data-viewport="mobile"] .device-controls button { width: 40px; min-height: 40px; padding: 0; font-size: 0; }
-    .prototype[data-viewport="mobile"] .device-controls button::after { font-size: 14px; }
+    .prototype[data-viewport="mobile"] .device-controls button { width: 40px; min-height: var(--kannel-target-min, 32px); padding: 0; font-size: 0; }
+    .prototype[data-viewport="mobile"] .device-controls button::after { font-size: var(--font-size-sm, 14px); }
     .prototype[data-viewport="mobile"] .device-controls button[data-value="desktop"]::after { content: "▣"; }
     .prototype[data-viewport="mobile"] .device-controls button[data-value="mobile"]::after { content: "▯"; }
-    .prototype[data-viewport="mobile"] button { min-height: 40px; }
+    .prototype[data-viewport="mobile"] button { min-height: var(--kannel-target-min, 32px); }
+    .prototype[data-viewport="mobile"] input[type="range"] { min-height: var(--kannel-target-min, 32px); }
     .prototype[data-viewport="mobile"] .tool-toolbar { padding: 8px; }
     body:has(.prototype[data-viewport="mobile"]),
     .prototype[data-viewport="mobile"] .message,
-    .prototype[data-viewport="mobile"] .compose-input { font-size: 16px; }
+    .prototype[data-viewport="mobile"] .compose-input { font-size: var(--font-size-md, 16px); }
     .prototype[data-viewport="mobile"] .studio,
     .prototype[data-viewport="mobile"] .studio.chat-closed { display: block; position: relative; }
     .prototype[data-viewport="mobile"] .library {
@@ -551,11 +631,13 @@
     .prototype[data-viewport="mobile"] .studio.library-open .library { display: block; }
     .prototype[data-viewport="mobile"] .workspace { height: 100%; padding: 14px 12px 86px; }
     .prototype[data-viewport="mobile"] .workspace-heading { margin-bottom: 10px; }
-    .prototype[data-viewport="mobile"] .title-group h1 { font-size: 22px; }
-    .prototype[data-viewport="mobile"] .status-chip { font-size: 12px; }
+    .prototype[data-viewport="mobile"] .title-group h1 { font-size: var(--font-size-lg, 20px); }
+    .prototype[data-viewport="mobile"] .status-chip { font-size: var(--font-size-xs, 12px); }
     .prototype[data-viewport="mobile"] .mode-tabs { position: sticky; top: -14px; z-index: 4; background: var(--surface); padding-top: 5px; }
     .prototype[data-viewport="mobile"] .score-card { border-radius: 12px; box-shadow: none; }
-    .prototype[data-viewport="mobile"] .score-toolbar { min-height: 43px; gap: 8px; flex-wrap: wrap; padding: 8px; }
+    .prototype[data-viewport="mobile"] .score-toolbar { min-height: 43px; gap: 4px; flex-wrap: wrap; padding: 8px; }
+    .prototype[data-viewport="mobile"] .score-toolbar .page-label { white-space: nowrap; }
+    .prototype[data-viewport="mobile"] .score-toolbar-group { gap: 2px; }
     .prototype[data-viewport="mobile"] .score-toolbar-group:last-child { margin-left: auto; }
     .prototype[data-viewport="mobile"] .score-toolbar .quiet-button span { display: none; }
     .prototype[data-viewport="mobile"] .score-toolbar .quiet-button { min-width: 40px; padding: 4px; }
@@ -584,12 +666,6 @@
       border: 1px solid var(--line); border-radius: 19px 19px 0 0; box-shadow: 0 -18px 50px rgba(0,0,0,.2);
     }
     .prototype[data-viewport="mobile"] .studio.chat-closed .assistant { visibility: hidden; }
-    .prototype[data-viewport="mobile"] .mobile-chat-button {
-      display: inline-flex; position: fixed; right: 22px; bottom: 22px; z-index: 30;
-      min-height: 49px; padding: 0 16px; align-items: center; gap: 8px;
-      border: 0; border-radius: 999px; background: var(--accent); color: var(--kannel-on-accent);
-      box-shadow: 0 8px 24px rgba(0,114,206,.35); cursor: pointer; font-weight: 700;
-    }
     @media (max-width: 1280px) {
       .library-toggle { display: inline-flex; }
       .studio { grid-template-columns: minmax(0, 1fr) 310px; }
@@ -615,11 +691,6 @@
         border: 1px solid var(--line); border-radius: 10px 10px 0 0; box-shadow: var(--shadow);
       }
       .studio.chat-closed .assistant { visibility: hidden; }
-      .mobile-chat-button {
-        display: inline-flex; position: fixed; right: 18px; bottom: 18px; z-index: 30;
-        min-height: 48px; padding: 0 15px; align-items: center; gap: 8px; border: 0;
-        border-radius: 999px; background: var(--accent); color: var(--kannel-on-accent); box-shadow: var(--shadow);
-      }
     }
     @media (max-width: 580px) {
       .brand-context, .profile-button { display: none; }
@@ -628,6 +699,10 @@
       .workspace-heading { align-items: flex-start; }
       .status-chip { display: none; }
       .score-toolbar .quiet-button span { display: none; }
+      .score-toolbar .quiet-button { min-width: var(--kannel-target-min, 32px); padding: 4px; }
+      .score-toolbar .page-label { white-space: nowrap; }
+      .score-toolbar { gap: 4px; }
+      input[type="range"] { min-height: var(--kannel-target-min, 32px); }
       .score-stage { padding: 18px 12px; overflow-x: auto; }
       .score-paper { width: 520px; min-width: 520px; }
       .control-deck, .context-grid, .overview-grid, .task-grid, .review-layout, .import-layout, .editor-shell, .editor-panes, .export-grid { grid-template-columns: 1fr; }
@@ -657,6 +732,7 @@
   </svg>
   <a class="skip-link" href="#workspace">Skip to the score workspace</a>
   <div class="prototype" id="prototype" data-viewport="desktop">
+    <div class="kannel-tricolor" aria-hidden="true"></div>
     <header class="top-bar">
       <div class="brand">
         <button class="icon-button library-toggle" type="button" data-action="library-toggle" aria-label="Open score library" title="Score library">
@@ -675,8 +751,6 @@
           <div class="brand-context">Rehearsal Studio</div>
         </div>
         <nav class="global-nav" aria-label="Studio navigation">
-          <button class="global-nav-btn" type="button" data-action="mode" data-value="library">Home</button>
-          <button class="global-nav-btn" type="button" data-action="mode" data-value="import">Import</button>
           <button class="global-nav-btn" type="button" data-action="mode" data-value="setup">Setup</button>
         </nav>
       </div>
@@ -689,7 +763,7 @@
         <button class="icon-button" type="button" data-action="theme" aria-label="Switch color theme" title="Switch color theme">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z"/></svg>
         </button>
-        <button class="icon-button" type="button" data-action="chat-toggle" aria-label="Toggle Kratt assistant" title="Toggle Kratt assistant">
+        <button class="icon-button" type="button" id="assistant-toggle" data-action="chat-toggle" aria-controls="kratt-panel" aria-expanded="false" aria-label="Show assistant" title="Show assistant">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v11H8l-4 4V5Z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></svg>
           <span class="notify-dot" id="kratt-notify-dot" aria-hidden="true"></span>
         </button>
@@ -700,34 +774,38 @@
     <main class="studio" id="studio">
       <div class="drawer-backdrop" data-action="library-close" aria-hidden="true"></div>
       <nav class="library" aria-label="Score library">
-        <div class="library-actions" aria-label="Project actions">
-          <button class="library-action" type="button" data-action="mode" data-value="library">Home</button>
-          <button class="library-action" type="button" data-action="mode" data-value="import">+ Import</button>
-          <button class="library-action" type="button" data-action="mode" data-value="export">Export</button>
-          <button class="library-action" type="button" data-action="mode" data-value="setup">Setup</button>
-        </div>
         <div class="eyebrow">Your library</div>
-        <div class="library-title">Scores</div>
-        <div class="score-list">
-          <button class="score-item active" type="button" data-action="select-score" data-value="ave-verum" aria-current="page">
-            <span class="score-glyph" aria-hidden="true">♫</span>
-            <span class="score-item-copy"><span class="score-name">Ave verum corpus</span><span class="score-meta">Mozart · 4 parts</span></span>
-          </button>
-          <button class="score-item" type="button" data-action="select-score" data-value="koome-kokku">
-            <span class="score-glyph" aria-hidden="true">♪</span>
-            <span class="score-item-copy"><span class="score-name">Koome kokku</span><span class="score-meta">SATB · 3 pages</span></span>
-          </button>
-          <button class="score-item" type="button" data-action="select-score" data-value="mu-suda">
-            <span class="score-glyph" aria-hidden="true">♩</span>
-            <span class="score-item-copy"><span class="score-name">Mu süda, ärka üles</span><span class="score-meta">SATTBB · 5 pages</span></span>
-          </button>
-        </div>
+        <h2 class="library-title">Scores</h2>
+        <button class="library-action add-scores" type="button" data-action="mode" data-value="import">Add scores</button>
+        <ul class="score-list">
+          <li class="score-entry">
+            <button class="score-item active" type="button" data-action="select-score" data-value="ave-verum" aria-current="page">
+              <span class="score-glyph" aria-hidden="true">♫</span>
+              <span class="score-item-copy"><span class="score-name">Ave verum corpus</span><span class="score-meta">Mozart · 4 parts</span><span class="score-resume" data-resume-for="ave-verum" hidden></span></span>
+            </button>
+            <button class="secondary score-continue" type="button" data-action="continue-score" data-value="ave-verum" aria-label="Continue Ave verum corpus in Practice" hidden>Continue</button>
+          </li>
+          <li class="score-entry">
+            <button class="score-item" type="button" data-action="select-score" data-value="koome-kokku">
+              <span class="score-glyph" aria-hidden="true">♪</span>
+              <span class="score-item-copy"><span class="score-name">Koome kokku</span><span class="score-meta">SATB · 3 pages</span><span class="score-resume" data-resume-for="koome-kokku" hidden></span></span>
+            </button>
+            <button class="secondary score-continue" type="button" data-action="continue-score" data-value="koome-kokku" aria-label="Continue Koome kokku in Practice" hidden>Continue</button>
+          </li>
+          <li class="score-entry">
+            <button class="score-item" type="button" data-action="select-score" data-value="mu-suda">
+              <span class="score-glyph" aria-hidden="true">♩</span>
+              <span class="score-item-copy"><span class="score-name">Mu süda, ärka üles</span><span class="score-meta">SATTBB · 5 pages</span><span class="score-resume" data-resume-for="mu-suda" hidden></span></span>
+            </button>
+            <button class="secondary score-continue" type="button" data-action="continue-score" data-value="mu-suda" aria-label="Continue Mu süda, ärka üles in Practice" hidden>Continue</button>
+          </li>
+        </ul>
         <div class="section-rule"></div>
         <div class="eyebrow">Recent activity</div>
         <div class="activity-list" style="margin-top: 10px">
           <div class="activity-item"><span class="activity-dot"></span><span>Learning track ready<br><small>Today, 20:14</small></span></div>
           <div class="activity-item"><span class="activity-dot" style="background: var(--accent)"></span><span>Recognition reviewed<br><small>2 issues resolved</small></span></div>
-          <div class="activity-item"><span class="activity-dot" style="background: var(--gold)"></span><span>Take 3 analyzed<br><small>86% note accuracy</small></span></div>
+          <div class="activity-item"><span class="activity-dot" style="background: var(--gold)"></span><span>Take 3 analyzed<br><small>Alto · bars 17–24</small></span></div>
         </div>
       </nav>
 
@@ -742,7 +820,7 @@
               </div>
             </div>
             <div class="heading-actions">
-              <span class="status-chip"><span class="status-dot"></span> Ready to practice</span>
+              <span class="status-chip" id="connection-status" data-tone="ok" role="status"><span class="status-dot"></span> <span id="connection-text">Ready</span></span>
               <button class="secondary" type="button" data-action="mode" data-value="export" id="header-export-btn">Export…</button>
             </div>
           </div>
@@ -755,7 +833,7 @@
             <button class="mode-tab" role="tab" tabindex="-1" data-action="mode" data-value="compare" aria-selected="false" aria-controls="workflow-panel">Compare</button>
           </div>
 
-          <section class="score-card" aria-label="Score preview">
+          <section class="score-card" id="score-preview" tabindex="-1" aria-label="Score preview">
             <div class="score-toolbar">
               <div class="score-toolbar-group">
                 <button class="quiet-button" type="button" data-action="score-page" data-value="-1" aria-label="Previous score page">‹ <span>Previous</span></button>
@@ -764,75 +842,89 @@
               </div>
               <div class="score-toolbar-group">
                 <button class="quiet-button" type="button" data-action="zoom" data-value="-20" aria-label="Zoom out">−</button>
-                <span class="page-label" id="zoom-label" aria-live="polite">92%</span>
+                <span class="page-label" id="zoom-label" aria-live="polite">92 %</span>
                 <button class="quiet-button" type="button" data-action="zoom" data-value="20" aria-label="Zoom in">+</button>
                 <button class="quiet-button" type="button" data-action="save-score" aria-label="Download score" id="save-score">↓ <span>Download</span></button>
                 <button class="quiet-button" type="button" data-action="fullscreen" aria-label="Toggle fullscreen score">□ <span id="fullscreen-label">Fullscreen</span></button>
               </div>
             </div>
-            <div class="score-stage">
+            <div class="score-stage kannel-paper">
               <div class="score-paper">
-                <svg viewBox="0 0 720 264" role="img" aria-label="Four-part SATB score excerpt, bars 17 to 24, with the Alto line highlighted">
+                <svg viewBox="0 0 720 264" role="img" id="score-svg" aria-label="Four-part SATB score excerpt, bars 17 to 24, with the Alto line highlighted">
                   <g stroke="currentColor" opacity=".36" stroke-width="1">
-                    <path d="M36 32H700M36 40H700M36 48H700M36 56H700M36 64H700"/>
-                    <path d="M36 92H700M36 100H700M36 108H700M36 116H700M36 124H700"/>
-                    <path d="M36 152H700M36 160H700M36 168H700M36 176H700M36 184H700"/>
-                    <path d="M36 212H700M36 220H700M36 228H700M36 236H700M36 244H700"/>
                     <path d="M36 32V244M116 32V244M190 32V244M264 32V244M338 32V244M412 32V244M486 32V244M560 32V244M634 32V244M700 32V244"/>
                   </g>
-                  <g font-size="23" fill="currentColor">
-                    <text x="42" y="57">𝄞</text><text x="42" y="117">𝄞</text><text x="42" y="177">𝄞</text><text x="42" y="236">𝄢</text>
-                  </g>
                   <g font-size="10" fill="currentColor" opacity=".7" font-family="system-ui,sans-serif" font-weight="600">
-                    <text x="16" y="52">S.</text><text x="16" y="112">A.</text><text x="16" y="172">T.</text><text x="16" y="232">B.</text>
                     <text x="118" y="22">17</text><text x="192" y="22">18</text><text x="266" y="22">19</text><text x="340" y="22">20</text><text x="414" y="22">21</text><text x="488" y="22">22</text><text x="562" y="22">23</text><text x="636" y="22">24</text>
                   </g>
-                  <rect id="score-loop-box" x="116" y="84" width="584" height="48" rx="4" fill="var(--accent)" opacity=".08" stroke="var(--accent)" stroke-width="1.4" stroke-opacity=".35"/>
+                  <rect id="score-loop-box" class="score-loop-box" x="116" y="84" width="584" height="48" rx="4"/>
+                  <g id="score-coach-under"></g>
+                  <g class="staff" data-voice="Soprano">
+                    <path d="M36 32H700M36 40H700M36 48H700M36 56H700M36 64H700" stroke="currentColor" stroke-width="1" opacity=".36"/>
+                    <text x="42" y="57" font-size="23" fill="currentColor">𝄞</text>
+                    <text x="16" y="52" font-size="10" fill="currentColor" opacity=".7" font-family="system-ui,sans-serif" font-weight="600">S.</text>
+                    <g fill="currentColor" stroke="currentColor" stroke-width="1.35">
+                      <g transform="translate(136 46)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(168 54)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(212 50)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(244 44)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(286 48)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(360 54)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(434 46)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(508 44)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(582 48)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(656 52)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    </g>
+                  </g>
+                  <g class="staff" data-voice="Alto">
+                    <path d="M36 92H700M36 100H700M36 108H700M36 116H700M36 124H700" stroke="currentColor" stroke-width="1" opacity=".36"/>
+                    <text x="42" y="117" font-size="23" fill="currentColor">𝄞</text>
+                    <text x="16" y="112" font-size="10" fill="currentColor" opacity=".7" font-family="system-ui,sans-serif" font-weight="600">A.</text>
+                    <g fill="currentColor" stroke="currentColor" stroke-width="1.35">
+                      <g transform="translate(136 108)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(170 104)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(212 112)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(286 108)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(320 100)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(360 104)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(434 112)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(508 104)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(582 100)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(656 108)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    </g>
+                  </g>
+                  <g class="staff" data-voice="Tenor">
+                    <path d="M36 152H700M36 160H700M36 168H700M36 176H700M36 184H700" stroke="currentColor" stroke-width="1" opacity=".36"/>
+                    <text x="42" y="177" font-size="23" fill="currentColor">𝄞</text>
+                    <text x="16" y="172" font-size="10" fill="currentColor" opacity=".7" font-family="system-ui,sans-serif" font-weight="600">T.</text>
+                    <g fill="currentColor" stroke="currentColor" stroke-width="1.35">
+                      <g transform="translate(136 168)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(212 164)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(286 172)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(360 168)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(434 164)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(508 172)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(582 168)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(656 164)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    </g>
+                  </g>
+                  <g class="staff" data-voice="Bass">
+                    <path d="M36 212H700M36 220H700M36 228H700M36 236H700M36 244H700" stroke="currentColor" stroke-width="1" opacity=".36"/>
+                    <text x="42" y="236" font-size="23" fill="currentColor">𝄢</text>
+                    <text x="16" y="232" font-size="10" fill="currentColor" opacity=".7" font-family="system-ui,sans-serif" font-weight="600">B.</text>
+                    <g fill="currentColor" stroke="currentColor" stroke-width="1.35">
+                      <g transform="translate(136 226)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(212 218)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(286 226)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(360 222)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(434 218)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(508 226)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(582 222)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                      <g transform="translate(656 226)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
+                    </g>
+                  </g>
                   <rect id="score-playhead" class="playhead" x="264" y="26" width="3" height="224" rx="2"/>
-                  <g fill="currentColor" stroke="currentColor" stroke-width="1.35">
-                    <g transform="translate(136 46)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(168 54)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(212 50)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(244 44)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(286 48)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(360 54)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(434 46)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(508 44)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(582 48)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(656 52)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                  </g>
-                  <g fill="var(--accent)" stroke="var(--accent)" stroke-width="1.45">
-                    <g transform="translate(136 108)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(170 104)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(212 112)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(286 108)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(320 100)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(360 104)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(434 112)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(508 104)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(582 100)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(656 108)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                  </g>
-                  <g fill="currentColor" stroke="currentColor" stroke-width="1.35" opacity=".78">
-                    <g transform="translate(136 168)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(212 164)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(286 172)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(360 168)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(434 164)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(508 172)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(582 168)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(656 164)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                  </g>
-                  <g fill="currentColor" stroke="currentColor" stroke-width="1.35" opacity=".82">
-                    <g transform="translate(136 226)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(212 218)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(286 226)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(360 222)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(434 218)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(508 226)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(582 222)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                    <g transform="translate(656 226)"><ellipse rx="5.5" ry="3.8" transform="rotate(-18)"/><path d="M4.5-1V-24"/></g>
-                  </g>
+                  <g id="score-coach-marks"></g>
                 </svg>
                 <div class="score-caption">
                   <span>Bars 17–24 · Active part: <strong id="score-voice">Alto</strong> (<span id="score-mix-label">Your part louder</span>)</span>
@@ -840,43 +932,16 @@
                 </div>
               </div>
             </div>
+            <div class="coach-score-extras" id="coach-score-extras" hidden>
+              <p id="coach-where" class="coach-where">Bar – · beat –</p>
+              <details id="coach-marks" class="coach-marks" hidden>
+                <summary id="coach-marks-summary">Marked notes</summary>
+                <ol id="coach-marks-list" class="coach-marks-list" aria-label="Marked notes on the score"></ol>
+              </details>
+            </div>
           </section>
 
           <div id="workflow-panel">
-            <section class="workflow-panel" data-panel="library">
-              <div class="hero-card">
-                <div class="eyebrow">Welcome back, Mari</div>
-                <h2>Pick up where your voice left off.</h2>
-                <p>Your Alto passage, score review, and practice history are ready in one place. Continue the current session or bring in a new score.</p>
-                <div class="hero-actions">
-                  <button class="primary" type="button" data-action="mode" data-value="practice">Continue bars 17–24</button>
-                  <button class="secondary" type="button" data-action="mode" data-value="import">Import a score</button>
-                </div>
-              </div>
-              <div class="overview-grid">
-                <article class="overview-card"><span class="overview-icon">3</span><h3>Scores ready</h3><p>Five pages of Ave verum are available offline.</p></article>
-                <article class="overview-card"><span class="overview-icon">86%</span><h3>Last take accuracy</h3><p>Alto improved by 7 points in the current session.</p></article>
-                <article class="overview-card"><span class="overview-icon">2</span><h3>Items to review</h3><p>One staff line and one possible breath mark.</p></article>
-              </div>
-              <div class="task-grid">
-                <article class="task-card">
-                  <span class="task-icon" aria-hidden="true">♫</span>
-                  <div><h3>Ave verum corpus</h3><p>Practice · Alto · bars 17–24 at 75%</p></div>
-                  <button class="secondary" type="button" data-action="mode" data-value="practice">Resume</button>
-                </article>
-                <article class="task-card">
-                  <span class="task-icon" aria-hidden="true">⇄</span>
-                  <div><h3>Two editions to compare</h3><p>Reference and spring-concert versions</p></div>
-                  <button class="secondary" type="button" data-action="mode" data-value="compare">Open</button>
-                </article>
-              </div>
-              <div class="panel continue-row">
-                <div><div class="eyebrow">Current goal</div><strong style="font-size:12px">Hold the entrance in tune</strong></div>
-                <div class="continue-progress" aria-label="Goal progress, 72 percent"><span></span></div>
-                <span class="muted-action">3 of 4 takes</span>
-              </div>
-            </section>
-
             <section class="workflow-panel" data-panel="import">
               <div class="stepper" aria-label="Import progress">
                 <span class="step active"><strong>1</strong> Add files</span>
@@ -907,7 +972,7 @@
                   </div>
                   <div class="panel" style="margin-top:12px;background:var(--surface-2);padding:11px">
                     <div class="eyebrow">Recommended engine</div>
-                    <strong style="display:block;font-size:12px;margin-top:5px">Audiveris</strong>
+                    <strong style="display:block;font-size: var(--font-size-xs, 12px);margin-top:5px">Audiveris</strong>
                     <span class="score-meta">Best current choice for four-part choir scores.</span>
                   </div>
                   <button class="primary" type="button" data-action="run-import" style="width:100%;margin-top:12px">Recognize 3 pages</button>
@@ -950,12 +1015,12 @@
                     <h2>Passage controls</h2>
                   </div>
                   <div class="settings-grid">
-                    <div class="setting-row"><span>Tempo</span><strong><span id="tempo-label">75</span>% · <span id="bpm-label">♩= 54</span></strong></div>
+                    <div class="setting-row"><span>Tempo</span><strong id="tempo-label">75 % of quarter = 90</strong></div>
                     <input class="range-control" id="tempo" type="range" min="40" max="140" step="5" value="75" aria-label="Practice tempo percentage">
                     <div class="tempo-presets" role="group" aria-label="Quick tempo presets">
-                      <button class="tempo-chip" type="button" data-action="tempo-preset" data-value="60" aria-pressed="false">60%</button>
-                      <button class="tempo-chip" type="button" data-action="tempo-preset" data-value="75" aria-pressed="true">75%</button>
-                      <button class="tempo-chip" type="button" data-action="tempo-preset" data-value="100" aria-pressed="false">100%</button>
+                      <button class="tempo-chip" type="button" data-action="tempo-preset" data-value="60" aria-pressed="false">60 %</button>
+                      <button class="tempo-chip" type="button" data-action="tempo-preset" data-value="75" aria-pressed="true">75 %</button>
+                      <button class="tempo-chip" type="button" data-action="tempo-preset" data-value="100" aria-pressed="false">100 %</button>
                     </div>
                     <div class="passage-toggles">
                       <button class="toggle-button" type="button" data-action="toggle-count-in" aria-pressed="true">Count-in · 1 bar</button>
@@ -988,31 +1053,59 @@
             </section>
 
             <section class="workflow-panel" data-panel="coach">
-              <div class="context-grid">
-                <div class="metric-card">
-                  <div class="eyebrow">Live pitch</div>
-                  <div class="live-note"><strong>E♭4</strong><span>310.8 Hz · expected E♭4</span></div>
-                  <div class="metric-value">+8¢</div>
-                  <div class="metric-label" role="status" aria-live="polite">Slightly sharp · confidence high</div>
-                  <div class="coach-state">Bar <strong id="coach-bar">19</strong> · beat <strong id="coach-beat">2</strong> · held <strong>0.6 s</strong></div>
-                  <div class="meter" aria-label="Pitch meter, 8 cents sharp"><span class="meter-needle"></span></div>
-                  <div class="meter-labels"><span>Flat</span><span>On pitch</span><span>Sharp</span></div>
-                </div>
-                <div class="metric-card">
-                  <div class="eyebrow">Last take</div>
-                  <div class="metric-value">86%</div>
-                  <div class="metric-label">note accuracy · Alto · bars 17–24</div>
-                  <div class="bar-chart" aria-label="Accuracy by bar">
-                    <span class="bar" style="height: 58%">17</span><span class="bar" style="height: 72%">18</span><span class="bar warn" style="height: 45%">19</span><span class="bar" style="height: 82%">20</span><span class="bar" style="height: 76%">21</span><span class="bar warn" style="height: 52%">22</span><span class="bar" style="height: 88%">23</span><span class="bar" style="height: 80%">24</span>
+              <div class="coach-stack">
+                <div class="panel coach-card">
+                  <div class="coach-heading">
+                    <p id="coach-score-title" class="coach-score-title">Ave verum corpus</p>
+                    <p id="coach-score-subtitle" class="coach-score-subtitle" hidden></p>
+                    <span id="coach-session-label" class="coach-session-label"></span>
+                  </div>
+                  <div class="coach-toolbar" role="toolbar" aria-label="Session controls">
+                    <span class="coach-part"><span>Part</span> <strong id="coach-part">Alto</strong></span>
+                    <button id="coach-start" class="primary" type="button" data-action="coach-start">Start listening</button>
+                    <button id="coach-stop" class="secondary" type="button" data-action="coach-stop" disabled>Stop and see summary</button>
+                    <span id="coach-listen-badge" class="pill tone-neutral">Ready</span>
+                    <div class="coach-mic" role="radiogroup" aria-labelledby="coach-mic-label">
+                      <span id="coach-mic-label" class="coach-mic-label">Microphone</span>
+                      <label><input type="radio" name="coach-mic" value="server" aria-label="Server microphone"> <span>Server microphone</span></label>
+                      <label><input type="radio" name="coach-mic" value="browser" aria-label="This device's browser" checked> <span>This device's browser</span></label>
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div class="panel" style="margin-top:14px">
-                <div class="setting-row"><span>Microphone</span><strong>This browser · ready</strong></div>
-                <div class="transport">
-                  <button class="play-button" type="button" data-action="coach-start">● Start coaching</button>
-                  <span class="page-label">No audio leaves this device in the mock-up.</span>
-                </div>
+                <section id="coach-meter-panel" class="panel coach-meter-panel" aria-label="Pitch now">
+                  <div class="coach-row">
+                    <span class="muted">Right now</span>
+                    <span id="coach-status" class="pill tone-muted" aria-live="polite">No sound</span>
+                  </div>
+                  <p class="coach-note-line"><span id="coach-note">–</span> <span id="coach-hz" class="muted"></span></p>
+                  <p id="coach-cents-text" class="muted" aria-live="polite">Not listening</p>
+                  <div id="coach-meter" class="coach-meter" role="meter" aria-label="Pitch" aria-valuemin="-50" aria-valuemax="50" aria-valuenow="0" aria-valuetext="Not listening">
+                    <span class="coach-zone"></span>
+                    <span class="coach-center"></span>
+                    <span id="coach-needle" class="coach-needle" hidden></span>
+                  </div>
+                  <div class="coach-scale" aria-hidden="true"><span>−50</span><span>0</span><span>+50</span></div>
+                </section>
+                <aside id="coach-report" class="panel coach-report" aria-label="Take summary" hidden>
+                  <h4 id="coach-report-title">Take summary</h4>
+                  <div class="coach-cents-help-row">
+                    <p id="coach-report-coverage" class="coach-coverage"></p>
+                    <button id="coach-cents-help-button" type="button" class="coach-cents-help-button" data-action="cents-help" aria-expanded="false" aria-controls="coach-cents-help" aria-label="What are cents?" title="What are cents?">?</button>
+                  </div>
+                  <p id="coach-cents-help" class="muted" hidden></p>
+                  <p id="coach-report-avg" class="coach-measure"></p>
+                  <h5 class="coach-section-title">Where to work</h5>
+                  <ul id="coach-highlights" class="coach-highlights"></ul>
+                  <h5 class="coach-section-title">Accuracy by bar</h5>
+                  <ol id="coach-heat" class="coach-heat"></ol>
+                  <h5 class="coach-section-title">Notes by result</h5>
+                  <ul id="coach-histogram" class="coach-histogram"></ul>
+                  <details id="coach-details" class="coach-details">
+                    <summary class="coach-section-title">Details</summary>
+                    <p id="coach-findings-empty" class="muted" hidden></p>
+                    <ul id="coach-findings" class="coach-findings"></ul>
+                  </details>
+                </aside>
               </div>
             </section>
 
@@ -1038,7 +1131,7 @@
                   <span class="pill" style="position:absolute;left:12px;top:12px">Source · page 1</span>
                 </div>
                 <div class="panel">
-                  <div class="setting-row"><strong>Recognition confidence</strong><strong style="color:var(--warning)">94%</strong></div>
+                  <div class="setting-row"><strong>Recognition confidence</strong><strong style="color:var(--warning)">94 %</strong></div>
                   <div class="continue-progress" style="margin:10px 0 14px"><span style="width:94%;background:var(--warning)"></span></div>
                   <div class="issue-list">
                     <article class="issue" data-issue="staff-line">
@@ -1111,8 +1204,8 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
             <section class="workflow-panel" data-panel="compare">
               <div class="panel" style="margin-top:16px">
                 <div class="compare-summary">
-                  <div class="similarity">96.8%</div>
-                  <div><strong style="font-size:12px">4 meaningful differences found</strong><div class="score-meta">No missing parts or bar-count changes</div></div>
+                  <div class="similarity">97 %</div>
+                  <div><strong style="font-size: var(--font-size-xs, 12px)">4 meaningful differences found</strong><div class="score-meta">No missing parts or bar-count changes</div></div>
                   <span class="pill" style="margin-left:auto;color:var(--success)">Scores are compatible</span>
                 </div>
                 <div class="tool-toolbar" style="margin:12px 0" role="group" aria-label="Comparison filters">
@@ -1151,7 +1244,7 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
                 </article>
                 <article class="export-card" data-export="audio">
                   <span class="overview-icon" aria-hidden="true">▶</span>
-                  <div><h3>Practice audio</h3><p>Current SATB mix, 75% tempo, one-bar count-in.</p><div class="export-meta">WAV · approximately 8 MB</div></div>
+                  <div><h3>Practice audio</h3><p>Current SATB mix, speed 75 %, one-bar count-in.</p><div class="export-meta">WAV · approximately 8 MB</div></div>
                   <button class="primary" type="button" data-action="prepare-export" data-value="audio">Prepare audio</button>
                 </article>
                 <article class="export-card" data-export="musicxml">
@@ -1189,16 +1282,20 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
                 <article class="health-card" data-check="compare" data-state="ready"><span class="health-icon"><svg aria-hidden="true"><use href="#icon-status-ready"/></svg></span><div><h3>Score comparison and ABC editing</h3><p>MusicXML conversion and diff services respond normally.</p></div><small>Ready</small></article>
               </div>
               <div class="repair-panel" id="repair-panel">
-                <strong style="font-size:14px">Install Audiveris for reliable SATB recognition</strong>
+                <strong style="font-size: var(--font-size-sm, 14px)">Install Audiveris for reliable SATB recognition</strong>
                 <ol><li>Download the Audiveris release for your system.</li><li>Set its executable path in Kannel settings.</li><li>Check again to confirm four-part recognition.</li></ol>
                 <div class="suggestion-actions"><button class="primary" type="button" data-action="fix-setup">I have installed it</button><button class="secondary" type="button" data-action="recognition-engine" data-value="oemer">Use oemer for now</button></div>
               </div>
             </section>
           </div>
+          <div class="persistence-banner" id="persistence-status" hidden>
+            <span id="persistence-message" role="status" aria-live="polite"></span>
+            <button class="secondary" type="button" data-action="dismiss-persistence" aria-label="Dismiss the settings notice">Dismiss</button>
+          </div>
         </div>
       </section>
 
-      <aside class="assistant" aria-label="Kratt assistant">
+      <aside class="assistant" id="kratt-panel" aria-label="Kratt assistant">
         <div class="assistant-header">
           <div class="assistant-identity">
             <span class="kratt-avatar" aria-hidden="true">K</span>
@@ -1211,16 +1308,16 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
           <div class="suggestion" id="suggestion-card">
             <div class="suggestion-head">
               <div class="suggestion-label">Suggested next step</div>
-              <button class="quiet-button" type="button" data-action="toggle-suggestion" aria-label="Hide suggestion" style="min-height:24px;padding:2px 6px;font-size:11px">Hide</button>
+              <button class="quiet-button" type="button" data-action="toggle-suggestion" aria-label="Hide suggestion" style="padding:2px 6px;font-size: var(--font-size-xs, 12px)">Hide</button>
             </div>
-            <h3>Slow bars 19–22 to 65%</h3>
+            <h3>Slow bars 19–22 to 65 %</h3>
             <p>Your last take drifted sharp on the bar 19 entrance. Narrowing the loop with Alto leading helps lock pitch.</p>
-            <div class="suggestion-details"><span class="pill">Alto</span><span class="pill">65% tempo</span><span class="pill">Loop 19–22</span></div>
+            <div class="suggestion-details"><span class="pill">Alto</span><span class="pill">Speed 65 %</span><span class="pill">Loop 19–22</span></div>
             <div class="suggestion-actions">
               <button class="primary" type="button" data-action="apply">Apply setup</button>
               <button class="secondary" type="button" data-action="explain">Why this?</button>
             </div>
-            <div class="applied-notice" id="applied-notice" hidden>✓ Applied: Alto · 65% · bars 19–22</div>
+            <div class="applied-notice" id="applied-notice" hidden>✓ Applied: Alto · speed 65 % · bars 19–22</div>
           </div>
         </div>
         <form class="assistant-composer" id="chat-form">
@@ -1238,14 +1335,425 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
       </aside>
     </main>
 
-    <button class="mobile-chat-button" type="button" data-action="chat-open" aria-label="Open Kratt assistant"><span aria-hidden="true">✦</span> Kratt</button>
   </div>
   <div class="screen-reader-status" id="live-status" role="status" aria-live="polite"></div>
   <div class="toast" id="toast" role="status"></div>
 
+  <script id="kannel-coach-view">
+    // The Coach view model, ported from the shipped Rehearsal Studio: ui/apps/rehearsal-studio/
+    // coachView.ts, findings.ts, takeCoverage.ts, tempoMarks.ts, scoreTitle.ts, nearestPitch.ts,
+    // noteAnnotations.ts, primaryAction.ts, krattPrompt.ts, resume.ts, status.ts, and the kit's
+    // format.ts. Every string is the Studio's; only the take is simulated. No DOM, so
+    // design-system.test.mjs runs this script in Node and checks what the page renders.
+    (() => {
+      "use strict";
+
+      // format.ts (COACH-15)
+      const CENTS_HELP = "100 cents = one semitone";
+      const formatPercent = (value) => `${Math.round(value) + 0} %`;
+      function formatSignedNumber(value) {
+        const whole = Math.round(value);
+        if (whole === 0) return "0";
+        return whole > 0 ? `+${whole}` : `−${Math.abs(whole)}`;
+      }
+      const formatSignedCents = (cents) =>
+        `${formatSignedNumber(cents)} ${Math.abs(Math.round(cents)) === 1 ? "cent" : "cents"}`;
+
+      // coachPolicy.ts (decisions 2 and 3)
+      const POLICY = Object.freeze({ onPitchCents: 25, wrongNoteCents: 50, minEvidenceNotes: 2 });
+      function classifyCents(cents) {
+        const size = Math.abs(cents);
+        if (size <= POLICY.onPitchCents) return "on_pitch";
+        if (size >= POLICY.wrongNoteCents) return "wrong_note";
+        return cents > 0 ? "sharp" : "flat";
+      }
+      const isTentative = (notes) => notes < POLICY.minEvidenceNotes;
+
+      // The prototype library: the name the singer gave, the score's printed title and its tempo marks.
+      const quarter = (measure, perMinute) => ({ measure, unit: "quarter", dotted: false, perMinute });
+      const SCORES = Object.freeze({
+        "ave-verum": { name: "Ave verum corpus", printedTitle: "Ave verum corpus K. 618", subtitle: "Wolfgang Amadeus Mozart · 46 bars · SATB", bars: 46, durationSec: 178, marks: [quarter(1, 90)] },
+        "koome-kokku": { name: "Koome kokku", printedTitle: "KOOME KOKKU!", subtitle: "Estonian folk arrangement · 32 bars · SATB", bars: 32, durationSec: 124, marks: [quarter(1, 88)] },
+        "mu-suda": { name: "Mu süda, ärka üles", printedTitle: "Mu süda, ärka üles", subtitle: "Cyrillus Kreek · 54 bars · SATTBB", bars: 54, durationSec: 210, marks: [quarter(1, 76), quarter(21, 92)] },
+      });
+
+      // tempoMarks.ts (COACH-02, decision 6)
+      const round = (value) => Math.round(value * 10) / 10;
+      function effectiveTempo(marks, range) {
+        const first = range?.[0] ?? 1;
+        const last = range?.[1] ?? Number.POSITIVE_INFINITY;
+        const start = marks.filter((mark) => mark.measure <= first).at(-1) ?? null;
+        const changes = marks.filter((mark) => mark.measure > first && mark.measure <= last);
+        return { start, changes };
+      }
+      const markText = (mark) => `${mark.dotted ? "dotted " : ""}${mark.unit} = ${round(mark.perMinute)}`;
+      function tempoHeader({ start, changes }) {
+        const pieces = changes.map((mark) => {
+          const sameUnit = start !== null && start.unit === mark.unit && start.dotted === mark.dotted;
+          return `${sameUnit ? round(mark.perMinute) : markText(mark)} from bar ${mark.measure}`;
+        });
+        if (start === null) return pieces.length === 0 ? null : pieces.join(", ");
+        return [markText(start), ...pieces].join(", then ");
+      }
+      function practiceTempo(factor, base) {
+        const percent = formatPercent(factor * 100);
+        if (base === null) return { label: percent, resulting: null };
+        return {
+          label: `${percent} of ${markText(base)}`,
+          resulting: markText({ ...base, perMinute: Math.round(base.perMinute * factor) }),
+        };
+      }
+
+      // scoreTitle.ts (COACH-05, decision 5)
+      const PLACEHOLDERS = new Set(["", "untitled", "untitled score", "title", "score", "work title", "movement title"]);
+      const clean = (text) => text.replace(/\s+/g, " ").trim();
+      const normalizeTitle = (text) =>
+        text.normalize("NFC").toLowerCase().replace(/[\p{P}\p{S}]+/gu, " ").replace(/\s+/g, " ").trim();
+      const meaningful = (text) => text !== null && text !== undefined && !PLACEHOLDERS.has(normalizeTitle(text));
+      function scoreTitle(libraryName, xmlTitle) {
+        const name = libraryName === undefined ? "" : clean(libraryName);
+        if (name === "") return { title: meaningful(xmlTitle) ? clean(xmlTitle) : "Untitled score", subtitle: null };
+        const subtitle = meaningful(xmlTitle) && normalizeTitle(xmlTitle) !== normalizeTitle(name) ? clean(xmlTitle) : null;
+        return { title: name, subtitle };
+      }
+
+      // nearestPitch.ts (COACH-18)
+      const SEMITONES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+      const SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+      const FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+      const PITCH = /^([A-Ga-g])([#♯b♭]?)(-?\d+)$/;
+      function midiOf(name) {
+        const match = PITCH.exec(name.trim());
+        if (match === null) return null;
+        const [, letter, accidental, octave] = match;
+        const shift = accidental === "#" || accidental === "♯" ? 1 : accidental === "" ? 0 : -1;
+        return { midi: (Number(octave) + 1) * 12 + SEMITONES[letter.toUpperCase()] + shift, shift };
+      }
+      function nearestPitch(expected, cents) {
+        const written = midiOf(expected);
+        if (written === null || !Number.isFinite(cents)) return null;
+        const shift = Math.sign(cents) * Math.round(Math.abs(cents) / 100);
+        if (shift === 0) return null;
+        const target = written.midi + shift;
+        const flats = written.shift < 0 || (written.shift === 0 && shift < 0);
+        const names = flats ? FLAT_NAMES : SHARP_NAMES;
+        return `${names[((target % 12) + 12) % 12]}${Math.floor(target / 12) - 1}`;
+      }
+      function nearestPitchPhrase(expected, cents) {
+        const nearest = nearestPitch(expected, cents);
+        return nearest === null ? null : `sang about ${nearest}, expected ${expected}`;
+      }
+
+      // The simulated take: notes per practiced bar, from the first bar; the take stops after six bars.
+      const TAKE = [
+        [{ beat: 1, expected: "D4", cents: 8 }, { beat: 3, expected: "E4", cents: -12 }],
+        [{ beat: 1, expected: "F#4", cents: 14 }, { beat: 3, expected: "E4", cents: 6 }],
+        [{ beat: 1, expected: "E4", cents: 32 }, { beat: 3, expected: "E4", cents: 70 }],
+        [{ beat: 1, expected: "G4", cents: 28 }, { beat: 2, expected: "G4", cents: 34 }, { beat: 3, expected: "F#4", cents: 31 }],
+        [{ beat: 1, expected: "E4", cents: -30 }, { beat: 3, expected: "D4", cents: null, status: "uncertain" }],
+        [{ beat: 1, expected: "D4", cents: -4 }, { beat: 3, expected: "C#4", cents: 10 }],
+      ];
+      /** pitch-mcp's per-note `notes` and the per-bar summaries the page polled, for the practiced bars. */
+      function simulatedTake(range) {
+        const [first, last] = range;
+        const reached = TAKE.slice(0, Math.max(0, last - first + 1));
+        const notes = reached.flatMap((bar, offset) =>
+          bar.map((note) => ({ measure: first + offset, beat: note.beat, expected: note.expected, cents: note.cents, status: note.status ?? "graded" })));
+        const bars = reached.map((bar, offset) => {
+          const cents = bar.flatMap((note) => (note.cents === null ? [] : [note.cents]));
+          return { measure: first + offset, avgCents: cents.length === 0 ? null : Math.round(cents.reduce((a, b) => a + b, 0) / cents.length) };
+        });
+        return { notes, bars };
+      }
+
+      // findings.ts (COACH-01, -04, -08)
+      const gradedCents = (notes) => notes.flatMap((note) => (note.cents === null ? [] : [note.cents]));
+      function takeMeasure(notes) {
+        const cents = gradedCents(notes);
+        const onPitch = cents.filter((value) => Math.abs(value) <= POLICY.onPitchCents).length;
+        return { percent: cents.length === 0 ? null : Math.round((onPitch / cents.length) * 100), onPitch, graded: cents.length };
+      }
+      function barResults(notes) {
+        const byMeasure = new Map();
+        for (const note of notes) byMeasure.set(note.measure, [...(byMeasure.get(note.measure) ?? []), note]);
+        return [...byMeasure].map(([measure, group]) => {
+          const cents = gradedCents(group);
+          if (cents.length === 0) {
+            const result = group.some((note) => note.status === "uncertain") ? "uncertain" : "no_signal";
+            return { measure, result, avgCents: null, evidence: { count: 0, unit: "note" }, tentative: false };
+          }
+          const avgCents = Math.round(cents.reduce((sum, value) => sum + value, 0) / cents.length);
+          const result = cents.some((value) => Math.abs(value) >= POLICY.wrongNoteCents) ? "wrong_note" : classifyCents(avgCents);
+          const bar = { measure, result, avgCents, evidence: { count: cents.length, unit: "note" }, tentative: result !== "on_pitch" && isTentative(cents.length) };
+          if (result !== "wrong_note") return bar;
+          let furthest;
+          for (const note of group) {
+            if (note.cents === null) continue;
+            if (furthest === undefined || Math.abs(note.cents) > Math.abs(furthest.cents)) furthest = { expected: note.expected, cents: note.cents };
+          }
+          return { ...bar, wrongNote: furthest };
+        }).sort((a, b) => a.measure - b.measure);
+      }
+      function studioFindings(partName, bars) {
+        const findings = bars.flatMap((bar) => {
+          if (bar.avgCents === null || !["sharp", "flat", "wrong_note"].includes(bar.result)) return [];
+          return [{
+            id: `${partName}:${bar.measure}`, partName, barStart: bar.measure, barEnd: bar.measure,
+            deviationCents: bar.avgCents, status: bar.avgCents > 0 ? "sharp" : "flat", result: bar.result,
+            evidence: bar.evidence, tentative: bar.tentative,
+            ...(bar.result === "wrong_note" && bar.wrongNote !== undefined ? { wrongNote: bar.wrongNote } : {}),
+          }];
+        });
+        return [...findings.filter((f) => !f.tentative), ...findings.filter((f) => f.tentative)];
+      }
+      const WHERE_TO_WORK_LIMIT = 3;
+      const weight = (finding) => Math.abs(finding.deviationCents) * finding.evidence.count;
+      const rankFindings = (findings) =>
+        [...findings].sort((a, b) => Number(a.tentative) - Number(b.tentative) || weight(b) - weight(a) || a.barStart - b.barStart);
+      const whereToWork = (findings) => rankFindings(findings.filter((f) => !f.tentative)).slice(0, WHERE_TO_WORK_LIMIT);
+      const RESULT_LABELS = { on_pitch: "On pitch", sharp: "Sharp", flat: "Flat", wrong_note: "Possibly wrong note", uncertain: "Not sure", no_signal: "No sound" };
+      function resultLabel(result, tentative) {
+        if (tentative && (result === "sharp" || result === "flat")) return `Possibly ${result}`;
+        return RESULT_LABELS[result];
+      }
+      const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+      const evidenceCount = (evidence) => plural(evidence.count, evidence.unit);
+      const evidenceText = (evidence, tentative) => `based on ${evidenceCount(evidence)}${tentative ? ", too few to be sure" : ""}`;
+      const averagePhrase = (finding) => finding.barStart === finding.barEnd
+        ? `bar average ${formatSignedCents(finding.deviationCents)}`
+        : `average ${formatSignedCents(finding.deviationCents)} over bars ${finding.barStart}–${finding.barEnd}`;
+      const barSpan = (finding) => finding.barEnd === finding.barStart ? `bar ${finding.barStart}` : `bars ${finding.barStart}–${finding.barEnd}`;
+      function findingDetail(finding) {
+        const label = resultLabel(finding.result, finding.tentative);
+        const nearest = finding.wrongNote === undefined ? null : nearestPitchPhrase(finding.wrongNote.expected, finding.wrongNote.cents);
+        return [label, ...(nearest === null ? [] : [nearest]), averagePhrase(finding), evidenceText(finding.evidence, finding.tentative)].join(" · ");
+      }
+      const SLOW_TEMPO = 0.65;
+      function findingActions(finding, marks) {
+        const single = finding.barStart === finding.barEnd;
+        const bars = single ? `bar ${finding.barStart}` : `bars ${finding.barStart} to ${finding.barEnd}`;
+        const span = [finding.barStart, finding.barEnd];
+        const slow = practiceTempo(SLOW_TEMPO, effectiveTempo(marks, span).start);
+        return [
+          { id: "loop", label: single ? "Loop this bar" : "Loop these bars", name: `Loop ${bars}`, bars: span, slow: false },
+          { id: "slow", label: `Slow to ${slow.label}`, name: `Slow ${bars} to ${slow.label}${slow.resulting === null ? "" : ` (${slow.resulting})`}`, bars: span, slow: true },
+        ];
+      }
+
+      // krattPrompt.ts and contextBar.ts barsPhrase (COACH-11)
+      const barsPhrase = (bars) => (bars[0] === bars[1] ? `bar ${bars[0]}` : `bars ${bars[0]} to ${bars[1]}`);
+      function krattPrompt(finding) {
+        const size = Math.abs(finding.deviationCents);
+        return (
+          `How do I fix ${barsPhrase([finding.barStart, finding.barEnd])} in the ${finding.partName} part? ` +
+          `We were ${finding.status} by ${size} ${size === 1 ? "cent" : "cents"} on average over ` +
+          `${evidenceCount(finding.evidence)}${finding.result === "wrong_note" ? ", possibly a wrong note" : ""}.`
+        );
+      }
+
+      // primaryAction.ts (COACH-09): the one filled button per state.
+      function primaryAction(phase, findings) {
+        if (phase === "idle") return { kind: "start", label: "Start listening", name: "Start listening" };
+        if (phase === "listening") return { kind: "stop", label: "Stop and see summary", name: "Stop and see summary" };
+        const top = findings.find((finding) => !finding.tentative);
+        if (top === undefined) return { kind: "again", label: "Try again", name: "Try again" };
+        const loop = findingActions(top, []).find((action) => action.id === "loop");
+        return { kind: "loop", label: loop.label, name: loop.name, finding: top };
+      }
+
+      // takeCoverage.ts (COACH-03)
+      const span = (from, to) => (from === to ? String(from) : `${from}–${to}`);
+      function barList(bars) {
+        const parts = [];
+        let start = bars[0];
+        for (let index = 1; index <= bars.length; index++) {
+          const bar = bars[index];
+          if (bar === bars[index - 1] + 1) continue;
+          parts.push(span(start, bars[index - 1]));
+          if (bar !== undefined) start = bar;
+        }
+        return parts.join(", ");
+      }
+      function takeCoverage({ first, count, bars }) {
+        const last = first + count - 1;
+        const inSpan = bars.filter((bar) => bar.measure >= first && bar.measure <= last);
+        const gradedBars = inSpan.filter((bar) => bar.avgCents !== null).map((bar) => bar.measure).sort((a, b) => a - b);
+        const stoppedAt = inSpan.length === 0 ? null : Math.max(...inSpan.map((bar) => bar.measure));
+        const reachedEnd = stoppedAt !== null && stoppedAt >= last;
+        const notReached = reachedEnd ? null : [stoppedAt === null ? first : stoppedAt + 1, last];
+        const graded = gradedBars.length === 0 ? "No bars graded" : `Graded ${gradedBars.length === 1 ? "bar" : "bars"} ${barList(gradedBars)}`;
+        const of = first === 1 ? ` of ${count}` : ` of the selected ${count === 1 ? "bar" : "bars"} ${span(first, last)}`;
+        const stopped = reachedEnd
+          ? ""
+          : ` · stopped early${stoppedAt === null ? "" : ` at bar ${stoppedAt}`}` +
+            ` (${notReached[0] === notReached[1] ? "bar" : "bars"} ${span(...notReached)} not reached)`;
+        return { text: graded + of + stopped, gradedBars, notReached };
+      }
+
+      // practice-coach/histogram.ts and dom.ts: "Notes by result".
+      const HISTOGRAM = [
+        ["on_pitch", "On pitch"], ["sharp", "Sharp"], ["flat", "Flat"],
+        ["uncertain", "Not sure (not graded)"], ["no_signal", "No sound"],
+      ];
+      function histogramRows(notes) {
+        const counts = { on_pitch: 0, sharp: 0, flat: 0, uncertain: 0, no_signal: 0 };
+        for (const note of notes) {
+          const state = note.cents === null
+            ? note.status === "uncertain" ? "uncertain" : "no_signal"
+            : Math.abs(note.cents) <= POLICY.onPitchCents ? "on_pitch" : note.cents > 0 ? "sharp" : "flat";
+          counts[state] += 1;
+        }
+        const total = notes.length;
+        return HISTOGRAM.map(([state, label]) => ({ state, label, count: counts[state], percent: total === 0 ? 0 : Math.round((counts[state] / total) * 100) }));
+      }
+
+      // noteAnnotations.ts (COACH-07): one mark per note heard.
+      const RESULT_WORDS = { on_pitch: "on pitch", sharp: "sharp", flat: "flat", wrong_note: "possibly wrong note", uncertain: "not sure" };
+      function noteAnnotations(notes) {
+        return notes.flatMap((note) => {
+          const result = note.cents !== null ? classifyCents(note.cents) : note.status === "uncertain" ? "uncertain" : null;
+          if (result === null) return [];
+          const inBar = notes.filter((other) => other.measure === note.measure);
+          return [{
+            id: `m${note.measure}b${note.beat}`, measure: note.measure, beat: note.beat, expected: note.expected,
+            cents: note.cents, result, index: inBar.indexOf(note), inBar: inBar.length,
+            centsLabel: note.cents === null || result === "on_pitch" ? null : formatSignedNumber(note.cents),
+            label: `Bar ${note.measure} beat ${note.beat}: ${note.cents === null ? `${RESULT_WORDS[result]}, not graded` : `${RESULT_WORDS[result]}, ${formatSignedCents(note.cents)}`}`,
+          }];
+        });
+      }
+      function noteReadout(mark) {
+        const nearest = mark.cents !== null && mark.result === "wrong_note" ? nearestPitch(mark.expected, mark.cents) : null;
+        const sung = mark.cents === null
+          ? "sung, not sure (not graded)"
+          : `sung ${formatSignedCents(mark.cents)}${nearest === null ? "" : `, about ${nearest}`} (${RESULT_WORDS[mark.result]})`;
+        return `Bar ${mark.measure} · beat ${mark.beat} · expected ${mark.expected} · ${sung}`;
+      }
+
+      // coachView.ts
+      const TONES = { on_pitch: "ok", sharp: "warn", flat: "warn", wrong_note: "danger", uncertain: "neutral", no_signal: "muted" };
+      const tone = (result, tentative) => (tentative ? "neutral" : TONES[result]);
+      const scoreOf = (scoreId) => SCORES[scoreId] ?? SCORES["ave-verum"];
+
+      function coachHeaderView({ scoreId, partName, range }) {
+        const score = scoreOf(scoreId);
+        const title = scoreTitle(score.name, score.printedTitle);
+        const count = range[1] - range[0] + 1;
+        const pieces = [partName, `${count} ${count === 1 ? "bar" : "bars"}`, tempoHeader(effectiveTempo(score.marks, range)) ?? undefined];
+        return {
+          title: title.title,
+          subtitle: title.subtitle === null ? null : `Printed title: ${title.subtitle}`,
+          sessionLabel: pieces.filter((piece) => piece !== undefined && piece !== "").join(" · "),
+        };
+      }
+
+      function findingView(finding, marks, withActions) {
+        const title = `${finding.partName}, ${barSpan(finding)}`;
+        const actions = withActions && !finding.tentative
+          ? [...findingActions(finding, marks), { id: "ask", label: "Ask Kratt", name: `Ask Kratt about ${title}` }]
+          : [];
+        return { finding, title, detail: findingDetail(finding), tone: tone(finding.result, finding.tentative), tentative: finding.tentative, actions, question: krattPrompt(finding) };
+      }
+
+      function summaryText(measure) {
+        if (measure.percent === null) return "Nothing was graded in this take.";
+        const notes = measure.graded === 1 ? "note" : "notes";
+        return `${formatPercent(measure.percent)} of notes on pitch (${measure.onPitch} of ${measure.graded} graded ${notes} within ${POLICY.onPitchCents} cents)`;
+      }
+
+      /** The take summary; `part` is the part's name, `range` the practiced bars. */
+      function coachReportView({ scoreId, part, range }) {
+        const marks = scoreOf(scoreId).marks;
+        const take = simulatedTake(range);
+        const measure = takeMeasure(take.notes);
+        const bars = barResults(take.notes);
+        const findings = rankFindings(studioFindings(part, bars));
+        const work = whereToWork(findings);
+        const coverage = takeCoverage({ first: range[0], count: range[1] - range[0] + 1, bars: take.bars });
+        const notes = noteAnnotations(take.notes);
+        const graded = new Set(notes.filter((mark) => mark.cents !== null).map((mark) => mark.measure));
+        return {
+          measure,
+          summary: summaryText(measure),
+          coverage: coverage.text,
+          bars: bars.map((bar) => ({
+            measure: bar.measure,
+            name: `Bar ${bar.measure}`,
+            label: resultLabel(bar.result, bar.tentative),
+            detail: bar.avgCents === null
+              ? null
+              : `${averagePhrase({ barStart: bar.measure, barEnd: bar.measure, deviationCents: bar.avgCents })} · ${evidenceCount(bar.evidence)}`,
+            tone: tone(bar.result, bar.tentative),
+            tentative: bar.tentative,
+          })),
+          histogram: histogramRows(take.notes),
+          workItems: work.map((finding) => findingView(finding, marks, true)),
+          whereEmpty: "Nothing stood out to work on.",
+          findings: findings.map((finding) => findingView(finding, marks, false)),
+          findingsEmpty: "No graded pitch finding was produced.",
+          primary: primaryAction("report", work),
+          // The drawn page shows bars 17 to 24; bars there with nothing graded are shaded.
+          marks: { notes, shaded: [17, 18, 19, 20, 21, 22, 23, 24].filter((bar) => !graded.has(bar)) },
+        };
+      }
+
+      // The live readout while a take runs (practice-coach dom.ts and status.ts).
+      const MODE_BADGE = Object.freeze({
+        idle: { text: "Ready", tone: "neutral" },
+        listening: { text: "Listening", tone: "ok" },
+        report: { text: "Stopped", tone: "neutral" },
+      });
+      const sungPhrase = (cents) => `sung ${formatSignedCents(cents)}`;
+      function liveReading(phase, range) {
+        const idle = { note: "–", hz: "", status: { label: "No sound", tone: "muted" }, text: "Not listening", cents: 0 };
+        if (phase === "idle") return { ...idle, where: "Bar – · beat –" };
+        if (phase === "report") {
+          // The stopped take's last readout stays readable in the report.
+          const reached = TAKE.slice(0, range[1] - range[0] + 1);
+          const last = reached.at(-1).at(-1);
+          const where = `Bar ${range[0] + reached.length - 1} · beat ${last.beat} · expected ${last.expected}`;
+          return { ...idle, where: last.cents === null ? `${where} · sung, not sure` : `${where} · ${sungPhrase(last.cents)}` };
+        }
+        const note = TAKE[0][0];
+        const hz = 440 * 2 ** ((midiOf(note.expected).midi - 69) / 12) * 2 ** (note.cents / 1200);
+        return {
+          where: `Bar ${range[0]} · beat ${note.beat} · expected ${note.expected} · ${sungPhrase(note.cents)}`,
+          note: note.expected,
+          hz: `${hz.toFixed(1)} Hz`,
+          status: { label: "On pitch", tone: "ok" },
+          text: `${formatSignedCents(note.cents)}, on pitch`,
+          cents: note.cents,
+        };
+      }
+
+      // resume.ts (T12) and status.ts (COACH-16)
+      function resumeSummary(entry) {
+        const pieces = [];
+        if (entry.partName != null) pieces.push(entry.partName);
+        if (entry.tempo != null) pieces.push(`speed ${formatPercent(entry.tempo)}`);
+        if (entry.takeOnPitch != null) pieces.push(`last take ${formatPercent(entry.takeOnPitch)} on pitch`);
+        return pieces.join(" · ");
+      }
+      const EXPORT_LABELS = { pdf: "PDF", musicxml: "MusicXML", audio: "Audio", annotated: "Annotated score" };
+      function connectionStatus(last) {
+        if (last === null) return { text: "Ready", tone: "ok" };
+        return { text: `Export ready: ${EXPORT_LABELS[last.format] ?? last.format}.`, tone: "ok" };
+      }
+      const PERSISTENCE_TEXT = "Your settings won't be saved after you close this page.";
+
+      globalThis.KannelCoachView = Object.freeze({
+        CENTS_HELP, MODE_BADGE, PERSISTENCE_TEXT, SCORES,
+        formatPercent, formatSignedNumber, formatSignedCents,
+        effectiveTempo, practiceTempo,
+        coachHeaderView, coachReportView, primaryAction, noteReadout, liveReading,
+        resumeSummary, connectionStatus,
+      });
+    })();
+  </script>
   <script>
     (() => {
       "use strict";
+      const coachView = window.KannelCoachView;
       const prototype = document.querySelector("#prototype");
       const studio = document.querySelector("#studio");
       const thread = document.querySelector("#thread");
@@ -1257,11 +1765,19 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
       let standalone = false;
       let suggestionHidden = false;
 
-      const scoreCatalog = {
-        "ave-verum": { title: "Ave verum corpus", subtitle: "Wolfgang Amadeus Mozart · 46 bars · SATB", bars: 46, baseBpm: 72, durationSec: 178 },
-        "koome-kokku": { title: "Koome kokku", subtitle: "Estonian folk arrangement · 32 bars · SATB", bars: 32, baseBpm: 88, durationSec: 124 },
-        "mu-suda": { title: "Mu süda, ärka üles", subtitle: "Cyrillus Kreek · 54 bars · SATTBB", bars: 54, baseBpm: 76, durationSec: 210 },
-      };
+      const scoreCatalog = coachView.SCORES;
+      // Staff tops in the drawn page (bars 17 to 24), for the Coach marks and the loop box.
+      const STAFF_TOP = { Soprano: 32, Alto: 92, Tenor: 152, Bass: 212 };
+      const PAGE_FIRST_BAR = 17;
+      const PAGE_BAR_WIDTH = (700 - 116) / 8;
+      const SVG_NS = "http://www.w3.org/2000/svg";
+      // What only this page knows: the picked finding or note, the cents help, the dismissed banner.
+      let selectedFinding = null;
+      let pickedReadout = null;
+      let centsHelpOpen = false;
+      let persistenceDismissed = false;
+      let appliedDraft = "";
+      let report = null;
 
       const mixLabels = {
         lead: "Your part louder",
@@ -1284,12 +1800,13 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
         practice: { count_in: true, loopEnabled: true, mixMode: "lead" },
         viewport: "desktop",
         theme: "light",
-        chatOpen: true,
+        chatOpen: false,
+        krattDraft: "",
         applied: false,
         messages: [
           { role: "assistant", text: "Welcome back, Mari. Ready to work on Ave verum corpus?" },
           { role: "user", text: "Where did I drift in my last Alto take?" },
-          { role: "assistant", text: "Bars 19–22 crept ~8–18¢ sharp on the Alto entrance. I can narrow the loop to bars 19–22 and slow it to 65% so you can lock the pitch." },
+          { role: "assistant", text: "Bars 19–22 crept 8 to 18 cents sharp on the Alto entrance. I can narrow the loop to bars 19–22 and slow it to 65 % so you can lock the pitch." },
         ],
         import: { source: "score-photos", jobStatus: "complete", progress: 1, pageCount: 3 },
         recognition: {
@@ -1301,7 +1818,7 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
             { id: "breath-mark", bar: 23, severity: "review", title: "Possible breath mark", resolved: false },
           ],
         },
-        coach: { listening: false, accuracy: 86, deviation: 8 },
+        coach: { phase: "idle", lastTake: null },
         editor: {
           applied: false,
           valid: true,
@@ -1328,16 +1845,11 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
         activity: [
           { label: "Learning track ready", detail: "Today, 20:14", type: "success" },
           { label: "Recognition reviewed", detail: "2 items to confirm", type: "info" },
-          { label: "Take 3 analyzed", detail: "86% note accuracy", type: "marker" },
+          { label: "Take 3 analyzed", detail: "Alto · bars 17–24", type: "marker" },
         ],
       };
 
       const screenCopy = {
-        library: {
-          kicker: "Your rehearsal home",
-          title: "Welcome to Kannel",
-          subtitle: "Continue a score, review recognition, or prepare for practice",
-        },
         import: {
           kicker: "New score",
           title: "Import and recognize",
@@ -1358,10 +1870,11 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
           title: "Ave verum corpus",
           subtitle: "Wolfgang Amadeus Mozart · 46 bars · SATB",
         },
+        // The Studio's one Coach title and its workflow summary (COACH-14).
         coach: {
-          kicker: "Live practice coach",
-          title: "Sing with position and pitch feedback",
-          subtitle: "Alto · bars 17–24 · browser microphone",
+          kicker: "Your rehearsal workspace",
+          title: "Coach",
+          subtitle: "Capture a take and inspect position and pitch findings.",
         },
         edit: {
           kicker: "ABC workbench",
@@ -1385,12 +1898,10 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
         },
       };
       const suggestionCopy = {
-        library: ["Continue your Alto goal", "Resume bars 17–24, then review the one weak entrance in your last take."],
         import: ["Choose the right recognition path", "Audiveris is the safer engine for this four-part score. Review its warning items before accepting."],
         review: ["Resolve uncertainty in context", "Open the marked bar, compare it with the source image, then confirm or rerun recognition."],
         view: ["What do you want to hear?", "I can build a learning track, focus a voice, or open the score at a measure you name."],
-        practice: ["Slow bars 19–22 to 65%", "Your last take drifted sharp on the bar 19 entrance. Narrowing the loop with Alto leading helps lock pitch."],
-        coach: ["Work on the entrance", "Bars 19 and 22 caused the largest pitch drift. Slow them down and practice with the meter visible."],
+        practice: ["Slow bars 19–22 to 65 %", "Your last take drifted sharp on the bar 19 entrance. Narrowing the loop with Alto leading helps lock pitch."],
         edit: ["Review, then commit", "Keep the two rhythm changes only if they still preserve the four-part structure. The original remains available."],
         compare: ["Four meaningful differences", "The Alto pitch change in bar 18 is likely editorial; the removed breath mark in bar 23 is performance-related."],
         export: ["Choose the smallest useful artifact", "For rehearsal, a PDF plus practice audio is usually more useful than sharing raw MusicXML."],
@@ -1403,8 +1914,17 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
           next.activity = [{ label, detail, type }, ...next.activity].slice(0, 8);
         };
         switch (name) {
-          case "set_mode": next.mode = input.mode; next.playing = false; break;
-          case "select_score": next.activeScore = input.id; next.playing = false; next.progress = 0; next.score.page = 1; break;
+          case "set_mode": next.mode = input.mode === "library" ? "practice" : input.mode; next.playing = false; break;
+          case "select_score":
+          case "continue_score":
+            if (next.activeScore !== input.id) next.coach.phase = "idle";
+            next.activeScore = input.id; next.playing = false; next.progress = 0; next.score.page = 1;
+            if (name === "continue_score") next.mode = "practice";
+            break;
+          case "resume":
+            next.chatOpen = false; next.krattDraft = "";
+            if (next.coach.phase === "listening") next.coach.phase = "idle";
+            break;
           case "select_voice": next.voice = input.voice; break;
           case "set_mix_mode": next.practice.mixMode = input.mixMode; break;
           case "set_progress": next.progress = Math.max(0, Math.min(1, Number(input.progress) || 0)); break;
@@ -1433,7 +1953,21 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
           case "resolve_issue":
             next.recognition.issues = next.recognition.issues.map((i) => (i.id === input.id ? { ...i, resolved: !i.resolved } : i));
             break;
-          case "toggle_coaching": next.coach.listening = !next.coach.listening; break;
+          case "start_take":
+            if (next.coach.phase === "listening") throw new Error("A take is already running.");
+            next.coach.phase = "listening"; next.mode = "coach"; next.playing = false;
+            break;
+          case "stop_take":
+            if (next.coach.phase !== "listening") throw new Error("Start a take before stopping it.");
+            next.coach.phase = "report";
+            next.coach.lastTake = { score: next.activeScore, voice: next.voice, loop: [...next.loop] };
+            addAct("Take analyzed", `${next.voice} · bars ${next.loop[0]}–${next.loop[1]}`);
+            break;
+          case "coach_finding_action":
+            next.mode = "practice"; next.playing = false; next.loop = [...input.bars]; next.practice.loopEnabled = true;
+            if (input.slow) next.tempo = 65;
+            break;
+          case "ask_kratt": next.chatOpen = true; next.krattDraft = String(input.question).trim(); break;
           case "toggle_hunk": {
             const hunk = next.editor.hunks.find((h) => h.id === input.id);
             if (hunk) hunk.selected = !hunk.selected;
@@ -1462,7 +1996,7 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
           case "apply_suggestion":
             next.mode = "practice"; next.voice = "Alto"; next.tempo = 65; next.loop = [19, 22];
             next.practice.mixMode = "lead"; next.practice.loopEnabled = true; next.applied = true;
-            addAct("Focused phrase applied", "Alto · 65% · bars 19–22");
+            addAct("Focused phrase applied", "Alto · speed 65 % · bars 19–22");
             break;
           case "send_message":
             next.messages = [
@@ -1471,6 +2005,7 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
               { role: "assistant", text: "In standalone preview mode: I can still update your practice mix, tempo, loop range, and workflow tabs live." },
             ].slice(-40);
             next.chatOpen = true;
+            next.krattDraft = "";
             break;
         }
         return next;
@@ -1529,6 +2064,10 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
         if (!state) return;
         const activeMeta = scoreCatalog[state.activeScore] ?? scoreCatalog["ave-verum"];
         prototype.dataset.viewport = state.viewport;
+        // The phone preview is a touch surface: the kit raises --kannel-target-min on :root[data-touch].
+        const touch = state.viewport === "mobile" ? "true" : "false";
+        prototype.dataset.touch = touch;
+        document.documentElement.dataset.touch = touch;
         prototype.dataset.theme = state.theme;
         prototype.dataset.mode = state.mode;
         document.documentElement.dataset.theme = state.theme;
@@ -1538,7 +2077,7 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
         const isScoreScreen = ["practice", "view", "coach", "review", "edit", "compare"].includes(state.mode);
         document.querySelector("#workspace-kicker").textContent = copy.kicker;
         document.querySelector("#workspace-title").textContent =
-          state.mode === "practice" || state.mode === "view" ? activeMeta.title : copy.title;
+          state.mode === "practice" || state.mode === "view" ? activeMeta.name : copy.title;
         document.querySelector("#workspace-subtitle").textContent =
           state.mode === "practice" || state.mode === "view" ? activeMeta.subtitle : copy.subtitle;
         document.querySelector("#header-export-btn").hidden = !isScoreScreen;
@@ -1599,7 +2138,7 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
 
         document.querySelector(".score-card").classList.toggle("fullscreen", state.score.fullscreen);
         document.querySelector("#score-page-label").textContent = `Page ${state.score.page} of ${state.score.pageCount}`;
-        document.querySelector("#zoom-label").textContent = `${state.score.zoom}%`;
+        document.querySelector("#zoom-label").textContent = coachView.formatPercent(state.score.zoom);
         document.querySelector(".score-paper").style.width = `${state.score.zoom}%`;
         document.querySelector("#save-score span").textContent = state.score.saved ? "Saved" : "Download";
         document.querySelector("#fullscreen-label").textContent = state.score.fullscreen ? "Exit" : "Fullscreen";
@@ -1609,10 +2148,10 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
         document.querySelector("[data-action='zoom'][data-value='20']").disabled = state.score.zoom >= 200;
         document.querySelector("#score-voice").textContent = state.voice;
 
-        const bpm = Math.round((activeMeta.baseBpm * state.tempo) / 100);
+        // Decision 6: the practice speed names the marked tempo it is based on.
+        const marked = coachView.effectiveTempo(activeMeta.marks, state.loop).start;
         document.querySelector("#tempo").value = String(state.tempo);
-        document.querySelector("#tempo-label").textContent = String(state.tempo);
-        document.querySelector("#bpm-label").textContent = `♩= ${bpm}`;
+        document.querySelector("#tempo-label").textContent = coachView.practiceTempo(state.tempo / 100, marked).label;
         document.querySelectorAll("[data-action='tempo-preset']").forEach((button) => {
           button.setAttribute("aria-pressed", String(Number(button.dataset.value) === state.tempo));
         });
@@ -1631,7 +2170,11 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
         loopBand.style.width = `${loopWidthPct}%`;
         loopBand.hidden = !state.practice.loopEnabled;
 
-        const playheadX = 116 + state.progress * (700 - 116);
+        // While a take runs the playhead is the singing cursor, on the readout's note.
+        const cursorBar = Math.max(17, Math.min(24, state.loop[0]));
+        const playheadX = state.mode === "coach" && state.coach.phase === "listening"
+          ? 116 + (cursorBar - 17) * ((700 - 116) / 8) + 20
+          : 116 + state.progress * (700 - 116);
         document.querySelector("#score-playhead").setAttribute("x", String(Math.round(playheadX)));
         const scoreLoopBox = document.querySelector("#score-loop-box");
         const barW = (700 - 116) / 8;
@@ -1639,7 +2182,9 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
         const visEnd = Math.max(visStart, Math.min(24, state.loop[1]));
         scoreLoopBox.setAttribute("x", String(Math.round(116 + (visStart - 17) * barW)));
         scoreLoopBox.setAttribute("width", String(Math.round((visEnd - visStart + 1) * barW)));
-        scoreLoopBox.style.display = state.practice.loopEnabled ? "" : "none";
+        scoreLoopBox.style.display = state.practice.loopEnabled && state.mode !== "coach" ? "" : "none";
+        document.querySelector("#score-playhead").style.display =
+          state.mode === "coach" && state.coach.phase !== "listening" ? "none" : "";
 
         const playButton = document.querySelector("[data-action='play']");
         playButton.textContent = state.playing ? "Ⅱ Pause" : "▶ Play";
@@ -1653,7 +2198,8 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
         document.querySelector("[data-action='apply']").textContent = state.applied ? "Applied" : "Apply setup";
         document.querySelector("#suggestion-card h3").textContent = suggestionCopy[state.mode]?.[0] ?? suggestionCopy.practice[0];
         document.querySelector("#suggestion-card p").textContent = suggestionCopy[state.mode]?.[1] ?? suggestionCopy.practice[1];
-        document.querySelector("#suggestion-dock").hidden = suggestionHidden;
+        // In the Coach, Kratt answers what a finding's Ask Kratt puts to it; it suggests nothing of its own.
+        document.querySelector("#suggestion-dock").hidden = suggestionHidden || state.mode === "coach";
 
         document.querySelectorAll("[data-action='import-source']").forEach((button) => {
           button.setAttribute("aria-pressed", String(button.dataset.value === state.import.source));
@@ -1688,11 +2234,7 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
           button.hidden = !state.compare.filters[button.dataset.kind];
           button.setAttribute("aria-current", String(button.dataset.value === state.compare.selected));
         });
-        const coachButton = document.querySelector("[data-action='coach-start']");
-        coachButton.textContent = state.coach.listening ? "■ Stop and summarize" : "● Start coaching";
-        coachButton.setAttribute("aria-label", state.coach.listening ? "Stop coaching and summarize the take" : "Start coaching");
-        document.querySelector(".live-note strong").textContent = state.coach.listening ? "E♭4" : "—";
-        document.querySelector(".live-note span").textContent = state.coach.listening ? "310.8 Hz · expected E♭4" : "Start coaching to hear your note";
+        renderCoach();
         document.querySelectorAll("[data-export]").forEach((card) => {
           card.setAttribute("aria-current", String(card.dataset.export === state.export.selected));
         });
@@ -1740,7 +2282,338 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
           row.append(dot, copyEl);
           return row;
         }));
+        renderShell(activeMeta);
         renderMessages();
+      }
+
+      /** The header status, Kratt's entry point, the library resume lines and the settings banner. */
+      function renderShell(activeMeta) {
+        // COACH-16: "Ready" when nothing is wrong, the last operation in a singer's words.
+        const status = coachView.connectionStatus(state.export.status === "ready" ? { kind: "export", ok: true, format: state.export.selected } : null);
+        const chip = document.querySelector("#connection-status");
+        chip.dataset.tone = status.tone;
+        document.querySelector("#connection-text").textContent = status.text;
+
+        const toggle = document.querySelector("#assistant-toggle");
+        const label = state.chatOpen ? "Hide assistant" : "Show assistant";
+        toggle.setAttribute("aria-label", label);
+        toggle.title = label;
+        toggle.setAttribute("aria-expanded", String(state.chatOpen));
+        // A finding's "Ask Kratt" puts its question in the composer once.
+        if (state.krattDraft !== appliedDraft) {
+          appliedDraft = state.krattDraft;
+          if (appliedDraft !== "") {
+            messageInput.value = appliedDraft;
+            // Room for the whole question, up to the composer's own limit.
+            messageInput.style.height = "auto";
+            messageInput.style.height = `${messageInput.scrollHeight + 2}px`;
+            requestAnimationFrame(() => messageInput.focus());
+          }
+        }
+
+        // T12: the library line of the score that has something to resume.
+        const take = state.coach.lastTake;
+        for (const line of document.querySelectorAll("[data-resume-for]")) {
+          const id = line.dataset.resumeFor;
+          const active = id === state.activeScore;
+          const lastTake = take !== null && take.score === id && state.coach.phase !== "listening" ? takeOnPitch(take) : null;
+          const text = active || lastTake !== null
+            ? coachView.resumeSummary({ partName: active ? state.voice : take.voice, tempo: active ? state.tempo : null, takeOnPitch: lastTake })
+            : "";
+          line.textContent = text;
+          line.hidden = text === "";
+          const resume = document.querySelector(`[data-action='continue-score'][data-value='${id}']`);
+          resume.hidden = text === "" || (active && state.mode === "practice");
+        }
+
+        const banner = document.querySelector("#persistence-status");
+        document.querySelector("#persistence-message").textContent = coachView.PERSISTENCE_TEXT;
+        banner.hidden = !standalone || persistenceDismissed;
+        renderStaves(activeMeta);
+      }
+
+      function takeOnPitch(take) {
+        return coachView.coachReportView({ scoreId: take.score, part: take.voice, range: take.loop }).measure.percent;
+      }
+
+      /** COACH-07: the singer's part gold, the others softened; the loop box on that part. */
+      function renderStaves() {
+        const voice = state.mode === "coach" && state.coach.phase === "report" ? state.coach.lastTake.voice : state.voice;
+        for (const staff of document.querySelectorAll("#score-svg .staff")) {
+          const mine = staff.dataset.voice === voice;
+          staff.classList.toggle("my-part", mine);
+          staff.classList.toggle("dimmed", !mine);
+        }
+        document.querySelector("#score-loop-box").setAttribute("y", String(STAFF_TOP[voice] - 8));
+        document.querySelector("#score-svg").setAttribute(
+          "aria-label",
+          `Four-part SATB score excerpt, bars 17 to 24, with the ${voice} line highlighted`,
+        );
+      }
+
+      function setText(selector, text) {
+        const element = document.querySelector(selector);
+        element.textContent = text;
+        return element;
+      }
+
+      /** The Coach, from the view model: heading, toolbar, live readout or take summary, score marks. */
+      function renderCoach() {
+        const phase = state.coach.phase;
+        const take = state.coach.lastTake;
+        const header = coachView.coachHeaderView({ scoreId: state.activeScore, partName: state.voice, range: state.loop });
+        setText("#coach-score-title", header.title);
+        setText("#coach-score-subtitle", header.subtitle ?? "").hidden = header.subtitle === null;
+        setText("#coach-session-label", header.sessionLabel);
+        setText("#coach-part", state.voice);
+        const badge = coachView.MODE_BADGE[phase];
+        setText("#coach-listen-badge", badge.text).className = `pill tone-${badge.tone}`;
+
+        const start = document.querySelector("#coach-start");
+        start.disabled = phase === "listening";
+        // After a take the toolbar's start button is the way to take again, and says so.
+        start.textContent = phase === "report" ? coachView.primaryAction("report", []).label : coachView.primaryAction("idle", []).label;
+        const stop = document.querySelector("#coach-stop");
+        stop.disabled = phase !== "listening";
+        stop.textContent = coachView.primaryAction("listening", []).label;
+
+        const range = phase === "report" ? take.loop : state.loop;
+        const reading = coachView.liveReading(phase, range);
+        setText("#coach-status", reading.status.label).className = `pill tone-${reading.status.tone}`;
+        setText("#coach-note", reading.note);
+        setText("#coach-hz", reading.hz);
+        setText("#coach-cents-text", reading.text);
+        const meter = document.querySelector("#coach-meter");
+        meter.setAttribute("aria-valuenow", String(reading.cents));
+        meter.setAttribute("aria-valuetext", reading.text);
+        const needle = document.querySelector("#coach-needle");
+        needle.hidden = phase !== "listening";
+        needle.style.left = `${50 + reading.cents}%`;
+
+        const inCoach = state.mode === "coach";
+        document.querySelector("#coach-score-extras").hidden = !inCoach;
+        setText("#coach-where", pickedReadout ?? reading.where);
+        document.querySelector("#coach-meter-panel").hidden = phase === "report";
+        document.querySelector("#coach-report").hidden = phase !== "report";
+
+        report = phase === "report" ? coachView.coachReportView({ scoreId: take.score, part: take.voice, range: take.loop }) : null;
+        if (report !== null) renderReport(report);
+        renderPrimary(phase);
+        renderMarks(inCoach ? report : null, take);
+      }
+
+      function renderReport(model) {
+        setText("#coach-report-coverage", model.coverage);
+        setText("#coach-report-avg", model.summary);
+        const help = setText("#coach-cents-help", coachView.CENTS_HELP);
+        help.hidden = !centsHelpOpen;
+        const helpButton = document.querySelector("#coach-cents-help-button");
+        helpButton.hidden = model.measure.percent === null;
+        helpButton.setAttribute("aria-expanded", String(centsHelpOpen));
+
+        const work = model.workItems.map((item) => findingRow(item, true));
+        if (work.length === 0) {
+          const empty = document.createElement("li");
+          empty.dataset.tone = "neutral";
+          empty.textContent = model.whereEmpty;
+          work.push(empty);
+        }
+        document.querySelector("#coach-highlights").replaceChildren(...work);
+
+        // COACH-06: the bar label and the result are two parts, with a separator a screen reader says.
+        document.querySelector("#coach-heat").replaceChildren(...model.bars.map((bar) => {
+          const cell = document.createElement("li");
+          cell.className = `tone-${bar.tone}`;
+          cell.dataset.tentative = String(bar.tentative);
+          cell.append(span(bar.name), separator(), span(bar.label));
+          if (bar.detail !== null) cell.append(separator(), span(bar.detail, "coach-heat-detail"));
+          return cell;
+        }));
+
+        document.querySelector("#coach-histogram").replaceChildren(...model.histogram.map((row) => {
+          const item = document.createElement("li");
+          const track = span("", "track");
+          track.setAttribute("aria-hidden", "true");
+          const fill = span("", "fill");
+          fill.style.width = `${row.percent}%`;
+          track.append(fill);
+          item.append(span(row.label, "label"), track, span(String(row.count)));
+          return item;
+        }));
+
+        const empty = setText("#coach-findings-empty", model.findingsEmpty);
+        empty.hidden = model.findings.length > 0;
+        document.querySelector("#coach-findings").replaceChildren(...model.findings.map((item) => findingRow(item, false)));
+        for (const row of document.querySelectorAll("#coach-highlights li, #coach-findings li")) {
+          if (row.dataset.findingId === selectedFinding) row.setAttribute("aria-current", "true");
+          else row.removeAttribute("aria-current");
+        }
+      }
+
+      function span(text, className) {
+        const element = document.createElement("span");
+        if (className) element.className = className;
+        element.textContent = text;
+        return element;
+      }
+
+      function separator() {
+        return span(", ", "sr-only");
+      }
+
+      /** A finding: its title links to its bars on the score; Where to work adds Loop, Slow and Ask Kratt. */
+      function findingRow(item, withActions) {
+        const row = document.createElement("li");
+        row.dataset.findingId = item.finding.id;
+        row.dataset.tone = item.tone;
+        row.dataset.tentative = String(item.tentative);
+        const title = document.createElement("strong");
+        const show = document.createElement("a");
+        show.href = "#score-preview";
+        show.className = "finding-show";
+        show.textContent = item.title;
+        show.setAttribute("aria-label", `${item.title}: show on the score`);
+        title.append(show);
+        row.append(title, span(item.detail));
+        if (withActions && item.actions.length > 0) {
+          const group = span("", "finding-actions");
+          for (const action of item.actions) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "secondary handoff";
+            button.textContent = action.label;
+            button.setAttribute("aria-label", action.name);
+            button.dataset.findingAction = action.id;
+            button.dataset.findingId = item.finding.id;
+            if (action.id === "ask") {
+              button.classList.add("finding-ask");
+              button.dataset.action = "ask-kratt";
+              button.dataset.question = item.question;
+            } else {
+              button.dataset.action = "finding-action";
+              button.dataset.bars = action.bars.join("-");
+              button.dataset.slow = String(action.slow);
+            }
+            group.append(button);
+          }
+          row.append(group);
+        }
+        return row;
+      }
+
+      /** COACH-09: exactly one filled button in the Coach, the one primaryAction() names. */
+      function renderPrimary(phase) {
+        const action = phase === "report" ? report.primary : coachView.primaryAction(phase, []);
+        const panel = document.querySelector("[data-panel='coach']");
+        for (const button of panel.querySelectorAll("button.primary")) {
+          button.classList.remove("primary");
+          button.classList.add("secondary");
+        }
+        let target = document.querySelector("#coach-start");
+        if (action.kind === "stop") target = document.querySelector("#coach-stop");
+        if (action.kind === "loop") {
+          target = panel.querySelector(`#coach-highlights [data-finding-id="${action.finding.id}"] [data-finding-action="loop"]`);
+        }
+        target.classList.remove("secondary");
+        target.classList.add("primary");
+      }
+
+      function svg(tag, attributes) {
+        const element = document.createElementNS(SVG_NS, tag);
+        for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, String(value));
+        return element;
+      }
+
+      /** markGeometry.ts shapePath(): check, up and down triangles, cross, "?" diamond. */
+      function shapePath(result, cx, cy, r) {
+        if (result === "on_pitch") return `M${cx - r} ${cy} L${cx - r * 0.3} ${cy + r * 0.7} L${cx + r} ${cy - r * 0.8}`;
+        if (result === "sharp") return `M${cx} ${cy - r} L${cx + r} ${cy + r * 0.8} L${cx - r} ${cy + r * 0.8} Z`;
+        if (result === "flat") return `M${cx - r} ${cy - r * 0.8} L${cx + r} ${cy - r * 0.8} L${cx} ${cy + r} Z`;
+        if (result === "wrong_note") return `M${cx - r} ${cy - r} L${cx + r} ${cy + r} M${cx + r} ${cy - r} L${cx - r} ${cy + r}`;
+        return `M${cx} ${cy - r * 1.3} L${cx + r * 1.3} ${cy} L${cx} ${cy + r * 1.3} L${cx - r * 1.3} ${cy} Z`;
+      }
+      const SHAPE_NAMES = { on_pitch: "check", sharp: "up", flat: "down", wrong_note: "cross", uncertain: "question" };
+
+      const barX = (bar) => 116 + (bar - PAGE_FIRST_BAR) * PAGE_BAR_WIDTH;
+      const onPage = (bar) => bar >= PAGE_FIRST_BAR && bar < PAGE_FIRST_BAR + 8;
+
+      /** The take on the white paper, over the drawn page, and the "Marked notes" list under it. */
+      function renderMarks(model, take) {
+        const group = document.querySelector("#score-coach-marks");
+        // Shading and the ring sit under the staves, so they never cover a note.
+        const under = document.querySelector("#score-coach-under");
+        const list = document.querySelector("#coach-marks");
+        group.replaceChildren();
+        under.replaceChildren();
+        list.hidden = model === null;
+        if (model === null) return;
+        const top = STAFF_TOP[take.voice];
+        for (const bar of model.marks.shaded) {
+          under.append(svg("rect", { class: "coach-shade", x: barX(bar), y: 26, width: PAGE_BAR_WIDTH, height: 224 }));
+        }
+        const picked = model.findings.find((item) => item.finding.id === selectedFinding)?.finding;
+        if (picked && onPage(picked.barStart)) {
+          const last = Math.min(picked.barEnd, PAGE_FIRST_BAR + 7);
+          under.append(svg("rect", {
+            class: "coach-mark-ring", x: barX(picked.barStart) + 2, y: top - 26, rx: 4,
+            width: (last - picked.barStart + 1) * PAGE_BAR_WIDTH - 4, height: 32 + 32,
+          }));
+        }
+        for (const mark of model.marks.notes) {
+          if (!onPage(mark.measure)) continue;
+          const cx = Math.round(barX(mark.measure) + ((mark.index + 1) * PAGE_BAR_WIDTH) / (mark.inBar + 1));
+          const cy = top - 9;
+          const item = svg("g", { class: "coach-mark", "data-result": mark.result, "data-mark-id": mark.id, role: "img", "aria-label": mark.label });
+          item.append(svg("path", { class: `coach-mark-shape shape-${SHAPE_NAMES[mark.result]}`, d: shapePath(mark.result, cx, cy, 4.5) }));
+          if (mark.result === "uncertain") {
+            const q = svg("text", { class: "coach-mark-q", x: cx, y: cy + 3, "text-anchor": "middle", "font-size": 7 });
+            q.textContent = "?";
+            item.append(q);
+          }
+          if (mark.centsLabel !== null) {
+            const cents = svg("text", { class: "coach-mark-cents", x: cx, y: cy - 8, "text-anchor": "middle", "font-size": 9 });
+            cents.textContent = mark.centsLabel;
+            item.append(cents);
+          }
+          group.append(item);
+        }
+        setText("#coach-marks-summary", `Marked notes (${model.marks.notes.length})`);
+        document.querySelector("#coach-marks-list").replaceChildren(...model.marks.notes.map((mark) => {
+          const row = document.createElement("li");
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "coach-mark-item";
+          button.dataset.action = "pick-mark";
+          button.dataset.markId = mark.id;
+          button.dataset.result = mark.result;
+          const icon = svg("svg", { class: "coach-mark-icon", viewBox: "0 0 20 20", "aria-hidden": "true", focusable: "false" });
+          icon.append(svg("path", { class: `coach-mark-shape shape-${SHAPE_NAMES[mark.result]}`, d: shapePath(mark.result, 10, 10, 6) }));
+          button.append(icon, span(mark.label));
+          row.append(button);
+          return row;
+        }));
+      }
+
+      /** Picking a finding rings its bars on the score and brings the score into view. */
+      function selectFinding(id) {
+        selectedFinding = id;
+        pickedReadout = null;
+        renderCoach();
+        document.querySelector("#score-preview").scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+
+      /** Picking a marked note says what was sung there and selects the finding for its bar. */
+      function pickMark(id) {
+        const mark = report?.marks.notes.find((candidate) => candidate.id === id);
+        if (!mark) return;
+        const finding = report.findings.find((item) => item.finding.barStart <= mark.measure && mark.measure <= item.finding.barEnd);
+        selectedFinding = finding?.finding.id ?? null;
+        pickedReadout = coachView.noteReadout(mark);
+        renderCoach();
+        if (finding && !report.workItems.some((item) => item.finding.id === finding.finding.id)) {
+          document.querySelector("#coach-details").open = true;
+        }
+        announce(pickedReadout);
       }
 
       async function run(name, input = {}, notice) {
@@ -1756,6 +2629,18 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
         const backdrop = event.target.closest("[data-action='library-close']");
         if (backdrop) {
           studio.classList.remove("library-open");
+          return;
+        }
+        // A finding row (its title link or anywhere but its buttons) or a mark on the score picks it.
+        const mark = event.target.closest("#score-svg .coach-mark");
+        if (mark) {
+          pickMark(mark.dataset.markId);
+          return;
+        }
+        const row = event.target.closest("li[data-finding-id]");
+        if (row && !event.target.closest("button")) {
+          event.preventDefault();
+          selectFinding(row.dataset.findingId);
           return;
         }
         const target = event.target.closest("button[data-action], button[data-prompt]");
@@ -1778,7 +2663,7 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
         if (action === "select-score") {
           studio.classList.remove("library-open");
           const meta = scoreCatalog[target.dataset.value];
-          run("select_score", { id: target.dataset.value }, meta ? `Opened ${meta.title}` : undefined);
+          run("select_score", { id: target.dataset.value }, meta ? `Opened ${meta.name}` : undefined);
           return;
         }
         if (action === "mode") {
@@ -1787,7 +2672,7 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
         }
         if (action === "voice") run("select_voice", { voice: target.dataset.value }, `${target.dataset.value} selected`);
         if (action === "mix-mode") run("set_mix_mode", { mixMode: target.dataset.value }, mixLabels[target.dataset.value]);
-        if (action === "tempo-preset") run("set_tempo", { tempo: Number(target.dataset.value) }, `Tempo set to ${target.dataset.value}%`);
+        if (action === "tempo-preset") run("set_tempo", { tempo: Number(target.dataset.value) }, `Tempo set to ${coachView.formatPercent(Number(target.dataset.value))}`);
         if (action === "viewport") run("set_viewport", { viewport: target.dataset.value });
         if (action === "play") run("set_playing", { playing: !state.playing });
         if (action === "restart") run("restart_playback", {}, "Practice track returned to the start");
@@ -1797,11 +2682,11 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
         if (action === "save-score") run("save_score", {}, "Score page saved as SVG");
         if (action === "toggle-count-in") run("toggle_count_in");
         if (action === "toggle-loop") run("toggle_loop");
-        if (action === "chat-open" || action === "chat-toggle") run("set_chat_open", { open: !state.chatOpen });
+        if (action === "chat-toggle") run("set_chat_open", { open: !state.chatOpen });
         if (action === "chat-close") run("set_chat_open", { open: false });
         if (action === "theme") run("set_theme", { theme: state.theme === "light" ? "dark" : "light" });
         if (action === "apply") run("apply_suggestion", {}, "Focused phrase applied: Alto, 65%, bars 19–22");
-        if (action === "explain") notify("Your last take drifted +8–18¢ sharp in bars 19–22. Slowing this phrase to 65% with Alto leading isolates the entrance.");
+        if (action === "explain") notify("Your last take drifted 8 to 18 cents sharp in bars 19–22. Slowing this phrase to 65 % with Alto leading isolates the entrance.");
         if (action === "import-source") run("set_import_source", { source: target.dataset.value });
         if (action === "browse-import") notify("File picker opened in the real web app.");
         if (action === "run-import") run("run_import", {}, "Recognition complete: 3 pages and 2 review items");
@@ -1814,7 +2699,31 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
         if (action === "report") notify("The comparison report is ready to open.");
         if (action === "prepare-export") run("prepare_export", { format: target.dataset.value }, "Artifact prepared for download");
         if (action === "download-export") notify("Download starts in the real web app after the selected artifact is prepared.");
-        if (action === "coach-start") run("toggle_coaching", {}, state.coach.listening ? "Take summarized" : "Microphone permission requested in the real web app");
+        if (action === "coach-start") {
+          selectedFinding = null;
+          pickedReadout = null;
+          run("start_take", {}, "Microphone permission requested in the real web app");
+        }
+        if (action === "coach-stop") run("stop_take", {}, "Take summarized");
+        if (action === "cents-help") {
+          centsHelpOpen = !centsHelpOpen;
+          renderCoach();
+        }
+        if (action === "finding-action") {
+          const [first, last] = target.dataset.bars.split("-").map(Number);
+          const slow = target.dataset.slow === "true";
+          run("coach_finding_action", { bars: [first, last], slow }, slow ? "Tempo set to 65 %" : `Loop set to bars ${first}–${last}`);
+        }
+        if (action === "ask-kratt") run("ask_kratt", { question: target.dataset.question });
+        if (action === "pick-mark") pickMark(target.dataset.markId);
+        if (action === "continue-score") {
+          studio.classList.remove("library-open");
+          run("continue_score", { id: target.dataset.value });
+        }
+        if (action === "dismiss-persistence") {
+          persistenceDismissed = true;
+          render();
+        }
         if (action === "validate-edit") run("validate_edit", {}, "ABC validated: no syntax or part-structure errors");
         if (action === "editor-view") run("set_editor_view", { view: target.dataset.value });
         if (action === "reject-edit") run("reject_edit", {}, "Proposal rejected. The original score remains unchanged.");
@@ -1878,7 +2787,7 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
       });
 
       document.querySelector("#tempo").addEventListener("change", (event) => {
-        run("set_tempo", { tempo: Number(event.target.value) }, `Tempo set to ${event.target.value}%`);
+        run("set_tempo", { tempo: Number(event.target.value) }, `Tempo set to ${coachView.formatPercent(Number(event.target.value))}`);
       });
 
       document.querySelector("#chat-form").addEventListener("submit", async (event) => {
@@ -1898,6 +2807,8 @@ F G <span class="added-line">A2</span> | B2 G2 |</pre>
         .then((next) => {
           state = next;
           render();
+          // A page (re)opening: Kratt closed, a running take ended (T12).
+          run("resume");
           const events = new EventSource("/events");
           events.addEventListener("state", (event) => {
             try {

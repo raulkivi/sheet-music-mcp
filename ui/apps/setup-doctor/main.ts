@@ -4,6 +4,8 @@ import { createExtAppsBridge } from "@sheet-music-mcp/ui-kit/host/ExtAppsBridge"
 import { browserClipboard, copyText } from "./clipboard.ts";
 import { DomUi } from "./dom.ts";
 import { SetupDoctor } from "./doctor.ts";
+import "@sheet-music-mcp/ui-kit/tokens.css";
+import "@sheet-music-mcp/ui-kit/chrome.css";
 import "./style.css";
 
 const bridge = createExtAppsBridge({ name: "sheet-music-setup-doctor", version: "0.1.0" });

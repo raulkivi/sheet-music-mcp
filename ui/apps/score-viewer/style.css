@@ -1,14 +1,6 @@
-/* Colors and fonts come from theme.ts custom properties (host values or fallbacks). The flag
-   white is the one Kannel brand token hosts never send (docs/design/tokens.css), so it is
-   declared here for both themes. */
-
-:root {
-  --kannel-flag-white: #ffffff;
-}
-
-:root[data-theme="dark"] {
-  --kannel-flag-white: #101217;
-}
+/* Colors and fonts come from theme.ts custom properties (host values or fallbacks).
+   The Kannel tokens (--kannel-*) come from the kit (ui/packages/kit/src/tokens.css),
+   which is loaded before this stylesheet. */
 
 *,
 *::before,
@@ -22,12 +14,7 @@ body {
   background: var(--color-background-primary);
   color: var(--color-text-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
-}
-
-.tricolor {
-  height: 3px;
-  background: linear-gradient(#0072ce 0 33.33%, #15171c 33.33% 66.66%, var(--kannel-flag-white) 66.66% 100%);
+  font-size: var(--font-size-sm);
 }
 
 .toolbar {
@@ -56,8 +43,8 @@ body {
 button,
 select {
   /* 40 px on every control (design system §5), so a thumb hits it on a phone host. */
-  min-width: 40px;
-  min-height: 40px;
+  min-width: var(--kannel-target-min);
+  min-height: var(--kannel-target-min);
   padding: 4px 12px;
   /* The host's border colors are translucent and reach only 1.5:1 to 2.9:1 (U3); a button's
      edge is a mark, so it takes the secondary text colour, which clears 3:1 on every host set. */
@@ -125,7 +112,7 @@ select:focus-visible {
 }
 
 #score svg.definition-scale {
-  color: var(--color-text-primary);
+  color: var(--kannel-paper-ink);
 }
 
 #status:empty {
@@ -150,7 +137,7 @@ select:focus-visible {
 .engine {
   margin: 0;
   padding: 2px 12px 8px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
 }
 

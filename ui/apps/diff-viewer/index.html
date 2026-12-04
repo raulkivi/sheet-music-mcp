@@ -6,6 +6,7 @@
     <title>Diff Viewer</title>
   </head>
   <body>
+    <div class="kannel-tricolor" aria-hidden="true"></div>
     <header class="head">
       <h1>Score differences</h1>
       <p id="headline" class="headline">Waiting for a comparison…</p>
@@ -33,11 +34,11 @@
           <div class="panes">
             <section class="pane" aria-labelledby="reference-title">
               <h2 id="reference-title">Reference</h2>
-              <div id="pane-reference" class="pane-body" role="region" aria-label="Reference score" tabindex="0"></div>
+              <div id="pane-reference" class="pane-body kannel-paper" role="region" aria-label="Reference score" tabindex="0"></div>
             </section>
             <section class="pane" aria-labelledby="target-title">
               <h2 id="target-title">Target</h2>
-              <div id="pane-target" class="pane-body" role="region" aria-label="Target score" tabindex="0"></div>
+              <div id="pane-target" class="pane-body kannel-paper" role="region" aria-label="Target score" tabindex="0"></div>
             </section>
           </div>
         </div>

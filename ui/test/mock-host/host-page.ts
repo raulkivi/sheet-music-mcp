@@ -101,6 +101,7 @@ const hostContext: McpUiHostContext = {
   containerDimensions: { width: options.width, maxHeight: MAX_HEIGHT },
   locale: "en-US",
   platform: "web",
+  ...(options.touch ? { deviceCapabilities: { touch: true } } : {}),
   toolInfo: { tool: { name: opening.tool, inputSchema: { type: "object" } } },
 } as McpUiHostContext;
 

@@ -4,6 +4,8 @@ import { createExtAppsBridge } from "@sheet-music-mcp/ui-kit/host/ExtAppsBridge"
 import { DomUi } from "./dom.ts";
 import { VerovioPanes } from "./panes.ts";
 import { DiffViewer } from "./viewer.ts";
+import "@sheet-music-mcp/ui-kit/tokens.css";
+import "@sheet-music-mcp/ui-kit/chrome.css";
 import "./style.css";
 
 const bridge = createExtAppsBridge({ name: "sheet-music-diff-viewer", version: "0.1.0", displayModes: ["inline"] });

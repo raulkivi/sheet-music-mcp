@@ -14,7 +14,7 @@ export interface StyleTarget {
   dataset: Record<string, string | undefined>;
 }
 
-// Kept equal to docs/design/tokens.css (Kannel); ui/test/theme/brand-tokens.test.ts enforces it.
+// Kept equal to ui/packages/kit/src/tokens.css (Kannel); ui/test/theme/brand-tokens.test.ts enforces it.
 export const FALLBACK_VARIABLES: Record<ThemeName, Readonly<Record<string, string>>> = {
   light: {
     "--color-background-primary": "#ffffff",

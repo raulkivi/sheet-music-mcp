@@ -1,7 +1,6 @@
 # Kannel: visual identity and UX design system
 
-**Last changed:** 2026-11-29
-**Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-04 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 **Status:** Active design system for the MCP Apps and the Phase 2 web PoC.
 **Scope:** The seven Phase 1.5 MCP Apps in [docs/research/mcp-apps-ux-proposal.md](../research/mcp-apps-ux-proposal.md)
@@ -10,7 +9,9 @@ and the unified Phase 2 Rehearsal Studio.
 
 | File | What it is |
 |---|---|
-| [tokens.css](tokens.css) | The design tokens. Source of truth for colour, type, radius. Tested by `ui/test/theme/brand-tokens.test.ts` |
+| [ui/packages/kit/src/tokens.css](../../ui/packages/kit/src/tokens.css) | The design tokens. Source of truth for color, type, radius, paper and touch targets. Tested by `ui/test/theme/brand-tokens.test.ts` |
+| [ui/packages/kit/src/chrome.css](../../ui/packages/kit/src/chrome.css) | The shared `.kannel-tricolor` bar that starts every app |
+| [ui/packages/kit/src/device.ts](../../ui/packages/kit/src/device.ts) | `applyDeviceCapabilities`: sets `data-touch` from the host's touch capability |
 | [interactive/](interactive/README.md) | Canonical detail mockups for each Phase 1.5 MCP App |
 | [.github/extensions/kannel-rehearsal-studio/](../../.github/extensions/kannel-rehearsal-studio/) | Canonical Phase 2 web PoC: interactive Copilot Canvas for the unified application |
 
@@ -56,7 +57,7 @@ Four principles follow from that:
 
 ### 3.1 Palette
 
-Contrast is WCAG 2.2, computed for the values in [tokens.css](tokens.css). The test
+Contrast is WCAG 2.2, computed for the values in [tokens.css](../../ui/packages/kit/src/tokens.css). The test
 `ui/test/theme/brand-tokens.test.ts` enforces the same pairs.
 
 | Token | Light | Dark | Role |
@@ -64,11 +65,14 @@ Contrast is WCAG 2.2, computed for the values in [tokens.css](tokens.css). The t
 | `--kannel-flag-blue` | `#0072CE` | `#0072CE` | Flag blue, the reference colour |
 | `--kannel-flag-black` | `#15171C` | `#15171C` | Flag black, reference (used as light text) |
 | `--kannel-flag-white` | `#FFFFFF` | `#FFFFFF` | Flag white, reference |
+| `--kannel-tricolor-white` | `#FFFFFF` | `#101217` | Third band of the tricolor bar; follows the theme so it stays visible on dark chrome |
 | `--kannel-accent` | `#0072CE` | `#0072CE` | Primary button fill (white label 4.89:1) |
 | `--kannel-accent-pressed` | `#00508F` | `#00508F` | Pressed primary (white label 8.25:1) |
 | `--kannel-accent-text` | `#005FAE` | `#7FBCF5` | Links and active tab text (6.47:1 and 9.29:1) |
 | `--kannel-tint` | `#EAF2FB` | `#1B2B40` | Cornflower tint for selected rows and quiet panels |
 | `--kannel-marker` | `#B7850F` | `#F2C14E` | Gold for playhead, in-tune and current note (3.29:1 and 11.16:1) |
+| `--kannel-paper` | `#FFFFFF` | `#FFFFFF` | Score paper ground, in both themes (see §3.2) |
+| `--kannel-paper-ink` | `#15171C` | `#15171C` | Notation ink on the paper, in both themes |
 | `--color-background-primary` | `#FFFFFF` | `#101217` | Page |
 | `--color-background-secondary` | `#F4F6FA` | `#1A1E27` | Toolbar and panels |
 | `--color-text-primary` | `#15171C` | `#EEF2F7` | Body text (17.93:1 and 16.66:1) |
@@ -95,14 +99,21 @@ Contrast is WCAG 2.2, computed for the values in [tokens.css](tokens.css). The t
   fallback for hosts that send none (see §8).
 - **No large dark notation blocks.** Score and part focus use a thin accent outline or selected
   noteheads. Never place a dark filled rectangle behind the staff.
+- **Score paper is white in both themes.** Every score is drawn on a `.kannel-paper` container: white
+  ground, `--kannel-paper-ink` text. Marks inside the paper use the light values of `--kannel-marker`,
+  `--kannel-accent*`, `--kannel-tint` and the status tokens, so they keep their contrast on white.
 
 ## 4. Typography
 
 - **Family:** the system UI stack (`--font-sans`) and a monospace stack (`--font-mono`) for ABC text,
   MusicXML and IDs. **No web fonts.** MCP Apps pages are self-contained and the default CSP blocks
   external font files. System fonts carry Estonian diacritics.
-- **Scale:** 12 · 14 · 16 · 20 · 24 · 32 px. Body is 14 px in tools and 16 px on phones. Line
-  height 1.4 for body, 1.2 for headings.
+- **Scale:** 12 · 14 · 16 · 20 · 24 · 32 px, as `--font-size-xs` to `--font-size-2xl`. Body is
+  14 px in tools and 16 px on phones. Line height 1.4 for body, 1.2 for headings.
+- **Rounding:** sizes off the scale round toward body: 11 and 13 px to 12 px, 15 px to 14 px, 18 px to
+  16 px. Every app stylesheet uses the tokens; none sets a literal `font-size`.
+- **Host names:** `tokens.css` also sets the MCP Apps names `--font-text-xs-size` to
+  `--font-text-lg-size` (12, 14, 16 and 20 px), so hosts that read them get the same scale.
 - **Weights:** 400 for text, 600 for labels and headings, 700 only for the single number on a
   meter or a page counter.
 - **Numbers:** `font-variant-numeric: tabular-nums` for page numbers, bar numbers, cents and BPM so
@@ -115,8 +126,11 @@ Specimen (Estonian diacritics must render): *Hääldus on õige. Šveits, Žanr,
 - **Spacing:** a 4 px base. Steps 4, 8, 12, 16, 24, 32. Panel padding 12 px on phones, 16 px on desktop.
 - **Radius:** 6 px for controls (`--border-radius-md`), 10 px for panels, full round for chips and
   the playhead.
-- **Touch targets:** 32 px minimum on pointer devices; 40 px when `deviceCapabilities.touch` is set.
-  The Score Viewer's current 32 px buttons become 40 px on touch hosts.
+- **Touch targets:** `--kannel-target-min` is 32 px with a pointer and 40 px on touch hosts. The kit
+  sets `data-touch="true"` on `<html>` from `hostContext.deviceCapabilities.touch`, and `tokens.css`
+  raises the token to 40 px under `:root[data-touch="true"]` and at widths up to 480 px. The token is
+  declared once, in the light `:root` block; the dark blocks inherit it. Control sizes use the token;
+  panels and charts keep their own sizes.
 - **Motion:** the playhead and the meter needle move without easing (they track audio). Other
   transitions are 120 ms. Under `prefers-reduced-motion: reduce` every transition is off and the
   playhead jumps by measure instead of sliding.
@@ -149,8 +163,10 @@ the part chips, not as decoration.
 
 ## 7. Motifs and ornament
 
-- **Tricolour bar:** a 3 px bar across the top of every app: blue, black, white, top to bottom,
-  as in the flag. It is the identity's signature and appears once per app.
+- **Tricolor bar:** a 3 px bar across the top of every app: blue, black, white, top to bottom,
+  as in the flag. It is the identity's signature and appears once per app. Every app's body starts
+  with `<div class="kannel-tricolor" aria-hidden="true">`, styled only by the kit's `chrome.css`; its
+  white band is `--kannel-tricolor-white`.
 - **Ornament band:** the diamond-and-triangle divider, 12 px tall, in `--kannel-tint`. Use at most
   once per app, on an empty state or the end of a practice session. Never behind the score.
 - **Playhead and needle:** gold (`--kannel-marker`), 2 px, the only saturated element on the page
@@ -165,8 +181,11 @@ the part chips, not as decoration.
    the Kannel values with the same names.
 2. The app reads only the host-compatible names for surfaces and text. Brand names (`--kannel-*`)
    are used for the accent, status, marker and tint. Hosts never send them, so they always apply.
-3. With no host variables, the Kannel values in `tokens.css` apply. Those are the fallback values
-   the kit's `theme.ts` should adopt (follow-up, see §11).
+3. With no host variables, the Kannel values in `ui/packages/kit/src/tokens.css` apply. Those are
+   the fallback values the kit's `theme.ts` adopts (§12, D3). Every page imports the kit's `tokens.css`
+   and `chrome.css` before its own stylesheet. The mockups cannot import the kit, so each board embeds a
+   synced copy of both files (`npm run sync:mockups`, see [interactive/README.md](interactive/README.md)).
+   The Copilot Canvas serves them at `/design-tokens.css` and `/design-chrome.css`.
 4. Dark mode: `data-theme="dark"` on `<html>` (set by the kit from `hostContext.theme`), with the
    `prefers-color-scheme` block as the fallback. The two blocks are identical in `tokens.css`.
 5. Prototype shells must provide literal fallback values for `var()` references. Reopening an older
@@ -234,7 +253,7 @@ At minimum, check:
 
 ## 11. Applying the system to each app
 
-Each interactive artboard shows one app at phone width (360 px) and desktop width (1280 px), in both themes.
+Each interactive board is one 1280 px frame with a theme toggle for light and dark.
 
 | App | Interactive source | Signature element |
 |---|---|---|
@@ -242,7 +261,7 @@ Each interactive artboard shows one app at phone width (360 px) and desktop widt
 | Practice Player (synth-mcp) | [PracticePlayer.dc.html](interactive/PracticePlayer.dc.html) | Part chips, gold playhead, tempo |
 | Recognition Review (omr-mcp) | [RecognitionReview.dc.html](interactive/RecognitionReview.dc.html) | Scan beside score, issue list |
 | ABC Workbench (musicxml-abc-mcp) | [AbcWorkbench.dc.html](interactive/AbcWorkbench.dc.html) | Original and proposed panes, change marks |
-| Practice Coach (pitch-mcp) | [PracticeCoach.dc.html](interactive/PracticeCoach.dc.html) | Pitch meter with gold center |
+| Practice Coach (pitch-mcp) | [PracticeCoach.dc.html](interactive/PracticeCoach.dc.html) | Pitch meter with gold center. The board shows the standalone Coach as shipped in `ui/apps/practice-coach/` |
 | Diff Viewer (comparer-mcp) | [DiffViewer.dc.html](interactive/DiffViewer.dc.html) | Change list with solid and dashed marks |
 | Setup Doctor (all) | [SetupDoctor.dc.html](interactive/SetupDoctor.dc.html) | Swallow mark, fix-it steps |
 
@@ -261,6 +280,16 @@ composition into one web app. Do not keep exported copies of either set.
 | D6 | Visual regression screenshots of the mockups | Not in scope here; the axe and contrast checks are automated |
 | D7 | Phase 2 web source of truth | **Copilot Canvas** under `.github/extensions/kannel-rehearsal-studio/`; `interactive/` remains the detail reference for individual MCP Apps |
 | D8 | Narrow tablet shell | Remove the library rail instead of compressing labels; preserve workspace, primary action and optional Kratt |
+| Tokens D1 | Kannel tokens live in the kit; `docs/design/tokens.css` is removed | Done. Docs link to `ui/packages/kit/src/tokens.css` ([shared tokens plan](shared-tokens-plan.md)) |
+| Tokens D2 | Tricolor white band follows the theme (`--kannel-tricolor-white`) | Done |
+| Tokens D3 | Score paper is white in both themes (`.kannel-paper`) | Done |
+| Tokens D4 | Type scale 12 to 32 px as tokens; off-scale sizes round toward body | Done |
+| Tokens D5 | Touch targets 32 px, 40 px on touch hosts and at 480 px and below | Done |
+| Tokens D6 | One shared `.kannel-tricolor` element in every app, styled by `chrome.css` | Done |
+| Tokens D10 | Mockups embed a synced copy of the kit tokens (`npm run sync:mockups`) | Done |
+| Tokens D11 | Canvas keeps literal `var()` fallbacks, tested against the kit's light values | Done |
+| Tokens D12 | Coach changes: the standalone board follows the shipped Coach; the Canvas follows the Studio Coach | Done |
+| Tokens D13 | Republishing the Design canvas after merge | Open. Maintainer step, with approval |
 
 **Follow-ups, in order:** add the Kannel tricolour and focus ring to the remaining Score Viewer
 e2e chrome checks; add Phase 2 visual regression checks at 1024 and 390 px; then build each web
@@ -281,4 +310,4 @@ For implementation details, follow the server's requirements and architecture pl
   [Estonian Song Celebrations 1869–2019: commented emblem designs](https://etdm.ee/en/naitused/estonian-song-celebrations-1869-2019-commented-emblem-designs).
   These describe the lyre motif, the sequence-number ornament and the brooch reference in the emblems.
   The emblems themselves are not reused.
-- Palette values and contrast: computed for [tokens.css](tokens.css) (WCAG 2.2 relative luminance); enforced by `ui/test/theme/brand-tokens.test.ts`.
+- Palette values and contrast: computed for [tokens.css](../../ui/packages/kit/src/tokens.css) (WCAG 2.2 relative luminance); enforced by `ui/test/theme/brand-tokens.test.ts`.

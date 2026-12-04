@@ -1313,7 +1313,8 @@ test("hand-off: a change opens Practice looped on its bar", async ({ page }) => 
   await expect(frame.locator("#compare-differences [role=option]")).toHaveCount(2);
 
   const handoff = frame.getByRole("button", { name: "Open bar 4 in Practice" });
-  expect((await handoff.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  // 32 px with a pointer (--kannel-target-min), 40 px on touch hosts and phones.
+  expect((await handoff.boundingBox())!.height).toBeGreaterThanOrEqual(32);
   await handoff.click();
 
   await expect(frame.getByRole("tab", { name: "Practice" })).toHaveAttribute(

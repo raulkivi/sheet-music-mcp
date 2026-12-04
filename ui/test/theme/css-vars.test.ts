@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { colorIn, declaredValue, normalizeColorFunctions, parseRules, resolveColor } from "./css-vars.ts";
+import { tokenVariables } from "./css-vars.ts";
 
 const CSS = `
 /* a comment { with: braces; } */
@@ -54,5 +55,22 @@ describe("resolveColor", () => {
   it("resolves a token through light-dark() and alpha over a backdrop", () => {
     const vars = { "--ring": "light-dark(rgba(20, 20, 19, 0.7), rgba(250, 249, 245, 0.7))" };
     expect(resolveColor("var(--ring)", vars, "light", [255, 255, 255]).map(Math.round)).toEqual([91, 91, 90]);
+  });
+});
+
+describe("tokenVariables", () => {
+  it("returns the light declarations from the kit tokens.css", () => {
+    const light = tokenVariables("light");
+    expect(light["--kannel-flag-blue"]).toBe("#0072ce");
+    expect(light["--kannel-paper"]).toBeDefined();
+  });
+
+  it("overlays the dark block on :root and ignores media queries and the paper scope", () => {
+    const light = tokenVariables("light");
+    const dark = tokenVariables("dark");
+    expect(dark["--kannel-flag-blue"]).toBe(light["--kannel-flag-blue"]);
+    expect(dark["--color-text-primary"]).not.toBe(light["--color-text-primary"]);
+    expect(light["--kannel-target-min"]).not.toBe("40px");
+    expect(light["--kannel-target-min"]).toBe(tokenVariables("dark")["--kannel-target-min"]);
   });
 });

@@ -27,6 +27,8 @@ import {
   SessionRecognitionJobStore,
   StudioRecognition,
 } from "./recognition.ts";
+import "@sheet-music-mcp/ui-kit/tokens.css";
+import "@sheet-music-mcp/ui-kit/chrome.css";
 import "./style.css";
 
 export function mountStudio(bridge: HostBridge, host: StudioHost): void {

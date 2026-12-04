@@ -1,17 +1,6 @@
-/* Colors and fonts come from theme.ts custom properties (host values or fallbacks). The gold
-   marker is a Kannel brand token (docs/design/tokens.css): playhead and current note only. */
-
-:root {
-  --kannel-marker: #b7850f;
-  --kannel-accent: #0072ce;
-  --kannel-on-accent: #ffffff;
-  --kannel-tint: #eaf2fb;
-}
-
-:root[data-theme="dark"] {
-  --kannel-marker: #f2c14e;
-  --kannel-tint: #1b2b40;
-}
+/* Colors and fonts come from theme.ts custom properties (host values or fallbacks).
+   The Kannel tokens (--kannel-*) come from the kit (ui/packages/kit/src/tokens.css),
+   which is loaded before this stylesheet. */
 
 *,
 *::before,
@@ -25,7 +14,7 @@ body {
   background: var(--color-background-primary);
   color: var(--color-text-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--font-size-sm);
 }
 
 h1,
@@ -34,12 +23,12 @@ h2 {
 }
 
 h1 {
-  font-size: 16px;
+  font-size: var(--font-size-md);
 }
 
 h2 {
   margin-bottom: 8px;
-  font-size: 14px;
+  font-size: var(--font-size-sm);
 }
 
 .muted {
@@ -77,7 +66,7 @@ h2 {
   padding: 2px 10px;
   border: 1px solid var(--color-text-secondary);
   border-radius: 999px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
 }
 
@@ -102,7 +91,7 @@ label {
 
 button,
 select {
-  min-height: 36px;
+  min-height: var(--kannel-target-min);
   padding: 4px 12px;
   /* A host's border colors can be as faint as 1.5:1; a control's edge is a mark, so it takes
      the secondary text color, which clears 3:1 on every host set (see score-viewer, U3). */
@@ -146,7 +135,7 @@ input:focus-visible {
 
 input[type="range"] {
   min-width: 0;
-  min-height: 32px;
+  min-height: var(--kannel-target-min);
   accent-color: var(--kannel-accent);
 }
 
@@ -195,7 +184,7 @@ input[type="range"] {
 }
 
 #score svg.definition-scale {
-  color: var(--color-text-primary);
+  color: var(--kannel-paper-ink);
 }
 
 /* The playhead: gold, the one saturated mark on the page; it moves without easing. */

@@ -10,7 +10,7 @@ const NARROW = SIZES[1]!;
 test("the tricolor bar is the 3 px top edge: flag blue, black, white, top to bottom (§7)", async ({ page }) => {
   const view = await ScoreViewerFrame.open(page, {}, NARROW);
   await expect(view.scorePage()).toBeVisible();
-  const bar = view.content.locator(".tricolor");
+  const bar = view.content.locator(".kannel-tricolor");
   await expect(bar).toHaveCount(1);
   await expect(bar).toHaveAttribute("aria-hidden", "true");
   const box = await bar.boundingBox();
@@ -29,7 +29,7 @@ test("the tricolor bar is the 3 px top edge: flag blue, black, white, top to bot
 
 test("the white band follows the theme so it never glares on a dark host", async ({ page }) => {
   await ScoreViewerFrame.open(page, { theme: "dark" });
-  const bar = page.frameLocator("iframe").locator(".tricolor");
+  const bar = page.frameLocator("iframe").locator(".kannel-tricolor");
   const image = await bar.evaluate((el) => getComputedStyle(el).backgroundImage);
   expect(image).toContain("rgb(16, 18, 23)");
 });

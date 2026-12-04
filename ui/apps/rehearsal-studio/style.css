@@ -1,34 +1,37 @@
 :root {
-  --studio-accent: var(--kannel-accent, #0072ce);
-  --studio-accent-text: var(--kannel-accent-text, #005fae);
-  --studio-accent-soft: var(--kannel-tint, #eaf2fb);
-  --studio-success: var(--kannel-success-text, #1e6b3a);
-  --studio-success-soft: var(--kannel-success-tint, #e4f2e8);
-  --studio-warning: var(--kannel-warning-text, #7a5300);
-  --studio-warning-soft: var(--kannel-warning-tint, #fbf0d2);
-  --studio-danger: var(--kannel-danger-text, #a8322d);
-  --studio-surface: var(--color-background-primary, #ffffff);
-  --studio-canvas: var(--color-background-secondary, #f4f6fa);
-  --studio-ink: var(--color-text-primary, #15171c);
-  --studio-muted: var(--color-text-secondary, #4b5563);
-  --studio-line: var(--color-border-primary, #d5dce6);
+  --studio-accent: var(--kannel-accent);
+  --studio-accent-text: var(--kannel-accent-text);
+  --studio-accent-soft: var(--kannel-tint);
+  --studio-success: var(--kannel-success-text);
+  --studio-success-soft: var(--kannel-success-tint);
+  --studio-warning: var(--kannel-warning-text);
+  --studio-warning-soft: var(--kannel-warning-tint);
+  --studio-danger: var(--kannel-danger-text);
+  --studio-surface: var(--color-background-primary);
+  --studio-canvas: var(--color-background-secondary);
+  --studio-ink: var(--color-text-primary);
+  --studio-muted: var(--color-text-secondary);
+  --studio-line: var(--color-border-primary);
   color-scheme: light;
+}
+
+/* The aliases above resolve on <html>, so paper re-points them at the light values it declares. */
+.kannel-paper {
+  --studio-accent: var(--kannel-accent);
+  --studio-accent-text: var(--kannel-accent-text);
+  --studio-accent-soft: var(--kannel-tint);
+  --studio-success: var(--kannel-success-text);
+  --studio-success-soft: var(--kannel-success-tint);
+  --studio-warning: var(--kannel-warning-text);
+  --studio-warning-soft: var(--kannel-warning-tint);
+  --studio-danger: var(--kannel-danger-text);
+  --studio-ink: var(--color-text-primary);
+  --studio-muted: var(--color-text-secondary);
+  --studio-line: var(--color-border-primary);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --studio-accent-text: var(--kannel-accent-text, #7fbcf5);
-  --studio-accent-soft: var(--kannel-tint, #1b2b40);
-  --studio-success: var(--kannel-success-text, #8fd3a4);
-  --studio-success-soft: var(--kannel-success-tint, #17301f);
-  --studio-warning: var(--kannel-warning-text, #f2c14e);
-  --studio-warning-soft: var(--kannel-warning-tint, #3a2d0c);
-  --studio-danger: var(--kannel-danger-text, #f09a94);
-  --studio-surface: var(--color-background-primary, #101217);
-  --studio-canvas: var(--color-background-secondary, #1a1e27);
-  --studio-ink: var(--color-text-primary, #eef2f7);
-  --studio-muted: var(--color-text-secondary, #b4bdcb);
-  --studio-line: var(--color-border-primary, #2e3645);
 }
 
 *,
@@ -45,8 +48,8 @@ body {
   margin: 0;
   background: var(--studio-canvas);
   color: var(--studio-ink);
-  font-family: var(--font-sans, system-ui, sans-serif);
-  font-size: 14px;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
 }
 
 body {
@@ -54,10 +57,10 @@ body {
 }
 
 button {
-  min-width: 40px;
-  min-height: 40px;
+  min-width: var(--kannel-target-min);
+  min-height: var(--kannel-target-min);
   border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-surface);
   color: var(--studio-ink);
   font: inherit;
@@ -70,7 +73,7 @@ textarea:focus-visible,
 input:focus-visible,
 [tabindex]:focus-visible,
 a:focus-visible {
-  outline: 2px solid var(--color-ring-primary, #0072ce);
+  outline: 2px solid var(--color-ring-primary);
   outline-offset: 2px;
 }
 
@@ -83,8 +86,9 @@ button[aria-selected="true"] {
   z-index: 100;
   top: -60px;
   left: 12px;
+  min-height: var(--kannel-target-min);
   padding: 10px 14px;
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-ink);
   color: var(--studio-surface);
 }
@@ -108,15 +112,7 @@ button[aria-selected="true"] {
   gap: 12px;
   padding: 8px 16px;
   border-bottom: 1px solid var(--studio-line);
-  background:
-    linear-gradient(
-      to bottom,
-      var(--kannel-flag-blue, #0072ce) 0 1px,
-      var(--kannel-flag-black, #15171c) 1px 2px,
-      var(--kannel-flag-white, #ffffff) 2px 3px,
-      transparent 3px
-    ),
-    linear-gradient(90deg, var(--studio-accent-soft), var(--studio-surface) 48%);
+  background: linear-gradient(90deg, var(--studio-accent-soft), var(--studio-surface) 48%);
 }
 
 .brand,
@@ -164,7 +160,7 @@ button[aria-selected="true"] {
 }
 
 .brand h1 {
-  font-size: 15px;
+  font-size: var(--font-size-sm);
   letter-spacing: -0.02em;
 }
 
@@ -176,7 +172,7 @@ button[aria-selected="true"] {
 }
 
 .brand p {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .header-actions {
@@ -198,7 +194,7 @@ button[aria-selected="true"] {
   border-radius: 999px;
   background: var(--studio-surface);
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 
@@ -271,7 +267,7 @@ button[aria-selected="true"] {
 
 .library-picker select {
   max-width: 100%;
-  min-height: 36px;
+  min-height: var(--kannel-target-min);
 }
 
 .assistant-grab {
@@ -280,7 +276,7 @@ button[aria-selected="true"] {
 
 .library-title {
   margin: 8px 8px 16px;
-  font-size: 14px;
+  font-size: var(--font-size-sm);
 }
 
 .library-sidebar .eyebrow,
@@ -291,7 +287,7 @@ button[aria-selected="true"] {
 .library-sidebar .empty-state {
   margin-top: 0;
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .workspace {
@@ -328,7 +324,7 @@ button[aria-selected="true"] {
 
 .workspace-heading h2 {
   margin: 2px 0;
-  font-size: 24px;
+  font-size: var(--font-size-xl);
   line-height: 1.2;
   letter-spacing: -0.03em;
 }
@@ -336,7 +332,7 @@ button[aria-selected="true"] {
 .workspace-heading p {
   max-width: 480px;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-size-xs);
 }
 
 .context-bar {
@@ -355,7 +351,7 @@ button[aria-selected="true"] {
   border-radius: 999px;
   background: var(--studio-canvas);
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 
@@ -376,12 +372,12 @@ button[aria-selected="true"] {
 
 .context-part select,
 #context-bars {
-  min-height: 36px;
+  min-height: var(--kannel-target-min);
   max-width: 100%;
 }
 
 .context-static {
-  font-size: 13px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 
@@ -394,15 +390,15 @@ button[aria-selected="true"] {
 
 .context-bars-editor label {
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .context-bars-editor input {
   width: 5.5em;
-  min-height: 36px;
+  min-height: var(--kannel-target-min);
   padding: 4px 8px;
   border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-surface);
   color: var(--studio-ink);
   font: inherit;
@@ -411,12 +407,12 @@ button[aria-selected="true"] {
 .context-message {
   flex: 1 0 100%;
   color: var(--studio-warning);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .eyebrow {
   color: var(--studio-muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -459,7 +455,7 @@ button[aria-selected="true"] {
 
 .workflow-tabs button[aria-selected="true"] {
   background: var(--studio-accent);
-  color: var(--kannel-on-accent, #ffffff);
+  color: var(--kannel-on-accent);
 }
 
 .workflow-panels {
@@ -477,13 +473,13 @@ button[aria-selected="true"] {
 
 .workflow-panel h3 {
   margin-bottom: 6px;
-  font-size: 18px;
+  font-size: var(--font-size-md);
   letter-spacing: -0.02em;
 }
 
 .workflow-panel p {
   max-width: 72ch;
-  font-size: 14px;
+  font-size: var(--font-size-sm);
   line-height: 1.5;
 }
 
@@ -506,7 +502,7 @@ button[aria-selected="true"] {
   margin-top: 14px;
   padding: 12px;
   border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-canvas);
 }
 
@@ -551,17 +547,17 @@ button[aria-selected="true"] {
   background: var(--studio-surface);
   color: var(--studio-ink);
   content: "♫" / "";
-  font-size: 16px;
+  font-size: var(--font-size-md);
 }
 
 .score-list strong {
-  font-size: 14px;
+  font-size: var(--font-size-sm);
   line-height: 1.3;
 }
 
 .score-list span {
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .score-list li {
@@ -579,7 +575,7 @@ button[aria-selected="true"] {
 .library-continue {
   display: inline-flex;
   width: auto;
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
   align-items: center;
   justify-self: start;
   margin-left: 50px;
@@ -602,7 +598,7 @@ button[aria-selected="true"] {
 
 /* One Add scores per layout: in the rail above 1100 px, beside the Scores dropdown below it. */
 .add-scores {
-  min-height: 36px;
+  min-height: var(--kannel-target-min);
   margin: 0 8px 12px;
 }
 
@@ -640,7 +636,7 @@ button[aria-selected="true"] {
   margin-top: 14px;
   padding: 12px;
   border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-canvas);
 }
 
@@ -685,17 +681,17 @@ button[aria-selected="true"] {
   background: var(--studio-surface);
   color: var(--studio-ink);
   content: "♫" / "";
-  font-size: 16px;
+  font-size: var(--font-size-md);
 }
 
 .score-list strong {
-  font-size: 14px;
+  font-size: var(--font-size-sm);
   line-height: 1.3;
 }
 
 .score-list span {
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .recent-block {
@@ -707,13 +703,13 @@ button[aria-selected="true"] {
 .recent-block h3 {
   margin: 0 8px;
   color: var(--studio-muted);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .score-list.compact button {
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
 }
 
 .score-toolbar {
@@ -725,7 +721,7 @@ button[aria-selected="true"] {
   display: grid;
   gap: 4px;
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .score-toolbar label {
@@ -734,9 +730,9 @@ button[aria-selected="true"] {
 
 select {
   max-width: 100%;
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
   border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-surface);
   color: var(--studio-ink);
   font: inherit;
@@ -744,7 +740,7 @@ select {
 
 .score-engine {
   margin-top: 10px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .studio-score {
@@ -752,8 +748,7 @@ select {
   margin-top: 14px;
   overflow: auto;
   border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
-  background: #ffffff;
+  border-radius: var(--border-radius-md);
 }
 
 .studio-score svg {
@@ -800,7 +795,7 @@ select {
 .practice-toolbar input[type="range"],
 .practice-seek input[type="range"] {
   width: min(160px, 30vw);
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
 }
 
 .practice-layout {
@@ -837,7 +832,7 @@ select {
   border-radius: 999px;
   background: var(--studio-accent-soft);
   color: var(--studio-accent-text);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
 }
 
@@ -845,7 +840,7 @@ select {
 .assistant-reply {
   padding: 10px 12px;
   border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-warning-soft);
   color: var(--studio-warning);
 }
@@ -868,11 +863,11 @@ select {
 }
 
 #practice-score .note.playing {
-  color: var(--kannel-marker, #b7850f);
+  color: var(--kannel-marker);
 }
 
 #practice-score .bar-marker {
-  fill: var(--kannel-marker, #b7850f);
+  fill: var(--kannel-marker);
   fill-opacity: 0.18;
   stroke: none;
   pointer-events: none;
@@ -880,7 +875,7 @@ select {
 
 /* The active part: gold staff, others dimmed (Verovio draws one g.staff per staff per measure). */
 #practice-score g.staff.my-part {
-  color: var(--kannel-marker, #b7850f);
+  color: var(--kannel-marker);
 }
 
 #practice-score g.staff.dimmed {
@@ -894,7 +889,7 @@ select {
 }
 
 .practice-drawer > summary {
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
   padding: 8px 12px;
   display: flex;
   align-items: center;
@@ -976,7 +971,7 @@ select {
   margin: 0;
   padding: 10px;
   border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-canvas);
 }
 
@@ -993,8 +988,7 @@ select {
   overflow: auto;
   padding: 8px;
   border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
-  background: var(--studio-canvas);
+  border-radius: var(--border-radius-md);
 }
 
 .recognition-score svg {
@@ -1025,7 +1019,7 @@ select {
 
 .recognition-confirm,
 .coach-mic label {
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
 }
 
 .edit-source,
@@ -1050,13 +1044,13 @@ select {
   display: grid;
   gap: 4px;
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .edit-source input,
 .edit-full textarea {
   border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-surface);
   color: var(--studio-ink);
   font: inherit;
@@ -1064,7 +1058,7 @@ select {
 
 .edit-source input {
   width: 92px;
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
   padding: 7px 9px;
 }
 
@@ -1101,7 +1095,7 @@ select {
 .edit-hunk {
   margin: 0;
   border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-canvas);
 }
 
@@ -1119,7 +1113,7 @@ select {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
   font-weight: 700;
 }
 
@@ -1166,7 +1160,7 @@ select {
   margin-top: 12px;
   padding: 9px 10px;
   border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-canvas);
 }
 
@@ -1223,7 +1217,7 @@ select {
 
 .practice-parts .part .volume input {
   flex: 1;
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
 }
 
 .coach-top {
@@ -1279,7 +1273,7 @@ select {
   top: 0;
   left: 0;
   width: 2px;
-  background: var(--kannel-marker, #b7850f);
+  background: var(--kannel-marker);
   pointer-events: none;
 }
 
@@ -1287,7 +1281,7 @@ select {
    Practice), bars with nothing graded shaded, a picked finding's bars ringed, and over each note
    sung a shape (never color alone) with the cents of a note that was off. */
 #coach-score g.staff.my-part {
-  color: var(--kannel-marker, #b7850f);
+  color: var(--kannel-marker);
 }
 
 #coach-score g.staff.dimmed {
@@ -1380,7 +1374,7 @@ select {
 }
 
 .coach-marks > summary {
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
   display: flex;
   align-items: center;
   cursor: pointer;
@@ -1433,7 +1427,7 @@ a.finding-show {
 
 .coach-note-line {
   margin: 8px 0 2px;
-  font-size: 32px;
+  font-size: var(--font-size-2xl);
   font-weight: 700;
   line-height: 1.1;
 }
@@ -1443,7 +1437,7 @@ a.finding-show {
   height: 56px;
   margin-top: 10px;
   border: 1px solid var(--studio-muted);
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-surface);
 }
 
@@ -1461,7 +1455,7 @@ a.finding-show {
   left: 50%;
   width: 2px;
   margin-left: -1px;
-  background: var(--kannel-marker, #b7850f);
+  background: var(--kannel-marker);
 }
 
 .coach-needle {
@@ -1502,7 +1496,7 @@ a.finding-show {
   flex-direction: column;
   gap: 2px;
   padding: 6px 8px;
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-accent-soft);
 }
 
@@ -1513,7 +1507,7 @@ a.finding-show {
 
 .coach-heat-detail {
   color: var(--studio-muted);
-  font-size: 0.85em;
+  font-size: var(--font-size-xs);
 }
 
 /* Tentative results differ by their words and a dashed edge, not by color alone. */
@@ -1534,7 +1528,7 @@ a.finding-show {
 
 .coach-highlights li[data-tone="danger"],
 .coach-findings li[data-tone="danger"] {
-  border-inline-start-color: #a8322d;
+  border-inline-start-color: var(--studio-danger);
 }
 
 .coach-highlights li[data-tone="warn"],
@@ -1553,19 +1547,14 @@ a.finding-show {
 }
 
 .tone-danger {
-  background: #f9e3e1;
-  color: #a8322d;
+  background: var(--kannel-danger-tint);
+  color: var(--studio-danger);
 }
 
 .tone-neutral,
 .tone-muted {
   background: var(--studio-canvas);
   color: var(--studio-muted);
-}
-
-:root[data-theme="dark"] .tone-danger {
-  background: #3a1c1a;
-  color: #f09a94;
 }
 
 .difference-list button {
@@ -1639,9 +1628,7 @@ a.finding-show {
   overflow: auto;
   padding: 8px;
   border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
-  background: #ffffff;
-  color: #15171c;
+  border-radius: var(--border-radius-md);
 }
 
 .compare-pane svg {
@@ -1660,7 +1647,7 @@ a.finding-show {
 button.primary {
   border-color: var(--studio-accent);
   background: var(--studio-accent);
-  color: var(--kannel-on-accent, #ffffff);
+  color: var(--kannel-on-accent);
   font-weight: 600;
 }
 
@@ -1717,7 +1704,7 @@ button.primary:disabled {
   gap: 6px;
   margin-top: 2px;
   color: var(--studio-success);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .assistant-role::before {
@@ -1731,7 +1718,7 @@ button.primary:disabled {
 .assistant-close {
   display: none;
   margin-left: auto;
-  font-size: 18px;
+  font-size: var(--font-size-md);
   line-height: 1;
 }
 
@@ -1747,13 +1734,13 @@ button.primary:disabled {
 }
 
 .assistant h2 {
-  font-size: 14px;
+  font-size: var(--font-size-sm);
 }
 
 .assistant-copy {
   margin: 0;
   padding: 14px 14px 0;
-  font-size: 13px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
 }
 
@@ -1767,13 +1754,13 @@ button.primary:disabled {
   margin-top: 22px;
   padding: 12px;
   border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-canvas);
 }
 
 .assistant-note span {
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .assistant-messages,
@@ -1812,7 +1799,7 @@ button.primary:disabled {
   border: 1px solid var(--studio-line);
   border-radius: 10px;
   background: var(--studio-surface);
-  font-size: 13px;
+  font-size: var(--font-size-xs);
   line-height: 1.45;
   box-shadow: 0 2px 6px rgb(31 44 69 / 5%);
 }
@@ -1828,13 +1815,13 @@ button.primary:disabled {
   border-bottom-left-radius: 10px;
   border-bottom-right-radius: 3px;
   background: var(--studio-accent);
-  color: var(--kannel-on-accent, #ffffff);
+  color: var(--kannel-on-accent);
 }
 
 .assistant-messages strong {
   display: block;
   margin-bottom: 4px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .assistant-messages p,
@@ -1853,13 +1840,13 @@ button.primary:disabled {
 
 .assistant-proposal h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-size-sm);
   line-height: 1.25;
 }
 
 .assistant-proposal span {
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .assistant-proposal button {
@@ -1878,7 +1865,7 @@ button.primary:disabled {
   border-top: 1px solid var(--studio-line);
   background: var(--studio-surface);
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .assistant-state[data-status="failed"] {
@@ -1916,7 +1903,7 @@ button.primary:disabled {
 .preference-error {
   margin: 12px 0 0;
   padding: 10px 12px;
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-warning-soft);
   color: var(--studio-warning);
 }
@@ -1970,19 +1957,19 @@ dialog::backdrop {
 }
 
 .dialog-heading h2 {
-  font-size: 18px;
+  font-size: var(--font-size-md);
 }
 
 .proposal-details summary {
   cursor: pointer;
   color: var(--studio-muted);
-  font-size: 13px;
+  font-size: var(--font-size-xs);
 }
 
 .proposal-details p {
   margin: 6px 0 0;
   color: var(--studio-muted);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .proposal-dialog-body {
@@ -1996,14 +1983,14 @@ dialog::backdrop {
 
 .proposal-dialog-body h3 {
   margin: 0 0 8px;
-  font-size: 14px;
+  font-size: var(--font-size-sm);
 }
 
 .proposal-context,
 .proposal-warning {
   padding: 9px 10px;
   border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-canvas);
 }
 
@@ -2037,7 +2024,7 @@ dialog::backdrop {
   margin: 12px 0;
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--studio-warning) 45%, var(--studio-line));
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-warning-soft);
   color: var(--studio-warning);
 }
@@ -2066,7 +2053,7 @@ dialog::backdrop {
 .setup-check {
   padding: 12px;
   border: 1px solid var(--studio-line);
-  border-radius: var(--border-radius-md, 6px);
+  border-radius: var(--border-radius-md);
   background: var(--studio-canvas);
 }
 
@@ -2254,13 +2241,13 @@ dialog::backdrop {
   .context-part,
   #context-bars {
     flex: 1 1 0;
-    min-width: 40px;
-    min-height: 40px;
+    min-width: var(--kannel-target-min);
+    min-height: var(--kannel-target-min);
   }
 
   .context-part select {
     width: 100%;
-    min-height: 40px;
+    min-height: var(--kannel-target-min);
   }
 
   .context-bars-editor {
@@ -2269,16 +2256,16 @@ dialog::backdrop {
 
   .context-bars-editor input,
   .context-bars-editor button {
-    min-height: 40px;
+    min-height: var(--kannel-target-min);
   }
 
   .library-picker select {
     width: 100%;
-    min-height: 40px;
+    min-height: var(--kannel-target-min);
   }
 
   .add-scores-bar {
-    min-height: 40px;
+    min-height: var(--kannel-target-min);
   }
 
   /* Bottom sheet: non-modal and 60 % tall, so the header toggle above it stays clickable. */
@@ -2362,7 +2349,7 @@ dialog::backdrop {
   input[type="number"],
   select,
   textarea {
-    min-height: 40px;
+    min-height: var(--kannel-target-min);
   }
 
   .proposal-dialog-actions {
@@ -2410,7 +2397,7 @@ dialog::backdrop {
 }
 
 .coach-details > summary {
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
   cursor: pointer;
   font-weight: 600;
 }
@@ -2452,35 +2439,45 @@ dialog::backdrop {
    three headings and the Details disclosure share one look (COACH-15). */
 .coach-report .coach-section-title {
   margin: 10px 0 2px;
-  font-size: 13px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1.3;
 }
 
 .coach-cents-help-row {
   position: relative;
-  padding-inline-end: 32px;
+  padding-inline-end: calc(var(--kannel-target-min) + 8px);
 }
 
 .coach-cents-help-button {
   flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
-  /* The 24 px target hangs beside the coverage line without making it taller. */
+  min-width: var(--kannel-target-min);
+  min-height: var(--kannel-target-min);
+  /* The target hangs beside the coverage line without making it taller. */
   position: absolute;
   inset-block-start: 50%;
   inset-inline-end: 0;
-  margin-block-start: -12px;
+  margin-block-start: calc(var(--kannel-target-min) / -2);
   padding: 0;
-  border: 1px solid var(--studio-line);
-  border-radius: 50%;
+  border: 0;
   background: none;
   color: var(--studio-accent);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1;
   cursor: pointer;
+}
+
+/* The 24 px ring is the glyph; the button around it is the tap target. */
+.coach-cents-help-button::before {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--studio-line);
+  border-radius: 50%;
 }
 
 .coach-report .coach-highlights li {

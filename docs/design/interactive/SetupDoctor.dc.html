@@ -5,6 +5,320 @@
 <!doctype html>
 <html lang="en">
 <head>
+<style id="kannel-tokens">
+/*
+ * Kannel design tokens: the visual identity for the MCP Apps (see docs/design/design-system.md).
+ * Lives in the kit (ui/packages/kit/src/tokens.css); every app imports it as
+ * @sheet-music-mcp/ui-kit/tokens.css, and the Copilot Canvas serves it at /design-tokens.css.
+ *
+ * Two layers:
+ *  1. Host-compatible names (--color-*, --font-*, --border-radius-*). These are the names the MCP
+ *     Apps host sends in its theme variables (kit theme.ts). A host that sends them overrides
+ *     these values; a host that sends nothing gets the Kannel values below.
+ *  2. Brand names (--kannel-*). Hosts never send these, so the identity is always present.
+ *
+ * Dark values appear twice on purpose: under prefers-color-scheme (when the host sends no theme
+ * attribute) and under data-theme="dark" (when it does). Keep the two blocks identical.
+ * Contrast is checked by ui/test/theme/brand-tokens.test.ts.
+ * Font sizes also carry the MCP Apps spec names (--font-text-*-size) at the same values.
+ */
+
+:root {
+  /* Estonian flag: sinine (blue), must (black), valge (white). */
+  --kannel-flag-blue: #0072ce;
+  --kannel-flag-black: #15171c;
+  --kannel-flag-white: #ffffff;
+
+  /* Accent: flag blue for fills, a deeper blue for text on white, pressed state. */
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #005fae;
+  --kannel-on-accent: #ffffff;
+  /* Cornflower tint (rukkilill): selected rows, quiet panels. */
+  --kannel-tint: #eaf2fb;
+  /* Gold of the coat of arms, darkened to a 3:1 mark: playhead, in-tune marker, current note. */
+  --kannel-marker: #b7850f;
+
+  /* Status, each a text color on its tint. */
+  --kannel-success-text: #1e6b3a;
+  --kannel-success-tint: #e4f2e8;
+  --kannel-warning-text: #7a5300;
+  --kannel-warning-tint: #fbf0d2;
+  --kannel-danger-text: #a8322d;
+  --kannel-danger-tint: #f9e3e1;
+
+  /* Host-compatible semantic names. */
+  --color-background-primary: #ffffff;
+  --color-background-secondary: #f4f6fa;
+  --color-text-primary: #15171c;
+  --color-text-secondary: #4b5563;
+  --color-border-primary: #d5dce6;
+  --color-ring-primary: #0072ce;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --border-radius-md: 6px;
+
+  /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+  --kannel-tricolor-white: #ffffff;
+  /* Score paper: white in both themes (see .kannel-paper). */
+  --kannel-paper: #ffffff;
+  --kannel-paper-ink: #15171c;
+
+  /* Type scale. */
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 32px;
+  --font-text-xs-size: 12px;
+  --font-text-sm-size: 14px;
+  --font-text-md-size: 16px;
+  --font-text-lg-size: 20px;
+
+  /* Smallest touch target; raised for touch hosts and narrow viewports below.
+     Declared only here: the dark blocks outrank the 480px rule, so they must not redeclare it. */
+  --kannel-target-min: 32px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --kannel-flag-blue: #0072ce;
+    --kannel-flag-black: #15171c;
+    --kannel-flag-white: #ffffff;
+    --kannel-accent: #0072ce;
+    --kannel-accent-pressed: #00508f;
+    --kannel-accent-text: #7fbcf5;
+    --kannel-on-accent: #ffffff;
+    --kannel-tint: #1b2b40;
+    --kannel-marker: #f2c14e;
+    --kannel-success-text: #8fd3a4;
+    --kannel-success-tint: #17301f;
+    --kannel-warning-text: #f2c14e;
+    --kannel-warning-tint: #3a2d0c;
+    --kannel-danger-text: #f09a94;
+    --kannel-danger-tint: #3a1c1a;
+    --color-background-primary: #101217;
+    --color-background-secondary: #1a1e27;
+    --color-text-primary: #eef2f7;
+    --color-text-secondary: #b4bdcb;
+    --color-border-primary: #2e3645;
+    --color-ring-primary: #6cb4f0;
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --border-radius-md: 6px;
+
+    /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+    --kannel-tricolor-white: #101217;
+    /* Score paper: white in both themes (see .kannel-paper). */
+    --kannel-paper: #ffffff;
+    --kannel-paper-ink: #15171c;
+
+    /* Type scale. */
+    --font-size-xs: 12px;
+    --font-size-sm: 14px;
+    --font-size-md: 16px;
+    --font-size-lg: 20px;
+    --font-size-xl: 24px;
+    --font-size-2xl: 32px;
+    --font-text-xs-size: 12px;
+    --font-text-sm-size: 14px;
+    --font-text-md-size: 16px;
+    --font-text-lg-size: 20px;
+  }
+}
+
+:root[data-theme="dark"] {
+  --kannel-flag-blue: #0072ce;
+  --kannel-flag-black: #15171c;
+  --kannel-flag-white: #ffffff;
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #7fbcf5;
+  --kannel-on-accent: #ffffff;
+  --kannel-tint: #1b2b40;
+  --kannel-marker: #f2c14e;
+  --kannel-success-text: #8fd3a4;
+  --kannel-success-tint: #17301f;
+  --kannel-warning-text: #f2c14e;
+  --kannel-warning-tint: #3a2d0c;
+  --kannel-danger-text: #f09a94;
+  --kannel-danger-tint: #3a1c1a;
+  --color-background-primary: #101217;
+  --color-background-secondary: #1a1e27;
+  --color-text-primary: #eef2f7;
+  --color-text-secondary: #b4bdcb;
+  --color-border-primary: #2e3645;
+  --color-ring-primary: #6cb4f0;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --border-radius-md: 6px;
+
+  /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+  --kannel-tricolor-white: #101217;
+  /* Score paper: white in both themes (see .kannel-paper). */
+  --kannel-paper: #ffffff;
+  --kannel-paper-ink: #15171c;
+
+  /* Type scale. */
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 32px;
+  --font-text-xs-size: 12px;
+  --font-text-sm-size: 14px;
+  --font-text-md-size: 16px;
+  --font-text-lg-size: 20px;
+}
+
+:root[data-touch="true"] {
+  --kannel-target-min: 40px;
+}
+
+@media (max-width: 480px) {
+  :root {
+    --kannel-target-min: 40px;
+  }
+}
+
+/* Score paper: light values in both themes, so notes, a gold playhead and diff marks stay readable.
+   Element-level declarations beat values inherited from <html>, including host-sent ones. */
+.kannel-paper {
+  color-scheme: light;
+  background: var(--kannel-paper);
+  color: var(--kannel-paper-ink);
+  --kannel-marker: #b7850f;
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #005fae;
+  --kannel-on-accent: #ffffff;
+  --kannel-tint: #eaf2fb;
+  --kannel-success-text: #1e6b3a;
+  --kannel-success-tint: #e4f2e8;
+  --kannel-warning-text: #7a5300;
+  --kannel-warning-tint: #fbf0d2;
+  --kannel-danger-text: #a8322d;
+  --kannel-danger-tint: #f9e3e1;
+  --color-text-primary: #15171c;
+  --color-text-secondary: #4b5563;
+  --color-border-primary: #d5dce6;
+}
+
+/* Kannel chrome shared by every app. The tricolor bar is the first element in <body>:
+   <div class="kannel-tricolor" aria-hidden="true"></div>. Colors come from tokens.css. */
+.kannel-tricolor {
+  height: 3px;
+  background: linear-gradient(var(--kannel-flag-blue) 0 33.33%, var(--kannel-flag-black) 33.33% 66.66%, var(--kannel-tricolor-white) 66.66% 100%);
+}
+
+/* Frame-scoped copies for nested artboards, generated by sync-mockup-tokens from the rules above: do not edit them by hand; the kit's "keep the two blocks identical" note does not apply to them. */
+[data-theme="light"] {
+  /* Estonian flag: sinine (blue), must (black), valge (white). */
+  --kannel-flag-blue: #0072ce;
+  --kannel-flag-black: #15171c;
+  --kannel-flag-white: #ffffff;
+
+  /* Accent: flag blue for fills, a deeper blue for text on white, pressed state. */
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #005fae;
+  --kannel-on-accent: #ffffff;
+  /* Cornflower tint (rukkilill): selected rows, quiet panels. */
+  --kannel-tint: #eaf2fb;
+  /* Gold of the coat of arms, darkened to a 3:1 mark: playhead, in-tune marker, current note. */
+  --kannel-marker: #b7850f;
+
+  /* Status, each a text color on its tint. */
+  --kannel-success-text: #1e6b3a;
+  --kannel-success-tint: #e4f2e8;
+  --kannel-warning-text: #7a5300;
+  --kannel-warning-tint: #fbf0d2;
+  --kannel-danger-text: #a8322d;
+  --kannel-danger-tint: #f9e3e1;
+
+  /* Host-compatible semantic names. */
+  --color-background-primary: #ffffff;
+  --color-background-secondary: #f4f6fa;
+  --color-text-primary: #15171c;
+  --color-text-secondary: #4b5563;
+  --color-border-primary: #d5dce6;
+  --color-ring-primary: #0072ce;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --border-radius-md: 6px;
+
+  /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+  --kannel-tricolor-white: #ffffff;
+  /* Score paper: white in both themes (see .kannel-paper). */
+  --kannel-paper: #ffffff;
+  --kannel-paper-ink: #15171c;
+
+  /* Type scale. */
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 32px;
+  --font-text-xs-size: 12px;
+  --font-text-sm-size: 14px;
+  --font-text-md-size: 16px;
+  --font-text-lg-size: 20px;
+
+  /* Smallest touch target; raised for touch hosts and narrow viewports below.
+     Declared only here: the dark blocks outrank the 480px rule, so they must not redeclare it. */
+  --kannel-target-min: 32px;
+}
+[data-theme="dark"] {
+  --kannel-flag-blue: #0072ce;
+  --kannel-flag-black: #15171c;
+  --kannel-flag-white: #ffffff;
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #7fbcf5;
+  --kannel-on-accent: #ffffff;
+  --kannel-tint: #1b2b40;
+  --kannel-marker: #f2c14e;
+  --kannel-success-text: #8fd3a4;
+  --kannel-success-tint: #17301f;
+  --kannel-warning-text: #f2c14e;
+  --kannel-warning-tint: #3a2d0c;
+  --kannel-danger-text: #f09a94;
+  --kannel-danger-tint: #3a1c1a;
+  --color-background-primary: #101217;
+  --color-background-secondary: #1a1e27;
+  --color-text-primary: #eef2f7;
+  --color-text-secondary: #b4bdcb;
+  --color-border-primary: #2e3645;
+  --color-ring-primary: #6cb4f0;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --border-radius-md: 6px;
+
+  /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+  --kannel-tricolor-white: #101217;
+  /* Score paper: white in both themes (see .kannel-paper). */
+  --kannel-paper: #ffffff;
+  --kannel-paper-ink: #15171c;
+
+  /* Type scale. */
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 32px;
+  --font-text-xs-size: 12px;
+  --font-text-sm-size: 14px;
+  --font-text-md-size: 16px;
+  --font-text-lg-size: 20px;
+}
+[data-touch="true"] {
+  --kannel-target-min: 40px;
+}
+</style>
 <meta charset="utf-8">
 <title>Setup Doctor</title>
 <script src="./support.js"></script>
@@ -62,46 +376,46 @@ body{margin:0}
 button{font:inherit;cursor:pointer}
 </style>
 </helmet>
-<div style="width:100%;min-height:820px;box-sizing:border-box;background:{{t.bg}};color:{{t.text}};font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;display:flex;flex-direction:column">
-  <div style="height:3px;background:linear-gradient(#0072ce 0 33.33%,#15171c 33.33% 66.66%,{{t.flagWhite}} 66.66% 100%)"></div>
-  <header style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 16px;background:{{t.panel}};border-bottom:1px solid {{t.border}}">
-    <svg viewBox="0 0 24 24" aria-hidden="true" style="width:24px;height:24px;fill:none;stroke:{{t.accentText}};stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round"><path d="M3 12 C7 8 12 9 15 11 L21 6 L19 12 L21 18 L15 13 C12 15 7 16 3 12 Z"/></svg>
-    <strong style="font-size:16px">Setup Doctor</strong>
-    <span style="font-size:12px;color:{{t.muted}}">{{checkedLabel}}</span>
-    <span style="margin-left:auto;font-size:12px;padding:2px 8px;border-radius:999px;background:{{summaryBg}};color:{{summaryText}}">{{summary}}</span>
-    <button type="button" aria-pressed="{{ dark }}" onClick="{{ toggleDark }}" style="min-height:40px;padding:6px 14px;border:1px solid {{t.muted}};border-radius:6px;background:{{t.bg}};color:{{t.text}}">{{darkLabel}}</button>
+<div data-theme="{{themeName}}" style="width:100%;min-height:820px;box-sizing:border-box;background:var(--color-background-primary);color:var(--color-text-primary);font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;display:flex;flex-direction:column">
+  <div class="kannel-tricolor" aria-hidden="true"></div>
+  <header style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 16px;background:var(--color-background-secondary);border-bottom:1px solid var(--color-border-primary)">
+    <svg viewBox="0 0 24 24" aria-hidden="true" style="width:24px;height:24px;fill:none;stroke:var(--kannel-accent-text);stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round"><path d="M3 12 C7 8 12 9 15 11 L21 6 L19 12 L21 18 L15 13 C12 15 7 16 3 12 Z"/></svg>
+    <strong style="font-size:var(--font-size-md)">Setup Doctor</strong>
+    <span style="font-size:var(--font-size-xs);color:var(--color-text-secondary)">{{checkedLabel}}</span>
+    <span style="margin-left:auto;font-size:var(--font-size-xs);padding:2px 8px;border-radius:999px;background:{{summaryBg}};color:{{summaryText}}">{{summary}}</span>
+    <button type="button" aria-pressed="{{ dark }}" onClick="{{ toggleDark }}" style="min-height:var(--kannel-target-min);padding:6px 14px;border:1px solid var(--color-text-secondary);border-radius:6px;background:var(--color-background-primary);color:var(--color-text-primary)">{{darkLabel}}</button>
   </header>
-  <div role="toolbar" aria-label="Setup actions" style="display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 16px;border-bottom:1px solid {{t.border}}">
-    <button type="button" onClick="{{ checkAgain }}" disabled="{{ checking }}" style="min-height:40px;padding:6px 14px;border-radius:6px;border:1px solid {{t.accent}};background:{{t.accent}};color:#ffffff;font-weight:600">{{checkLabel}}</button>
-    <button type="button" onClick="{{ copyReport }}" style="min-height:40px;padding:6px 14px;border-radius:6px;border:1px solid {{t.muted}};background:{{t.bg}};color:{{t.text}}">{{copyLabel}}</button>
+  <div role="toolbar" aria-label="Setup actions" style="display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--color-border-primary)">
+    <button type="button" onClick="{{ checkAgain }}" disabled="{{ checking }}" style="min-height:var(--kannel-target-min);padding:6px 14px;border-radius:6px;border:1px solid var(--kannel-accent);background:var(--kannel-accent);color:var(--kannel-on-accent);font-weight:600">{{checkLabel}}</button>
+    <button type="button" onClick="{{ copyReport }}" style="min-height:var(--kannel-target-min);padding:6px 14px;border-radius:6px;border:1px solid var(--color-text-secondary);background:var(--color-background-primary);color:var(--color-text-primary)">{{copyLabel}}</button>
   </div>
   <main style="flex:1;display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;padding:16px;align-items:start">
-    <section aria-label="Checks" style="min-width:0;padding:12px;background:{{t.panel}};border:1px solid {{t.border}};border-radius:10px">
+    <section aria-label="Checks" style="min-width:0;padding:12px;background:var(--color-background-secondary);border:1px solid var(--color-border-primary);border-radius:10px">
       <ul style="list-style:none;margin:0;padding:0">
         <sc-for list="{{rows}}" as="r">
-          <li style="padding:10px 0;border-bottom:1px solid {{t.border}};display:flex;flex-direction:column;gap:6px">
+          <li style="padding:10px 0;border-bottom:1px solid var(--color-border-primary);display:flex;flex-direction:column;gap:6px">
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-              <span style="font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:{{r.bg}};color:{{r.text}}">{{r.badge}}</span>
-              <strong style="font-size:14px">{{r.name}}</strong>
+              <span style="font-size:var(--font-size-xs);font-weight:600;padding:2px 8px;border-radius:999px;background:{{r.bg}};color:{{r.text}}">{{r.badge}}</span>
+              <strong style="font-size:var(--font-size-sm)">{{r.name}}</strong>
             </div>
-            <span style="font-size:14px;color:{{t.muted}}">{{r.detail}}</span>
+            <span style="font-size:var(--font-size-sm);color:var(--color-text-secondary)">{{r.detail}}</span>
             <sc-if value="{{ r.hasAction }}" hint-placeholder-val="{{ false }}">
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
-                <button type="button" onClick="{{ r.primary }}" style="min-height:40px;padding:6px 14px;border-radius:6px;border:1px solid {{t.accent}};background:{{t.accent}};color:#ffffff;font-weight:600">{{r.primaryLabel}}</button>
-                <button type="button" onClick="{{ r.secondary }}" style="min-height:40px;padding:6px 14px;border-radius:6px;border:1px solid {{t.muted}};background:{{t.bg}};color:{{t.text}}">{{r.secondaryLabel}}</button>
+                <button type="button" onClick="{{ r.primary }}" style="min-height:var(--kannel-target-min);padding:6px 14px;border-radius:6px;border:1px solid var(--kannel-accent);background:var(--kannel-accent);color:var(--kannel-on-accent);font-weight:600">{{r.primaryLabel}}</button>
+                <button type="button" onClick="{{ r.secondary }}" style="min-height:var(--kannel-target-min);padding:6px 14px;border-radius:6px;border:1px solid var(--color-text-secondary);background:var(--color-background-primary);color:var(--color-text-primary)">{{r.secondaryLabel}}</button>
               </div>
             </sc-if>
           </li>
         </sc-for>
       </ul>
     </section>
-    <aside aria-label="Summary" style="padding:12px;background:{{t.panel}};border:1px solid {{t.border}};border-radius:10px">
-      <h2 style="margin:0 0 8px;font-size:14px">{{headline}}</h2>
-      <p style="margin:0 0 12px;font-size:14px">{{subline}}</p>
+    <aside aria-label="Summary" style="padding:12px;background:var(--color-background-secondary);border:1px solid var(--color-border-primary);border-radius:10px">
+      <h2 style="margin:0 0 8px;font-size:var(--font-size-sm)">{{headline}}</h2>
+      <p style="margin:0 0 12px;font-size:var(--font-size-sm)">{{subline}}</p>
       <sc-if value="{{ showSteps }}" hint-placeholder-val="{{ false }}">
-        <div style="padding:10px;border:1px solid {{t.border}};border-radius:6px;margin-bottom:12px">
-          <h3 style="margin:0 0 6px;font-size:14px">Install Audiveris</h3>
-          <ol style="margin:0;padding-left:18px;font-size:14px;color:{{t.text}}">
+        <div style="padding:10px;border:1px solid var(--color-border-primary);border-radius:6px;margin-bottom:12px">
+          <h3 style="margin:0 0 6px;font-size:var(--font-size-sm)">Install Audiveris</h3>
+          <ol style="margin:0;padding-left:18px;font-size:var(--font-size-sm);color:var(--color-text-primary)">
             <sc-for list="{{steps}}" as="st">
               <li>{{st}}</li>
             </sc-for>
@@ -110,11 +424,11 @@ button{font:inherit;cursor:pointer}
       </sc-if>
       <sc-if value="{{ everythingReady }}" hint-placeholder-val="{{ false }}">
         <div style="display:grid;gap:8px">
-          <p style="margin:0;font-size:14px;font-weight:600;color:{{t.okText}}">Everything is ready. Start practicing.</p>
-          <svg width="100%" height="12" aria-hidden="true" style="display:block"><defs><pattern id="kannel-ornament" width="24" height="12" patternUnits="userSpaceOnUse"><path d="M12 1 L23 6 L12 11 L1 6 Z" fill="none" stroke="{{t.accentText}}" stroke-width="1.25"/></pattern></defs><rect width="100%" height="12" fill="url(#kannel-ornament)"/></svg>
+          <p style="margin:0;font-size:var(--font-size-sm);font-weight:600;color:var(--kannel-success-text)">Everything is ready. Start practicing.</p>
+          <svg width="100%" height="12" aria-hidden="true" style="display:block"><defs><pattern id="kannel-ornament" width="24" height="12" patternUnits="userSpaceOnUse"><path d="M12 1 L23 6 L12 11 L1 6 Z" fill="none" style="stroke:var(--kannel-accent-text)" stroke-width="1.25"/></pattern></defs><rect width="100%" height="12" fill="url(#kannel-ornament)"/></svg>
         </div>
       </sc-if>
-      <p style="margin:12px 0 0;font-size:12px;color:{{t.muted}}">Each fix-it action is a button, so the steps are reachable from the keyboard.</p>
+      <p style="margin:12px 0 0;font-size:var(--font-size-xs);color:var(--color-text-secondary)">Each fix-it action is a button, so the steps are reachable from the keyboard.</p>
     </aside>
   </main>
 </div>
@@ -136,9 +450,8 @@ class Component extends DCLogic {
     const showSteps = !!s.showSteps;
     const checking = !!s.checking;
     const copied = !!s.copied;
-    const LIGHT = { bg: '#ffffff', panel: '#f4f6fa', text: '#15171c', muted: '#4b5563', border: '#d5dce6', accent: '#0072ce', accentText: '#005fae', flagWhite: '#ffffff', okTint: '#e4f2e8', okText: '#1e6b3a', warnTint: '#fbf0d2', warnText: '#7a5300', badTint: '#f9e3e1', badText: '#a8322d', infoTint: '#eaf2fb' };
-    const DARK = { bg: '#101217', panel: '#1a1e27', text: '#eef2f7', muted: '#b4bdcb', border: '#2e3645', accent: '#0072ce', accentText: '#7fbcf5', flagWhite: '#101217', okTint: '#17301f', okText: '#8fd3a4', warnTint: '#3a2d0c', warnText: '#f2c14e', badTint: '#3a1c1a', badText: '#f09a94', infoTint: '#1b2b40' };
-    const t = dark ? DARK : LIGHT;
+    const T = { bg: 'var(--color-background-primary)', panel: 'var(--color-background-secondary)', text: 'var(--color-text-primary)', muted: 'var(--color-text-secondary)', border: 'var(--color-border-primary)', accent: 'var(--kannel-accent)', accentText: 'var(--kannel-accent-text)', okTint: 'var(--kannel-success-tint)', okText: 'var(--kannel-success-text)', warnTint: 'var(--kannel-warning-tint)', warnText: 'var(--kannel-warning-text)', badTint: 'var(--kannel-danger-tint)', badText: 'var(--kannel-danger-text)' };
+    const t = T;
     const pill = { ready: { bg: t.okTint, text: t.okText }, warn: { bg: t.warnTint, text: t.warnText }, bad: { bg: t.badTint, text: t.badText } };
     const rowFor = (check) => {
       const status = check.status === 'ok' ? 'ready' : check.status === 'warn' ? 'warn' : 'bad';
@@ -190,9 +503,9 @@ class Component extends DCLogic {
     const green = { bg: pill.ready.bg, text: pill.ready.text };
     return {
       t,
-      flagWhite: t.flagWhite,
       accentText: t.accentText,
       dark,
+      themeName: dark ? 'dark' : 'light',
       darkLabel: dark ? 'Light theme' : 'Dark theme',
       toggleDark: () => this.setState({ dark: !dark }),
       checkedLabel: 'Checked ' + FIX.checked_label + ' · ' + FIX.servers.join(', '),

@@ -11,6 +11,8 @@ import { ScoreDom } from "./scoreDom.ts";
 import { ScoreStage } from "./scoreStage.ts";
 import { BridgeTips } from "./tips.ts";
 import { AudioWorkletCapture } from "./audioCapture.ts";
+import "@sheet-music-mcp/ui-kit/tokens.css";
+import "@sheet-music-mcp/ui-kit/chrome.css";
 import "./style.css";
 
 const bridge = createExtAppsBridge({ name: "sheet-music-practice-coach", version: "0.1.0", displayModes: ["inline"] });

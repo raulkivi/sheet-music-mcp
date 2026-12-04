@@ -3,9 +3,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { FALLBACK_VARIABLES } from "../../packages/kit/src/theme.ts";
 import { contrastRatio, parseColor, type Rgb } from "./contrast.ts";
-import { declaredValue } from "./css-vars.ts";
+import { declaredValue, parseRules } from "./css-vars.ts";
 
-// Kannel design tokens (docs/design/tokens.css, identity in docs/design/design-system.md).
+// Kannel design tokens (packages/kit/src/tokens.css, identity in docs/design/design-system.md).
 // Checks the palette itself, before any page uses it:
 //   - every colour key the kit reads has a light and a dark value (the identity is the fallback
 //     a host without theme variables sees, so nothing may be missing);
@@ -13,7 +13,7 @@ import { declaredValue } from "./css-vars.ts";
 //   - the WCAG 2.2 pairs the design system promises hold in light and dark: text 4.5:1
 //     (1.4.3), non-text marks 3:1 (1.4.11).
 
-const TOKENS_CSS = readFileSync(fileURLToPath(new URL("../../../docs/design/tokens.css", import.meta.url)), "utf8");
+const TOKENS_CSS = readFileSync(fileURLToPath(new URL("../../packages/kit/src/tokens.css", import.meta.url)), "utf8");
 
 const LIGHT = ":root";
 const DARK = ':root[data-theme="dark"]';
@@ -52,7 +52,41 @@ const PAIRS: Pair[] = [
   { label: "button edge on page", foreground: "--color-text-secondary", ground: "--color-background-primary", minimum: MARK },
   { label: "focus ring on page", foreground: "--color-ring-primary", ground: "--color-background-primary", minimum: MARK },
   { label: "playhead marker on page", foreground: "--kannel-marker", ground: "--color-background-primary", minimum: MARK },
-  { label: "staff lines on page (Score Viewer notes)", foreground: "--color-text-primary", ground: "--color-background-primary", minimum: MARK },
+  { label: "score ink on paper", foreground: "--kannel-paper-ink", ground: "--kannel-paper", minimum: TEXT },
+];
+
+// Inside .kannel-paper the light values apply in both themes, on the paper ground.
+const PAPER_PAIRS: Pair[] = [
+  { label: "playhead marker on paper", foreground: "--kannel-marker", ground: "--kannel-paper", minimum: MARK },
+  { label: "accent fill on paper", foreground: "--kannel-accent", ground: "--kannel-paper", minimum: MARK },
+  { label: "label on accent fill", foreground: "--kannel-on-accent", ground: "--kannel-accent", minimum: TEXT },
+  { label: "accent text on paper", foreground: "--kannel-accent-text", ground: "--kannel-paper", minimum: TEXT },
+  { label: "success text on paper", foreground: "--kannel-success-text", ground: "--kannel-paper", minimum: TEXT },
+  { label: "warning text on paper", foreground: "--kannel-warning-text", ground: "--kannel-paper", minimum: TEXT },
+  { label: "danger text on paper", foreground: "--kannel-danger-text", ground: "--kannel-paper", minimum: TEXT },
+];
+
+const NEW_TOKENS: Record<string, { light: string; dark: string }> = {
+  "--kannel-tricolor-white": { light: "#ffffff", dark: "#101217" },
+  "--kannel-paper": { light: "#ffffff", dark: "#ffffff" },
+  "--kannel-paper-ink": { light: "#15171c", dark: "#15171c" },
+  "--font-size-xs": { light: "12px", dark: "12px" },
+  "--font-size-sm": { light: "14px", dark: "14px" },
+  "--font-size-md": { light: "16px", dark: "16px" },
+  "--font-size-lg": { light: "20px", dark: "20px" },
+  "--font-size-xl": { light: "24px", dark: "24px" },
+  "--font-size-2xl": { light: "32px", dark: "32px" },
+  "--font-text-xs-size": { light: "12px", dark: "12px" },
+  "--font-text-sm-size": { light: "14px", dark: "14px" },
+  "--font-text-md-size": { light: "16px", dark: "16px" },
+  "--font-text-lg-size": { light: "20px", dark: "20px" },
+};
+const MEDIA_DARK = ':root:not([data-theme="light"])';
+const PAPER = ".kannel-paper";
+const PAPER_OVERRIDES = [
+  "--kannel-marker", "--kannel-accent", "--kannel-accent-pressed", "--kannel-accent-text", "--kannel-on-accent",
+  "--kannel-tint", "--kannel-success-text", "--kannel-success-tint", "--kannel-warning-text", "--kannel-warning-tint",
+  "--kannel-danger-text", "--kannel-danger-tint", "--color-text-primary", "--color-text-secondary", "--color-border-primary",
 ];
 
 describe("Kannel tokens: coverage", () => {
@@ -69,6 +103,25 @@ describe("Kannel tokens: coverage", () => {
         expect(() => token(selector, name), `${name} in ${selector}`).not.toThrow();
       }
     }
+  });
+});
+
+describe("Kannel tokens: new tokens", () => {
+  it.each(Object.entries(NEW_TOKENS))("%s has its light and dark value", (name, values) => {
+    expect(token(LIGHT, name)).toBe(values.light);
+    expect(token(DARK, name)).toBe(values.dark);
+    expect(token(MEDIA_DARK, name)).toBe(values.dark);
+  });
+
+  it("raises the touch target to 40px for touch hosts and narrow viewports", () => {
+    expect(token(':root[data-touch="true"]', "--kannel-target-min")).toBe("40px");
+    expect(TOKENS_CSS).toMatch(/:root \{[^}]*--kannel-target-min: 32px/);
+    expect(TOKENS_CSS).toMatch(/@media \(max-width: 480px\)\s*\{\s*:root\s*\{\s*--kannel-target-min:\s*40px/);
+  });
+
+  it("keeps the two dark blocks identical", () => {
+    const names = (selector: string) => parseRules(TOKENS_CSS).filter((r) => r.selectors.includes(selector)).flatMap((r) => r.declarations);
+    expect(names(MEDIA_DARK)).toEqual(names(DARK));
   });
 });
 
@@ -108,3 +161,20 @@ describe.each([
 function rgbOf(selector: string, name: string): Rgb {
   return rgb(selector, name);
 }
+
+describe("Kannel tokens: .kannel-paper scope", () => {
+  it("renders light ink on a light ground", () => {
+    expect(token(PAPER, "color-scheme")).toBe("light");
+    expect(token(PAPER, "background")).toBe("var(--kannel-paper)");
+    expect(token(PAPER, "color")).toBe("var(--kannel-paper-ink)");
+  });
+
+  it.each(PAPER_OVERRIDES)("%s inside paper equals its light root value", (name) => {
+    expect(token(PAPER, name)).toBe(token(LIGHT, name));
+  });
+
+  it.each(PAPER_PAIRS)("$label reaches $minimum:1 in the paper scope", ({ foreground, ground, minimum }) => {
+    const value = (name: string) => parseColor(name in NEW_TOKENS ? NEW_TOKENS[name]!.light : token(PAPER, name));
+    expect(contrastRatio(value(foreground), value(ground)), `${foreground} on ${ground}`).toBeGreaterThanOrEqual(minimum);
+  });
+});

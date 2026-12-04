@@ -6,6 +6,8 @@ import { ScoreView } from "@sheet-music-mcp/ui-kit/score/ScoreView";
 import { AudioElementPort } from "./audio.ts";
 import { DomUi } from "./dom.ts";
 import { PracticePlayer } from "./player.ts";
+import "@sheet-music-mcp/ui-kit/tokens.css";
+import "@sheet-music-mcp/ui-kit/chrome.css";
 import "./style.css";
 
 const bridge = createExtAppsBridge({

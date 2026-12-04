@@ -18,6 +18,8 @@ export interface HostContext {
   };
   locale?: string;
   platform?: "web" | "desktop" | "mobile";
+  /** Mirrored onto data-touch by applyDeviceCapabilities; the host sends it, so the field is typed here. */
+  deviceCapabilities?: { touch?: boolean };
 }
 
 /** Arguments of the tool call that opened the app (`ui/notifications/tool-input`). */

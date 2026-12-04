@@ -6,6 +6,7 @@
     <title>Kannel Rehearsal Studio</title>
   </head>
   <body>
+    <div class="kannel-tricolor" aria-hidden="true"></div>
     <a class="skip-link" href="#studio-main">Skip to Studio workspace</a>
     <div id="studio-shell" class="studio-shell">
       <header class="studio-header">
@@ -129,7 +130,7 @@
                   <img id="recognition-photo" alt="First selected sheet-music page" hidden>
                   <figcaption>Source page 1</figcaption>
                 </figure>
-                <section id="recognition-score" class="recognition-score" aria-label="Recognized score" hidden></section>
+                <section id="recognition-score" class="recognition-score kannel-paper" aria-label="Recognized score" hidden></section>
               </div>
               <ol id="recognition-issues" class="recognition-issues" aria-label="Recognition warnings"></ol>
               <label class="recognition-confirm">
@@ -158,7 +159,7 @@
               </div>
               <p id="score-engine" class="score-engine" hidden></p>
               <p id="score-notice" class="score-notice" role="status">Choose a score from the Studio library to view it.</p>
-              <div id="score-page" class="studio-score" aria-label="Rendered score page" hidden></div>
+              <div id="score-page" class="studio-score kannel-paper" aria-label="Rendered score page" hidden></div>
               <p id="score-status" class="muted" role="status" aria-live="polite"></p>
             </section>
             <section id="panel-practice" class="workflow-panel" role="tabpanel" data-workflow="practice" aria-labelledby="tab-practice" tabindex="0">
@@ -186,7 +187,7 @@
               <p id="practice-notice" class="workflow-notice" role="alert" hidden></p>
               <div class="practice-layout">
                 <section class="practice-score-pane" aria-label="Score with playhead">
-                  <div id="practice-score" data-bar="" data-notes=""></div>
+                  <div id="practice-score" class="kannel-paper" data-bar="" data-notes=""></div>
                   <div class="practice-seek">
                     <label for="practice-seek">Position</label>
                     <input id="practice-seek" aria-label="Practice position" type="range" min="0" max="0" step="0.05" value="0" disabled />
@@ -252,7 +253,7 @@
               </section>
               <main id="coach-live" class="coach-live" hidden>
                 <section class="coach-score-panel" aria-label="Score with singing cursor">
-                  <div id="coach-score-wrap" class="coach-score-wrap">
+                  <div id="coach-score-wrap" class="coach-score-wrap kannel-paper">
                     <div id="coach-score" role="img" aria-label="Score"></div>
                     <div id="coach-cursor" class="coach-cursor" aria-hidden="true" hidden></div>
                   </div>
@@ -357,11 +358,11 @@
               <div class="compare-panes">
                 <section aria-labelledby="compare-reference-title">
                   <h4 id="compare-reference-title">Reference edition</h4>
-                  <div id="compare-reference" class="compare-pane"></div>
+                  <div id="compare-reference" class="compare-pane kannel-paper"></div>
                 </section>
                 <section aria-labelledby="compare-target-title">
                   <h4 id="compare-target-title">Comparison edition</h4>
-                  <div id="compare-target" class="compare-pane"></div>
+                  <div id="compare-target" class="compare-pane kannel-paper"></div>
                 </section>
               </div>
             </section>

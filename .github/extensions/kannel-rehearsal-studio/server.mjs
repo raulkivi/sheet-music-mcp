@@ -4,7 +4,12 @@ import { applyAction, loadState, saveState } from "./state.mjs";
 
 const MAX_BODY_BYTES = 16 * 1024;
 const HTML_URL = new URL("./studio.html", import.meta.url);
-const DESIGN_TOKENS_URL = new URL("../../../docs/design/tokens.css", import.meta.url);
+const DESIGN_TOKENS_URL = new URL("../../../ui/packages/kit/src/tokens.css", import.meta.url);
+const DESIGN_CHROME_URL = new URL("../../../ui/packages/kit/src/chrome.css", import.meta.url);
+const KIT_STYLESHEETS = new Map([
+  ["/design-tokens.css", DESIGN_TOKENS_URL],
+  ["/design-chrome.css", DESIGN_CHROME_URL],
+]);
 
 function readRequestBody(request) {
   return new Promise((resolve, reject) => {
@@ -50,8 +55,8 @@ export async function startStudioServer(session) {
   const server = http.createServer(async (request, response) => {
     try {
       const url = new URL(request.url, "http://127.0.0.1");
-      if (request.method === "GET" && url.pathname === "/design-tokens.css") {
-        const css = await readFile(DESIGN_TOKENS_URL, "utf8");
+      if (request.method === "GET" && KIT_STYLESHEETS.has(url.pathname)) {
+        const css = await readFile(KIT_STYLESHEETS.get(url.pathname), "utf8");
         response.writeHead(200, {
           "content-type": "text/css; charset=utf-8",
           "cache-control": "no-store",
