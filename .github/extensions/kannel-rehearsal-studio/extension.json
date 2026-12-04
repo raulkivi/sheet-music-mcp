@@ -16,7 +16,6 @@
               "mode": {
                 "type": "string",
                 "enum": [
-                  "library",
                   "import",
                   "review",
                   "view",

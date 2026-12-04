@@ -1,6 +1,320 @@
 <!doctype html>
 <html lang="en">
 <head>
+<style id="kannel-tokens">
+/*
+ * Kannel design tokens: the visual identity for the MCP Apps (see docs/design/design-system.md).
+ * Lives in the kit (ui/packages/kit/src/tokens.css); every app imports it as
+ * @sheet-music-mcp/ui-kit/tokens.css, and the Copilot Canvas serves it at /design-tokens.css.
+ *
+ * Two layers:
+ *  1. Host-compatible names (--color-*, --font-*, --border-radius-*). These are the names the MCP
+ *     Apps host sends in its theme variables (kit theme.ts). A host that sends them overrides
+ *     these values; a host that sends nothing gets the Kannel values below.
+ *  2. Brand names (--kannel-*). Hosts never send these, so the identity is always present.
+ *
+ * Dark values appear twice on purpose: under prefers-color-scheme (when the host sends no theme
+ * attribute) and under data-theme="dark" (when it does). Keep the two blocks identical.
+ * Contrast is checked by ui/test/theme/brand-tokens.test.ts.
+ * Font sizes also carry the MCP Apps spec names (--font-text-*-size) at the same values.
+ */
+
+:root {
+  /* Estonian flag: sinine (blue), must (black), valge (white). */
+  --kannel-flag-blue: #0072ce;
+  --kannel-flag-black: #15171c;
+  --kannel-flag-white: #ffffff;
+
+  /* Accent: flag blue for fills, a deeper blue for text on white, pressed state. */
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #005fae;
+  --kannel-on-accent: #ffffff;
+  /* Cornflower tint (rukkilill): selected rows, quiet panels. */
+  --kannel-tint: #eaf2fb;
+  /* Gold of the coat of arms, darkened to a 3:1 mark: playhead, in-tune marker, current note. */
+  --kannel-marker: #b7850f;
+
+  /* Status, each a text color on its tint. */
+  --kannel-success-text: #1e6b3a;
+  --kannel-success-tint: #e4f2e8;
+  --kannel-warning-text: #7a5300;
+  --kannel-warning-tint: #fbf0d2;
+  --kannel-danger-text: #a8322d;
+  --kannel-danger-tint: #f9e3e1;
+
+  /* Host-compatible semantic names. */
+  --color-background-primary: #ffffff;
+  --color-background-secondary: #f4f6fa;
+  --color-text-primary: #15171c;
+  --color-text-secondary: #4b5563;
+  --color-border-primary: #d5dce6;
+  --color-ring-primary: #0072ce;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --border-radius-md: 6px;
+
+  /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+  --kannel-tricolor-white: #ffffff;
+  /* Score paper: white in both themes (see .kannel-paper). */
+  --kannel-paper: #ffffff;
+  --kannel-paper-ink: #15171c;
+
+  /* Type scale. */
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 32px;
+  --font-text-xs-size: 12px;
+  --font-text-sm-size: 14px;
+  --font-text-md-size: 16px;
+  --font-text-lg-size: 20px;
+
+  /* Smallest touch target; raised for touch hosts and narrow viewports below.
+     Declared only here: the dark blocks outrank the 480px rule, so they must not redeclare it. */
+  --kannel-target-min: 32px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --kannel-flag-blue: #0072ce;
+    --kannel-flag-black: #15171c;
+    --kannel-flag-white: #ffffff;
+    --kannel-accent: #0072ce;
+    --kannel-accent-pressed: #00508f;
+    --kannel-accent-text: #7fbcf5;
+    --kannel-on-accent: #ffffff;
+    --kannel-tint: #1b2b40;
+    --kannel-marker: #f2c14e;
+    --kannel-success-text: #8fd3a4;
+    --kannel-success-tint: #17301f;
+    --kannel-warning-text: #f2c14e;
+    --kannel-warning-tint: #3a2d0c;
+    --kannel-danger-text: #f09a94;
+    --kannel-danger-tint: #3a1c1a;
+    --color-background-primary: #101217;
+    --color-background-secondary: #1a1e27;
+    --color-text-primary: #eef2f7;
+    --color-text-secondary: #b4bdcb;
+    --color-border-primary: #2e3645;
+    --color-ring-primary: #6cb4f0;
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --border-radius-md: 6px;
+
+    /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+    --kannel-tricolor-white: #101217;
+    /* Score paper: white in both themes (see .kannel-paper). */
+    --kannel-paper: #ffffff;
+    --kannel-paper-ink: #15171c;
+
+    /* Type scale. */
+    --font-size-xs: 12px;
+    --font-size-sm: 14px;
+    --font-size-md: 16px;
+    --font-size-lg: 20px;
+    --font-size-xl: 24px;
+    --font-size-2xl: 32px;
+    --font-text-xs-size: 12px;
+    --font-text-sm-size: 14px;
+    --font-text-md-size: 16px;
+    --font-text-lg-size: 20px;
+  }
+}
+
+:root[data-theme="dark"] {
+  --kannel-flag-blue: #0072ce;
+  --kannel-flag-black: #15171c;
+  --kannel-flag-white: #ffffff;
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #7fbcf5;
+  --kannel-on-accent: #ffffff;
+  --kannel-tint: #1b2b40;
+  --kannel-marker: #f2c14e;
+  --kannel-success-text: #8fd3a4;
+  --kannel-success-tint: #17301f;
+  --kannel-warning-text: #f2c14e;
+  --kannel-warning-tint: #3a2d0c;
+  --kannel-danger-text: #f09a94;
+  --kannel-danger-tint: #3a1c1a;
+  --color-background-primary: #101217;
+  --color-background-secondary: #1a1e27;
+  --color-text-primary: #eef2f7;
+  --color-text-secondary: #b4bdcb;
+  --color-border-primary: #2e3645;
+  --color-ring-primary: #6cb4f0;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --border-radius-md: 6px;
+
+  /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+  --kannel-tricolor-white: #101217;
+  /* Score paper: white in both themes (see .kannel-paper). */
+  --kannel-paper: #ffffff;
+  --kannel-paper-ink: #15171c;
+
+  /* Type scale. */
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 32px;
+  --font-text-xs-size: 12px;
+  --font-text-sm-size: 14px;
+  --font-text-md-size: 16px;
+  --font-text-lg-size: 20px;
+}
+
+:root[data-touch="true"] {
+  --kannel-target-min: 40px;
+}
+
+@media (max-width: 480px) {
+  :root {
+    --kannel-target-min: 40px;
+  }
+}
+
+/* Score paper: light values in both themes, so notes, a gold playhead and diff marks stay readable.
+   Element-level declarations beat values inherited from <html>, including host-sent ones. */
+.kannel-paper {
+  color-scheme: light;
+  background: var(--kannel-paper);
+  color: var(--kannel-paper-ink);
+  --kannel-marker: #b7850f;
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #005fae;
+  --kannel-on-accent: #ffffff;
+  --kannel-tint: #eaf2fb;
+  --kannel-success-text: #1e6b3a;
+  --kannel-success-tint: #e4f2e8;
+  --kannel-warning-text: #7a5300;
+  --kannel-warning-tint: #fbf0d2;
+  --kannel-danger-text: #a8322d;
+  --kannel-danger-tint: #f9e3e1;
+  --color-text-primary: #15171c;
+  --color-text-secondary: #4b5563;
+  --color-border-primary: #d5dce6;
+}
+
+/* Kannel chrome shared by every app. The tricolor bar is the first element in <body>:
+   <div class="kannel-tricolor" aria-hidden="true"></div>. Colors come from tokens.css. */
+.kannel-tricolor {
+  height: 3px;
+  background: linear-gradient(var(--kannel-flag-blue) 0 33.33%, var(--kannel-flag-black) 33.33% 66.66%, var(--kannel-tricolor-white) 66.66% 100%);
+}
+
+/* Frame-scoped copies for nested artboards, generated by sync-mockup-tokens from the rules above: do not edit them by hand; the kit's "keep the two blocks identical" note does not apply to them. */
+[data-theme="light"] {
+  /* Estonian flag: sinine (blue), must (black), valge (white). */
+  --kannel-flag-blue: #0072ce;
+  --kannel-flag-black: #15171c;
+  --kannel-flag-white: #ffffff;
+
+  /* Accent: flag blue for fills, a deeper blue for text on white, pressed state. */
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #005fae;
+  --kannel-on-accent: #ffffff;
+  /* Cornflower tint (rukkilill): selected rows, quiet panels. */
+  --kannel-tint: #eaf2fb;
+  /* Gold of the coat of arms, darkened to a 3:1 mark: playhead, in-tune marker, current note. */
+  --kannel-marker: #b7850f;
+
+  /* Status, each a text color on its tint. */
+  --kannel-success-text: #1e6b3a;
+  --kannel-success-tint: #e4f2e8;
+  --kannel-warning-text: #7a5300;
+  --kannel-warning-tint: #fbf0d2;
+  --kannel-danger-text: #a8322d;
+  --kannel-danger-tint: #f9e3e1;
+
+  /* Host-compatible semantic names. */
+  --color-background-primary: #ffffff;
+  --color-background-secondary: #f4f6fa;
+  --color-text-primary: #15171c;
+  --color-text-secondary: #4b5563;
+  --color-border-primary: #d5dce6;
+  --color-ring-primary: #0072ce;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --border-radius-md: 6px;
+
+  /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+  --kannel-tricolor-white: #ffffff;
+  /* Score paper: white in both themes (see .kannel-paper). */
+  --kannel-paper: #ffffff;
+  --kannel-paper-ink: #15171c;
+
+  /* Type scale. */
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 32px;
+  --font-text-xs-size: 12px;
+  --font-text-sm-size: 14px;
+  --font-text-md-size: 16px;
+  --font-text-lg-size: 20px;
+
+  /* Smallest touch target; raised for touch hosts and narrow viewports below.
+     Declared only here: the dark blocks outrank the 480px rule, so they must not redeclare it. */
+  --kannel-target-min: 32px;
+}
+[data-theme="dark"] {
+  --kannel-flag-blue: #0072ce;
+  --kannel-flag-black: #15171c;
+  --kannel-flag-white: #ffffff;
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #7fbcf5;
+  --kannel-on-accent: #ffffff;
+  --kannel-tint: #1b2b40;
+  --kannel-marker: #f2c14e;
+  --kannel-success-text: #8fd3a4;
+  --kannel-success-tint: #17301f;
+  --kannel-warning-text: #f2c14e;
+  --kannel-warning-tint: #3a2d0c;
+  --kannel-danger-text: #f09a94;
+  --kannel-danger-tint: #3a1c1a;
+  --color-background-primary: #101217;
+  --color-background-secondary: #1a1e27;
+  --color-text-primary: #eef2f7;
+  --color-text-secondary: #b4bdcb;
+  --color-border-primary: #2e3645;
+  --color-ring-primary: #6cb4f0;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --border-radius-md: 6px;
+
+  /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+  --kannel-tricolor-white: #101217;
+  /* Score paper: white in both themes (see .kannel-paper). */
+  --kannel-paper: #ffffff;
+  --kannel-paper-ink: #15171c;
+
+  /* Type scale. */
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 32px;
+  --font-text-xs-size: 12px;
+  --font-text-sm-size: 14px;
+  --font-text-md-size: 16px;
+  --font-text-lg-size: 20px;
+}
+[data-touch="true"] {
+  --kannel-target-min: 40px;
+}
+</style>
 <meta charset="utf-8">
 <title>Kannel start</title>
 <script src="./support.js"></script>
@@ -10,23 +324,23 @@
 <helmet>
 <style>
 body{margin:0}
-a{color:#005fae}a:hover{color:#00508f}
+a{color:var(--kannel-accent-text)}a:hover{color:var(--kannel-accent-pressed)}
 </style>
 </helmet>
-<div style="width:100%;min-height:820px;box-sizing:border-box;background:#ffffff;color:#15171c;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;display:flex;flex-direction:column">
-  <div style="height:3px;background:linear-gradient(#0072ce 0 33.33%,#15171c 33.33% 66.66%,#ffffff 66.66% 100%)"></div>
+<div style="width:100%;min-height:820px;box-sizing:border-box;background:var(--color-background-primary);color:var(--color-text-primary);font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;display:flex;flex-direction:column">
+  <div class="kannel-tricolor" aria-hidden="true"></div>
   <div style="padding:56px 64px;display:flex;flex-direction:column;gap:20px;max-width:960px">
-    <p style="margin:0;font-size:14px;color:#4b5563">Kannel · visual identity for the MCP Apps</p>
-    <h1 style="margin:0;font-size:40px;line-height:1.15">Seven apps, clickable</h1>
-    <p style="margin:0;font-size:16px;line-height:1.5;color:#4b5563">Each board is a working prototype of one app. Buttons, chips, toggles and sliders respond; the data is sample data. Start with the Score Viewer, or jump to any app below.</p>
+    <p style="margin:0;font-size:var(--font-size-sm);color:var(--color-text-secondary)">Kannel · visual identity for the MCP Apps</p>
+    <h1 style="margin:0;font-size:var(--font-size-2xl);line-height:1.15">Seven apps, clickable</h1>
+    <p style="margin:0;font-size:var(--font-size-md);line-height:1.5;color:var(--color-text-secondary)">Each board is a working prototype of one app. Buttons, chips, toggles and sliders respond; the data is sample data. Start with the Score Viewer, or jump to any app below.</p>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:8px">
-      <a href="ScoreViewer.dc.html" style="display:block;padding:16px;border:1px solid #d5dce6;border-radius:8px;text-decoration:none;color:#15171c"><strong style="color:#005fae">Score Viewer</strong><br><span style="font-size:14px;color:#4b5563">render-mcp · built · page turns, zoom, theme</span></a>
-      <a href="PracticePlayer.dc.html" style="display:block;padding:16px;border:1px solid #d5dce6;border-radius:8px;text-decoration:none;color:#15171c"><strong style="color:#005fae">Practice Player</strong><br><span style="font-size:14px;color:#4b5563">synth-mcp · parts, tempo, loop, playhead</span></a>
-      <a href="RecognitionReview.dc.html" style="display:block;padding:16px;border:1px solid #d5dce6;border-radius:8px;text-decoration:none;color:#15171c"><strong style="color:#005fae">Recognition Review</strong><br><span style="font-size:14px;color:#4b5563">omr-mcp · issues, engine, accept</span></a>
-      <a href="AbcWorkbench.dc.html" style="display:block;padding:16px;border:1px solid #d5dce6;border-radius:8px;text-decoration:none;color:#15171c"><strong style="color:#005fae">ABC Workbench</strong><br><span style="font-size:14px;color:#4b5563">musicxml-abc-mcp · accept or reject edits</span></a>
-      <a href="PracticeCoach.dc.html" style="display:block;padding:16px;border:1px solid #d5dce6;border-radius:8px;text-decoration:none;color:#15171c"><strong style="color:#005fae">Practice Coach</strong><br><span style="font-size:14px;color:#4b5563">pitch-mcp · live meter, start and stop</span></a>
-      <a href="DiffViewer.dc.html" style="display:block;padding:16px;border:1px solid #d5dce6;border-radius:8px;text-decoration:none;color:#15171c"><strong style="color:#005fae">Diff Viewer</strong><br><span style="font-size:14px;color:#4b5563">comparer-mcp · filter and select changes</span></a>
-      <a href="SetupDoctor.dc.html" style="display:block;padding:16px;border:1px solid #d5dce6;border-radius:8px;text-decoration:none;color:#15171c"><strong style="color:#005fae">Setup Doctor</strong><br><span style="font-size:14px;color:#4b5563">all servers · checks and fix-it steps</span></a>
+      <a href="ScoreViewer.dc.html" style="display:block;padding:16px;border:1px solid var(--color-border-primary);border-radius:8px;text-decoration:none;color:var(--color-text-primary)"><strong style="color:var(--kannel-accent-text)">Score Viewer</strong><br><span style="font-size:var(--font-size-sm);color:var(--color-text-secondary)">render-mcp · built · page turns, zoom, theme</span></a>
+      <a href="PracticePlayer.dc.html" style="display:block;padding:16px;border:1px solid var(--color-border-primary);border-radius:8px;text-decoration:none;color:var(--color-text-primary)"><strong style="color:var(--kannel-accent-text)">Practice Player</strong><br><span style="font-size:var(--font-size-sm);color:var(--color-text-secondary)">synth-mcp · parts, tempo, loop, playhead</span></a>
+      <a href="RecognitionReview.dc.html" style="display:block;padding:16px;border:1px solid var(--color-border-primary);border-radius:8px;text-decoration:none;color:var(--color-text-primary)"><strong style="color:var(--kannel-accent-text)">Recognition Review</strong><br><span style="font-size:var(--font-size-sm);color:var(--color-text-secondary)">omr-mcp · issues, engine, accept</span></a>
+      <a href="AbcWorkbench.dc.html" style="display:block;padding:16px;border:1px solid var(--color-border-primary);border-radius:8px;text-decoration:none;color:var(--color-text-primary)"><strong style="color:var(--kannel-accent-text)">ABC Workbench</strong><br><span style="font-size:var(--font-size-sm);color:var(--color-text-secondary)">musicxml-abc-mcp · accept or reject edits</span></a>
+      <a href="PracticeCoach.dc.html" style="display:block;padding:16px;border:1px solid var(--color-border-primary);border-radius:8px;text-decoration:none;color:var(--color-text-primary)"><strong style="color:var(--kannel-accent-text)">Practice Coach</strong><br><span style="font-size:var(--font-size-sm);color:var(--color-text-secondary)">pitch-mcp · live meter, start and stop</span></a>
+      <a href="DiffViewer.dc.html" style="display:block;padding:16px;border:1px solid var(--color-border-primary);border-radius:8px;text-decoration:none;color:var(--color-text-primary)"><strong style="color:var(--kannel-accent-text)">Diff Viewer</strong><br><span style="font-size:var(--font-size-sm);color:var(--color-text-secondary)">comparer-mcp · filter and select changes</span></a>
+      <a href="SetupDoctor.dc.html" style="display:block;padding:16px;border:1px solid var(--color-border-primary);border-radius:8px;text-decoration:none;color:var(--color-text-primary)"><strong style="color:var(--kannel-accent-text)">Setup Doctor</strong><br><span style="font-size:var(--font-size-sm);color:var(--color-text-secondary)">all servers · checks and fix-it steps</span></a>
     </div>
   </div>
 </div>

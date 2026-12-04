@@ -18,7 +18,8 @@
     "copy-assets": "node scripts/copy-assets.mjs",
     "measure": "npm run build:host && node scripts/measure.mjs",
     "build:host": "vite build --config test/mock-host/vite.config.ts && node scripts/build-studio-test.mjs",
-    "perf": "npm run build:host && node scripts/perf.mjs"
+    "perf": "npm run build:host && node scripts/perf.mjs",
+    "sync:mockups": "node scripts/sync-mockup-tokens.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

@@ -5,6 +5,320 @@
 <!doctype html>
 <html lang="en">
 <head>
+<style id="kannel-tokens">
+/*
+ * Kannel design tokens: the visual identity for the MCP Apps (see docs/design/design-system.md).
+ * Lives in the kit (ui/packages/kit/src/tokens.css); every app imports it as
+ * @sheet-music-mcp/ui-kit/tokens.css, and the Copilot Canvas serves it at /design-tokens.css.
+ *
+ * Two layers:
+ *  1. Host-compatible names (--color-*, --font-*, --border-radius-*). These are the names the MCP
+ *     Apps host sends in its theme variables (kit theme.ts). A host that sends them overrides
+ *     these values; a host that sends nothing gets the Kannel values below.
+ *  2. Brand names (--kannel-*). Hosts never send these, so the identity is always present.
+ *
+ * Dark values appear twice on purpose: under prefers-color-scheme (when the host sends no theme
+ * attribute) and under data-theme="dark" (when it does). Keep the two blocks identical.
+ * Contrast is checked by ui/test/theme/brand-tokens.test.ts.
+ * Font sizes also carry the MCP Apps spec names (--font-text-*-size) at the same values.
+ */
+
+:root {
+  /* Estonian flag: sinine (blue), must (black), valge (white). */
+  --kannel-flag-blue: #0072ce;
+  --kannel-flag-black: #15171c;
+  --kannel-flag-white: #ffffff;
+
+  /* Accent: flag blue for fills, a deeper blue for text on white, pressed state. */
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #005fae;
+  --kannel-on-accent: #ffffff;
+  /* Cornflower tint (rukkilill): selected rows, quiet panels. */
+  --kannel-tint: #eaf2fb;
+  /* Gold of the coat of arms, darkened to a 3:1 mark: playhead, in-tune marker, current note. */
+  --kannel-marker: #b7850f;
+
+  /* Status, each a text color on its tint. */
+  --kannel-success-text: #1e6b3a;
+  --kannel-success-tint: #e4f2e8;
+  --kannel-warning-text: #7a5300;
+  --kannel-warning-tint: #fbf0d2;
+  --kannel-danger-text: #a8322d;
+  --kannel-danger-tint: #f9e3e1;
+
+  /* Host-compatible semantic names. */
+  --color-background-primary: #ffffff;
+  --color-background-secondary: #f4f6fa;
+  --color-text-primary: #15171c;
+  --color-text-secondary: #4b5563;
+  --color-border-primary: #d5dce6;
+  --color-ring-primary: #0072ce;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --border-radius-md: 6px;
+
+  /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+  --kannel-tricolor-white: #ffffff;
+  /* Score paper: white in both themes (see .kannel-paper). */
+  --kannel-paper: #ffffff;
+  --kannel-paper-ink: #15171c;
+
+  /* Type scale. */
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 32px;
+  --font-text-xs-size: 12px;
+  --font-text-sm-size: 14px;
+  --font-text-md-size: 16px;
+  --font-text-lg-size: 20px;
+
+  /* Smallest touch target; raised for touch hosts and narrow viewports below.
+     Declared only here: the dark blocks outrank the 480px rule, so they must not redeclare it. */
+  --kannel-target-min: 32px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --kannel-flag-blue: #0072ce;
+    --kannel-flag-black: #15171c;
+    --kannel-flag-white: #ffffff;
+    --kannel-accent: #0072ce;
+    --kannel-accent-pressed: #00508f;
+    --kannel-accent-text: #7fbcf5;
+    --kannel-on-accent: #ffffff;
+    --kannel-tint: #1b2b40;
+    --kannel-marker: #f2c14e;
+    --kannel-success-text: #8fd3a4;
+    --kannel-success-tint: #17301f;
+    --kannel-warning-text: #f2c14e;
+    --kannel-warning-tint: #3a2d0c;
+    --kannel-danger-text: #f09a94;
+    --kannel-danger-tint: #3a1c1a;
+    --color-background-primary: #101217;
+    --color-background-secondary: #1a1e27;
+    --color-text-primary: #eef2f7;
+    --color-text-secondary: #b4bdcb;
+    --color-border-primary: #2e3645;
+    --color-ring-primary: #6cb4f0;
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --border-radius-md: 6px;
+
+    /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+    --kannel-tricolor-white: #101217;
+    /* Score paper: white in both themes (see .kannel-paper). */
+    --kannel-paper: #ffffff;
+    --kannel-paper-ink: #15171c;
+
+    /* Type scale. */
+    --font-size-xs: 12px;
+    --font-size-sm: 14px;
+    --font-size-md: 16px;
+    --font-size-lg: 20px;
+    --font-size-xl: 24px;
+    --font-size-2xl: 32px;
+    --font-text-xs-size: 12px;
+    --font-text-sm-size: 14px;
+    --font-text-md-size: 16px;
+    --font-text-lg-size: 20px;
+  }
+}
+
+:root[data-theme="dark"] {
+  --kannel-flag-blue: #0072ce;
+  --kannel-flag-black: #15171c;
+  --kannel-flag-white: #ffffff;
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #7fbcf5;
+  --kannel-on-accent: #ffffff;
+  --kannel-tint: #1b2b40;
+  --kannel-marker: #f2c14e;
+  --kannel-success-text: #8fd3a4;
+  --kannel-success-tint: #17301f;
+  --kannel-warning-text: #f2c14e;
+  --kannel-warning-tint: #3a2d0c;
+  --kannel-danger-text: #f09a94;
+  --kannel-danger-tint: #3a1c1a;
+  --color-background-primary: #101217;
+  --color-background-secondary: #1a1e27;
+  --color-text-primary: #eef2f7;
+  --color-text-secondary: #b4bdcb;
+  --color-border-primary: #2e3645;
+  --color-ring-primary: #6cb4f0;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --border-radius-md: 6px;
+
+  /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+  --kannel-tricolor-white: #101217;
+  /* Score paper: white in both themes (see .kannel-paper). */
+  --kannel-paper: #ffffff;
+  --kannel-paper-ink: #15171c;
+
+  /* Type scale. */
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 32px;
+  --font-text-xs-size: 12px;
+  --font-text-sm-size: 14px;
+  --font-text-md-size: 16px;
+  --font-text-lg-size: 20px;
+}
+
+:root[data-touch="true"] {
+  --kannel-target-min: 40px;
+}
+
+@media (max-width: 480px) {
+  :root {
+    --kannel-target-min: 40px;
+  }
+}
+
+/* Score paper: light values in both themes, so notes, a gold playhead and diff marks stay readable.
+   Element-level declarations beat values inherited from <html>, including host-sent ones. */
+.kannel-paper {
+  color-scheme: light;
+  background: var(--kannel-paper);
+  color: var(--kannel-paper-ink);
+  --kannel-marker: #b7850f;
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #005fae;
+  --kannel-on-accent: #ffffff;
+  --kannel-tint: #eaf2fb;
+  --kannel-success-text: #1e6b3a;
+  --kannel-success-tint: #e4f2e8;
+  --kannel-warning-text: #7a5300;
+  --kannel-warning-tint: #fbf0d2;
+  --kannel-danger-text: #a8322d;
+  --kannel-danger-tint: #f9e3e1;
+  --color-text-primary: #15171c;
+  --color-text-secondary: #4b5563;
+  --color-border-primary: #d5dce6;
+}
+
+/* Kannel chrome shared by every app. The tricolor bar is the first element in <body>:
+   <div class="kannel-tricolor" aria-hidden="true"></div>. Colors come from tokens.css. */
+.kannel-tricolor {
+  height: 3px;
+  background: linear-gradient(var(--kannel-flag-blue) 0 33.33%, var(--kannel-flag-black) 33.33% 66.66%, var(--kannel-tricolor-white) 66.66% 100%);
+}
+
+/* Frame-scoped copies for nested artboards, generated by sync-mockup-tokens from the rules above: do not edit them by hand; the kit's "keep the two blocks identical" note does not apply to them. */
+[data-theme="light"] {
+  /* Estonian flag: sinine (blue), must (black), valge (white). */
+  --kannel-flag-blue: #0072ce;
+  --kannel-flag-black: #15171c;
+  --kannel-flag-white: #ffffff;
+
+  /* Accent: flag blue for fills, a deeper blue for text on white, pressed state. */
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #005fae;
+  --kannel-on-accent: #ffffff;
+  /* Cornflower tint (rukkilill): selected rows, quiet panels. */
+  --kannel-tint: #eaf2fb;
+  /* Gold of the coat of arms, darkened to a 3:1 mark: playhead, in-tune marker, current note. */
+  --kannel-marker: #b7850f;
+
+  /* Status, each a text color on its tint. */
+  --kannel-success-text: #1e6b3a;
+  --kannel-success-tint: #e4f2e8;
+  --kannel-warning-text: #7a5300;
+  --kannel-warning-tint: #fbf0d2;
+  --kannel-danger-text: #a8322d;
+  --kannel-danger-tint: #f9e3e1;
+
+  /* Host-compatible semantic names. */
+  --color-background-primary: #ffffff;
+  --color-background-secondary: #f4f6fa;
+  --color-text-primary: #15171c;
+  --color-text-secondary: #4b5563;
+  --color-border-primary: #d5dce6;
+  --color-ring-primary: #0072ce;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --border-radius-md: 6px;
+
+  /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+  --kannel-tricolor-white: #ffffff;
+  /* Score paper: white in both themes (see .kannel-paper). */
+  --kannel-paper: #ffffff;
+  --kannel-paper-ink: #15171c;
+
+  /* Type scale. */
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 32px;
+  --font-text-xs-size: 12px;
+  --font-text-sm-size: 14px;
+  --font-text-md-size: 16px;
+  --font-text-lg-size: 20px;
+
+  /* Smallest touch target; raised for touch hosts and narrow viewports below.
+     Declared only here: the dark blocks outrank the 480px rule, so they must not redeclare it. */
+  --kannel-target-min: 32px;
+}
+[data-theme="dark"] {
+  --kannel-flag-blue: #0072ce;
+  --kannel-flag-black: #15171c;
+  --kannel-flag-white: #ffffff;
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #7fbcf5;
+  --kannel-on-accent: #ffffff;
+  --kannel-tint: #1b2b40;
+  --kannel-marker: #f2c14e;
+  --kannel-success-text: #8fd3a4;
+  --kannel-success-tint: #17301f;
+  --kannel-warning-text: #f2c14e;
+  --kannel-warning-tint: #3a2d0c;
+  --kannel-danger-text: #f09a94;
+  --kannel-danger-tint: #3a1c1a;
+  --color-background-primary: #101217;
+  --color-background-secondary: #1a1e27;
+  --color-text-primary: #eef2f7;
+  --color-text-secondary: #b4bdcb;
+  --color-border-primary: #2e3645;
+  --color-ring-primary: #6cb4f0;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --border-radius-md: 6px;
+
+  /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+  --kannel-tricolor-white: #101217;
+  /* Score paper: white in both themes (see .kannel-paper). */
+  --kannel-paper: #ffffff;
+  --kannel-paper-ink: #15171c;
+
+  /* Type scale. */
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 32px;
+  --font-text-xs-size: 12px;
+  --font-text-sm-size: 14px;
+  --font-text-md-size: 16px;
+  --font-text-lg-size: 20px;
+}
+[data-touch="true"] {
+  --kannel-target-min: 40px;
+}
+</style>
 <meta charset="utf-8">
 <title>Score Viewer</title>
 <script src="./support.js"></script>
@@ -161,30 +475,30 @@ body{margin:0}
 button{font:inherit;cursor:pointer}
 </style>
 </helmet>
-<div style="width:100%;min-height:820px;box-sizing:border-box;background:{{t.bg}};color:{{t.text}};font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;display:flex;flex-direction:column">
-  <div style="height:3px;background:linear-gradient(#0072ce 0 33.33%,#15171c 33.33% 66.66%,{{t.flagWhite}} 66.66% 100%)"></div>
-  <header style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 16px;background:{{t.panel}};border-bottom:1px solid {{t.border}}">
-    <strong style="font-size:16px">Score Viewer</strong>
-    <span style="font-size:12px;color:{{t.muted}}">{{sourceLabel}}</span>
-    <span style="margin-left:auto;font-size:12px;padding:2px 8px;border-radius:999px;background:{{t.tint}};color:{{t.accentText}}">{{engineLabel}}</span>
+<div data-theme="{{themeName}}" style="width:100%;min-height:820px;box-sizing:border-box;background:var(--color-background-primary);color:var(--color-text-primary);font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;display:flex;flex-direction:column">
+  <div class="kannel-tricolor" aria-hidden="true"></div>
+  <header style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 16px;background:var(--color-background-secondary);border-bottom:1px solid var(--color-border-primary)">
+    <strong style="font-size:var(--font-size-md)">Score Viewer</strong>
+    <span style="font-size:var(--font-size-xs);color:var(--color-text-secondary)">{{sourceLabel}}</span>
+    <span style="margin-left:auto;font-size:var(--font-size-xs);padding:2px 8px;border-radius:999px;background:var(--kannel-tint);color:var(--kannel-accent-text)">{{engineLabel}}</span>
   </header>
-  <div role="toolbar" aria-label="Score controls" style="display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 16px;border-bottom:1px solid {{t.border}}">
-    <button type="button" aria-label="Previous page" onClick="{{ prevPage }}" disabled="{{ atFirst }}" style="min-width:40px;min-height:40px;border:1px solid {{t.muted}};border-radius:6px;background:{{t.bg}};color:{{t.text}}">&#8249;</button>
+  <div role="toolbar" aria-label="Score controls" style="display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--color-border-primary)">
+    <button type="button" aria-label="Previous page" onClick="{{ prevPage }}" disabled="{{ atFirst }}" style="min-width:var(--kannel-target-min);min-height:var(--kannel-target-min);border:1px solid var(--color-text-secondary);border-radius:6px;background:var(--color-background-primary);color:var(--color-text-primary)">&#8249;</button>
     <span aria-live="polite" style="min-width:104px;text-align:center;font-variant-numeric:tabular-nums">Page {{page}} of {{pageCount}}</span>
-    <button type="button" aria-label="Next page" onClick="{{ nextPage }}" disabled="{{ atLast }}" style="min-width:40px;min-height:40px;border:1px solid {{t.muted}};border-radius:6px;background:{{t.bg}};color:{{t.text}}">&#8250;</button>
-    <span style="width:1px;align-self:stretch;background:{{t.border}}"></span>
-    <button type="button" aria-label="Zoom out" onClick="{{ zoomOut }}" style="min-width:40px;min-height:40px;border:1px solid {{t.muted}};border-radius:6px;background:{{t.bg}};color:{{t.text}}">&minus;</button>
+    <button type="button" aria-label="Next page" onClick="{{ nextPage }}" disabled="{{ atLast }}" style="min-width:var(--kannel-target-min);min-height:var(--kannel-target-min);border:1px solid var(--color-text-secondary);border-radius:6px;background:var(--color-background-primary);color:var(--color-text-primary)">&#8250;</button>
+    <span style="width:1px;align-self:stretch;background:var(--color-border-primary)"></span>
+    <button type="button" aria-label="Zoom out" onClick="{{ zoomOut }}" style="min-width:var(--kannel-target-min);min-height:var(--kannel-target-min);border:1px solid var(--color-text-secondary);border-radius:6px;background:var(--color-background-primary);color:var(--color-text-primary)">&minus;</button>
     <span style="min-width:56px;text-align:center;font-variant-numeric:tabular-nums">{{zoom}}%</span>
-    <button type="button" aria-label="Zoom in" onClick="{{ zoomIn }}" style="min-width:40px;min-height:40px;border:1px solid {{t.muted}};border-radius:6px;background:{{t.bg}};color:{{t.text}}">+</button>
+    <button type="button" aria-label="Zoom in" onClick="{{ zoomIn }}" style="min-width:var(--kannel-target-min);min-height:var(--kannel-target-min);border:1px solid var(--color-text-secondary);border-radius:6px;background:var(--color-background-primary);color:var(--color-text-primary)">+</button>
     <div style="margin-left:auto;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-      <button type="button" aria-pressed="{{ dark }}" onClick="{{ toggleDark }}" style="min-height:40px;padding:6px 14px;border:1px solid {{t.muted}};border-radius:6px;background:{{t.bg}};color:{{t.text}}">{{darkLabel}}</button>
-      <button type="button" onClick="{{ download }}" style="min-height:40px;padding:6px 14px;border:1px solid {{t.muted}};border-radius:6px;background:{{t.bg}};color:{{t.text}}">Download SVG</button>
-      <button type="button" aria-pressed="{{ fullscreen }}" onClick="{{ toggleFull }}" style="min-height:40px;padding:6px 14px;border:1px solid {{t.muted}};border-radius:6px;background:{{t.bg}};color:{{t.text}}">{{fullLabel}}</button>
+      <button type="button" aria-pressed="{{ dark }}" onClick="{{ toggleDark }}" style="min-height:var(--kannel-target-min);padding:6px 14px;border:1px solid var(--color-text-secondary);border-radius:6px;background:var(--color-background-primary);color:var(--color-text-primary)">{{darkLabel}}</button>
+      <button type="button" onClick="{{ download }}" style="min-height:var(--kannel-target-min);padding:6px 14px;border:1px solid var(--color-text-secondary);border-radius:6px;background:var(--color-background-primary);color:var(--color-text-primary)">Download SVG</button>
+      <button type="button" aria-pressed="{{ fullscreen }}" onClick="{{ toggleFull }}" style="min-height:var(--kannel-target-min);padding:6px 14px;border:1px solid var(--color-text-secondary);border-radius:6px;background:var(--color-background-primary);color:var(--color-text-primary)">{{fullLabel}}</button>
     </div>
   </div>
   <main style="flex:1;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;padding:16px;align-items:start">
-    <section aria-label="Score page" style="min-width:0;padding:12px;background:{{t.panel}};border:1px solid {{t.border}};border-radius:10px;overflow-x:auto">
-      <svg viewBox="0 0 600 300" role="img" aria-label="Page {{page}}" style="display:block;width:{{zoom}}%;max-width:none;height:auto;margin:0 auto;color:{{t.text}}">
+    <section aria-label="Score page" style="min-width:0;padding:12px;background:var(--color-background-secondary);border:1px solid var(--color-border-primary);border-radius:10px;overflow-x:auto">
+      <svg class="kannel-paper" viewBox="0 0 600 300" role="img" aria-label="Page {{page}}" style="display:block;box-sizing:border-box;padding:8px;border-radius:6px;width:{{zoom}}%;max-width:none;height:auto;margin:0 auto">
         <path d="M20 30H580M20 40H580M20 50H580M20 60H580M20 70H580M20 120H580M20 130H580M20 140H580M20 150H580M20 160H580" stroke="currentColor" stroke-width="1" fill="none"/>
         <g fill="currentColor">
           <ellipse cx="90" cy="70" rx="6" ry="4.5"/><ellipse cx="144" cy="60" rx="6" ry="4.5"/><ellipse cx="200" cy="55" rx="6" ry="4.5"/><ellipse cx="256" cy="50" rx="6" ry="4.5"/>
@@ -194,16 +508,16 @@ button{font:inherit;cursor:pointer}
         <g stroke="currentColor" stroke-width="1.2">
           <path d="M96 70V40M150 60V30M206 55V25M262 50V20M96 160V130M150 150V120M206 140V110M262 130V100M330 70V40M384 60V30M440 55V25M496 50V20"/>
         </g>
-        <text x="84" y="190" font-size="9" fill="{{t.muted}}">{{lyricA}}</text>
-        <text x="194" y="190" font-size="9" fill="{{t.muted}}">{{lyricB}}</text>
+        <text x="84" y="190" style="font-size:var(--font-size-xs);fill:var(--color-text-secondary)">{{lyricA}}</text>
+        <text x="194" y="190" style="font-size:var(--font-size-xs);fill:var(--color-text-secondary)">{{lyricB}}</text>
       </svg>
-      <p style="margin:8px 0 0;font-size:12px;color:{{t.muted}}">{{pageNote}}</p>
+      <p style="margin:8px 0 0;font-size:var(--font-size-xs);color:var(--color-text-secondary)">{{pageNote}}</p>
     </section>
-    <aside aria-label="About this page" style="padding:12px;background:{{t.panel}};border:1px solid {{t.border}};border-radius:10px">
-      <h2 style="margin:0 0 8px;font-size:14px">This page</h2>
-      <p style="margin:0 0 6px;font-size:14px"><span style="font-size:12px;padding:2px 8px;border-radius:999px;background:{{t.okTint}};color:{{t.okText}}">Loaded</span> Bars {{bars}}</p>
-      <p style="margin:0 0 12px;font-size:14px"><span style="font-size:12px;padding:2px 8px;border-radius:999px;background:{{t.tint}};color:{{t.accentText}}">{{savedLabel}}</span> <span style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px">{{savedFile}}</span></p>
-      <p style="margin:0;font-size:12px;color:{{t.muted}}">Tab reaches every control. Arrow keys turn the page. Zoom is limited to 60% to 200%.</p>
+    <aside aria-label="About this page" style="padding:12px;background:var(--color-background-secondary);border:1px solid var(--color-border-primary);border-radius:10px">
+      <h2 style="margin:0 0 8px;font-size:var(--font-size-sm)">This page</h2>
+      <p style="margin:0 0 6px;font-size:var(--font-size-sm)"><span style="font-size:var(--font-size-xs);padding:2px 8px;border-radius:999px;background:var(--kannel-success-tint);color:var(--kannel-success-text)">Loaded</span> Bars {{bars}}</p>
+      <p style="margin:0 0 12px;font-size:var(--font-size-sm)"><span style="font-size:var(--font-size-xs);padding:2px 8px;border-radius:999px;background:var(--kannel-tint);color:var(--kannel-accent-text)">{{savedLabel}}</span> <span style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:var(--font-size-xs)">{{savedFile}}</span></p>
+      <p style="margin:0;font-size:var(--font-size-xs);color:var(--color-text-secondary)">Tab reaches every control. Arrow keys turn the page. Zoom is limited to 60% to 200%.</p>
     </aside>
   </main>
 </div>
@@ -217,20 +531,20 @@ class Component extends DCLogic {
     const page = s.page || FIX.page;
     const zoom = s.zoom || FIX.zoom;
     const dark = !!s.dark;
+    const T = { bg: 'var(--color-background-primary)', panel: 'var(--color-background-secondary)', text: 'var(--color-text-primary)', muted: 'var(--color-text-secondary)', border: 'var(--color-border-primary)', accentText: 'var(--kannel-accent-text)', tint: 'var(--kannel-tint)', okTint: 'var(--kannel-success-tint)', okText: 'var(--kannel-success-text)' };
     const fullscreen = !!s.fullscreen;
     const downloaded = !!s.downloaded;
-    const LIGHT = { bg: '#ffffff', panel: '#f4f6fa', text: '#15171c', muted: '#4b5563', border: '#d5dce6', accentText: '#005fae', tint: '#eaf2fb', okTint: '#e4f2e8', okText: '#1e6b3a', flagWhite: '#ffffff' };
-    const DARK = { bg: '#101217', panel: '#1a1e27', text: '#eef2f7', muted: '#b4bdcb', border: '#2e3645', accentText: '#7fbcf5', tint: '#1b2b40', okTint: '#17301f', okText: '#8fd3a4', flagWhite: '#101217' };
     const info = FIX.pages[page - 1];
     const [from, to] = info.bars;
     return {
-      t: dark ? DARK : LIGHT,
+      t: T,
       sourceLabel: FIX.title + ', ' + FIX.voices,
       engineLabel: 'Engine: ' + FIX.engine,
       page,
       pageCount: count,
       zoom,
       dark,
+      themeName: dark ? 'dark' : 'light',
       darkLabel: dark ? 'Light theme' : 'Dark theme',
       fullscreen,
       fullLabel: fullscreen ? 'Exit fullscreen' : 'Fullscreen',
