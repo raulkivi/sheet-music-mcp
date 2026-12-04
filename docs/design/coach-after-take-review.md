@@ -515,6 +515,15 @@ This maps the changes onto the existing modules instead of adding new layers.
   be saved after you close this page") and allow dismissing it. Check
   `e2e/honest-status.spec.ts` first, because those tests pin the honest-status wording.
 
+> **Done** (implemented by setup6). `status.ts` `connectionStatus(last)` returns text and tone for
+> the header (`#connection-status`, `data-tone`): "Ready" (green) when nothing has run, the
+> operation sentence without a server count ("Export ready: PDF."; green), warning for recognition
+> with warnings, error for failed exports and comparisons; "Some Studio features are unavailable.
+> Open Setup for details." (warning) and "Studio is not connected. Open Setup for details."
+> (error); neutral while connecting. The persistence banner reads "Your settings won't be saved
+> after you close this page." and has a "Dismiss the settings notice" button (dismissal lasts for
+> the page session).
+
 ### COACH-17: Tab bar
 - The **Library** tab repeats the left sidebar. Remove one of them as navigation.
 - The spacing between tabs is uneven: the gap around **Edit** looks wider. Use the same spacing

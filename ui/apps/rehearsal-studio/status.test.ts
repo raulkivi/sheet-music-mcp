@@ -1,38 +1,58 @@
 import { describe, expect, it } from "vitest";
-import { connectionStatusText } from "./status.ts";
+import {
+  CONNECTING_TEXT,
+  NOT_CONNECTED_TEXT,
+  SERVERS_ATTENTION_TEXT,
+  connectionStatus,
+} from "./status.ts";
 
-describe("connectionStatusText", () => {
-  it("keeps the idle sentence before any operation", () => {
-    expect(connectionStatusText(6, null)).toBe("6 servers ready. No workflow operation has run.");
+describe("connectionStatus", () => {
+  it("reports Ready before any operation", () => {
+    expect(connectionStatus(null)).toEqual({ text: "Ready", tone: "ok" });
   });
-  it("reports recognition warnings with the right plural", () => {
-    expect(connectionStatusText(6, { kind: "recognition", warnings: 2 })).toBe(
-      "6 servers ready. Recognition finished with 2 warnings.",
-    );
-    expect(connectionStatusText(6, { kind: "recognition", warnings: 1 })).toBe(
-      "6 servers ready. Recognition finished with 1 warning.",
-    );
-    expect(connectionStatusText(6, { kind: "recognition", warnings: 0 })).toBe(
-      "6 servers ready. Recognition finished.",
-    );
+  it("tones recognition by warning count with the right plural", () => {
+    expect(connectionStatus({ kind: "recognition", warnings: 0 })).toEqual({
+      text: "Recognition finished.",
+      tone: "ok",
+    });
+    expect(connectionStatus({ kind: "recognition", warnings: 1 })).toEqual({
+      text: "Recognition finished with 1 warning.",
+      tone: "warning",
+    });
+    expect(connectionStatus({ kind: "recognition", warnings: 2 })).toEqual({
+      text: "Recognition finished with 2 warnings.",
+      tone: "warning",
+    });
   });
   it("reports export readiness and failure", () => {
-    expect(connectionStatusText(6, { kind: "export", ok: true, format: "pdf" })).toBe(
-      "6 servers ready. Export ready: PDF.",
-    );
-    expect(connectionStatusText(6, { kind: "export", ok: true, format: "musicxml" })).toBe(
-      "6 servers ready. Export ready: MusicXML.",
-    );
-    expect(connectionStatusText(6, { kind: "export", ok: false, reason: "No score." })).toBe(
-      "6 servers ready. Export failed: No score.",
-    );
+    expect(connectionStatus({ kind: "export", ok: true, format: "pdf" })).toEqual({
+      text: "Export ready: PDF.",
+      tone: "ok",
+    });
+    expect(connectionStatus({ kind: "export", ok: true, format: "musicxml" })).toEqual({
+      text: "Export ready: MusicXML.",
+      tone: "ok",
+    });
+    expect(connectionStatus({ kind: "export", ok: false, reason: "No score." })).toEqual({
+      text: "Export failed: No score.",
+      tone: "error",
+    });
   });
   it("reports comparison outcome", () => {
-    expect(connectionStatusText(6, { kind: "comparison", ok: true })).toBe(
-      "6 servers ready. Comparison finished.",
-    );
-    expect(connectionStatusText(5, { kind: "comparison", ok: false, reason: "Version 1 has been superseded" })).toBe(
-      "5 servers ready. Comparison failed: Version 1 has been superseded.",
-    );
+    expect(connectionStatus({ kind: "comparison", ok: true })).toEqual({
+      text: "Comparison finished.",
+      tone: "ok",
+    });
+    expect(
+      connectionStatus({ kind: "comparison", ok: false, reason: "Version 1 has been superseded" }),
+    ).toEqual({
+      text: "Comparison failed: Version 1 has been superseded.",
+      tone: "error",
+    });
+  });
+  it("exposes the connection banner constants", () => {
+    expect(CONNECTING_TEXT).toBe("Connecting to the Studio host…");
+    expect(NOT_CONNECTED_TEXT).toBe("Studio is not connected. Open Setup for details.");
+    expect(SERVERS_ATTENTION_TEXT).toBe("Some Studio features are unavailable. Open Setup for details.");
   });
 });

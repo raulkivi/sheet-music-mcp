@@ -196,10 +196,36 @@ button[aria-selected="true"] {
   min-height: 32px;
   padding: 5px 10px;
   border-radius: 999px;
-  background: var(--studio-warning-soft);
-  color: var(--studio-warning);
+  background: var(--studio-surface);
+  color: var(--studio-muted);
   font-size: 12px;
   font-weight: 600;
+}
+
+.connection-status[data-tone="ok"] {
+  background: var(--studio-success-soft);
+  color: var(--studio-success);
+}
+
+.connection-status[data-tone="warning"] {
+  background: var(--studio-warning-soft);
+  color: var(--studio-warning);
+}
+
+.connection-status[data-tone="error"] {
+  background: color-mix(in srgb, var(--studio-danger) 14%, transparent);
+  color: var(--studio-danger);
+}
+
+.persistence-banner {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.persistence-banner[hidden] {
+  display: none;
 }
 
 .studio-body {

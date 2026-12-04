@@ -17,16 +17,16 @@ async function chooseScore(frame: FrameLocator, name: RegExp): Promise<void> {
 
 test("T2 header names the last operation", async ({ page }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await expect(frame.locator("#connection-status")).toHaveText(
-    "6 servers ready. No workflow operation has run.",
-  );
+  await expect(frame.locator("#connection-status")).toHaveText("Ready");
+  await expect(frame.locator("#connection-status")).toHaveAttribute("data-tone", "ok");
   await frame.getByRole("tab", { name: "Import" }).click();
   await frame.getByRole("button", { name: "Choose page images" }).click();
   await frame.getByRole("button", { name: "Recognize pages" }).click();
   await expect(frame.locator("#recognition-status")).toContainText("completed with warnings");
   await expect(frame.locator("#connection-status")).toHaveText(
-    "6 servers ready. Recognition finished with 2 warnings.",
+    "Recognition finished with 2 warnings.",
   );
+  await expect(frame.locator("#connection-status")).toHaveAttribute("data-tone", "warning");
 });
 
 test("T2 header shows the export format", async ({ page }) => {
@@ -37,7 +37,7 @@ test("T2 header shows the export format", async ({ page }) => {
   await frame.locator("#export-format").selectOption("pdf");
   await frame.getByRole("button", { name: "Prepare export" }).click();
   await expect(frame.locator("#export-status")).toContainText("ready");
-  await expect(frame.locator("#connection-status")).toHaveText("6 servers ready. Export ready: PDF.");
+  await expect(frame.locator("#connection-status")).toHaveText("Export ready: PDF.");
 });
 
 test("T2 disabled Coach Start looks disabled and a second take can start", async ({ page }) => {
