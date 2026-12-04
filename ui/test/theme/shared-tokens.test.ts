@@ -18,7 +18,7 @@ const PENDING: Record<CaseId, Set<string>> = {
   imports: new Set(),
   localTokens: new Set(),
   fallbacks: new Set(),
-  hex: new Set(["rehearsal-studio"]),
+  hex: new Set(),
   fontSize: new Set(ALL),
   tricolor: new Set(),
   tricolorMarkup: new Set(),

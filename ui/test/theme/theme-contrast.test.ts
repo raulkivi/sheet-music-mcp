@@ -31,14 +31,15 @@ interface Paint {
 interface Pair {
   label: string;
   foreground: Paint;
-  /** What it is drawn on. */
-  ground: Paint;
+  /** What it is drawn on: a rule's paint, or a kit token (the score paper, `.kannel-paper`). */
+  ground: Paint | { token: string };
   minimum: number;
 }
 
 const BODY = { selector: "body", property: "background" };
 const TOOLBAR = { selector: ".toolbar", property: "background" };
 const BUTTON = { selector: "button", property: "background" };
+const PAPER = { token: "--kannel-paper" };
 const color = (selector: string, property = "color"): Paint => ({ selector, property });
 
 const PAIRS: Pair[] = [
@@ -50,8 +51,8 @@ const PAIRS: Pair[] = [
   { label: "download fallback on the page", foreground: color("#fallback"), ground: BODY, minimum: TEXT },
   { label: "saved path on the page", foreground: color("#saved"), ground: BODY, minimum: TEXT },
   { label: "engine line on the page", foreground: color(".engine"), ground: BODY, minimum: TEXT },
-  { label: "score text on the page", foreground: color("#score svg.definition-scale"), ground: BODY, minimum: TEXT },
-  { label: "score notes and staff lines (currentColor) on the page", foreground: color("#score svg.definition-scale"), ground: BODY, minimum: MARK },
+  { label: "score text on the paper", foreground: color("#score svg.definition-scale"), ground: PAPER, minimum: TEXT },
+  { label: "score notes and staff lines (currentColor) on the paper", foreground: color("#score svg.definition-scale"), ground: PAPER, minimum: MARK },
   { label: "button border on its button", foreground: color("button", "border"), ground: BUTTON, minimum: MARK },
   { label: "focus ring on the toolbar", foreground: color("button:focus-visible", "outline"), ground: TOOLBAR, minimum: MARK },
   { label: "focus ring on the page", foreground: color("button:focus-visible", "outline"), ground: BODY, minimum: MARK },
@@ -63,11 +64,16 @@ interface Evaluated {
   minimum: number;
 }
 
+function groundOf(ground: Pair["ground"]): string {
+  if ("token" in ground) return `var(${ground.token})`;
+  return colorIn(declaredValue(STYLE_CSS, ground.selector, ground.property)); // codespell:ignore colorin
+}
+
 function evaluate(set: HostSet): Evaluated[] {
   // The kit's tokens sit under what the host sends, as in the page, so apps need declare none.
   const vars = { ...tokenVariables(set.theme), ...themeVariables({ theme: set.theme, styles: { variables: set.hostVars } }) };
   return PAIRS.map((pair) => {
-    const ground = colorIn(declaredValue(STYLE_CSS, pair.ground.selector, pair.ground.property));
+    const ground = groundOf(pair.ground);
     const foreground = colorIn(declaredValue(STYLE_CSS, pair.foreground.selector, pair.foreground.property));
     const groundRgb: Rgb = resolveColor(ground, vars, set.theme);
     // A semi-transparent colour (the host's ring and border are) is painted over its ground.
@@ -108,7 +114,7 @@ describe("what the checks cover", () => {
       ".tricolor background": "the identity's signature bar: three fixed flag bands, no text or mark on it",
       "#score svg fill": "currentColor: the score's colour, checked as the svg's own colour",
     };
-    const checked = new Set(PAIRS.flatMap((pair) => [pair.foreground, pair.ground]).map((paint) => `${paint.selector} ${paint.property}`));
+    const checked = new Set(PAIRS.flatMap((pair) => [pair.foreground, pair.ground]).filter((paint): paint is Paint => "selector" in paint).map((paint) => `${paint.selector} ${paint.property}`));
     const unchecked: string[] = [];
     for (const rule of parseRules(STYLE_CSS)) {
       for (const [property] of rule.declarations.filter(([name]) => /^(color|background(-color)?|border(-\w+)?|outline|fill|stroke)$/.test(name) && name !== "border-radius")) {

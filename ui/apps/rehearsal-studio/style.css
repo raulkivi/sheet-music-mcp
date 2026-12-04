@@ -15,6 +15,21 @@
   color-scheme: light;
 }
 
+/* The aliases above resolve on <html>, so paper re-points them at the light values it declares. */
+.kannel-paper {
+  --studio-accent: var(--kannel-accent);
+  --studio-accent-text: var(--kannel-accent-text);
+  --studio-accent-soft: var(--kannel-tint);
+  --studio-success: var(--kannel-success-text);
+  --studio-success-soft: var(--kannel-success-tint);
+  --studio-warning: var(--kannel-warning-text);
+  --studio-warning-soft: var(--kannel-warning-tint);
+  --studio-danger: var(--kannel-danger-text);
+  --studio-ink: var(--color-text-primary);
+  --studio-muted: var(--color-text-secondary);
+  --studio-line: var(--color-border-primary);
+}
+
 :root[data-theme="dark"] {
   color-scheme: dark;
 }
@@ -733,7 +748,6 @@ select {
   overflow: auto;
   border: 1px solid var(--studio-line);
   border-radius: var(--border-radius-md);
-  background: #ffffff;
 }
 
 .studio-score svg {
@@ -974,7 +988,6 @@ select {
   padding: 8px;
   border: 1px solid var(--studio-line);
   border-radius: var(--border-radius-md);
-  background: var(--studio-canvas);
 }
 
 .recognition-score svg {
@@ -1615,8 +1628,6 @@ a.finding-show {
   padding: 8px;
   border: 1px solid var(--studio-line);
   border-radius: var(--border-radius-md);
-  background: #ffffff;
-  color: #15171c;
 }
 
 .compare-pane svg {

@@ -112,7 +112,7 @@ select:focus-visible {
 }
 
 #score svg.definition-scale {
-  color: var(--color-text-primary);
+  color: var(--kannel-paper-ink);
 }
 
 #status:empty {

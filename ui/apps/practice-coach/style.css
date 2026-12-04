@@ -211,7 +211,7 @@ input:focus-visible {
 
 /* Verovio sets color="black"; the CSS property wins over the attribute. */
 #score svg.definition-scale {
-  color: var(--color-text-primary);
+  color: var(--kannel-paper-ink);
 }
 
 .cursor {

@@ -184,7 +184,7 @@ input[type="range"] {
 }
 
 #score svg.definition-scale {
-  color: var(--color-text-primary);
+  color: var(--kannel-paper-ink);
 }
 
 /* The playhead: gold, the one saturated mark on the page; it moves without easing. */
