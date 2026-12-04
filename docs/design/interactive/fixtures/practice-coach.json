@@ -1,12 +1,5 @@
 {
-  "session": {
-    "session_id": "demo-session",
-    "part_id": "P2",
-    "part_name": "Alto",
-    "measure_count": 4,
-    "duration_seconds": 12.0,
-    "tempo_bpm": 84
-  },
+  "session": {"session_id": "demo-session", "part_id": "P2", "part_name": "Alto", "measure_count": 4, "duration_seconds": 12.0, "tempo_bpm": 84},
   "parts": [
     {"id": "P1", "name": "Soprano"},
     {"id": "P2", "name": "Alto"},
@@ -15,18 +8,46 @@
   ],
   "measures": [9, 12],
   "frames": [
-    {"measure": 9, "beat": 1, "expected_note": "E♭4", "sung_pitch_hz": 311.1, "accuracy_cents": 6, "status": "on_pitch"},
-    {"measure": 9, "beat": 2, "expected_note": "E♭4", "sung_pitch_hz": 310.3, "accuracy_cents": -4, "status": "on_pitch"},
-    {"measure": 9, "beat": 3, "expected_note": "E♭4", "sung_pitch_hz": 314.5, "accuracy_cents": 12, "status": "sharp"},
-    {"measure": 10, "beat": 1, "expected_note": "E♭4", "sung_pitch_hz": 306.1, "accuracy_cents": -18, "status": "flat"},
-    {"measure": 10, "beat": 2, "expected_note": "E♭4", "sung_pitch_hz": 311.6, "accuracy_cents": 2, "status": "on_pitch"},
-    {"measure": 10, "beat": 3, "expected_note": "E♭4", "sung_pitch_hz": null, "accuracy_cents": null, "status": "uncertain"},
-    {"measure": 11, "beat": 1, "expected_note": "E♭4", "sung_pitch_hz": null, "accuracy_cents": null, "status": "no_signal"},
-    {"measure": 11, "beat": 3, "expected_note": "E♭4", "sung_pitch_hz": 622.2, "accuracy_cents": 1200, "status": "sharp"}
+    {"session_id": "demo-session", "measure": 9, "beat": 1, "expected_note": "E♭4", "sung_pitch_hz": 312.2, "accuracy_cents": 6, "status": "on_pitch"},
+    {"session_id": "demo-session", "measure": 9, "beat": 2, "expected_note": "E♭4", "sung_pitch_hz": 310.4, "accuracy_cents": -4, "status": "on_pitch"},
+    {"session_id": "demo-session", "measure": 9, "beat": 3, "expected_note": "E♭4", "sung_pitch_hz": 313.3, "accuracy_cents": 12, "status": "on_pitch"},
+    {"session_id": "demo-session", "measure": 10, "beat": 1, "expected_note": "E♭4", "sung_pitch_hz": 305.1, "accuracy_cents": -34, "status": "flat"},
+    {"session_id": "demo-session", "measure": 10, "beat": 2, "expected_note": "E♭4", "sung_pitch_hz": 306.1, "accuracy_cents": -28, "status": "flat"},
+    {"session_id": "demo-session", "measure": 10, "beat": 3, "expected_note": "E♭4", "sung_pitch_hz": null, "accuracy_cents": null, "status": "uncertain"},
+    {"session_id": "demo-session", "measure": 11, "beat": 1, "expected_note": "E♭4", "sung_pitch_hz": null, "accuracy_cents": null, "status": "no_signal"},
+    {"session_id": "demo-session", "measure": 11, "beat": 2, "expected_note": "E♭4", "sung_pitch_hz": 316.6, "accuracy_cents": 30, "status": "sharp"},
+    {"session_id": "demo-session", "measure": 11, "beat": 3, "expected_note": "E♭4", "sung_pitch_hz": 322.5, "accuracy_cents": 62, "status": "sharp"},
+    {"session_id": "demo-session", "measure": 12, "beat": 1, "expected_note": "E♭4", "sung_pitch_hz": 312.0, "accuracy_cents": 5, "status": "on_pitch"}
   ],
   "history": [
-    {"measure": 9, "beat": 2, "status": "on_pitch"},
-    {"measure": 10, "beat": 3, "status": "uncertain"},
-    {"measure": 11, "beat": 3, "status": "sharp"}
-  ]
+    {"measure": 9, "status": "on_pitch", "avg_cents": 5},
+    {"measure": 10, "status": "flat", "avg_cents": -31},
+    {"measure": 11, "status": "sharp", "avg_cents": 46},
+    {"measure": 12, "status": "on_pitch", "avg_cents": 5}
+  ],
+  "stop": {
+    "session_id": "demo-session",
+    "timed_out": false,
+    "summary": {
+      "measures_covered": 4,
+      "avg_accuracy_cents": 23,
+      "accuracy_histogram": {"on_pitch": 4, "sharp": 2, "flat": 2, "uncertain": 1, "no_signal": 1},
+      "highlights": [
+        {"direction": "flat", "measures": [10, 10], "notes": 2, "avg_cents": -31, "pitch": "E♭4", "text": "flat on E♭4 in m.10 (-31 cents avg)"},
+        {"direction": "sharp", "measures": [11, 11], "notes": 2, "avg_cents": 46, "pitch": "E♭4", "text": "sharp on E♭4 in m.11 (+46 cents avg)"}
+      ],
+      "notes": [
+        {"measure": 9, "beat": 1.0, "expected": "E♭4", "cents": 6, "status": "on_pitch"},
+        {"measure": 9, "beat": 2.0, "expected": "E♭4", "cents": -4, "status": "on_pitch"},
+        {"measure": 9, "beat": 3.0, "expected": "E♭4", "cents": 12, "status": "on_pitch"},
+        {"measure": 10, "beat": 1.0, "expected": "E♭4", "cents": -34, "status": "flat"},
+        {"measure": 10, "beat": 2.0, "expected": "E♭4", "cents": -28, "status": "flat"},
+        {"measure": 10, "beat": 3.0, "expected": "E♭4", "cents": null, "status": "uncertain"},
+        {"measure": 11, "beat": 1.0, "expected": "E♭4", "cents": null, "status": "no_signal"},
+        {"measure": 11, "beat": 2.0, "expected": "E♭4", "cents": 30, "status": "sharp"},
+        {"measure": 11, "beat": 3.0, "expected": "E♭4", "cents": 62, "status": "sharp"},
+        {"measure": 12, "beat": 1.0, "expected": "E♭4", "cents": 5, "status": "on_pitch"}
+      ]
+    }
+  }
 }

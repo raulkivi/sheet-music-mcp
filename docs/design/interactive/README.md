@@ -1,6 +1,6 @@
 # Kannel MCP App detail mockups
 
-**Last changed:** 2026-11-29
+**Last changed:** 2026-12-04
 **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 This directory is the canonical detail reference for the seven Phase 1.5 MCP Apps.
@@ -62,8 +62,11 @@ Fields that are not server output are marked here, so no one reads them as
   `WARNINGS_SCHEMA`.
 - `abc-workbench.json`: `original_abc`, `proposed_abc` and `changed_lines`
   are the board's view of the score text; `warnings` follows `_WARNING_ITEMS`.
-- `practice-coach.json`: `frames` replays `position` snapshots in order;
-  `history` is the board's view of recent measures.
+- `practice-coach.json`: `session` follows `SESSION_OUTPUT_SCHEMA`, each `frames` entry
+  `POSITION_OUTPUT_SCHEMA` (replayed in order), `stop` the `stop_monitoring` result
+  (`STOP_OUTPUT_SCHEMA`, including `notes` and the highlights' `pitch`). `parts`, `measures` and
+  `history` (the per-bar summary the page builds from the frames, as `history.ts` does) are the
+  board's view. A test checks the file against `pitch-mcp/src/pitch_mcp/presenter.py`.
 - `diff-viewer.json`: `changes` is a flat list the board derives from
   `ComparisonResult` (`part_diffs`); the kinds are the board's labels.
 - `setup-doctor.json`: `checks` follows `HealthCheck`; `servers` and
