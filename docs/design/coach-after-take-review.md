@@ -501,6 +501,11 @@ This maps the changes onto the existing modules instead of adding new layers.
 - **Also:** the **Microphone** label sits higher than its radio buttons. Align them on one
   baseline. Move the **Stopped** pill next to the start and stop controls.
 
+> **Done** (Coach layout). Already solved by COACH-08 and the Q7 review: the text comes first and
+> the actions wrap below it. New: the Microphone group is a `radiogroup` (a `fieldset` legend
+> cannot join a flex row) so label and radios share one line, and the status pill moved from the
+> header into the session toolbar after Stop. Test: `e2e/coach-layout.spec.ts`.
+
 ### COACH-13: Balance the two columns
 - **Now:** the score column ends around 1,120 px, but the summary panel runs to about
   1,780 px. Actions fall below the fold, and there is a large empty area under the score.
@@ -510,11 +515,24 @@ This maps the changes onto the existing modules instead of adding new layers.
 - **Check:** "Notes by result" renders `.track` / `.fill` bars in `histogramRows()`, but no
   bars are visible in the capture. Confirm they are styled in the Studio stylesheet.
 
+> **Done** (Coach layout). Order: coverage, share on pitch, Where to work, bars, notes by result,
+> Details. At 1360 x 800 the coverage, the share and the top finding with its Loop button show
+> without scrolling; the panel is about 826 px, was about 935 px. The bars were unstyled: the
+> Studio stylesheet only had the standalone app's `.histogram .track`; `.coach-histogram` now
+> draws them. Not done: a sticky panel. The score column is the shorter one, so sticking has
+> nothing to follow, and a capped sticky panel would add a nested scroll. The column stays
+> 360 px wide so the score keeps its size.
+
 ### COACH-14: Remove the repeated page title
 - **Now:** the page header says **Coach** ("Capture a take and inspect position and pitch
   findings"), and the card below it says **Coach a take**.
 - **Change:** keep one title. Use the card header for take details:
   `Alto · 4 bars · quarter 90 → 120 · Stopped`.
+
+> **Done** (Coach layout). The "Coach a take" heading is gone; the page header "Coach" is the one
+> title. The card header is the view model's heading: library name, printed title, then
+> `Alto · 4 bars · quarter = 90, then 120 from bar 3` (`coachHeaderView`, no second format).
+> "Stopped" is not repeated in that line: the pill beside the controls shows it (COACH-12).
 
 ### COACH-15: Consistent wording and number formats
 | Now | Change to |

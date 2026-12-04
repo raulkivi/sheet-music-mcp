@@ -218,7 +218,6 @@
             </section>
             <section id="panel-coach" class="workflow-panel" role="tabpanel" data-workflow="coach" aria-labelledby="tab-coach" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">●</span>
-              <h3>Coach a take</h3>
               <p id="coach-capability" class="capability-notice" role="status" hidden></p>
               <div class="coach-top">
                 <div class="coach-heading">
@@ -226,7 +225,6 @@
                   <p id="coach-score-subtitle" class="coach-score-subtitle muted" hidden></p>
                   <span id="coach-session-label" class="muted"></span>
                 </div>
-                <span id="coach-listen-badge" class="pill tone-neutral">Not listening</span>
               </div>
               <div class="coach-toolbar" role="toolbar" aria-label="Session controls">
                 <span id="coach-part-label" class="coach-part">
@@ -235,8 +233,9 @@
                 <span id="coach-part-hint" class="muted" hidden></span>
                 <button id="coach-start" type="button" class="primary" disabled>Start listening</button>
                 <button id="coach-stop" type="button" disabled>Stop and see summary</button>
-                <fieldset class="coach-mic">
-                  <legend>Microphone</legend>
+                <span id="coach-listen-badge" class="pill tone-neutral">Not listening</span>
+                <div class="coach-mic" role="radiogroup" aria-labelledby="coach-mic-label">
+                  <span id="coach-mic-label" class="coach-mic-label">Microphone</span>
                   <label>
                     <input id="coach-mic-server" type="radio" name="coach-mic" value="server" checked aria-label="Server microphone" />
                     <span>Server microphone</span>
@@ -245,7 +244,7 @@
                     <input id="coach-mic-browser" type="radio" name="coach-mic" value="browser" disabled aria-label="This device's browser" />
                     <span>This device's browser <span id="coach-mic-browser-hint" class="muted">(checking support)</span></span>
                   </label>
-                </fieldset>
+                </div>
               </div>
               <p id="coach-notice" class="workflow-notice" role="status" hidden></p>
               <section id="coach-empty" class="coach-empty">
@@ -285,12 +284,12 @@
                   <p id="coach-report-coverage" class="coach-coverage" hidden></p>
                   <p id="coach-report-avg" class="coach-measure"></p>
                   <p id="coach-report-timeout" class="muted" hidden></p>
+                  <h5>Where to work</h5>
+                  <ul id="coach-highlights" class="coach-highlights"></ul>
                   <h5>Accuracy by bar</h5>
                   <ol id="coach-heat" class="coach-heat"></ol>
                   <h5>Notes by result</h5>
                   <ul id="coach-histogram" class="coach-histogram"></ul>
-                  <h5>Where to work</h5>
-                  <ul id="coach-highlights" class="coach-highlights"></ul>
                   <details id="coach-details" class="coach-details">
                     <summary>Details</summary>
                     <p id="coach-findings-empty" class="muted">No graded pitch finding was produced.</p>

@@ -1227,7 +1227,7 @@ select {
 }
 
 .coach-top {
-  margin-top: 14px;
+  margin-top: 0;
   justify-content: space-between;
 }
 
@@ -1250,6 +1250,7 @@ select {
 .coach-mic {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px 12px;
   margin: 0 0 0 auto;
   padding: 0;
@@ -1262,9 +1263,8 @@ select {
   align-items: center;
 }
 
-.coach-mic legend {
-  float: left;
-  margin-right: 12px;
+/* The label is a plain item of the flex row, so it shares a line with the radio buttons. */
+.coach-mic-label {
   color: var(--studio-muted);
 }
 
@@ -1494,7 +1494,7 @@ a.finding-show {
 }
 
 .coach-heat {
-  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
 }
 
 .coach-heat li {
@@ -2413,4 +2413,46 @@ dialog::backdrop {
   min-height: 40px;
   cursor: pointer;
   font-weight: 600;
+}
+
+/* Notes by result: a label, a bar drawn in proportion, the count. The base list rows spread their
+   children to the edges, so the track takes the room between label and count. */
+.coach-histogram li {
+  gap: 12px;
+  padding-block: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.coach-histogram .label {
+  flex: 0 0 11em;
+}
+
+.coach-histogram .track {
+  flex: 1 1 auto;
+  height: 10px;
+  min-width: 40px;
+  border-radius: 5px;
+  background: var(--studio-surface);
+  box-shadow: inset 0 0 0 1px var(--studio-line);
+  overflow: hidden;
+}
+
+.coach-histogram .fill {
+  display: block;
+  height: 100%;
+  background: var(--studio-ink);
+}
+
+.coach-histogram li > span:last-child {
+  flex: 0 0 1.5em;
+  text-align: end;
+}
+
+/* The summary leads, so its blocks sit close together; section headings add the separation. */
+.coach-report h5 {
+  margin: 12px 0 4px;
+}
+
+.coach-report .coach-highlights li {
+  border-bottom: 0;
 }
