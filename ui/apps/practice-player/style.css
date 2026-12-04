@@ -1,17 +1,6 @@
-/* Colors and fonts come from theme.ts custom properties (host values or fallbacks). The gold
-   marker is a Kannel brand token (packages/kit/src/tokens.css): playhead and current note only. */
-
-:root {
-  --kannel-marker: #b7850f;
-  --kannel-accent: #0072ce;
-  --kannel-on-accent: #ffffff;
-  --kannel-tint: #eaf2fb;
-}
-
-:root[data-theme="dark"] {
-  --kannel-marker: #f2c14e;
-  --kannel-tint: #1b2b40;
-}
+/* Colors and fonts come from theme.ts custom properties (host values or fallbacks).
+   The Kannel tokens (--kannel-*) come from the kit (ui/packages/kit/src/tokens.css),
+   which is loaded before this stylesheet. */
 
 *,
 *::before,

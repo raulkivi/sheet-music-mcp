@@ -1,14 +1,6 @@
-/* Colors and fonts come from theme.ts custom properties (host values or fallbacks). The flag
-   white is the one Kannel brand token hosts never send (packages/kit/src/tokens.css), so it is
-   declared here for both themes. */
-
-:root {
-  --kannel-flag-white: #ffffff;
-}
-
-:root[data-theme="dark"] {
-  --kannel-flag-white: #101217;
-}
+/* Colors and fonts come from theme.ts custom properties (host values or fallbacks).
+   The Kannel tokens (--kannel-*) come from the kit (ui/packages/kit/src/tokens.css),
+   which is loaded before this stylesheet. */
 
 *,
 *::before,
@@ -27,7 +19,7 @@ body {
 
 .tricolor {
   height: 3px;
-  background: linear-gradient(#0072ce 0 33.33%, #15171c 33.33% 66.66%, var(--kannel-flag-white) 66.66% 100%);
+  background: linear-gradient(var(--kannel-flag-blue) 0 33.33%, var(--kannel-flag-black) 33.33% 66.66%, var(--kannel-tricolor-white) 66.66% 100%);
 }
 
 .toolbar {
