@@ -175,6 +175,7 @@ const REUSABLE_APP_MODULES = [
   "apps/practice-coach/messages.ts",
   "apps/practice-coach/meter.ts",
   "apps/practice-coach/polling.ts",
+  "apps/practice-coach/scoreAnnotator.ts",
   "apps/practice-coach/scoreMap.ts",
   "apps/practice-coach/scoreStage.ts",
   "apps/practice-coach/status.ts",

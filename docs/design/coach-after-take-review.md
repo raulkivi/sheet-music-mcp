@@ -314,9 +314,28 @@ singer has to match "m.2" to the music by eye.
 `rehearsal-studio/score.ts`.
 
 **Acceptance criteria.**
-- [ ] Every graded note's result is visible on the score without opening the side panel.
-- [ ] Results can be told apart without color (WCAG 1.4.1).
-- [ ] The finding and the score stay in sync both ways.
+- [x] Every graded note's result is visible on the score without opening the side panel.
+- [x] Results can be told apart without color (WCAG 1.4.1).
+- [x] The finding and the score stay in sync both ways.
+
+> **Done** (Coach score marks). `noteAnnotations.ts` is pure: one mark per note of pitch-mcp's
+> `notes` that was heard (on pitch, sharp, flat, possibly wrong note by `coachPolicy.ts`, so a
+> note at 50 cents is a possibly wrong note exactly as its bar is; "not sure" for an ungraded
+> note; none for a note never heard), placed on the sounding note of the part (`partLayout()`),
+> with accessible text ("Bar 2 beat 3: possibly wrong note, +70 cents"). `ScoreAnnotator`
+> (`practice-coach/scoreAnnotator.ts`) is the interface; `ScoreStage` implements it and redraws
+> the marks over every page it shows, and `coachScoreSync.ts` depends only on it (tested with a
+> fake stage). The Studio's `coachScoreDom.ts` draws inside the page SVG from its own attributes,
+> so the WASM and the server pages both get the marks: the selected part gold and the others
+> softened (the Practice helpers), a shape per result (check, up and down triangles, cross, "?"
+> diamond) plus color, cents above off notes, the worst result's color on the notehead, bars with
+> nothing graded shaded. Picking a finding (title link or row, in Where to work or Details) rings
+> its bars and scrolls there; picking a marked note selects its finding and the readout adds what
+> was sung ("… expected B3 · sung +70 cents (possibly wrong note)"). A "Marked notes" list under
+> the score is the keyboard and screen-reader equivalent; a page without Verovio markup keeps only
+> the list. The standalone Practice Coach is unchanged. On a phone the whole score is small, so
+> marks are sized up to twice the staff space and labels step up rather than overlap; the score's
+> engraving does not follow the dark theme (it did not before either).
 
 **Tests to write first.**
 - A pure `noteAnnotations(report, score)` returns one annotation per graded note (result,

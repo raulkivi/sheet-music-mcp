@@ -1,7 +1,9 @@
-// The Coach view model (COACH-01, -02, -04, -05; Coach decision Q7): every string and tone the
-// Coach shows for the score heading and the take report, built once from pure inputs. The desktop
-// and phone layouts both render this; StudioCoachUi only puts it in the DOM.
+// The Coach view model (COACH-01, -02, -04, -05, -07; Coach decision Q7): every string and tone the
+// Coach shows for the score heading and the take report, and the marks it puts on the score, built
+// once from pure inputs. The desktop and phone layouts both render this; StudioCoachUi only puts it
+// in the DOM.
 
+import { listParts } from "@sheet-music-mcp/ui-kit/score/parts";
 import type { BarSummary } from "../practice-coach/history.ts";
 import type { SummaryReport } from "../practice-coach/messages.ts";
 import type { Tone } from "../practice-coach/status.ts";
@@ -26,6 +28,7 @@ import {
   type StudioFinding,
   type TakeMeasure,
 } from "./findings.ts";
+import { noteAnnotations, partLayout, shadedBars, type NoteAnnotation, type PartLayout } from "./noteAnnotations.ts";
 import { primaryAction, type PrimaryAction } from "./primaryAction.ts";
 import { musicXmlTitle, scoreTitle, type ScoreTitle } from "./scoreTitle.ts";
 import { takeCoverage } from "./takeCoverage.ts";
@@ -35,10 +38,13 @@ import { effectiveTempo, tempoHeader, tempoMarks, type TempoMark } from "./tempo
 export interface CoachScore {
   title: ScoreTitle;
   marks: TempoMark[];
+  /** Each part's bars and drawn notes, by part id, to place note marks; absent when not read. */
+  parts?: Readonly<Record<string, PartLayout>>;
 }
 
 export function coachScore(libraryName: string | undefined, xml: string): CoachScore {
-  return { title: scoreTitle(libraryName, musicXmlTitle(xml)), marks: tempoMarks(xml) };
+  const parts = Object.fromEntries(listParts(xml).map((part) => [part.id, partLayout(xml, part.id)]));
+  return { title: scoreTitle(libraryName, musicXmlTitle(xml)), marks: tempoMarks(xml), parts };
 }
 
 export interface CoachHeaderInput {
@@ -122,6 +128,8 @@ export interface CoachReportView {
   findings: FindingView[];
   /** The one filled button once the report is showing. */
   primary: PrimaryAction;
+  /** What the score shows of the take: a mark per note heard, and the bars with nothing graded. */
+  marks: { notes: NoteAnnotation[]; shaded: number[] };
 }
 
 export function coachReportView(input: CoachReportInput): CoachReportView {
@@ -142,7 +150,20 @@ export function coachReportView(input: CoachReportInput): CoachReportView {
     unattributed: part === undefined ? report.highlights : [],
     findings: barFindings.map((finding) => findingView(finding, marks, false)),
     primary: primaryAction("report", work),
+    marks: scoreMarks(input, bars),
   };
+}
+
+/** The part's notes as marks (COACH-07); a bar is graded when one of its notes was. */
+function scoreMarks(input: CoachReportInput, bars: readonly BarResult[]): CoachReportView["marks"] {
+  const { part, report, policy } = input;
+  if (part === undefined) return { notes: [], shaded: [] };
+  const layout = input.score?.parts?.[part.id];
+  const notes = noteAnnotations(report, layout, policy);
+  const graded = report.notes === undefined
+    ? bars.filter((bar) => bar.avgCents !== null).map((bar) => bar.measure)
+    : notes.filter((mark) => mark.cents !== null).map((mark) => mark.measure);
+  return { notes, shaded: layout === undefined ? [] : shadedBars(layout.bars, graded) };
 }
 
 function findingView(finding: StudioFinding, marks: readonly TempoMark[], withActions: boolean): FindingView {

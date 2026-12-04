@@ -1283,6 +1283,150 @@ select {
   pointer-events: none;
 }
 
+/* COACH-07: the take on the score. The singer's part in gold, the other staves softened (as in
+   Practice), bars with nothing graded shaded, a picked finding's bars ringed, and over each note
+   sung a shape (never color alone) with the cents of a note that was off. */
+#coach-score g.staff.my-part {
+  color: var(--kannel-marker, #b7850f);
+}
+
+#coach-score g.staff.dimmed {
+  opacity: 0.35;
+}
+
+/* Verovio's own style strokes every rect; these two have no outline. */
+#coach-score .coach-shade {
+  fill: var(--studio-muted);
+  fill-opacity: 0.12;
+  stroke: none;
+  pointer-events: none;
+}
+
+#coach-score .coach-focus {
+  fill: var(--studio-accent);
+  fill-opacity: 0.1;
+  stroke: var(--studio-accent);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+#coach-score .coach-mark {
+  cursor: pointer;
+}
+
+#coach-score .coach-mark-hit {
+  fill: transparent;
+  stroke: none;
+}
+
+#coach-score .coach-mark[data-result="on_pitch"],
+#coach-score g.note[data-result="on_pitch"],
+.coach-mark-item[data-result="on_pitch"] .coach-mark-icon {
+  color: var(--studio-success);
+}
+
+#coach-score .coach-mark[data-result="sharp"],
+#coach-score .coach-mark[data-result="flat"],
+#coach-score g.note[data-result="sharp"],
+#coach-score g.note[data-result="flat"],
+.coach-mark-item[data-result="sharp"] .coach-mark-icon,
+.coach-mark-item[data-result="flat"] .coach-mark-icon {
+  color: var(--studio-warning);
+}
+
+#coach-score .coach-mark[data-result="wrong_note"],
+#coach-score g.note[data-result="wrong_note"],
+.coach-mark-item[data-result="wrong_note"] .coach-mark-icon {
+  color: var(--studio-danger);
+}
+
+#coach-score .coach-mark[data-result="uncertain"],
+#coach-score g.note[data-result="uncertain"],
+.coach-mark-item[data-result="uncertain"] .coach-mark-icon {
+  color: var(--studio-muted);
+}
+
+.coach-mark-shape {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.coach-mark-shape.shape-up,
+.coach-mark-shape.shape-down {
+  fill: currentColor;
+}
+
+#coach-score .coach-mark-cents,
+.coach-mark-q {
+  fill: currentColor;
+  font-family: system-ui, sans-serif;
+  font-weight: 700;
+}
+
+#coach-score .coach-mark-ring {
+  fill: var(--studio-accent-soft);
+  stroke: var(--studio-accent);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+
+.coach-marks {
+  margin-top: 6px;
+}
+
+.coach-marks > summary {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.coach-marks-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coach-mark-item {
+  display: flex;
+  width: 100%;
+  gap: 8px;
+  align-items: center;
+  text-align: left;
+}
+
+.coach-mark-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.coach-mark-item[aria-current="true"],
+.coach-highlights li[aria-current="true"],
+.coach-findings li[aria-current="true"] {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: 1px;
+}
+
+.coach-highlights li,
+.coach-findings li {
+  cursor: pointer;
+}
+
+a.finding-show {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .coach-row {
   justify-content: space-between;
 }

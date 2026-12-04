@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RendererUnavailable, ScoreLoadError, type RenderedPage, type ScoreRenderer } from "@sheet-music-mcp/ui-kit/score/ScoreRenderer";
+import type { PageMarks, ScoreMark, StageMarksUi } from "./scoreAnnotator.ts";
 import { ScoreStage, type StageUi } from "./scoreStage.ts";
 
 const XML = `<score-partwise><part id="P1">
@@ -146,5 +147,126 @@ describe("ScoreStage.resize", () => {
     const layouts = renderer.widths.length;
     await s.resize(800);
     expect(renderer.widths.length).toBe(layouts);
+  });
+});
+
+// COACH-07: the stage as a ScoreAnnotator. It keeps the marks and redraws them over each page shown.
+class FakeMarksUi extends FakeUi implements StageMarksUi {
+  draws: PageMarks[] = [];
+  private listener: ((id: string) => void) | undefined;
+  drawMarks(state: PageMarks) { this.draws.push(state); }
+  onMarkSelected(listener: (id: string) => void) { this.listener = listener; }
+  pick(id: string) { this.listener?.(id); }
+}
+
+const mark = (measure: number, id = `m${measure}b1`): ScoreMark => ({
+  id,
+  measure,
+  beat: 1,
+  noteIndex: 0,
+  onNote: true,
+  colorsNote: true,
+  result: "sharp",
+  centsLabel: "+32",
+  label: `Bar ${measure} beat 1: sharp, +32 cents`,
+});
+
+const TWO_PARTS = `<score-partwise><part-list>
+<score-part id="P1"><part-name>Soprano</part-name></score-part>
+<score-part id="P2"><part-name>Alto</part-name></score-part>
+</part-list>
+<part id="P1"><measure number="1"><attributes><time><beats>3</beats></time></attributes></measure><measure number="2"/></part>
+<part id="P2"><measure number="1"/><measure number="2"/></part>
+</score-partwise>`;
+
+function marksStage(renderer: FakeRenderer = new FakeRenderer()) {
+  const ui = new FakeMarksUi();
+  return { stage: new ScoreStage([async () => renderer], ui), ui };
+}
+
+describe("ScoreStage as a ScoreAnnotator", () => {
+  it("draws the take's marks over the page on show, with the printed numbers of its bars", async () => {
+    const { stage: s, ui } = marksStage();
+    await s.load(XML);
+    s.annotate([mark(3)], [4, 5]);
+    expect(ui.draws.at(-1)).toMatchObject({
+      bars: [1, 2],
+      marks: [mark(3)],
+      shaded: [4, 5],
+      focus: null,
+      selected: null,
+      scroll: false,
+      beatsPerMeasure: 4,
+    });
+  });
+
+  it("showBar turns to the bar's page, rings it and asks to scroll there once", async () => {
+    const { stage: s, ui } = marksStage();
+    await s.load(XML);
+    s.annotate([mark(3)], []);
+    s.showBar([3, 4]);
+    expect(ui.shown.at(-1)).toMatchObject({ page: 2 });
+    expect(ui.draws.at(-1)).toMatchObject({ bars: [3, 4], focus: [3, 4], scroll: true });
+    s.selectMark("m3b1");
+    expect(ui.draws.at(-1)).toMatchObject({ focus: [3, 4], selected: "m3b1", scroll: false });
+  });
+
+  it("keeps the marks when the cursor turns the page or the score re-flows", async () => {
+    const { stage: s, ui } = marksStage();
+    await s.load(XML);
+    s.annotate([mark(5)], []);
+    s.showCursor(5, 1);
+    expect(ui.draws.at(-1)).toMatchObject({ bars: [5], marks: [mark(5)] });
+    ui.width = 400;
+    await s.resize(400);
+    expect(ui.draws.at(-1)).toMatchObject({ marks: [mark(5)] });
+  });
+
+  it("emphasizes the part's staves of the loaded score and softens the others", async () => {
+    const pages = [`<svg>${'<g class="measure"/>'.repeat(2)}</svg>`];
+    const { stage: s, ui } = marksStage(new FakeRenderer(pages));
+    await s.load(TWO_PARTS);
+    s.emphasizePart("P2");
+    expect(ui.draws.at(-1)).toMatchObject({ bright: [1], dimmed: [0], beatsPerMeasure: 3 });
+    s.emphasizePart(null);
+    expect(ui.draws.at(-1)).toMatchObject({ bright: [], dimmed: [] });
+  });
+
+  it("remembers the part chosen before the score loads", async () => {
+    const pages = [`<svg>${'<g class="measure"/>'.repeat(2)}</svg>`];
+    const { stage: s, ui } = marksStage(new FakeRenderer(pages));
+    s.emphasizePart("P1");
+    await s.load(TWO_PARTS);
+    expect(ui.draws.at(-1)).toMatchObject({ bright: [0], dimmed: [1] });
+  });
+
+  it("clearMarks drops the marks, the shading, the ringed bars and the selection", async () => {
+    const { stage: s, ui } = marksStage();
+    await s.load(XML);
+    s.annotate([mark(1)], [2]);
+    s.showBar([1, 1]);
+    s.selectMark("m1b1");
+    s.clearMarks();
+    expect(ui.draws.at(-1)).toMatchObject({ marks: [], shaded: [], focus: null, selected: null });
+  });
+
+  it("tells its listener which mark the singer picked", () => {
+    const { stage: s, ui } = marksStage();
+    const picked: string[] = [];
+    s.onMarkSelected((id) => picked.push(id));
+    ui.pick("m2b1");
+    expect(picked).toEqual(["m2b1"]);
+  });
+
+  it("takes marks without a UI that draws them (the standalone Practice Coach)", async () => {
+    const { stage: s, ui } = stage();
+    await s.load(XML);
+    expect(() => {
+      s.emphasizePart("P1");
+      s.annotate([mark(1)], []);
+      s.showBar([1, 1]);
+      s.clearMarks();
+    }).not.toThrow();
+    expect(ui.shown.at(-1)).toMatchObject({ page: 1 });
   });
 });

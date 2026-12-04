@@ -10,15 +10,17 @@ import {
 } from "./coachView.ts";
 import type { BarRange } from "./contextBar.ts";
 import type { FindingAction, StudioFinding } from "./findings.ts";
+import type { FindingSelectionUi } from "./coachScoreSync.ts";
 import type { HandoffPayload } from "./handoffs.ts";
 import { krattPrompt } from "./krattPrompt.ts";
+import { sungPhrase } from "./noteAnnotations.ts";
 import { primaryAction, primaryMode, type PrimaryAction } from "./primaryAction.ts";
 
 /**
  * The Studio's Coach rendering. Every string and tone comes from the view model in coachView.ts;
  * this class only puts it in the DOM, so the desktop and phone layouts show the same words.
  */
-export class StudioCoachUi extends DomUi {
+export class StudioCoachUi extends DomUi implements FindingSelectionUi {
   private readonly findings: HTMLElement;
   private readonly findingsEmpty: HTMLElement;
   private readonly assistantReply: HTMLElement;
@@ -40,6 +42,10 @@ export class StudioCoachUi extends DomUi {
   private mode: Parameters<DomUi["showMode"]>[0] = "empty";
   private reportPrimary: PrimaryAction | undefined;
   private readonly reportListeners = new Set<(view: CoachReportView) => void>();
+  private readonly modeListeners = new Set<(mode: Parameters<DomUi["showMode"]>[0]) => void>();
+  private findingSelected: (id: string) => void = () => {};
+  // The cursor's last readout, shown again when no marked note is picked.
+  private cursorReadout: string | undefined;
 
   constructor(doc: Document, private readonly policy: CoachPolicy = COACH_POLICY) {
     super(
@@ -74,6 +80,51 @@ export class StudioCoachUi extends DomUi {
     return () => this.reportListeners.delete(listener);
   }
 
+  /** Told each mode the Coach enters, so the score can drop the last take's marks. */
+  onModeChange(listener: (mode: Parameters<DomUi["showMode"]>[0]) => void): () => void {
+    this.modeListeners.add(listener);
+    return () => this.modeListeners.delete(listener);
+  }
+
+  /** What picking a finding (its title link, or its row) does: CoachScoreSync shows it on the score. */
+  onFindingSelected(listener: (id: string) => void): void {
+    this.findingSelected = listener;
+  }
+
+  /** Marks the rows of a finding (Where to work and Details) as the current one. */
+  selectFinding(id: string | null): void {
+    const rows = this.studioDocument.querySelectorAll<HTMLElement>("#coach-highlights li, #coach-findings li");
+    let inDetailsOnly = id !== null;
+    for (const row of rows) {
+      const current = id !== null && row.dataset.findingId === id;
+      if (current) row.setAttribute("aria-current", "true");
+      else row.removeAttribute("aria-current");
+      if (current && row.closest("#coach-highlights")) inDetailsOnly = false;
+    }
+    // A finding found only in the collapsed Details is opened, so the singer sees what was picked.
+    const details = this.studioDocument.getElementById("coach-details");
+    if (inDetailsOnly && details instanceof HTMLDetailsElement) details.open = true;
+  }
+
+  /** What was sung at a picked note, in place of the cursor's readout; null restores the cursor's. */
+  showNoteReadout(text: string | null): void {
+    const where = this.byId("coach-where");
+    if (text !== null) {
+      this.cursorReadout ??= where.textContent ?? "";
+      where.textContent = text;
+    } else if (this.cursorReadout !== undefined) {
+      where.textContent = this.cursorReadout;
+    }
+  }
+
+  override showReading(reading: Parameters<DomUi["showReading"]>[0]): void {
+    super.showReading(reading);
+    // Keep the cursor's "Bar 2 · beat 3 · expected B3" and add what is being sung (COACH-07).
+    const where = this.byId("coach-where");
+    this.cursorReadout = `${where.textContent} · ${sungPhrase(reading.cents, reading.statusCode)}`;
+    where.textContent = this.cursorReadout;
+  }
+
   /** The score the Coach is on: its titles and tempo marks; undefined while none is read. */
   setScore(score: CoachScore | undefined): void {
     this.score = score;
@@ -105,7 +156,10 @@ export class StudioCoachUi extends DomUi {
       if (start instanceof HTMLButtonElement) start.disabled = false;
     }
     this.mode = mode;
+    // A new take starts its readout afresh; the stopped one stays readable in the report.
+    if (mode !== "report" && mode !== "stopping") this.cursorReadout = undefined;
     this.renderPrimary();
+    for (const listener of this.modeListeners) listener(mode);
   }
 
   override showReport(view: Parameters<DomUi["showReport"]>[0]): void {
@@ -170,11 +224,23 @@ export class StudioCoachUi extends DomUi {
     item.dataset.tone = view.tone;
     item.dataset.tentative = String(view.tentative);
     const title = this.studioDocument.createElement("strong");
-    title.textContent = view.title;
+    // The title links to the finding's bars on the score: the keyboard's way to pick it.
+    const show = this.studioDocument.createElement("a");
+    show.href = "#coach-score-wrap";
+    show.className = "finding-show";
+    show.textContent = view.title;
+    show.setAttribute("aria-label", `${view.title}: show on the score`);
+    title.append(show);
     const detail = this.studioDocument.createElement("span");
     detail.textContent = view.detail;
     item.append(title, detail);
     if (withActions) item.append(this.actionButtons(view.finding, view.actions, view.title));
+    // A click anywhere on the row but its buttons picks the finding too.
+    item.addEventListener("click", (event) => {
+      if ((event.target as Element).closest("button")) return;
+      event.preventDefault();
+      this.findingSelected(view.finding.id);
+    });
     return item;
   }
 
