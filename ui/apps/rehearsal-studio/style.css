@@ -96,15 +96,7 @@ button[aria-selected="true"] {
   gap: 12px;
   padding: 8px 16px;
   border-bottom: 1px solid var(--studio-line);
-  background:
-    linear-gradient(
-      to bottom,
-      var(--kannel-flag-blue) 0 1px,
-      var(--kannel-flag-black) 1px 2px,
-      var(--kannel-tricolor-white) 2px 3px,
-      transparent 3px
-    ),
-    linear-gradient(90deg, var(--studio-accent-soft), var(--studio-surface) 48%);
+  background: linear-gradient(90deg, var(--studio-accent-soft), var(--studio-surface) 48%);
 }
 
 .brand,

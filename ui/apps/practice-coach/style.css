@@ -22,11 +22,6 @@ body {
   display: none !important;
 }
 
-.tricolor {
-  height: 3px;
-  background: linear-gradient(var(--kannel-flag-blue) 0 33.33%, var(--kannel-flag-black) 33.33% 66.66%, var(--kannel-tricolor-white) 66.66% 100%);
-}
-
 .top {
   display: flex;
   flex-wrap: wrap;

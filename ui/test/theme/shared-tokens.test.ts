@@ -20,8 +20,8 @@ const PENDING: Record<CaseId, Set<string>> = {
   fallbacks: new Set(),
   hex: new Set(["rehearsal-studio"]),
   fontSize: new Set(ALL),
-  tricolor: new Set(["score-viewer", "practice-coach", "rehearsal-studio"]),
-  tricolorMarkup: new Set(ALL),
+  tricolor: new Set(),
+  tricolorMarkup: new Set(),
   device: new Set(),
 };
 
