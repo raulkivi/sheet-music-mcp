@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { themeVariables } from "../../packages/kit/src/theme.ts";
 import { contrastRatio, type Rgb } from "./contrast.ts";
 import { colorIn, declaredValue, parseRules, resolveColor } from "./css-vars.ts";
+import { tokenVariables } from "./css-vars.ts";
 import { ALL_HOST_SETS, type HostSet } from "./host-sets.ts";
 
 // U3 / R3 (docs/research/ui-and-sound-testing-plan.md): in each host set, light and dark, text
@@ -63,7 +64,8 @@ interface Evaluated {
 }
 
 function evaluate(set: HostSet): Evaluated[] {
-  const vars = themeVariables({ theme: set.theme, styles: { variables: set.hostVars } });
+  // The kit's tokens sit under what the host sends, as in the page, so apps need declare none.
+  const vars = { ...tokenVariables(set.theme), ...themeVariables({ theme: set.theme, styles: { variables: set.hostVars } }) };
   return PAIRS.map((pair) => {
     const ground = colorIn(declaredValue(STYLE_CSS, pair.ground.selector, pair.ground.property));
     const foreground = colorIn(declaredValue(STYLE_CSS, pair.foreground.selector, pair.foreground.property));
@@ -95,7 +97,7 @@ describe("what the checks cover", () => {
   it("has every colour in style.css as a theme token or currentColor, so no colour escapes a pair", () => {
     // The tricolor's bands are the flag's reference colors (--kannel-flag-*, design system §3.1 and §7),
     // fixed by the identity and not part of any contrast pair.
-    const withoutFlag = STYLE_CSS.split("\n").filter((line) => !/--kannel-flag-|linear-gradient\(#0072ce/.test(line)).join("\n");
+    const withoutFlag = STYLE_CSS.split("\n").filter((line) => !/var\(--kannel-flag-|--kannel-flag-\w+:|linear-gradient\(#0072ce/.test(line)).join("\n");
     const literals = withoutFlag.match(/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(/g) ?? [];
     expect(literals).toEqual([]);
   });
