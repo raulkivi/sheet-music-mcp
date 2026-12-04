@@ -41,8 +41,8 @@ describe("libraryPickerChoices", () => {
       "a",
     );
     expect(choices.library).toEqual([
-      { value: "b", label: "Locus iste (version 1): Alto \u00b7 80 % \u00b7 last take 40 % on pitch" },
-      { value: "a", label: "Ave verum (version 3): 100 %" },
+      { value: "b", label: "Locus iste (version 1): Alto \u00b7 speed 80 % \u00b7 last take 40 % on pitch" },
+      { value: "a", label: "Ave verum (version 3): speed 100 %" },
       { value: "c", label: "Kyrie (version 1)" },
     ]);
   });

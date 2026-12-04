@@ -10,7 +10,8 @@
 import type { HostBridge, HostContext, ToolInput, ToolResult } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { AudioCaptureError, type AudioChunk, type BrowserAudioCapture, type MicrophoneSource } from "./audioCapture.ts";
 import { HistoryBuffer, type BarSummary, type Sample } from "./history.ts";
-import { centsToNeedle } from "./meter.ts";
+import { reportHistogram } from "./histogram.ts";
+import { centsToNeedle, IN_TUNE_CENTS } from "./meter.ts";
 import {
   NOTICES,
   practiceAgainArgs,
@@ -209,19 +210,20 @@ export class PracticeCoach {
       const summary = readSummary(await this.call("stop_monitoring", { session_id: session.sessionId }));
       if (!this.sessionIsCurrent(captured)) return;
       if (summary.kind === "summary") {
+        const report = { ...summary.report, histogram: reportHistogram(summary.report, IN_TUNE_CENTS) };
         this.session = undefined;
         this.sessionGeneration += 1;
         this.ui.showReport({
-          report: summary.report,
+          report,
           bars: context.bars,
           canPracticeAgain: practiceAgainArgs(this.input) !== undefined,
           canAskForTips: this.options.tips?.ask !== undefined,
         });
-        this.lastReport = summary.report;
+        this.lastReport = report;
         this.lastContext = context;
         this.ui.showMode("report");
         try {
-          await this.options.tips?.stopped?.(summary.report, context);
+          await this.options.tips?.stopped?.(report, context);
         } catch {
           // The report is what the singer came for; a silent handler failure never takes it away.
         }

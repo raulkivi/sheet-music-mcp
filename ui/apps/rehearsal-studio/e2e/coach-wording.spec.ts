@@ -40,8 +40,8 @@ for (const size of SIZES) {
     test("the Studio's own text says bar, never m., and writes percent as N %", async ({ page }) => {
       const frame = await takeReport(page, size.width);
       const text = (await frame.locator("#panel-coach").innerText()).replace(/\s+/g, " ");
-      // Server prose ("sharp on G3 in m.3") is COACH-18; the Studio formats its own rows with "bar".
-      const own = await frame.locator("#coach-heat, #coach-findings, #coach-report-avg, #coach-report-coverage").allInnerTexts();
+      // Where to work and the details come from the view model: bar, never the server's "m.".
+      const own = await frame.locator("#coach-heat, #coach-highlights, #coach-findings, #coach-report-avg, #coach-report-coverage").allInnerTexts();
       expect(own.join(" ")).not.toMatch(/\bm\.\s?\d/);
       expect(own.join(" ")).toMatch(/bars? \d/i);
       expect(text).not.toMatch(/\d%/);

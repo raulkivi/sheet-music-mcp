@@ -175,6 +175,8 @@ notes × |average cents|, each with a plain-words `text` such as
 entries for the same note (measure, beat, expected pitch) count as one note with their
 stable-middle median cents (FR-15), so the per-frame live history and the per-note offline results give the same highlights.
 A `no_signal` or on-pitch note ends a run. A summary with no data has `highlights: []`.
+Each highlight also carries `pitch`: the expected pitch name when every note of the run has the
+same one (`"E5"`), else `null`, so a client can say "on E5" without parsing `text` (COACH-18).
 
 ### FR-15 — Note deviation and per-note summary (Coach decision Q3, 2026-12-04)
 

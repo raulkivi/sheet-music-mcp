@@ -238,6 +238,24 @@ describe("polling a take", () => {
     expect(h.ui.notices).toContain("This practice session has closed. Showing the summary kept when it did.");
   });
 
+  it("shows notes by result from the summary's notes, not the live-frame counts", async () => {
+    const notes = [
+      { measure: 1, beat: 1, expected: "A3", cents: 3, status: "on_pitch" },
+      { measure: 1, beat: 3, expected: "A3", cents: 40, status: "sharp" },
+    ];
+    const h = await open(practiceScript({
+      stop_monitoring: json({ ...SUMMARY, summary: { ...SUMMARY.summary, notes } }),
+    }));
+    await h.coach.stop();
+    expect(h.ui.reports.at(-1)?.report.histogram).toEqual({ on_pitch: 1, sharp: 1, flat: 0, uncertain: 0, no_signal: 0 });
+  });
+
+  it("keeps the frame counts when the server sends no notes", async () => {
+    const h = await open(practiceScript());
+    await h.coach.stop();
+    expect(h.ui.reports.at(-1)?.report.histogram).toEqual(SUMMARY.summary.accuracy_histogram);
+  });
+
   it("tells the singer after repeated failures and clears the notice when the server answers again", async () => {
     let fail = true;
     const h = await open(practiceScript({ get_current_position: () => (fail ? failure("PROCESSING_FAILED") : position(1, 1, "on_pitch", 0)) }));

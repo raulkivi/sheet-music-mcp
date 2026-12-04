@@ -65,7 +65,7 @@ for (const size of SIZES) {
       const first = rows.first();
       await expect(first.locator("strong")).toHaveText("Alto, bar 2");
       await expect(first.locator("strong + span")).toHaveText(
-        "Possibly wrong note · bar average +51 cents · based on 2 notes",
+        "Possibly wrong note · sang about C4, expected B3 · bar average +51 cents · based on 2 notes",
       );
       await expect(first).toHaveAttribute("data-tentative", "false");
       const tentative = rows.filter({ hasText: "Alto, bar 3" });

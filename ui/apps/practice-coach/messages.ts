@@ -22,6 +22,8 @@ export interface HighlightRun {
   avgCents: number;
   /** Notes in the run, when the server says. */
   notes?: number;
+  /** The expected pitch name when every note of the run has the same one ("G3"). */
+  pitch?: string;
 }
 
 /** One note of the take, as pitch-mcp's summary lists it (FR-15). */
@@ -126,6 +128,7 @@ function readRun(h: Record<string, unknown>): HighlightRun | undefined {
   if (!Array.isArray(m) || m.length !== 2 || !isNumber(m[0]) || !isNumber(m[1]) || !isNumber(h.avg_cents)) return undefined;
   const run: HighlightRun = { direction: h.direction, measures: [m[0], m[1]], avgCents: h.avg_cents };
   if (isNumber(h.notes)) run.notes = h.notes;
+  if (typeof h.pitch === "string" && h.pitch !== "") run.pitch = h.pitch;
   return run;
 }
 

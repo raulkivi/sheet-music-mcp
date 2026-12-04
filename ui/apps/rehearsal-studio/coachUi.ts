@@ -226,9 +226,21 @@ export class StudioCoachUi extends DomUi implements FindingSelectionUi {
     const empty = model.workItems.length === 0 && model.unattributed.length === 0;
     list.replaceChildren(
       ...model.workItems.map((view) => this.row(view, true)),
-      ...(empty ? ["Nothing stood out to work on."] : model.unattributed).map((text) => {
+      ...(empty
+        ? [{ title: "", detail: "Nothing stood out to work on.", tone: "neutral" as const }]
+        : model.unattributed
+      ).map((row) => {
         const item = this.studioDocument.createElement("li");
-        item.textContent = text;
+        item.dataset.tone = row.tone;
+        if (row.title !== "") {
+          const title = this.studioDocument.createElement("strong");
+          title.textContent = row.title;
+          const detail = this.studioDocument.createElement("span");
+          detail.textContent = row.detail;
+          item.append(title, detail);
+        } else {
+          item.textContent = row.detail;
+        }
         return item;
       }),
     );

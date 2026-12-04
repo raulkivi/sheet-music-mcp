@@ -92,7 +92,7 @@ describe("readSummary", () => {
     measures_covered: 4,
     avg_accuracy_cents: 18,
     accuracy_histogram: { on_pitch: 10, sharp: 3, flat: 2, uncertain: 1, no_signal: 4 },
-    highlights: [{ direction: "sharp", measures: [3, 4], notes: 3, avg_cents: 33, text: "sharp on G3 in m.3–4 (+33 cents avg)" }],
+    highlights: [{ direction: "sharp", measures: [3, 4], notes: 3, avg_cents: 33, pitch: "G3", text: "sharp on G3 in m.3–4 (+33 cents avg)" }],
   };
 
   it("reads stop_monitoring's JSON text block", () => {
@@ -103,7 +103,7 @@ describe("readSummary", () => {
         avgCents: 18,
         histogram: { on_pitch: 10, sharp: 3, flat: 2, uncertain: 1, no_signal: 4 },
         highlights: ["sharp on G3 in m.3–4 (+33 cents avg)"],
-        highlightRuns: [{ direction: "sharp", measures: [3, 4], avgCents: 33, notes: 3 }],
+        highlightRuns: [{ direction: "sharp", measures: [3, 4], avgCents: 33, notes: 3, pitch: "G3" }],
         timedOut: false,
       },
     });

@@ -302,7 +302,7 @@ def highlights(
     (flat) or all above ``threshold`` (sharp); a no-signal or on-pitch note ends it. Runs are
     ranked by notes x |average cents| and the top ``limit`` are returned in that order:
 
-        {"direction": "flat", "measures": [12, 14], "notes": 4, "avg_cents": -35,
+        {"direction": "flat", "measures": [12, 14], "notes": 4, "avg_cents": -35, "pitch": "E5",
          "text": "flat on E5 in m.12–14 (-35 cents avg)"}
     """
     runs = [run for run in _runs(_notes(note_results), threshold) if len(run) >= min_run]
@@ -399,5 +399,6 @@ def _highlight(run: list[tuple]) -> dict:
         "measures": [first, last],
         "notes": len(run),
         "avg_cents": avg_cents,
+        "pitch": run[0][1] if len(pitches) == 1 else None,
         "text": text,
     }

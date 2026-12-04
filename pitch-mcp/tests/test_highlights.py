@@ -59,9 +59,20 @@ class TestRuns:
                 "measures": [12, 14],
                 "notes": 4,
                 "avg_cents": -35,
+                "pitch": "E5",
                 "text": "flat on E5 in m.12–14 (-35 cents avg)",
             }
         ]
+
+    def test_a_run_on_one_pitch_names_it_as_data(self):
+        [highlight] = highlights([note(3, 1.0, 30, "G3"), note(3, 2.0, 40, "G3")])
+
+        assert highlight["pitch"] == "G3"
+
+    def test_a_run_over_several_pitches_has_no_pitch(self):
+        [highlight] = highlights([note(3, 1.0, 30, "G3"), note(3, 2.0, 40, "A3")])
+
+        assert highlight["pitch"] is None
 
     def test_different_pitches_name_the_note_count(self):
         results = [
@@ -209,6 +220,7 @@ class TestSummaries:
                 "measures": [1, 1],
                 "notes": 4,
                 "avg_cents": -40,
+                "pitch": None,
                 "text": "flat in m.1 (-40 cents avg over 4 notes)",
             }
         ]

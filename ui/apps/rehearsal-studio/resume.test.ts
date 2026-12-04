@@ -45,14 +45,14 @@ describe("hasResume", () => {
 describe("resumeSummary", () => {
   it("joins the part, tempo and the last take's share of notes on pitch", () => {
     expect(resumeSummary(entry({ partName: "Alto", tempo: 80, takeOnPitch: 40 }))).toBe(
-      "Alto · 80 % · last take 40 % on pitch",
+      "Alto · speed 80 % · last take 40 % on pitch",
     );
   });
 
   it("omits what is missing and keeps a take with no note on pitch", () => {
     expect(resumeSummary(undefined)).toBe("");
     expect(resumeSummary(entry())).toBe("");
-    expect(resumeSummary(entry({ tempo: 100 }))).toBe("100 %");
+    expect(resumeSummary(entry({ tempo: 100 }))).toBe("speed 100 %");
     expect(resumeSummary(entry({ takeOnPitch: 0 }))).toBe("last take 0 % on pitch");
     expect(resumeSummary(entry({ takeOnPitch: 100 }))).toBe("last take 100 % on pitch");
   });

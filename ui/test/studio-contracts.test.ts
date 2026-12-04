@@ -171,6 +171,7 @@ const REUSABLE_APP_MODULES = [
   "apps/diff-viewer/model.ts",
   "apps/diff-viewer/viewer.ts",
   "apps/practice-coach/coach.ts",
+  "apps/practice-coach/histogram.ts",
   "apps/practice-coach/history.ts",
   "apps/practice-coach/messages.ts",
   "apps/practice-coach/meter.ts",

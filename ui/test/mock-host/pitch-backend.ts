@@ -116,7 +116,8 @@ function highlightsOf(steps: readonly TakeStep[]) {
     const direction = avg < 0 ? "flat" : "sharp";
     const measures = [r[0]!.measure, r.at(-1)!.measure];
     const span = measures[0] === measures[1] ? `m.${measures[0]}` : `m.${measures[0]}–${measures[1]}`;
-    return { direction, measures, notes: r.length, avg_cents: avg, text: `${direction} in ${span} (${avg > 0 ? "+" : ""}${avg} cents avg over ${r.length} notes)` };
+    const pitches = new Set(r.map((s) => s.expected_note));
+    return { direction, measures, notes: r.length, avg_cents: avg, pitch: pitches.size === 1 ? r[0]!.expected_note : null, text: `${direction} in ${span} (${avg > 0 ? "+" : ""}${avg} cents avg over ${r.length} notes)` };
   });
 }
 

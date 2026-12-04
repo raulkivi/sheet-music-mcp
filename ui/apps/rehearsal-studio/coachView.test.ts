@@ -30,7 +30,7 @@ const REPORT: SummaryReport = {
   avgCents: 28,
   histogram: { on_pitch: 2, sharp: 2, flat: 1, uncertain: 1, no_signal: 0 },
   highlights: ["sharp on B3 in m.2 (+51 cents avg)"],
-  highlightRuns: [{ direction: "sharp", measures: [2, 2], avgCents: 51, notes: 2 }],
+  highlightRuns: [{ direction: "sharp", measures: [2, 2], avgCents: 51, notes: 2, pitch: "B3" }],
   notes: NOTES,
   timedOut: false,
 };
@@ -120,7 +120,7 @@ describe("coachReportView: findings", () => {
     const [first, second] = coachReportView(input()).findings;
     expect(first).toMatchObject({
       title: "Alto, bar 2",
-      detail: "Possibly wrong note · bar average +51 cents · based on 2 notes",
+      detail: "Possibly wrong note · sang about C4, expected B3 · bar average +51 cents · based on 2 notes",
       tone: "danger",
       tentative: false,
     });
@@ -169,10 +169,49 @@ describe("coachReportView: where to work", () => {
     expect(view.workItems).toEqual([]);
   });
 
-  it("keeps a highlight's text when no part is chosen, without actions", () => {
+  it("builds the rows of an unchosen part from the run, with the findings' words and formats", () => {
     const view = coachReportView(input({ part: undefined }));
     expect(view.workItems).toEqual([]);
-    expect(view.unattributed).toEqual(["sharp on B3 in m.2 (+51 cents avg)"]);
+    expect(view.unattributed).toEqual([
+      {
+        title: "Bar 2",
+        detail: "Possibly wrong note · sang about C4, expected B3 · bar average +51 cents · based on 2 notes",
+        tone: "danger",
+      },
+    ]);
+  });
+
+  it("names the pitch of a sharp or flat run, bars as a range, with the minus sign", () => {
+    const report: SummaryReport = {
+      ...REPORT,
+      highlights: ["flat on G3 in m.3-4 (-33 cents avg)"],
+      highlightRuns: [{ direction: "flat", measures: [3, 4], avgCents: -33, notes: 3, pitch: "G3" }],
+    };
+    expect(coachReportView(input({ part: undefined, report })).unattributed).toEqual([
+      { title: "Bars 3–4", detail: "Flat on G3 · average −33 cents over bars 3–4 · based on 3 notes", tone: "warn" },
+    ]);
+  });
+
+  it("falls back to the server's words for a highlight it cannot read as a run", () => {
+    const report: SummaryReport = { ...REPORT, highlights: ["odd words"], highlightRuns: [undefined] };
+    expect(coachReportView(input({ part: undefined, report })).unattributed).toEqual([
+      { title: "", detail: "odd words", tone: "neutral" },
+    ]);
+  });
+
+  it("shows no unattributed rows once a part is chosen", () => {
+    expect(coachReportView(input()).unattributed).toEqual([]);
+  });
+
+  it("says which pitch a multi-note bar's worst possibly wrong note was nearest", () => {
+    const report: SummaryReport = { ...REPORT, highlightRuns: [], highlights: [] };
+    const bar2 = coachReportView(input({ report })).findings.find((view) => view.finding.barStart === 2);
+    expect(bar2?.detail).toContain("sang about C4, expected B3");
+  });
+
+  it("names no nearest pitch for a plain sharp or flat bar", () => {
+    const bar3 = coachReportView(input()).findings.find((view) => view.finding.barStart === 3);
+    expect(bar3?.detail).not.toContain("sang about");
   });
 
   it("gives tentative findings no actions: they only show in the details", () => {

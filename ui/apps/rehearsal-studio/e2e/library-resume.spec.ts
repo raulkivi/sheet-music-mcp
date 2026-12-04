@@ -62,7 +62,7 @@ for (const layout of LAYOUTS) {
     frame = page.frameLocator("iframe");
     await expect(frame.getByRole("button", { name: "Add scores" })).toBeEnabled();
     await frame.getByRole("button", { name: "Add scores" }).click();
-    const resume = /Alto · 80 % · last take \d+ % on pitch/;
+    const resume = /Alto · speed 80 % · last take \d+ % on pitch/;
     if (layout.width >= 1100) {
       await expect(frame.locator("#library-scores")).toContainText(resume);
       await expect(frame.locator("#recent-block")).toHaveCount(0);
