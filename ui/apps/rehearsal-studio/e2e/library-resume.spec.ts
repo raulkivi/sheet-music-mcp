@@ -29,7 +29,6 @@ async function chooseScore(frame: FrameLocator, name: RegExp): Promise<void> {
 }
 
 async function addScores(frame: FrameLocator): Promise<void> {
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
 }
 
@@ -61,7 +60,6 @@ for (const layout of LAYOUTS) {
 
     await page.reload();
     frame = page.frameLocator("iframe");
-    await frame.getByRole("tab", { name: "Library" }).click();
     await expect(frame.getByRole("button", { name: "Add scores" })).toBeEnabled();
     await frame.getByRole("button", { name: "Add scores" }).click();
     const resume = /Alto · 80 % · last take \d+ % on pitch/;

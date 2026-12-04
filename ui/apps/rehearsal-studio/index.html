@@ -40,6 +40,7 @@
           <span class="eyebrow">Your library</span>
           <h2 id="library-title" class="library-title">Scores</h2>
           <p id="library-empty" class="empty-state">No scores in this Studio library.</p>
+          <button id="add-scores" class="add-scores" type="button">Add scores</button>
           <ul id="library-scores" class="score-list"></ul>
         </aside>
 
@@ -54,10 +55,13 @@
             </div>
             <div id="context-bar" class="context-bar" role="group" aria-label="Rehearsal context">
               <span id="active-score" class="context-score" data-state="none">No score selected.</span>
-              <label class="library-picker">
-                <span class="eyebrow">Scores</span>
-                <select id="library-select"></select>
-              </label>
+              <div class="library-row">
+                <label class="library-picker">
+                  <span class="eyebrow">Scores</span>
+                  <select id="library-select"></select>
+                </label>
+                <button id="add-scores-bar" class="add-scores add-scores-bar" type="button">Add scores</button>
+              </div>
               <button id="library-continue" class="library-continue" type="button" hidden>Continue</button>
               <span class="context-sep" aria-hidden="true">·</span>
               <label id="context-part-label" class="context-part">
@@ -81,7 +85,6 @@
           </div>
 
           <nav id="workflow-tabs" class="workflow-tabs" role="tablist" aria-label="Studio workflows">
-            <button id="tab-library" role="tab" type="button" data-workflow="library" aria-controls="panel-library" aria-selected="false" tabindex="-1">Library</button>
             <button id="tab-import" role="tab" type="button" data-workflow="import" aria-controls="panel-import" aria-selected="false" tabindex="-1">Import</button>
             <button id="tab-review" role="tab" type="button" data-workflow="review" aria-controls="panel-review" aria-selected="false" tabindex="-1">Review</button>
             <button id="tab-view" role="tab" type="button" data-workflow="view" aria-controls="panel-view" aria-selected="false" tabindex="-1">View</button>
@@ -94,14 +97,6 @@
           </nav>
 
           <div class="workflow-panels">
-            <section id="panel-library" class="workflow-panel" role="tabpanel" data-workflow="library" aria-labelledby="tab-library" tabindex="0" hidden>
-              <span class="panel-icon" aria-hidden="true">▤</span>
-              <h3>Score library</h3>
-              <p>Choose an opaque score reference held by the connected Studio host. Scores appear in the Scores list beside this workspace, or in the Scores menu above it on narrow screens.</p>
-              <div class="library-actions">
-                <button id="add-scores" type="button">Add scores</button>
-              </div>
-            </section>
             <section id="panel-import" class="workflow-panel" role="tabpanel" data-workflow="import" aria-labelledby="tab-import" tabindex="0" hidden>
               <span class="panel-icon" aria-hidden="true">＋</span>
               <h3>Import sheet music</h3>

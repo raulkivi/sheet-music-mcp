@@ -1388,6 +1388,14 @@ export class LocalPreferenceStore implements PreferenceStore {
   }
 }
 
+/**
+ * "library" stays a valid stored or requested value (old preferences, hosts asking for it) but has
+ * no tab any more: the library rail and the Scores dropdown are the library navigation.
+ */
+export function shownWorkflow(workflow: StudioWorkflow): Exclude<StudioWorkflow, "library"> {
+  return workflow === "library" ? "practice" : workflow;
+}
+
 export function workflowLabel(workflow: StudioWorkflow): string {
   return `${workflow.slice(0, 1).toUpperCase()}${workflow.slice(1)}`;
 }

@@ -6,7 +6,6 @@ import { openKratt } from "./kratt.ts";
 import { messages, openHost } from "../../../test/e2e/host-helpers.ts";
 
 const WORKFLOWS = [
-  "library",
   "import",
   "review",
   "view",
@@ -46,6 +45,7 @@ async function chooseContextPart(frame: FrameLocator, id: string): Promise<void>
 
 /** The empty library shows its notice in the sidebar, or a disabled Scores dropdown when narrow. */
 async function expectEmptyLibrary(frame: FrameLocator): Promise<void> {
+  await expect(frame.locator("#studio-shell")).toBeVisible();
   const picker = frame.locator("#library-select");
   if (await picker.isVisible()) {
     await expect(picker).toBeDisabled();
@@ -96,7 +96,6 @@ test("Task 8 degrades synth and pitch without hiding a delivered score", async (
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const frame = await openStudio(page, { scenario: "studio-health-mixed" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
 
@@ -138,7 +137,6 @@ test("Task 8 degrades synth and pitch without hiding a delivered score", async (
 
 test("Task 8 recovers unavailable capabilities on a fresh check", async ({ page }) => {
   const frame = await openStudio(page, { scenario: "studio-health-mixed" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "Practice" }).click();
@@ -159,7 +157,6 @@ test("Task 8 preserves pause but stops active pitch when pitch becomes unavailab
   page,
 }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "View", exact: true }).click();
@@ -211,7 +208,6 @@ test("the production app ignores the old seeded-host query switch", async ({ pag
   await expect(frame.locator("#connection-status")).toContainText(
     "No workflow operation has run",
   );
-  await frame.getByRole("tab", { name: "Library" }).click();
   await expectEmptyLibrary(frame);
   expect(await messages(page, "tools/call")).toEqual([]);
 });
@@ -232,7 +228,6 @@ test("reports opaque-origin storage as unavailable while shell state remains in 
 
 test("Task 3 exposes an empty library and explicit export prerequisites", async ({ page }) => {
   const frame = await openStudio(page);
-  await frame.getByRole("tab", { name: "Library" }).click();
 
   await expectEmptyLibrary(frame);
   await expect(frame.getByRole("button", { name: "Add scores" })).toBeDisabled();
@@ -266,7 +261,6 @@ test("persists and restores preferences when browser storage is supported", asyn
 
 test("seeded host covers score selection, render, PDF preparation and delivery", async ({ page }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
 
@@ -290,7 +284,6 @@ test("View shows the tempo note glyph with no CSP or font console message (F7)",
   const logged: string[] = [];
   page.on("console", (message) => logged.push(message.text()));
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "View", exact: true }).click();
@@ -303,7 +296,6 @@ test("seeded host rejects a stale score before PDF preparation becomes downloada
   page,
 }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum old/);
   await frame.getByRole("tab", { name: "Export" }).click();
@@ -319,7 +311,6 @@ test("one active part is shared by View, Practice and Coach and survives reload"
   page,
 }) => {
   let frame = await openStudio(page, { scenario: "studio-seeded", storage: "1" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
 
@@ -357,7 +348,6 @@ for (const layout of [
   }) => {
     await page.setViewportSize({ width: layout.width, height: layout.height });
     const frame = await openStudio(page, { scenario: "studio-seeded", width: String(layout.width) });
-    await frame.getByRole("tab", { name: "Library" }).click();
     await frame.getByRole("button", { name: "Add scores" }).click();
     await chooseScore(frame, /Ave verum current/);
     await frame.getByRole("tab", { name: "Practice" }).click();
@@ -412,7 +402,6 @@ test("Task 5 keeps practice state while coaching and delivers synthesized audio"
   page,
 }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
 
@@ -462,7 +451,6 @@ test("Task 5 keeps practice state while coaching and delivers synthesized audio"
 
 test("Task 7 invalidates prepared exports when practice context changes", async ({ page }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "Export" }).click();
@@ -480,7 +468,6 @@ test("Task 7 invalidates prepared exports when practice context changes", async 
 
 test("Task 7 keeps assistant preparation and the export UI on one artifact", async ({ page }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await appFrame(frame, page).evaluate(() =>
@@ -510,7 +497,6 @@ test("Task 7 previews, rejects and applies Kratt changes with focus and live sta
   page,
 }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await appFrame(frame, page).evaluate(() =>
@@ -580,7 +566,6 @@ test("Kratt proposal confirmation stays reachable in a wide inline host", async 
     storage: "1",
     width: "1100",
   });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "View", exact: true }).click();
@@ -615,7 +600,6 @@ test("Task 7 rejects malformed and host-failed assistant outcomes without succes
   page,
 }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   const app = appFrame(frame, page);
@@ -785,7 +769,6 @@ test("Task 4 recovers the durable job after reload and rejects a no-parts result
 
 test("Task 6 reviews partial ABC hunks into an immutable score version", async ({ page }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await chooseContextPart(frame, "P1");
@@ -816,7 +799,6 @@ test("Task 6 blocks invalid ABC and links filtered differences to both score pan
   page,
 }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
 
@@ -834,7 +816,6 @@ test("Task 6 blocks invalid ABC and links filtered differences to both score pan
   await expect(frame.locator("#compare-differences > li")).toHaveCount(2);
   await frame.locator("#compare-filters button").filter({ hasText: "Pitch changed" }).click();
   await expect(frame.locator("#compare-differences > li")).toHaveCount(1);
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("tab", { name: "Compare" }).click();
   await expect(frame.locator("#compare-filters button").filter({ hasText: "Pitch changed" }))
     .toHaveAttribute("aria-pressed", "true");
@@ -845,7 +826,6 @@ test("Task 6 blocks invalid ABC and links filtered differences to both score pan
 
 test("Compare marks every change in both panes and raises the selected one", async ({ page }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "Compare" }).click();
@@ -870,7 +850,6 @@ test("Task 6 cancels a pending acceptance before a newer DOM edit can be replace
   page,
 }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await chooseContextPart(frame, "P1");
@@ -907,7 +886,6 @@ test("Task 6 reconciles stale persisted filters before rendering a new compariso
     scenario: "studio-seeded",
     storage: "1",
   });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "Compare" }).click();
@@ -935,7 +913,6 @@ test("Task 6 reconciles stale persisted filters before rendering a new compariso
 
   await page.reload();
   frame = page.frameLocator("iframe");
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await frame.getByRole("tab", { name: "Compare" }).click();
   await frame.locator("#compare-counterpart").selectOption("studio-salve-regina");
@@ -960,7 +937,6 @@ test("Task 6 rejects a stale comparison counterpart with no server comparison ca
   page,
 }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Salve Regina/);
   await frame.getByRole("tab", { name: "Compare" }).click();
@@ -979,19 +955,19 @@ test("Task 6 rejects a stale comparison counterpart with no server comparison ca
 
 test("workflow tabs follow the arrow, Home and End keyboard contract", async ({ page }) => {
   const frame = await openStudio(page, { mode: "library" });
-  const library = frame.getByRole("tab", { name: "Library" });
+  const first = frame.getByRole("tab", { name: "Import" });
   const practice = frame.getByRole("tab", { name: "Practice" });
   const setup = frame.getByRole("tab", { name: "Setup" });
 
-  await library.focus();
+  await first.focus();
   await page.keyboard.press("ArrowRight");
-  await expect(frame.getByRole("tab", { name: "Import" })).toBeFocused();
+  await expect(frame.getByRole("tab", { name: "Review" })).toBeFocused();
   await page.keyboard.press("End");
   await expect(setup).toBeFocused();
   await expect(setup).toHaveAttribute("aria-selected", "true");
   await expect(frame.locator("#studio-status")).toHaveText("Setup workflow selected.");
   await page.keyboard.press("ArrowRight");
-  await expect(library).toBeFocused();
+  await expect(first).toBeFocused();
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowLeft");
   await expect(setup).toBeFocused();
@@ -1021,8 +997,8 @@ for (const theme of ["light", "dark"] as const) {
 
       await frame.getByRole("tab", { name: "Setup" }).focus();
       await page.keyboard.press("Home");
-      await expect(frame.getByRole("tab", { name: "Library" })).toBeFocused();
-      expect(await focusStop(frameObject)).toMatchObject({ name: "Library", ringVisible: true });
+      await expect(frame.getByRole("tab", { name: "Import" })).toBeFocused();
+      expect(await focusStop(frameObject)).toMatchObject({ name: "Import", ringVisible: true });
     });
   }
 }
@@ -1032,7 +1008,6 @@ test("phone Kratt is a non-modal sheet that restores score context and its opene
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "View", exact: true }).click();
@@ -1067,7 +1042,6 @@ test("score, finding and assistant controls support directional keyboard navigat
   page,
 }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
 
@@ -1116,7 +1090,6 @@ test("all Studio controls meet touch targets and reduced motion removes transiti
   await page.emulateMedia({ reducedMotion: "reduce" });
   const frame = await openStudio(page, { scenario: "studio-seeded", width: "360" });
   await expect(frame.locator("#studio-shell")).toBeVisible();
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
 
@@ -1208,7 +1181,6 @@ test("1024 px shell: Scores dropdown replaces the library list and the workspace
   await expect(frame.locator("#studio-library")).toBeHidden();
   const picker = frame.getByRole("combobox", { name: "Scores" });
   await expect(picker).toBeVisible();
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await expect(frame.locator("#active-score")).toContainText("Ave verum current");
@@ -1228,10 +1200,9 @@ test("workflow tabs scroll with snap and bring the selected tab into view", asyn
   await frame.getByRole("tab", { name: "Setup" }).click();
   await expect(frame.getByRole("tab", { name: "Setup" })).toBeInViewport({ ratio: 1 });
   expect(await tablist.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
-  await frame.getByRole("tab", { name: "Library" }).focus();
   await frame.getByRole("tab", { name: "Setup" }).focus();
   await page.keyboard.press("Home");
-  await expect(frame.getByRole("tab", { name: "Library" })).toBeInViewport({ ratio: 1 });
+  await expect(frame.getByRole("tab", { name: "Import" })).toBeInViewport({ ratio: 1 });
 });
 
 test("390 px shell: page is one workspace tall and the Kratt sheet leaves the header toggle clickable", async ({
@@ -1328,7 +1299,6 @@ test("hand-off: Practice this score opens Practice with the accepted score", asy
 
 test("hand-off: a change opens Practice looped on its bar", async ({ page }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "Compare" }).click();
@@ -1352,7 +1322,6 @@ test("hand-off: a change opens Practice looped on its bar", async ({ page }) => 
 
 test("hand-off: an accepted edit compares with the previous version", async ({ page }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await chooseContextPart(frame, "P1");

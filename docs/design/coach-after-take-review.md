@@ -522,6 +522,14 @@ This maps the changes onto the existing modules instead of adding new layers.
 - Ten tabs is a lot. As a follow-up, consider grouping them by stage (Prepare: Import, Review,
   Edit · Rehearse: View, Practice, Coach, Compare · Share: Export).
 
+> **Done** (tab bar). The Library tab and its panel are gone; the left rail (above 1100 px) and the
+> Scores dropdown (below) are the one library navigation, each with its own **Add scores** button.
+> A new Studio with no score lands on Practice, with the empty rail or dropdown and its Add scores
+> button beside it; a stored or requested `library` workflow opens Practice (`shownWorkflow`).
+> The uneven gap came from `min-width: 70px` on the tabs: short labels like Edit got a wider box
+> with centered text, so the visible gap around them grew. The minimum is removed. Grouping the
+> tabs by stage stays a follow-up (not done).
+
 ### COACH-18: Follow-ups from the Coach view model
 Found while landing COACH-01, -02, -04 and -05; none needs a phone redesign.
 - **"Where to work" is server prose.** pitch-mcp's highlight text ("sharp in m.2 (+51 cents avg

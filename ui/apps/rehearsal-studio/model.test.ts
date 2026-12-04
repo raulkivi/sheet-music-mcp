@@ -6,6 +6,7 @@ import {
   isStudioState,
   migratePersistedPreferences,
   persistedPreferences,
+  shownWorkflow,
   studioReducer,
 } from "./model.ts";
 
@@ -795,5 +796,14 @@ describe("Studio persisted preferences", () => {
         }),
       ).toBe(false);
     });
+  });
+});
+
+describe("shownWorkflow", () => {
+  it("shows the removed Library workflow as Practice and every tab as itself", () => {
+    expect(shownWorkflow("library")).toBe("practice");
+    for (const workflow of ["import", "review", "view", "practice", "coach", "edit", "compare", "export", "setup"] as const) {
+      expect(shownWorkflow(workflow)).toBe(workflow);
+    }
   });
 });

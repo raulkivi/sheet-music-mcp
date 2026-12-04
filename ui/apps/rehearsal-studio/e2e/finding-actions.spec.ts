@@ -22,7 +22,6 @@ async function coachReport(
     ...(width === undefined ? {} : { width }),
     ...(take === undefined ? {} : { take }),
   });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await frame.locator("#context-part").selectOption("P2");

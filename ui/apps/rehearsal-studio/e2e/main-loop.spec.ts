@@ -34,7 +34,6 @@ for (const size of SIZES) {
     };
 
     // 1. Choose a score.
-    await tab("Library").click();
     await frame.getByRole("button", { name: "Add scores" }).click();
     await chooseScore(frame, /Ave verum current/);
     await expect(frame.locator("#active-score")).toContainText("Ave verum");

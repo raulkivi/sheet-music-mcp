@@ -31,7 +31,6 @@ test("T2 header names the last operation", async ({ page }) => {
 
 test("T2 header shows the export format", async ({ page }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "Export" }).click();
@@ -43,7 +42,6 @@ test("T2 header shows the export format", async ({ page }) => {
 
 test("T2 disabled Coach Start looks disabled and a second take can start", async ({ page }) => {
   const frame = await openStudio(page, { scenario: "studio-seeded", storage: "1", width: "1100" });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   await chooseScore(frame, /Ave verum current/);
   await frame.getByRole("tab", { name: "Coach" }).click();

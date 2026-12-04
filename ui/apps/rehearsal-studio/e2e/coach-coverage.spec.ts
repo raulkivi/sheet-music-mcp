@@ -12,7 +12,6 @@ async function takeSummary(
     scenario: "studio-seeded",
     ...(take === undefined ? {} : { take }),
   });
-  await frame.getByRole("tab", { name: "Library" }).click();
   await frame.getByRole("button", { name: "Add scores" }).click();
   const picker = frame.locator("#library-select");
   if (await picker.isVisible()) {
