@@ -7,8 +7,8 @@ import type { StageUi } from "./scoreStage.ts";
 const SCROLL_MARGIN = 40;
 
 export class ScoreDom implements StageUi {
-  private readonly wrap: HTMLElement;
-  private readonly score: HTMLElement;
+  protected readonly wrap: HTMLElement;
+  protected readonly score: HTMLElement;
   private readonly cursor: HTMLElement;
   private readonly note: HTMLElement;
 

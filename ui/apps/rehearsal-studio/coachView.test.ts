@@ -185,3 +185,37 @@ describe("coachReportView: where to work", () => {
     expect(coachReportView(input({ part: undefined })).primary).toMatchObject({ kind: "again" });
   });
 });
+
+describe("coachReportView: score marks (COACH-07)", () => {
+  it("marks each graded or not-sure note of the part and shades the bars with nothing graded", () => {
+    const { marks } = coachReportView(input());
+    expect(marks.notes.map((mark) => [mark.id, mark.result, mark.noteIndex])).toEqual([
+      ["m1b1", "on_pitch", 0],
+      ["m1b3", "on_pitch", 0],
+      ["m2b1", "sharp", 0],
+      ["m2b3", "wrong_note", 0],
+      ["m3b1", "flat", 0],
+      ["m3b3", "uncertain", 0],
+    ]);
+    expect(marks.shaded).toEqual([4]);
+  });
+
+  it("agrees with the bar results: a bar with a possibly wrong note says so", () => {
+    const view = coachReportView(input());
+    const wrongBars = new Set(view.marks.notes.filter((mark) => mark.result === "wrong_note").map((mark) => mark.measure));
+    for (const bar of view.bars) {
+      expect(bar.label === "Possibly wrong note").toBe(wrongBars.has(bar.measure));
+    }
+  });
+
+  it("marks nothing without a chosen part", () => {
+    expect(coachReportView(input({ part: undefined })).marks).toEqual({ notes: [], shaded: [] });
+  });
+
+  it("shades from the polled bars when the server sends no per-note results", () => {
+    const report = { ...REPORT };
+    delete report.notes;
+    const { marks } = coachReportView(input({ report }));
+    expect(marks).toEqual({ notes: [], shaded: [4] });
+  });
+});

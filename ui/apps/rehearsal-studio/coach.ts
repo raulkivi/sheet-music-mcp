@@ -11,6 +11,7 @@ import { PollScheduler } from "../practice-coach/polling.ts";
 import { ScoreStage } from "../practice-coach/scoreStage.ts";
 import type { ScoreDom } from "../practice-coach/scoreDom.ts";
 import type { RendererFactory } from "@sheet-music-mcp/ui-kit/score/ScoreRenderer";
+import { CoachScoreSync } from "./coachScoreSync.ts";
 import type { StudioCoachUi } from "./coachUi.ts";
 import { coachScore } from "./coachView.ts";
 import { findingSentence, type StudioFinding } from "./findings.ts";
@@ -27,6 +28,7 @@ export class StudioCoachAdapter {
   private readonly bridge: StudioHostBridge;
   private readonly coach: PracticeCoach;
   private readonly capture: BrowserAudioCapture;
+  private readonly scoreSync: CoachScoreSync;
   private score: StudioReference | undefined;
   private part: CoachPart | undefined;
   private measures: BarRange | undefined;
@@ -49,10 +51,17 @@ export class StudioCoachAdapter {
     this.bridge = new StudioHostBridge(host, "pitch-mcp");
     const stage = new ScoreStage(renderers, scoreDom);
     scoreDom.onResize((width) => void stage.resize(width));
+    // The report and the score stay in step: marks after a take, the finding picked either way.
+    this.scoreSync = new CoachScoreSync(stage, ui);
+    ui.onFindingSelected((id) => this.scoreSync.selectFinding(id));
+    ui.onModeChange((mode) => {
+      if (mode !== "report") this.scoreSync.clear();
+    });
     // The UI renders each report from the view model; the adapter keeps its findings for the
     // assistant and tells the library the take measure.
     ui.onReport((view) => {
       this.findings = view.findings.map((item) => item.finding);
+      this.scoreSync.showReport(view);
       const { percent } = view.measure;
       if (percent !== null) for (const listener of this.takeListeners) listener(percent);
     });
@@ -129,6 +138,7 @@ export class StudioCoachAdapter {
       ? undefined
       : { id: part.id, name: part.name };
     this.ui.setPart(this.part);
+    this.scoreSync.emphasizePart(this.part?.id ?? null);
     if (this.part === undefined) {
       this.ui.showMode("empty");
       this.ui.showNotice(undefined);
@@ -158,6 +168,7 @@ export class StudioCoachAdapter {
     this.ui.showFindings([]);
     this.ui.setScore(undefined);
     this.ui.setPart(undefined);
+    this.scoreSync.emphasizePart(null);
     this.contextChanged();
   }
 

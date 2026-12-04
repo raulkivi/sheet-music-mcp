@@ -6,8 +6,8 @@ import { VerovioPane as RecognitionPane } from "../recognition-review/score.ts";
 import { AudioElementPort } from "../practice-player/audio.ts";
 import { MixerDrawer, PHONE_QUERY } from "./drawer.ts";
 import { DomUi as PracticeDom } from "../practice-player/dom.ts";
-import { ScoreDom } from "../practice-coach/scoreDom.ts";
 import { StudioCoachAdapter } from "./coach.ts";
+import { CoachScoreDom } from "./coachScoreDom.ts";
 import { StudioCoachUi } from "./coachUi.ts";
 import { StudioComparison } from "./comparison.ts";
 import { StudioDom } from "./dom.ts";
@@ -57,7 +57,7 @@ export function mountStudio(bridge: HostBridge, host: StudioHost): void {
     async () => ScoreView.create(),
   );
   const coachUi = new StudioCoachUi(document);
-  const coachScore = new ScoreDom(document, "coach-");
+  const coachScore = new CoachScoreDom(document, "coach-");
   const coach = new StudioCoachAdapter(
     host,
     coachUi,
