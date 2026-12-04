@@ -53,7 +53,7 @@ describe("pitchTools", () => {
     for (let i = 0; i < 4; i++) await tools.callTool({ name: "get_current_position", arguments: {} });
     const stopped = text(await tools.callTool({ name: "stop_monitoring", arguments: { session_id: "mock-session" } }));
     expect(stopped).toMatchObject({ session_id: "mock-session", timed_out: false });
-    expect(Object.keys(stopped.summary)).toEqual(["measures_covered", "avg_accuracy_cents", "accuracy_histogram", "highlights"]);
+    expect(Object.keys(stopped.summary)).toEqual(["measures_covered", "avg_accuracy_cents", "accuracy_histogram", "highlights", "notes"]);
     expect(stopped.summary.measures_covered).toBeGreaterThan(0);
   });
 
@@ -110,6 +110,19 @@ describe("summarizeTake", () => {
     expect(summary.accuracy_histogram).toEqual({ on_pitch: 1, sharp: 2, flat: 0, uncertain: 1, no_signal: 0 });
     expect(summary.highlights).toHaveLength(1);
     expect(summary.highlights[0]).toMatchObject({ direction: "sharp", measures: [2, 2], notes: 2 });
+  });
+
+  it("lists one note per step sung, as the server's notes (a silent step is no note)", () => {
+    const withSilence: TakeStep[] = [
+      ...steps,
+      { measure: 4, beat: 1, expected_note: "D4", sung_pitch_hz: null, accuracy_cents: null, status: "no_signal" },
+    ];
+    expect(summarizeTake(withSilence).notes).toEqual([
+      { measure: 1, beat: 1, expected: "A3", cents: 4, status: "on_pitch" },
+      { measure: 2, beat: 1, expected: "B3", cents: 40, status: "sharp" },
+      { measure: 2, beat: 2, expected: "B3", cents: 30, status: "sharp" },
+      { measure: 3, beat: 1, expected: "C4", cents: null, status: "uncertain" },
+    ]);
   });
 
   it("the wide take has one sharp highlight over bars 2 to 4", () => {

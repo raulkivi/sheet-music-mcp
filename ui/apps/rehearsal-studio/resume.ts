@@ -9,8 +9,8 @@ export interface ScoreResume {
   bars: BarRange | null;
   /** Practice speed in percent. */
   tempo: number | null;
-  /** Signed mean deviation of the last Coach take, in cents. */
-  takeCents: number | null;
+  /** The last Coach take's share of graded notes on pitch, whole percent (findings.ts takeMeasure). */
+  takeOnPitch: number | null;
 }
 
 export const MAX_RESUME = 24;
@@ -29,7 +29,7 @@ export function updateResume(
     partName: null,
     bars: null,
     tempo: null,
-    takeCents: null,
+    takeOnPitch: null,
   };
   return [
     { ...current, ...patch },
@@ -41,21 +41,17 @@ export function updateResume(
 export function hasResume(entry: ScoreResume | undefined): boolean {
   return (
     entry !== undefined &&
-    (entry.part !== null || entry.bars !== null || entry.tempo !== null || entry.takeCents !== null)
+    (entry.part !== null || entry.bars !== null || entry.tempo !== null || entry.takeOnPitch !== null)
   );
 }
 
-/** "Alto · 80 % · last take −12 cents"; empty when nothing is known. */
+/** "Alto · 80 % · last take 40 % on pitch"; empty when nothing is known. */
 export function resumeSummary(entry: ScoreResume | undefined): string {
   if (entry === undefined) return "";
   const pieces: string[] = [];
   if (entry.partName !== null) pieces.push(entry.partName);
   if (entry.tempo !== null) pieces.push(`${entry.tempo} %`);
-  if (entry.takeCents !== null) {
-    const { takeCents } = entry;
-    const sign = takeCents > 0 ? "+" : takeCents < 0 ? "−" : "";
-    const unit = Math.abs(takeCents) === 1 ? "cent" : "cents";
-    pieces.push(`last take ${sign}${Math.abs(takeCents)} ${unit}`);
-  }
+  // The same measure, from the same function, as the Coach's take summary.
+  if (entry.takeOnPitch !== null) pieces.push(`last take ${entry.takeOnPitch} % on pitch`);
   return pieces.join(" · ");
 }

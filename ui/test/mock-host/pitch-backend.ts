@@ -82,7 +82,21 @@ export function summarizeTake(steps: readonly TakeStep[]) {
     avg_accuracy_cents: graded.length === 0 ? null : Math.round(graded.reduce((a, b) => a + b, 0) / graded.length),
     accuracy_histogram: histogram,
     highlights: highlightsOf(steps),
+    notes: notesOf(steps),
   };
+}
+
+/** The server's per-note results (FR-15): each step is one note; silence never reaches the history. */
+function notesOf(steps: readonly TakeStep[]) {
+  return steps
+    .filter((s) => s.status !== "no_signal")
+    .map((s) => ({
+      measure: s.measure,
+      beat: s.beat,
+      expected: s.expected_note,
+      cents: s.status === "uncertain" ? null : s.accuracy_cents,
+      status: s.status,
+    }));
 }
 
 function highlightsOf(steps: readonly TakeStep[]) {

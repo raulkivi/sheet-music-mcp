@@ -103,10 +103,29 @@ describe("readSummary", () => {
         avgCents: 18,
         histogram: { on_pitch: 10, sharp: 3, flat: 2, uncertain: 1, no_signal: 4 },
         highlights: ["sharp on G3 in m.3–4 (+33 cents avg)"],
-        highlightRuns: [{ direction: "sharp", measures: [3, 4], avgCents: 33 }],
+        highlightRuns: [{ direction: "sharp", measures: [3, 4], avgCents: 33, notes: 3 }],
         timedOut: false,
       },
     });
+  });
+
+  it("reads the per-note results when the server sends them, else leaves them out", () => {
+    const notes = [
+      { measure: 2, beat: 1, expected: "B3", cents: 51, status: "sharp" },
+      { measure: 3, beat: 1, expected: "C4", cents: null, status: "uncertain" },
+      { measure: "x", beat: 1, expected: "C4", cents: 3, status: "on_pitch" },
+    ];
+    const read = readSummary(text({ session_id: "s1", summary: { ...summary, notes }, timed_out: false }));
+    expect(read).toMatchObject({
+      report: {
+        notes: [
+          { measure: 2, beat: 1, expected: "B3", cents: 51, status: "sharp" },
+          { measure: 3, beat: 1, expected: "C4", cents: null, status: "uncertain" },
+        ],
+      },
+    });
+    const old = readSummary(text({ session_id: "s1", summary, timed_out: false }));
+    expect(old.kind === "summary" && "notes" in old.report).toBe(false);
   });
 
   it("prefers structuredContent when the server sends it", () => {

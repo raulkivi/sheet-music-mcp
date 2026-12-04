@@ -1189,6 +1189,22 @@ select {
   justify-content: space-between;
 }
 
+.coach-heading {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.coach-score-title,
+.coach-score-subtitle {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.coach-score-title {
+  font-weight: 600;
+}
+
 .coach-mic {
   display: flex;
   flex-wrap: wrap;
@@ -1292,7 +1308,7 @@ select {
 }
 
 .coach-heat {
-  grid-template-columns: repeat(auto-fit, minmax(68px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
 }
 
 .coach-heat li {
@@ -1304,9 +1320,36 @@ select {
   background: var(--studio-accent-soft);
 }
 
+.coach-measure {
+  margin: 4px 0;
+  font-weight: 600;
+}
+
+.coach-heat-detail {
+  color: var(--studio-muted);
+  font-size: 0.85em;
+}
+
+/* Tentative results differ by their words and a dashed edge, not by color alone. */
+.coach-heat li[data-tentative="true"],
+.coach-findings li[data-tentative="true"] {
+  outline: 1px dashed var(--studio-line);
+  outline-offset: -1px;
+}
+
 .coach-findings li {
   align-items: flex-start;
   flex-direction: column;
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--studio-line);
+}
+
+.coach-findings li[data-tone="danger"] {
+  border-inline-start-color: #a8322d;
+}
+
+.coach-findings li[data-tone="warn"] {
+  border-inline-start-color: var(--studio-warning);
 }
 
 .tone-ok {
@@ -2163,4 +2206,15 @@ dialog::backdrop {
 .finding-actions button.handoff {
   width: auto;
   padding: 7px 12px;
+}
+
+/* A "Where to work" row reads like a finding: the text first, the actions below it. Side by side,
+   the slow-down label (which names its base tempo) squeezed the text into a narrow column. */
+.coach-highlights li {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.coach-highlights .finding-actions {
+  flex-basis: 100%;
 }

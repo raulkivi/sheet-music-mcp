@@ -20,6 +20,18 @@ export interface HighlightRun {
   direction: "sharp" | "flat";
   measures: [number, number];
   avgCents: number;
+  /** Notes in the run, when the server says. */
+  notes?: number;
+}
+
+/** One note of the take, as pitch-mcp's summary lists it (FR-15). */
+export interface SummaryNote {
+  measure: number;
+  beat: number;
+  expected: string;
+  /** Median of the note's stable middle, signed; null when nothing was graded. */
+  cents: number | null;
+  status: string;
 }
 
 export interface SummaryReport {
@@ -31,6 +43,8 @@ export interface SummaryReport {
   highlights: string[];
   /** Per highlight, in the same order: its bars and direction; undefined when the server sent none. */
   highlightRuns?: (HighlightRun | undefined)[];
+  /** One entry per note sung; absent when the server sends none. */
+  notes?: SummaryNote[];
   /** The session closed by the idle timeout before the singer stopped it. */
   timedOut: boolean;
 }
@@ -110,7 +124,24 @@ function readRun(h: Record<string, unknown>): HighlightRun | undefined {
   const m = h.measures;
   if (h.direction !== "sharp" && h.direction !== "flat") return undefined;
   if (!Array.isArray(m) || m.length !== 2 || !isNumber(m[0]) || !isNumber(m[1]) || !isNumber(h.avg_cents)) return undefined;
-  return { direction: h.direction, measures: [m[0], m[1]], avgCents: h.avg_cents };
+  const run: HighlightRun = { direction: h.direction, measures: [m[0], m[1]], avgCents: h.avg_cents };
+  if (isNumber(h.notes)) run.notes = h.notes;
+  return run;
+}
+
+function readNote(value: unknown): SummaryNote[] {
+  if (!value || typeof value !== "object") return [];
+  const n = value as Record<string, unknown>;
+  if (!isNumber(n.measure) || !isNumber(n.beat) || typeof n.status !== "string") return [];
+  const cents = n.cents === null ? null : isNumber(n.cents) ? n.cents : undefined;
+  if (cents === undefined) return [];
+  return [{
+    measure: n.measure,
+    beat: n.beat,
+    expected: typeof n.expected === "string" ? n.expected : "",
+    cents,
+    status: n.status,
+  }];
 }
 
 export function readSummary(result: ToolResult): SummaryRead {
@@ -129,17 +160,16 @@ export function readSummary(result: ToolResult): SummaryRead {
     : [];
   const highlights = entries.map((h) => h.text as string);
   const highlightRuns = entries.map(readRun);
-  return {
-    kind: "summary",
-    report: {
-      measuresCovered: isNumber(s.measures_covered) ? s.measures_covered : 0,
-      avgCents: orNull(s.avg_accuracy_cents),
-      histogram,
-      highlights,
-      highlightRuns,
-      timedOut: data?.timed_out === true,
-    },
+  const report: SummaryReport = {
+    measuresCovered: isNumber(s.measures_covered) ? s.measures_covered : 0,
+    avgCents: orNull(s.avg_accuracy_cents),
+    histogram,
+    highlights,
+    highlightRuns,
+    timedOut: data?.timed_out === true,
   };
+  if (Array.isArray(s.notes)) report.notes = s.notes.flatMap(readNote);
+  return { kind: "summary", report };
 }
 
 export function readScoreXml(result: ToolResult): string | undefined {

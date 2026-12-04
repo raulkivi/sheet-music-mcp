@@ -7,17 +7,14 @@ import { sameBars } from "./contextBar.ts";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import { AudioWorkletCapture, type BrowserAudioCapture } from "../practice-coach/audioCapture.ts";
 import { readSession } from "../practice-coach/messages.ts";
-import {
-  PracticeCoach,
-  type ReportView,
-  type TipsHandler,
-} from "../practice-coach/coach.ts";
+import { PracticeCoach, type TipsHandler } from "../practice-coach/coach.ts";
 import { PollScheduler } from "../practice-coach/polling.ts";
 import { ScoreStage } from "../practice-coach/scoreStage.ts";
 import type { ScoreDom } from "../practice-coach/scoreDom.ts";
 import type { RendererFactory } from "@sheet-music-mcp/ui-kit/score/ScoreRenderer";
 import type { StudioCoachUi } from "./coachUi.ts";
-import { highlightFindings, studioFindings, takeAverageCents, type StudioFinding } from "./findings.ts";
+import { coachScore } from "./coachView.ts";
+import { findingSentence, type StudioFinding } from "./findings.ts";
 import { StudioHostBridge } from "./hostBridge.ts";
 import type { StudioPracticeAdapter } from "./practice.ts";
 import type { StudioAssistantEvidence } from "./studio.ts";
@@ -39,7 +36,7 @@ export class StudioCoachAdapter {
   private prepared = false;
   private starting = false;
   private readonly contextListeners = new Set<() => void>();
-  private readonly takeListeners = new Set<(cents: number) => void>();
+  private readonly takeListeners = new Set<(onPitch: number) => void>();
   private readonly assistantSession = createAssistantSessionId("coach");
 
   constructor(
@@ -54,19 +51,15 @@ export class StudioCoachAdapter {
     this.bridge = new StudioHostBridge(host, "pitch-mcp");
     const stage = new ScoreStage(renderers, scoreDom);
     scoreDom.onResize((width) => void stage.resize(width));
+    // The UI renders each report from the view model; the adapter keeps its findings for the
+    // assistant and tells the library the take measure.
+    ui.onReport((view) => {
+      this.findings = view.findings.map((item) => item.finding);
+      const { percent } = view.measure;
+      if (percent !== null) for (const listener of this.takeListeners) listener(percent);
+    });
     const tips: TipsHandler = {
-      stopped: async (report, context) => {
-        const view: ReportView = {
-          report,
-          bars: context.bars,
-          canPracticeAgain: false,
-          canAskForTips: true,
-        };
-        this.findings = studioFindings(this.part, view);
-        this.ui.showFindings(this.findings);
-        this.ui.showHighlightActions(highlightFindings(this.part, report.highlightRuns ?? []));
-        const average = takeAverageCents(context.bars);
-        if (average !== null) for (const listener of this.takeListeners) listener(average);
+      stopped: async () => {
         this.prepared = false;
         this.contextChanged();
       },
@@ -74,8 +67,7 @@ export class StudioCoachAdapter {
         const playback = this.practice.modelContext() ||
           "No local practice track settings were recorded.";
         const evidence = this.findings.map((finding) =>
-          `${finding.partName} bar ${finding.barStart}: ${finding.status} ` +
-          `${finding.deviationCents} cents (${Math.round(finding.confidence * 100)}% confidence)`
+          `${finding.partName} bar ${finding.barStart}: ${findingSentence(finding)}`
         ).join("; ");
         const outcome = await this.host.ask({
           kind: "explain",
@@ -147,25 +139,26 @@ export class StudioCoachAdapter {
     this.score = score;
     this.part = undefined;
     this.measures = measures;
-    this.ui.setFirstBar(measures?.[0] ?? 1);
+    this.ui.setRange(measures);
+    this.ui.setScore(undefined);
     this.bridge.setScore(score);
     const read = await this.host.read(score);
     if (!read.ok || read.content.encoding !== "text" || request !== this.contextRequest) return;
+    this.ui.setScore(coachScore(score.label, read.content.text));
     const part = selectedPart === null
       ? undefined
       : listParts(read.content.text).find((candidate) => candidate.id === selectedPart);
     this.part = part === undefined
       ? undefined
       : { id: part.id, name: part.name };
+    this.ui.setPart(this.part);
     if (this.part === undefined) {
-      this.ui.setPartName(undefined);
       this.ui.showMode("empty");
       this.ui.showNotice(undefined);
       this.ui.showPartHint("Choose your part to start listening.");
       this.contextChanged();
       return;
     }
-    this.ui.setPartName(this.part.name);
     this.ui.showPartHint(undefined);
     this.ui.showSession({
       sessionId: "",
@@ -186,6 +179,8 @@ export class StudioCoachAdapter {
     this.prepared = false;
     this.findings = [];
     this.ui.showFindings([]);
+    this.ui.setScore(undefined);
+    this.ui.setPart(undefined);
     this.contextChanged();
   }
 
@@ -206,7 +201,8 @@ export class StudioCoachAdapter {
     return () => this.contextListeners.delete(listener);
   }
 
-  onTake(listener: (cents: number) => void): () => void {
+  /** Told each graded take's share of notes on pitch, whole percent. */
+  onTake(listener: (onPitch: number) => void): () => void {
     this.takeListeners.add(listener);
     return () => this.takeListeners.delete(listener);
   }
@@ -218,8 +214,7 @@ export class StudioCoachAdapter {
       : this.findings.map((finding) =>
           `${finding.partName}, bar ${finding.barStart}` +
           `${finding.barEnd === finding.barStart ? "" : `–${finding.barEnd}`}: ` +
-          `${finding.status} ${finding.deviationCents} cents, ` +
-          `${Math.round(finding.confidence * 100)}% confidence`
+          findingSentence(finding)
         ).join("; ");
     return { summary, references: [this.score] };
   }

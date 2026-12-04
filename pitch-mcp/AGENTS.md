@@ -1,6 +1,6 @@
 # pitch-mcp — Agent Instructions
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-04 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## What This Server Does
 
@@ -21,7 +21,7 @@ complete, plus:
   `push_audio_chunk`, the `AudioSource` refactor). The page captures 16 kHz mono PCM through an
   AudioWorklet and pushes roughly 100 ms chunks; permission failure falls back to the server mic.
 
-Tests: 510 unit (+2 skipped); 16 integration (`-m integration`: 4 offline analysis, 12 synth-to-pitch
+Tests: 524 unit; 16 integration (`-m integration`: 4 offline analysis, 12 synth-to-pitch
 round trip that need a soundfont and synth-mcp's venv); 2 manual mic tests (`-m manual`) need real
 hardware.
 
@@ -42,7 +42,7 @@ Project-wide rules are in [../AGENTS.md](../AGENTS.md).
 
 ```bash
 # From this directory
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # 510 unit tests (integration/manual skipped by default)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # 524 unit tests (integration/manual skipped by default)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration   # offline analysis + synth round trip (round trip needs SYNTH_SOUNDFONT_PATH)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m manual        # real mic tests; skip in CI
 ```
@@ -122,7 +122,7 @@ MXL test fixtures are in `../omr-mcp/test_samples/pdmx_satb_samples/mxl/` (10 SA
 | `describe_score` | W2 | Shared core tool: title, key, tempo, parts with IDs and ranges, without loading a session |
 | `start_monitoring` | B | Open mic stream for a session (JSON text only, no `structuredContent`); `source: "pushed"` takes Practice Coach browser audio instead (option B) |
 | `get_current_position` | B | Current measure/beat/pitch/accuracy from active session |
-| `stop_monitoring` | B | Stop stream, return summary (with `highlights`), clean up session (`timed_out: true` if the idle timeout closed it); JSON text only, no `structuredContent` |
+| `stop_monitoring` | B | Stop stream, return summary (with `highlights` and per-note `notes`), clean up session (`timed_out: true` if the idle timeout closed it); JSON text only, no `structuredContent` |
 | `list_sessions` | B | Open sessions: part, state (`loaded`/`monitoring`), idle seconds; JSON text only, no `structuredContent` |
 | `get_score_for_session` | Apps | App-only (`visibility: ["app"]`): the session's MusicXML for the Practice Coach (`session_id` only, no paths) |
 | `push_audio_chunk` | Apps | App-only: `{session_id, pcm_b64, sample_rate}` (16-bit LE mono PCM) for a pushed session → position snapshot |
@@ -192,7 +192,9 @@ MXL test fixtures are in `../omr-mcp/test_samples/pdmx_satb_samples/mxl/` (10 SA
   Tests fake `sounddevice` via `sys.modules` (`tests/test_practice.py`); never open a real mic.
 - **Highlights take both result shapes.** Offline results use `expected`, live history
   `expected_note` and has one entry per frame; `aligner.highlights` merges consecutive entries
-  with the same (measure, beat, pitch) into one note with the median cents.
+  with the same (measure, beat, pitch) into one note with the median of its stable middle (the
+  onset skipped, `aligner.stable_median`, FR-15). The summary lists those notes as `notes`; the
+  Rehearsal Studio Coach counts them.
 - **Audio comes through an `AudioSource`.** `ScoreSession.start(tempo_bpm, source=None)` takes
   any object with `start(sink)` / `stop()` / `close()`; the default is the module factory
   `engine.server_mic_source` (`SoundDeviceSource`, which owns the stream, the queue and the worker).

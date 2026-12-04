@@ -151,8 +151,8 @@ export interface StudioCoachPort {
   suspendUnavailable?(message: string): Promise<void>;
   assistantEvidence?(): StudioAssistantEvidence;
   onContextChange?(listener: () => void): () => void;
-  /** Told the signed average of each finished take, in cents, when it graded anything. */
-  onTake?(listener: (cents: number) => void): () => void;
+  /** Told each finished take's share of notes on pitch, whole percent, when it graded anything. */
+  onTake?(listener: (onPitch: number) => void): () => void;
   assistantContext?(): unknown;
 }
 
@@ -260,7 +260,7 @@ export class StudioShell {
     this.editor?.onContextChange?.(invalidate);
     this.comparison?.onContextChange?.(invalidate);
     this.practice?.onTempoCommit?.((tempo) => this.remember({ type: "practice/tempo-set", tempo }));
-    this.coach?.onTake?.((cents) => this.remember({ type: "coach/take-recorded", cents }));
+    this.coach?.onTake?.((onPitch) => this.remember({ type: "coach/take-recorded", onPitch }));
   }
 
   /** Opens Kratt (when closed) with a suggested question in its composer; the singer sends it. */

@@ -1884,7 +1884,7 @@ describe("Studio context (part and bars)", () => {
     await ui.controls!.selectBars([2, 3]);
     for (const listener of practice.tempoListeners) listener(80);
     expect(ui.state?.preferences.resume).toEqual([
-      { scoreId: id, part: "P2", partName: "Alto", bars: [2, 3], tempo: 80, takeCents: null },
+      { scoreId: id, part: "P2", partName: "Alto", bars: [2, 3], tempo: 80, takeOnPitch: null },
     ]);
 
     await ui.controls!.selectWorkflow("library");
