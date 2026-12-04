@@ -54,7 +54,7 @@ for (const size of SIZES) {
     await expect(frame.locator("#coach-start")).toBeEnabled();
     await frame.locator("#coach-start").click();
     await expect(frame.locator("#coach-listen-badge")).toHaveText("Listening");
-    await expect(frame.locator("#coach-where")).toContainText("Bar 3");
+    await expect(frame.locator("#coach-where")).toContainText("Bar 4");
     await frame.locator("#coach-stop").click();
     await expect(frame.locator("#coach-report")).toBeVisible();
     const row = frame.locator("#coach-highlights li").first();

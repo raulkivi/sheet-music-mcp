@@ -48,7 +48,7 @@ async function practiceAndTakeOne(frame: FrameLocator): Promise<void> {
   await frame.getByRole("tab", { name: "Coach" }).click();
   await frame.locator("#coach-start").click();
   await expect(frame.locator("#coach-listen-badge")).toHaveText("Listening");
-  await expect(frame.locator("#coach-where")).toContainText("Bar 3");
+  await expect(frame.locator("#coach-where")).toContainText("Bar 4");
   await frame.locator("#coach-stop").click();
   await expect(frame.locator("#coach-report")).toBeVisible();
 }

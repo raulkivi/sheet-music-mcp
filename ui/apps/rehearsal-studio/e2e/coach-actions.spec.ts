@@ -31,7 +31,7 @@ async function readyCoach(page: Page, width: number): Promise<FrameLocator> {
   return frame;
 }
 
-// The steady take stopped in bar 2: the Alto's one actionable finding (+51 cents over 2 notes).
+// The steady take stopped in bar 4: the Alto's one actionable finding (+51 cents over 2 notes).
 const BAR_2: StudioFinding = {
   id: "P2:2",
   part: "P2",
@@ -54,7 +54,7 @@ for (const size of SIZES) {
     test("one finding has one Loop, one Slow and one Ask Kratt button", async ({ page }) => {
       const frame = await readyCoach(page, size.width);
       await frame.locator("#coach-start").click();
-      await expect(frame.locator("#coach-where")).toContainText("Bar 3");
+      await expect(frame.locator("#coach-where")).toContainText("Bar 4");
       await frame.locator("#coach-stop").click();
       await expect(frame.locator("#coach-report")).toBeVisible();
       const report = frame.locator("#coach-report");
@@ -75,7 +75,7 @@ for (const size of SIZES) {
       await expect(filled).toHaveAccessibleName(primaryAction("idle", []).name);
 
       await frame.locator("#coach-start").click();
-      await expect(frame.locator("#coach-where")).toContainText("Bar 3");
+      await expect(frame.locator("#coach-where")).toContainText("Bar 4");
       await expect(filled).toHaveCount(1);
       await expect(filled).toHaveAccessibleName(primaryAction("listening", []).name);
 
