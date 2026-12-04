@@ -408,8 +408,14 @@ the control row, show the part as read-only text or remove it.
   standalone Practice Coach, where it is the only assistant action.
 
 **Acceptance criteria.**
-- [ ] In the Studio: at most one assistant action per finding, plus the one in the header.
-- [ ] Opening the assistant from a finding passes `{score, version, part, bars, finding}`.
+- [x] In the Studio: at most one assistant action per finding, plus the one in the header.
+- [x] Opening the assistant from a finding passes `{score, version, part, bars, finding}`.
+
+> **Done** (implemented by setup6). `TipsHandler.ask` is optional in `practice-coach/coach.ts`;
+> the Studio's handler keeps only `stopped`, so its report shows no "Ask Claude for tips" and the
+> standalone Practice Coach is unchanged. The finding's "Ask Kratt" fills the composer with
+> `krattPrompt()` (bars and deviation in the text); on send the shell adds the score, its
+> version, the part and the bars (`assistantContextVersion()`), so no separate payload exists.
 
 **Tests to write first.**
 - `krattPrompt.test.ts`: the prompt includes the finding's bars and deviation.

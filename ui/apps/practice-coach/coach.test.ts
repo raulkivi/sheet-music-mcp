@@ -557,6 +557,16 @@ describe("the tips seam (T1.5)", () => {
     await h.coach.askForTips();
     expect(h.bridge.calls.some((c) => c.method === "ui/message")).toBe(false);
   });
+
+  it("a handler without ask shows no tips button and Stop still reports to it", async () => {
+    const stopped = vi.fn(async () => {});
+    const tips: TipsHandler = { stopped };
+    const h = await open({ ...practiceScript(), tips });
+    await h.coach.stop();
+    expect(h.ui.reports.at(-1)?.canAskForTips).toBe(false);
+    expect(stopped).toHaveBeenCalledTimes(1);
+    await h.coach.askForTips();
+  });
 });
 
 describe("asking Claude for tips (T1.5)", () => {

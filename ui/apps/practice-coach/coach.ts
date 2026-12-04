@@ -84,10 +84,13 @@ export interface TipsContext {
   bars: BarSummary[];
 }
 
-/** Seam for T1.5 ("Ask Claude for tips"): a handler sends the fixed-template messages. */
+/**
+ * Seam for T1.5 ("Ask Claude for tips"): a handler sends the fixed-template messages.
+ * A handler without `ask` means no tips button — the Rehearsal Studio uses Kratt instead.
+ */
 export interface TipsHandler {
-  /** Sends the tips request to the chat. */
-  ask(report: SummaryReport, context: TipsContext): Promise<void>;
+  /** Sends the tips request to the chat. Optional: omit it to hide the tips button (COACH-11). */
+  ask?(report: SummaryReport, context: TipsContext): Promise<void>;
   /** Tells the model what the take ended with; no chat message. Optional. */
   stopped?(report: SummaryReport, context: TipsContext): Promise<void>;
 }
@@ -212,7 +215,7 @@ export class PracticeCoach {
           report: summary.report,
           bars: context.bars,
           canPracticeAgain: practiceAgainArgs(this.input) !== undefined,
-          canAskForTips: this.options.tips !== undefined,
+          canAskForTips: this.options.tips?.ask !== undefined,
         });
         this.lastReport = summary.report;
         this.lastContext = context;
@@ -261,7 +264,8 @@ export class PracticeCoach {
 
   async askForTips(): Promise<void> {
     const tips = this.options.tips;
-    if (!tips || !this.lastReport || this.tipsInFlight) return;
+    // ask is optional (COACH-11): a stopped-only handler never shows a tips button.
+    if (!tips?.ask || !this.lastReport || this.tipsInFlight) return;
     this.tipsInFlight = true;
     try {
       await tips.ask(this.lastReport, this.lastContext ?? { bars: [] });
