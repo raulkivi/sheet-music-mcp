@@ -17,7 +17,13 @@ describe("hostOptions", () => {
       latencyMs: 0,
       clipboard: true,
       storage: false,
+      touch: false,
     });
+  });
+
+  it("touch=1 reports a touch device", () => {
+    expect(hostOptions("?touch=1").touch).toBe(true);
+    expect(hostOptions("?touch=0").touch).toBe(false);
   });
 
   it("host=claude applies the recorded Claude Desktop variables", () => {
@@ -42,6 +48,7 @@ describe("hostOptions", () => {
       latencyMs: 0,
       clipboard: true,
       storage: true,
+      touch: false,
     });
   });
 

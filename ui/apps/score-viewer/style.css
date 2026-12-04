@@ -43,8 +43,8 @@ body {
 button,
 select {
   /* 40 px on every control (design system §5), so a thumb hits it on a phone host. */
-  min-width: 40px;
-  min-height: 40px;
+  min-width: var(--kannel-target-min);
+  min-height: var(--kannel-target-min);
   padding: 4px 12px;
   /* The host's border colors are translucent and reach only 1.5:1 to 2.9:1 (U3); a button's
      edge is a mark, so it takes the secondary text colour, which clears 3:1 on every host set. */

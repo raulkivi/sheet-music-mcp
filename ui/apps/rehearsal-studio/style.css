@@ -57,8 +57,8 @@ body {
 }
 
 button {
-  min-width: 40px;
-  min-height: 40px;
+  min-width: var(--kannel-target-min);
+  min-height: var(--kannel-target-min);
   border: 1px solid var(--studio-line);
   border-radius: var(--border-radius-md);
   background: var(--studio-surface);
@@ -86,6 +86,7 @@ button[aria-selected="true"] {
   z-index: 100;
   top: -60px;
   left: 12px;
+  min-height: var(--kannel-target-min);
   padding: 10px 14px;
   border-radius: var(--border-radius-md);
   background: var(--studio-ink);
@@ -266,7 +267,7 @@ button[aria-selected="true"] {
 
 .library-picker select {
   max-width: 100%;
-  min-height: 36px;
+  min-height: var(--kannel-target-min);
 }
 
 .assistant-grab {
@@ -371,7 +372,7 @@ button[aria-selected="true"] {
 
 .context-part select,
 #context-bars {
-  min-height: 36px;
+  min-height: var(--kannel-target-min);
   max-width: 100%;
 }
 
@@ -394,7 +395,7 @@ button[aria-selected="true"] {
 
 .context-bars-editor input {
   width: 5.5em;
-  min-height: 36px;
+  min-height: var(--kannel-target-min);
   padding: 4px 8px;
   border: 1px solid var(--studio-line);
   border-radius: var(--border-radius-md);
@@ -574,7 +575,7 @@ button[aria-selected="true"] {
 .library-continue {
   display: inline-flex;
   width: auto;
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
   align-items: center;
   justify-self: start;
   margin-left: 50px;
@@ -597,7 +598,7 @@ button[aria-selected="true"] {
 
 /* One Add scores per layout: in the rail above 1100 px, beside the Scores dropdown below it. */
 .add-scores {
-  min-height: 36px;
+  min-height: var(--kannel-target-min);
   margin: 0 8px 12px;
 }
 
@@ -708,7 +709,7 @@ button[aria-selected="true"] {
 }
 
 .score-list.compact button {
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
 }
 
 .score-toolbar {
@@ -729,7 +730,7 @@ button[aria-selected="true"] {
 
 select {
   max-width: 100%;
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
   border: 1px solid var(--studio-line);
   border-radius: var(--border-radius-md);
   background: var(--studio-surface);
@@ -794,7 +795,7 @@ select {
 .practice-toolbar input[type="range"],
 .practice-seek input[type="range"] {
   width: min(160px, 30vw);
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
 }
 
 .practice-layout {
@@ -888,7 +889,7 @@ select {
 }
 
 .practice-drawer > summary {
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
   padding: 8px 12px;
   display: flex;
   align-items: center;
@@ -1018,7 +1019,7 @@ select {
 
 .recognition-confirm,
 .coach-mic label {
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
 }
 
 .edit-source,
@@ -1057,7 +1058,7 @@ select {
 
 .edit-source input {
   width: 92px;
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
   padding: 7px 9px;
 }
 
@@ -1112,7 +1113,7 @@ select {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
   font-weight: 700;
 }
 
@@ -1216,7 +1217,7 @@ select {
 
 .practice-parts .part .volume input {
   flex: 1;
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
 }
 
 .coach-top {
@@ -1373,7 +1374,7 @@ select {
 }
 
 .coach-marks > summary {
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
   display: flex;
   align-items: center;
   cursor: pointer;
@@ -2240,13 +2241,13 @@ dialog::backdrop {
   .context-part,
   #context-bars {
     flex: 1 1 0;
-    min-width: 40px;
-    min-height: 40px;
+    min-width: var(--kannel-target-min);
+    min-height: var(--kannel-target-min);
   }
 
   .context-part select {
     width: 100%;
-    min-height: 40px;
+    min-height: var(--kannel-target-min);
   }
 
   .context-bars-editor {
@@ -2255,16 +2256,16 @@ dialog::backdrop {
 
   .context-bars-editor input,
   .context-bars-editor button {
-    min-height: 40px;
+    min-height: var(--kannel-target-min);
   }
 
   .library-picker select {
     width: 100%;
-    min-height: 40px;
+    min-height: var(--kannel-target-min);
   }
 
   .add-scores-bar {
-    min-height: 40px;
+    min-height: var(--kannel-target-min);
   }
 
   /* Bottom sheet: non-modal and 60 % tall, so the header toggle above it stays clickable. */
@@ -2348,7 +2349,7 @@ dialog::backdrop {
   input[type="number"],
   select,
   textarea {
-    min-height: 40px;
+    min-height: var(--kannel-target-min);
   }
 
   .proposal-dialog-actions {
@@ -2396,7 +2397,7 @@ dialog::backdrop {
 }
 
 .coach-details > summary {
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
   cursor: pointer;
   font-weight: 600;
 }

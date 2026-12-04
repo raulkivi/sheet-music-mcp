@@ -91,7 +91,7 @@ label {
 
 button,
 select {
-  min-height: 36px;
+  min-height: var(--kannel-target-min);
   padding: 4px 12px;
   /* A host's border colors can be as faint as 1.5:1; a control's edge is a mark, so it takes
      the secondary text color, which clears 3:1 on every host set (see score-viewer, U3). */
@@ -135,7 +135,7 @@ input:focus-visible {
 
 input[type="range"] {
   min-width: 0;
-  min-height: 32px;
+  min-height: var(--kannel-target-min);
   accent-color: var(--kannel-accent);
 }
 

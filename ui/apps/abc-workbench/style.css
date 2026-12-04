@@ -86,7 +86,7 @@ p {
 }
 
 button {
-  min-height: 32px;
+  min-height: var(--kannel-target-min);
   padding: 4px 12px;
   /* A button's edge is a mark; the secondary text color clears 3:1 on every host set (U3). */
   border: 1px solid var(--color-text-secondary);
@@ -156,6 +156,7 @@ main {
   display: flex;
   gap: 8px;
   align-items: center;
+  min-height: var(--kannel-target-min);
   padding: 6px 10px;
   background: var(--color-background-secondary);
   cursor: pointer;

@@ -81,7 +81,7 @@ h2 {
 }
 
 button {
-  min-height: 32px;
+  min-height: var(--kannel-target-min);
   padding: 4px 10px;
   /* A button's edge is a mark: the secondary text color clears 3:1 on every host set (U3). */
   border: 1px solid var(--color-text-secondary);
@@ -145,7 +145,7 @@ button:focus-visible,
   gap: 2px 8px;
   align-items: baseline;
   width: 100%;
-  min-height: 40px;
+  min-height: var(--kannel-target-min);
   text-align: left;
   border-color: var(--color-border-primary);
 }

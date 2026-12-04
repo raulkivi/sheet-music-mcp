@@ -13,6 +13,7 @@
 //   csp       spec | spec-wasm                             (default spec-wasm; see server.mjs)
 //   downloads 1 | 0   adds allow-downloads to the sandbox  (default 1)
 //   storage   1 | 0   adds allow-same-origin so the app can use localStorage (default 0)
+//   touch     1 | 0   sends hostContext.deviceCapabilities.touch (default 0)
 //   modes     comma list of display modes the host offers  (default inline)
 //   width     container width in CSS pixels                (default 1000)
 //   server    1 | 0 | real   who answers the view's tools/call (default 1):
@@ -81,6 +82,8 @@ export interface HostOptions {
   latencyMs: number;
   clipboard: boolean;
   storage: boolean;
+  /** hostContext.deviceCapabilities.touch: the host reports a touch device. */
+  touch: boolean;
 }
 
 // Only the shape is checked here (this module is bundled for the browser); server.mjs checks the registry.
@@ -118,5 +121,6 @@ export function hostOptions(search: string): HostOptions {
     latencyMs: latency,
     clipboard: params.get("clipboard") !== "0",
     storage: params.get("storage") === "1",
+    touch: params.get("touch") === "1",
   };
 }
