@@ -5,6 +5,263 @@
 <!doctype html>
 <html lang="en">
 <head>
+<style id="kannel-tokens">
+/*
+ * Kannel design tokens: the visual identity for the MCP Apps (see docs/design/design-system.md).
+ * Lives in the kit (ui/packages/kit/src/tokens.css); every app imports it as
+ * @sheet-music-mcp/ui-kit/tokens.css, and the Copilot Canvas serves it at /design-tokens.css.
+ *
+ * Two layers:
+ *  1. Host-compatible names (--color-*, --font-*, --border-radius-*). These are the names the MCP
+ *     Apps host sends in its theme variables (kit theme.ts). A host that sends them overrides
+ *     these values; a host that sends nothing gets the Kannel values below.
+ *  2. Brand names (--kannel-*). Hosts never send these, so the identity is always present.
+ *
+ * Dark values appear twice on purpose: under prefers-color-scheme (when the host sends no theme
+ * attribute) and under data-theme="dark" (when it does). Keep the two blocks identical.
+ * Contrast is checked by ui/test/theme/brand-tokens.test.ts.
+ * Font sizes also carry the MCP Apps spec names (--font-text-*-size) at the same values.
+ */
+
+:root {
+  /* Estonian flag: sinine (blue), must (black), valge (white). */
+  --kannel-flag-blue: #0072ce;
+  --kannel-flag-black: #15171c;
+  --kannel-flag-white: #ffffff;
+
+  /* Accent: flag blue for fills, a deeper blue for text on white, pressed state. */
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #005fae;
+  --kannel-on-accent: #ffffff;
+  /* Cornflower tint (rukkilill): selected rows, quiet panels. */
+  --kannel-tint: #eaf2fb;
+  /* Gold of the coat of arms, darkened to a 3:1 mark: playhead, in-tune marker, current note. */
+  --kannel-marker: #b7850f;
+
+  /* Status, each a text color on its tint. */
+  --kannel-success-text: #1e6b3a;
+  --kannel-success-tint: #e4f2e8;
+  --kannel-warning-text: #7a5300;
+  --kannel-warning-tint: #fbf0d2;
+  --kannel-danger-text: #a8322d;
+  --kannel-danger-tint: #f9e3e1;
+
+  /* Host-compatible semantic names. */
+  --color-background-primary: #ffffff;
+  --color-background-secondary: #f4f6fa;
+  --color-text-primary: #15171c;
+  --color-text-secondary: #4b5563;
+  --color-border-primary: #d5dce6;
+  --color-ring-primary: #0072ce;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --border-radius-md: 6px;
+
+  /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+  --kannel-tricolor-white: #ffffff;
+  /* Score paper: white in both themes (see .kannel-paper). */
+  --kannel-paper: #ffffff;
+  --kannel-paper-ink: #15171c;
+
+  /* Type scale. */
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 32px;
+  --font-text-xs-size: 12px;
+  --font-text-sm-size: 14px;
+  --font-text-md-size: 16px;
+  --font-text-lg-size: 20px;
+
+  /* Smallest touch target; raised for touch hosts and narrow viewports below.
+     Declared only here: the dark blocks outrank the 480px rule, so they must not redeclare it. */
+  --kannel-target-min: 32px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --kannel-flag-blue: #0072ce;
+    --kannel-flag-black: #15171c;
+    --kannel-flag-white: #ffffff;
+    --kannel-accent: #0072ce;
+    --kannel-accent-pressed: #00508f;
+    --kannel-accent-text: #7fbcf5;
+    --kannel-on-accent: #ffffff;
+    --kannel-tint: #1b2b40;
+    --kannel-marker: #f2c14e;
+    --kannel-success-text: #8fd3a4;
+    --kannel-success-tint: #17301f;
+    --kannel-warning-text: #f2c14e;
+    --kannel-warning-tint: #3a2d0c;
+    --kannel-danger-text: #f09a94;
+    --kannel-danger-tint: #3a1c1a;
+    --color-background-primary: #101217;
+    --color-background-secondary: #1a1e27;
+    --color-text-primary: #eef2f7;
+    --color-text-secondary: #b4bdcb;
+    --color-border-primary: #2e3645;
+    --color-ring-primary: #6cb4f0;
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --border-radius-md: 6px;
+
+    /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+    --kannel-tricolor-white: #101217;
+    /* Score paper: white in both themes (see .kannel-paper). */
+    --kannel-paper: #ffffff;
+    --kannel-paper-ink: #15171c;
+
+    /* Type scale. */
+    --font-size-xs: 12px;
+    --font-size-sm: 14px;
+    --font-size-md: 16px;
+    --font-size-lg: 20px;
+    --font-size-xl: 24px;
+    --font-size-2xl: 32px;
+    --font-text-xs-size: 12px;
+    --font-text-sm-size: 14px;
+    --font-text-md-size: 16px;
+    --font-text-lg-size: 20px;
+  }
+}
+
+:root[data-theme="dark"] {
+  --kannel-flag-blue: #0072ce;
+  --kannel-flag-black: #15171c;
+  --kannel-flag-white: #ffffff;
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #7fbcf5;
+  --kannel-on-accent: #ffffff;
+  --kannel-tint: #1b2b40;
+  --kannel-marker: #f2c14e;
+  --kannel-success-text: #8fd3a4;
+  --kannel-success-tint: #17301f;
+  --kannel-warning-text: #f2c14e;
+  --kannel-warning-tint: #3a2d0c;
+  --kannel-danger-text: #f09a94;
+  --kannel-danger-tint: #3a1c1a;
+  --color-background-primary: #101217;
+  --color-background-secondary: #1a1e27;
+  --color-text-primary: #eef2f7;
+  --color-text-secondary: #b4bdcb;
+  --color-border-primary: #2e3645;
+  --color-ring-primary: #6cb4f0;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --border-radius-md: 6px;
+
+  /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+  --kannel-tricolor-white: #101217;
+  /* Score paper: white in both themes (see .kannel-paper). */
+  --kannel-paper: #ffffff;
+  --kannel-paper-ink: #15171c;
+
+  /* Type scale. */
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 32px;
+  --font-text-xs-size: 12px;
+  --font-text-sm-size: 14px;
+  --font-text-md-size: 16px;
+  --font-text-lg-size: 20px;
+}
+
+:root[data-touch="true"] {
+  --kannel-target-min: 40px;
+}
+
+@media (max-width: 480px) {
+  :root {
+    --kannel-target-min: 40px;
+  }
+}
+
+/* Score paper: light values in both themes, so notes, a gold playhead and diff marks stay readable.
+   Element-level declarations beat values inherited from <html>, including host-sent ones. */
+.kannel-paper {
+  color-scheme: light;
+  background: var(--kannel-paper);
+  color: var(--kannel-paper-ink);
+  --kannel-marker: #b7850f;
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #005fae;
+  --kannel-on-accent: #ffffff;
+  --kannel-tint: #eaf2fb;
+  --kannel-success-text: #1e6b3a;
+  --kannel-success-tint: #e4f2e8;
+  --kannel-warning-text: #7a5300;
+  --kannel-warning-tint: #fbf0d2;
+  --kannel-danger-text: #a8322d;
+  --kannel-danger-tint: #f9e3e1;
+  --color-text-primary: #15171c;
+  --color-text-secondary: #4b5563;
+  --color-border-primary: #d5dce6;
+}
+
+/* Kannel chrome shared by every app. The tricolor bar is the first element in <body>:
+   <div class="kannel-tricolor" aria-hidden="true"></div>. Colors come from tokens.css. */
+.kannel-tricolor {
+  height: 3px;
+  background: linear-gradient(var(--kannel-flag-blue) 0 33.33%, var(--kannel-flag-black) 33.33% 66.66%, var(--kannel-tricolor-white) 66.66% 100%);
+}
+
+/* Frame-scoped copies for nested artboards (generated). */
+[data-theme="dark"] {
+  --kannel-flag-blue: #0072ce;
+  --kannel-flag-black: #15171c;
+  --kannel-flag-white: #ffffff;
+  --kannel-accent: #0072ce;
+  --kannel-accent-pressed: #00508f;
+  --kannel-accent-text: #7fbcf5;
+  --kannel-on-accent: #ffffff;
+  --kannel-tint: #1b2b40;
+  --kannel-marker: #f2c14e;
+  --kannel-success-text: #8fd3a4;
+  --kannel-success-tint: #17301f;
+  --kannel-warning-text: #f2c14e;
+  --kannel-warning-tint: #3a2d0c;
+  --kannel-danger-text: #f09a94;
+  --kannel-danger-tint: #3a1c1a;
+  --color-background-primary: #101217;
+  --color-background-secondary: #1a1e27;
+  --color-text-primary: #eef2f7;
+  --color-text-secondary: #b4bdcb;
+  --color-border-primary: #2e3645;
+  --color-ring-primary: #6cb4f0;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --border-radius-md: 6px;
+
+  /* Third tricolor band: white in light, the page ground in dark. The flag token stays white. */
+  --kannel-tricolor-white: #101217;
+  /* Score paper: white in both themes (see .kannel-paper). */
+  --kannel-paper: #ffffff;
+  --kannel-paper-ink: #15171c;
+
+  /* Type scale. */
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 20px;
+  --font-size-xl: 24px;
+  --font-size-2xl: 32px;
+  --font-text-xs-size: 12px;
+  --font-text-sm-size: 14px;
+  --font-text-md-size: 16px;
+  --font-text-lg-size: 20px;
+}
+[data-touch="true"] {
+  --kannel-target-min: 40px;
+}
+</style>
 <meta charset="utf-8">
 <title>Practice Coach</title>
 <script src="./support.js"></script>
@@ -134,60 +391,60 @@ body{margin:0}
 button{font:inherit;cursor:pointer}
 </style>
 </helmet>
-<div style="width:100%;min-height:820px;box-sizing:border-box;background:{{t.bg}};color:{{t.text}};font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;display:flex;flex-direction:column">
-  <div style="height:3px;background:linear-gradient(#0072ce 0 33.33%,#15171c 33.33% 66.66%,{{t.flagWhite}} 66.66% 100%)"></div>
-  <header style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 16px;background:{{t.panel}};border-bottom:1px solid {{t.border}}">
-    <strong style="font-size:16px">Practice Coach</strong>
-    <span style="font-size:12px;color:{{t.muted}}">{{headerLabel}}</span>
-    <span style="margin-left:auto;font-size:12px;padding:2px 8px;border-radius:999px;background:{{listenBg}};color:{{listenText}}">{{listenLabel}}</span>
-    <button type="button" aria-pressed="{{ dark }}" onClick="{{ toggleDark }}" style="min-height:40px;padding:6px 14px;border:1px solid {{t.muted}};border-radius:6px;background:{{t.bg}};color:{{t.text}}">{{darkLabel}}</button>
+<div data-theme="{{themeName}}" style="width:100%;min-height:820px;box-sizing:border-box;background:var(--color-background-primary);color:var(--color-text-primary);font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;display:flex;flex-direction:column">
+  <div class="kannel-tricolor" aria-hidden="true"></div>
+  <header style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 16px;background:var(--color-background-secondary);border-bottom:1px solid var(--color-border-primary)">
+    <strong style="font-size:var(--font-size-md)">Practice Coach</strong>
+    <span style="font-size:var(--font-size-xs);color:var(--color-text-secondary)">{{headerLabel}}</span>
+    <span style="margin-left:auto;font-size:var(--font-size-xs);padding:2px 8px;border-radius:999px;background:{{listenBg}};color:{{listenText}}">{{listenLabel}}</span>
+    <button type="button" aria-pressed="{{ dark }}" onClick="{{ toggleDark }}" style="min-height:var(--kannel-target-min);padding:6px 14px;border:1px solid var(--color-text-secondary);border-radius:6px;background:var(--color-background-primary);color:var(--color-text-primary)">{{darkLabel}}</button>
   </header>
-  <div role="toolbar" aria-label="Session controls" style="display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 16px;border-bottom:1px solid {{t.border}}">
-    <button type="button" onClick="{{ toggleListen }}" style="min-width:150px;min-height:40px;padding:6px 14px;border-radius:6px;border:1px solid {{t.accent}};background:{{t.accent}};color:#ffffff;font-weight:600">{{listenButton}}</button>
-    <button type="button" onClick="{{ stopAndSummarise }}" style="min-height:40px;padding:6px 14px;border-radius:6px;border:1px solid {{t.muted}};background:{{t.bg}};color:{{t.text}}">Stop and see summary</button>
-    <span style="width:1px;align-self:stretch;background:{{t.border}}"></span>
+  <div role="toolbar" aria-label="Session controls" style="display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--color-border-primary)">
+    <button type="button" onClick="{{ toggleListen }}" style="min-width:150px;min-height:var(--kannel-target-min);padding:6px 14px;border-radius:6px;border:1px solid var(--kannel-accent);background:var(--kannel-accent);color:var(--kannel-on-accent);font-weight:600">{{listenButton}}</button>
+    <button type="button" onClick="{{ stopAndSummarise }}" style="min-height:var(--kannel-target-min);padding:6px 14px;border-radius:6px;border:1px solid var(--color-text-secondary);background:var(--color-background-primary);color:var(--color-text-primary)">Stop and see summary</button>
+    <span style="width:1px;align-self:stretch;background:var(--color-border-primary)"></span>
     <div role="group" aria-label="Part" style="display:flex;flex-wrap:wrap;gap:8px">
       <sc-for list="{{parts}}" as="p">
-        <button type="button" aria-pressed="{{ p.on }}" onClick="{{ p.pick }}" style="min-height:40px;padding:6px 12px;border-radius:999px;border:1px solid {{t.muted}};background:{{p.bg}};color:{{t.text}}">{{p.name}}</button>
+        <button type="button" aria-pressed="{{ p.on }}" onClick="{{ p.pick }}" style="min-height:var(--kannel-target-min);padding:6px 12px;border-radius:999px;border:1px solid var(--color-text-secondary);background:{{p.bg}};color:var(--color-text-primary)">{{p.name}}</button>
       </sc-for>
     </div>
   </div>
   <main style="flex:1;display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;padding:16px;align-items:start">
-    <section aria-label="Score with singing cursor" style="min-width:0;padding:12px;background:{{t.panel}};border:1px solid {{t.border}};border-radius:10px">
-      <svg viewBox="0 0 600 170" role="img" aria-label="Score excerpt, cursor at bar {{cursorBar}}" style="display:block;width:100%;height:auto;color:{{t.text}}">
+    <section aria-label="Score with singing cursor" style="min-width:0;padding:12px;background:var(--color-background-secondary);border:1px solid var(--color-border-primary);border-radius:10px">
+      <svg class="kannel-paper" viewBox="0 0 600 170" role="img" aria-label="Score excerpt, cursor at bar {{cursorBar}}" style="display:block;box-sizing:border-box;padding:8px;border-radius:6px;width:100%;height:auto">
         <path d="M20 40H580M20 50H580M20 60H580M20 70H580M20 80H580" stroke="currentColor" stroke-width="1" fill="none"/>
         <path d="M96 80V50M150 70V40M206 65V35M262 60V30M340 80V50M396 70V40M452 65V35M508 60V30" stroke="currentColor" stroke-width="1.2" fill="none"/>
         <g fill="currentColor">
           <ellipse cx="90" cy="80" rx="6" ry="4.5"/><ellipse cx="144" cy="70" rx="6" ry="4.5"/><ellipse cx="200" cy="65" rx="6" ry="4.5"/><ellipse cx="256" cy="60" rx="6" ry="4.5"/>
           <ellipse cx="334" cy="80" rx="6" ry="4.5"/><ellipse cx="390" cy="70" rx="6" ry="4.5"/><ellipse cx="446" cy="65" rx="6" ry="4.5"/><ellipse cx="502" cy="60" rx="6" ry="4.5"/>
         </g>
-        <path d="{{cursorPath}}" stroke="{{t.marker}}" stroke-width="2.5" fill="none"/>
+        <path d="{{cursorPath}}" stroke="var(--kannel-marker)" stroke-width="2.5" fill="none"/>
       </svg>
-      <p style="margin:8px 0 0;font-size:12px;color:{{t.muted}};font-variant-numeric:tabular-nums">{{cursorLine}}</p>
+      <p style="margin:8px 0 0;font-size:var(--font-size-xs);color:var(--color-text-secondary);font-variant-numeric:tabular-nums">{{cursorLine}}</p>
     </section>
-    <aside aria-label="Pitch now" style="padding:12px;background:{{t.panel}};border:1px solid {{t.border}};border-radius:10px">
+    <aside aria-label="Pitch now" style="padding:12px;background:var(--color-background-secondary);border:1px solid var(--color-border-primary);border-radius:10px">
       <div style="display:flex;justify-content:space-between;align-items:center">
-        <span style="font-size:12px;color:{{t.muted}}">You sang</span>
-        <span style="font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:{{statusBg}};color:{{statusText}}">{{statusBadge}}</span>
+        <span style="font-size:var(--font-size-xs);color:var(--color-text-secondary)">You sang</span>
+        <span style="font-size:var(--font-size-xs);font-weight:600;padding:2px 8px;border-radius:999px;background:{{statusBg}};color:{{statusText}}">{{statusBadge}}</span>
       </div>
-      <p style="margin:8px 0 2px;font-size:32px;font-weight:700;line-height:1.1">{{hzLabel}}</p>
-      <p style="margin:0 0 12px;font-size:14px;color:{{t.muted}};font-variant-numeric:tabular-nums">{{centsLabel}}</p>
-      <div role="img" aria-label="Pitch meter: {{centsLabel}}" style="position:relative;height:56px;border:1px solid {{t.muted}};border-radius:6px;background:{{t.bg}}">
-        <span style="position:absolute;top:0;bottom:0;left:40%;width:20%;background:{{t.tint}}"></span>
-        <span style="position:absolute;top:0;bottom:0;left:50%;width:2px;margin-left:-1px;background:{{t.marker}}"></span>
-        <span style="position:absolute;top:6px;bottom:6px;left:{{needle}}%;width:4px;margin-left:-2px;background:{{t.text}};border-radius:2px"></span>
+      <p style="margin:8px 0 2px;font-size:var(--font-size-2xl);font-weight:700;line-height:1.1">{{hzLabel}}</p>
+      <p style="margin:0 0 12px;font-size:var(--font-size-sm);color:var(--color-text-secondary);font-variant-numeric:tabular-nums">{{centsLabel}}</p>
+      <div role="img" aria-label="Pitch meter: {{centsLabel}}" style="position:relative;height:56px;border:1px solid var(--color-text-secondary);border-radius:6px;background:var(--color-background-primary)">
+        <span style="position:absolute;top:0;bottom:0;left:40%;width:20%;background:var(--kannel-tint)"></span>
+        <span style="position:absolute;top:0;bottom:0;left:50%;width:2px;margin-left:-1px;background:var(--kannel-marker)"></span>
+        <span style="position:absolute;top:6px;bottom:6px;left:{{needle}}%;width:4px;margin-left:-2px;background:var(--color-text-primary);border-radius:2px"></span>
       </div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;color:{{t.muted}};margin-top:4px"><span>−50</span><span>0</span><span>+50</span></div>
-      <h2 style="margin:16px 0 8px;font-size:14px">Last 3 bars</h2>
+      <div style="display:flex;justify-content:space-between;font-size:var(--font-size-xs);color:var(--color-text-secondary);margin-top:4px"><span>−50</span><span>0</span><span>+50</span></div>
+      <h2 style="margin:16px 0 8px;font-size:var(--font-size-sm)">Last 3 bars</h2>
       <ul style="list-style:none;margin:0;padding:0">
         <sc-for list="{{history}}" as="h">
-          <li style="display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid {{t.border}}">
+          <li style="display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--color-border-primary)">
             <span style="min-width:56px;font-variant-numeric:tabular-nums">Bar {{h.bar}}</span>
-            <span style="font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:{{h.bg}};color:{{h.text}}">{{h.label}}</span>
+            <span style="font-size:var(--font-size-xs);font-weight:600;padding:2px 8px;border-radius:999px;background:{{h.bg}};color:{{h.text}}">{{h.label}}</span>
           </li>
         </sc-for>
       </ul>
-      <p style="margin:12px 0 0;font-size:12px;color:{{t.muted}}">Cents and status are read aloud when they change, not on every update.</p>
+      <p style="margin:12px 0 0;font-size:var(--font-size-xs);color:var(--color-text-secondary)">Cents and status are read aloud when they change, not on every update.</p>
     </aside>
   </main>
 </div>
@@ -213,9 +470,8 @@ class Component extends DCLogic {
     const listening = !!s.listening;
     const tick = s.tick || 0;
     const part = s.part || FIX.session.part_id;
-    const LIGHT = { bg: '#ffffff', panel: '#f4f6fa', text: '#15171c', muted: '#4b5563', border: '#d5dce6', accent: '#0072ce', marker: '#b7850f', tint: '#eaf2fb', flagWhite: '#ffffff', okTint: '#e4f2e8', okText: '#1e6b3a', warnTint: '#fbf0d2', warnText: '#7a5300', badTint: '#f9e3e1', badText: '#a8322d' };
-    const DARK = { bg: '#101217', panel: '#1a1e27', text: '#eef2f7', muted: '#b4bdcb', border: '#2e3645', accent: '#0072ce', marker: '#f2c14e', tint: '#1b2b40', flagWhite: '#101217', okTint: '#17301f', okText: '#8fd3a4', warnTint: '#3a2d0c', warnText: '#f2c14e', badTint: '#3a1c1a', badText: '#f09a94' };
-    const t = dark ? DARK : LIGHT;
+    const T = { bg: 'var(--color-background-primary)', panel: 'var(--color-background-secondary)', text: 'var(--color-text-primary)', muted: 'var(--color-text-secondary)', border: 'var(--color-border-primary)', accent: 'var(--kannel-accent)', tint: 'var(--kannel-tint)', okTint: 'var(--kannel-success-tint)', okText: 'var(--kannel-success-text)', warnTint: 'var(--kannel-warning-tint)', warnText: 'var(--kannel-warning-text)', marker: 'var(--kannel-marker)' };
+    const t = T;
     // Tone per server state: amber for a wrong or doubtful note, red for a far-off reading.
     const tone = {
       on_pitch: { bg: t.okTint, text: t.okText },
@@ -257,8 +513,8 @@ class Component extends DCLogic {
     const span = m1 - m0 + 1;
     return {
       t,
-      flagWhite: t.flagWhite,
       dark,
+      themeName: dark ? 'dark' : 'light',
       darkLabel: dark ? 'Light theme' : 'Dark theme',
       toggleDark: () => this.setState({ dark: !dark }),
       headerLabel: FIX.session.part_name + ' · bars ' + m0 + ' to ' + m1 + ' · ' + st.word,

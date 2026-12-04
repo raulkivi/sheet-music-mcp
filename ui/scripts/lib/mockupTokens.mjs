@@ -8,8 +8,19 @@ import { join } from "node:path";
 const TOKENS_STYLE = /<style id="kannel-tokens">[\s\S]*?<\/style>/;
 const HEAD_TAG = /<head\b[^>]*>/i;
 
-/** The one-line block placed inside the style element; trailing newlines trimmed for idempotency. */
-const block = (css) => `\n${css.replace(/\n+$/, "")}\n`;
+// Rules the kit scopes to :root; a board frame nested in <body> needs the same values under its own
+// attribute, so they are re-emitted with the :root prefix dropped.
+const FRAME_RULES = [/:root(\[data-theme="dark"\]\s*\{[^}]*\})/, /:root(\[data-touch="true"\]\s*\{[^}]*\})/];
+
+const frameScoped = (css) => FRAME_RULES.map((re) => css.match(re)?.[1]).filter(Boolean);
+
+/** The block placed inside the style element; trailing newlines trimmed for idempotency. */
+const block = (css) => {
+  const kit = css.replace(/\n+$/, "");
+  const copies = frameScoped(css);
+  const frames = copies.length ? `\n\n/* Frame-scoped copies for nested artboards (generated). */\n${copies.join("\n")}` : "";
+  return `\n${kit}${frames}\n`;
+};
 
 /** Returns html with the kannel-tokens style body replaced by css, inserted after <head> if absent. */
 export function embedTokens(html, css) {

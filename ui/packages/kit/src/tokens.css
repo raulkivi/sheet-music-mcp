@@ -31,7 +31,7 @@
   /* Gold of the coat of arms, darkened to a 3:1 mark: playhead, in-tune marker, current note. */
   --kannel-marker: #b7850f;
 
-  /* Status, each a text colour on its tint. */
+  /* Status, each a text color on its tint. */
   --kannel-success-text: #1e6b3a;
   --kannel-success-tint: #e4f2e8;
   --kannel-warning-text: #7a5300;

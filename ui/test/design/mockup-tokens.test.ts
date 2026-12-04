@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -73,11 +73,97 @@ describe("boardsOutOfDate", () => {
 });
 
 describe("sync-mockup-tokens --check", () => {
-  it("exits 1 on the unsynced real boards and writes nothing", () => {
+  it("exits 0 on the synced real boards and writes nothing", () => {
     const before = readFileSync(join(BOARDS, "Main.dc.html"), "utf8");
     const r = spawnSync("node", [SCRIPT, "--check"], { encoding: "utf8" });
-    expect(r.status).toBe(1);
-    expect(r.stdout + r.stderr).toContain("Main.dc.html");
+    expect(r.status).toBe(0);
     expect(readFileSync(join(BOARDS, "Main.dc.html"), "utf8")).toBe(before);
+  });
+});
+
+describe("embedTokens frame-scoped copies", () => {
+  const KIT = `:root{--a:1}
+:root[data-theme="dark"] {
+  --a: 2;
+  --b: 3;
+}
+:root[data-touch="true"] {
+  --t: 40px;
+}
+`;
+  const out = embed(PAGE, KIT);
+
+  it("re-emits the dark and touch rules for nested frames, after the kit CSS", () => {
+    const block = out.match(/<style id="kannel-tokens">([\s\S]*?)<\/style>/)![1] ?? "";
+    expect(block).toContain(KIT.trimEnd());
+    const tail = block.slice(block.indexOf(KIT.trimEnd()) + KIT.trimEnd().length);
+    expect(tail).toMatch(/\n\[data-theme="dark"\] \{\s*--a: 2;\s*--b: 3;\s*\}/);
+    expect(tail).toMatch(/\n\[data-touch="true"\] \{\s*--t: 40px;\s*\}/);
+  });
+
+  it("is idempotent and adds nothing when the kit has no such rules", () => {
+    expect(embed(out, KIT)).toBe(out);
+    expect(embed(PAGE, CSS)).not.toContain('[data-theme="dark"]');
+  });
+});
+
+const KIT_CSS =
+  readFileSync(resolve(__dirname, "../../packages/kit/src/tokens.css"), "utf8") +
+  "\n" +
+  readFileSync(resolve(__dirname, "../../packages/kit/src/chrome.css"), "utf8");
+const BOARD_FILES = readdirSync(BOARDS).filter((n) => n.endsWith(".dc.html")).sort();
+const TOKENS_BLOCK = /<style id="kannel-tokens">[\s\S]*?<\/style>/;
+const FIXTURE_BLOCK = /<script type="application\/json" id="fixture">[\s\S]*?<\/script>/;
+
+/** The board with the generated token block and the fixture copy removed: what a person edits. */
+const authored = (html: string) => html.replace(TOKENS_BLOCK, "").replace(FIXTURE_BLOCK, "");
+
+describe("real boards follow the Kannel rules", () => {
+  it("covers all eight boards", () => {
+    expect(BOARD_FILES).toHaveLength(8);
+    expect(BOARD_FILES).toContain("Main.dc.html");
+  });
+
+  describe.each(BOARD_FILES)("%s", (name) => {
+    const html = readFileSync(join(BOARDS, name), "utf8");
+    const body = authored(html);
+
+    it("embeds the kit tokens and chrome exactly", () => {
+      expect(embed(html, KIT_CSS)).toBe(html);
+      expect(html.match(/id="kannel-tokens"/g)).toHaveLength(1);
+    });
+
+    it("has no hex or rgb color outside the token block and the fixture", () => {
+      // "&#8249;" style entities are not colors.
+      expect(body.match(/(?<![&\w])#[0-9a-fA-F]{3,8}\b/g) ?? []).toEqual([]);
+      expect(body.match(/\brgba?\(|\bhsla?\(/g) ?? []).toEqual([]);
+    });
+
+    it("sets every font size from the type scale", () => {
+      const sizes = [
+        ...[...body.matchAll(/font-size\s*[:=]\s*["']?([^;"'}]+)/g)].map((m) => m[1]!.trim()),
+        ...[...body.matchAll(/(?<![-\w])font\s*:\s*([^;"'}]+)/g)].map((m) => m[1]!.trim()).filter((v) => v !== "inherit"),
+      ];
+      expect(sizes.filter((v) => !/var\(--font-size-(xs|sm|md|lg|xl|2xl)\)/.test(v))).toEqual([]);
+    });
+
+    it("starts the app frame with the tricolor element", () => {
+      expect(body).toMatch(/<\/helmet>\s*<div\b[^>]*>\s*<div class="kannel-tricolor" aria-hidden="true"><\/div>/);
+      expect(body).not.toMatch(/linear-gradient/);
+    });
+
+    it("draws every staff inside kannel-paper", () => {
+      const staves = body.match(/<svg\b[^>]*viewBox="0 0 600[^>]*>/g) ?? [];
+      for (const tag of staves) expect(tag).toMatch(/class="[^"]*\bkannel-paper\b/);
+    });
+
+    it("sizes controls from the target token, not pixels", () => {
+      expect(body).not.toMatch(/min-(height|width)\s*:\s*(32|40|44)px/);
+    });
+
+    it("marks any phone-width frame as touch", () => {
+      const phones = body.match(/<[a-z]+\b[^>]*\bwidth:\s*360px[^>]*>/g) ?? [];
+      for (const tag of phones) expect(tag).toContain('data-touch="true"');
+    });
   });
 });
