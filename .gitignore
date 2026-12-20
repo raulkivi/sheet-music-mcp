@@ -36,6 +36,7 @@ Thumbs.db
 
 # UI workspace (ui/): dependencies, build output, Playwright artefacts
 ui/node_modules/
+.github/mermaid/node_modules/
 ui/dist/
 ui/test-results/
 ui/playwright-report/

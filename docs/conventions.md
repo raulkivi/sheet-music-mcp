@@ -633,3 +633,13 @@ flowchart LR
 - Directory trees, such as the one under [Directory Structure](#directory-structure), and
   annotated call traces (`call_tool(...)` followed by an indented outline of the calls it makes)
   are text, not diagrams: keep them as plain-text code blocks.
+
+The Diagrams workflow enforces this on every tracked Markdown file: it reports ASCII diagrams and
+any mermaid block that does not render. To run it locally:
+
+```bash
+(cd .github/mermaid && npm ci)
+python3 -m unittest discover -s .github/scripts/tests
+git ls-files -z '*.md' | xargs -0 python3 .github/scripts/check_diagrams.py \
+  --mmdc .github/mermaid/node_modules/.bin/mmdc
+```

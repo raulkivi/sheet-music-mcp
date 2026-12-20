@@ -30,7 +30,10 @@ updates:
         update-types: ['version-update:semver-major']
 
   - package-ecosystem: npm
-    directory: /ui
+    directories:
+      - /ui
+      # Pinned mermaid-cli for the Diagrams workflow.
+      - /.github/mermaid
     schedule:
       interval: monthly
     cooldown:
