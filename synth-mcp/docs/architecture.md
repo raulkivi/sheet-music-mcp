@@ -1,6 +1,6 @@
 # synth-mcp — Technical Architecture
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-20 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Overview
 
@@ -15,50 +15,25 @@ built in `ui/` and packaged with this server.
 
 ## Component Diagram
 
-```
-┌───────────────────────────────────────────────────────────┐
-│                      MCP Client                           │
-└──────────────────────────┬────────────────────────────────┘
-                           │  stdio (JSON-RPC)
-┌──────────────────────────▼────────────────────────────────┐
-│                       server.py                           │
-│                                                           │
-│  list_tools()   → 8 tool definitions (2 app-only)         │
-│  call_tool()    → load_score(), then dispatches to engine │
-└──────────┬──────────────────────────────┬─────────────────┘
-           │                              │ references.load_score()
-           │                              │ references.describe_score_tool()
-           │                  ┌───────────▼─────────────────┐
-           │                  │ sheet_music_mcp_core        │
-           │                  │ references → paths, scores  │
-           │                  └─────────────────────────────┘
-           │
-┌──────────▼──────────────┐  ┌──────────────────────────────┐
-│       engine.py         │  │          utils.py            │
-│                         │  │                              │
-│  parse_parts()          │  │  validate_musicxml()         │
-│  extract_midi() ────────┼─▶│  validate_tempo_factor()     │
-│  synthesize_midi()      │  │  generate_output_path()      │
-│  _get_wav_duration()    │  └──────────────────────────────┘
-│  ProcessingError        │  practice.py: gains, repeat, clicks, timbre, tune_midi()
-└──────────┬──────────────┘  clip.py: starting_pitches(), clip_midi(), render_clip(),
-           │                          downmix_wav()  (both MCP-free)
-           │
-     ┌─────┴──────────────┐
-     │                    │
-┌────▼───────┐  ┌─────────▼──────────┐
-│  music21   │  │   pyfluidsynth     │
-│            │  │                    │
-│  parseData │  │  Synth()           │
-│  converter │  │  sfload()          │
-│  MIDI      │  │  play_midi_file()  │
-│  export    │  │  fluid_player_join │
-└────────────┘  └─────────┬──────────┘
-                          │
-                ┌─────────▼──────────┐
-                │  libfluidsynth.so.3│
-                │  (system library)  │
-                └────────────────────┘
+```mermaid
+flowchart TD
+  client["<b>MCP Client</b>"]
+  server["<b>server.py</b><br/>list_tools() → 8 tool definitions (2 app-only)<br/>call_tool() → load_score(), then dispatches to engine"]
+  core["<b>sheet_music_mcp_core</b><br/>references → paths, scores"]
+  engine["<b>engine.py</b><br/>parse_parts()<br/>extract_midi()<br/>synthesize_midi()<br/>_get_wav_duration()<br/>ProcessingError"]
+  helpers["<b>practice.py</b>: gains, repeat, clicks, timbre, tune_midi()<br/><b>clip.py</b>: starting_pitches(), clip_midi(), render_clip(), downmix_wav()<br/>(both MCP-free)"]
+  utils["<b>utils.py</b><br/>validate_musicxml()<br/>validate_tempo_factor()<br/>generate_output_path()"]
+  music21["<b>music21</b><br/>parseData<br/>converter<br/>MIDI export"]
+  fluidsynth["<b>pyfluidsynth</b><br/>Synth()<br/>sfload()<br/>play_midi_file()<br/>fluid_player_join"]
+  libfluidsynth["<b>libfluidsynth.so.3</b><br/>(system library)"]
+  client -->|stdio JSON-RPC| server
+  server -->|"references.load_score()<br/>references.describe_score_tool()"| core
+  server --> engine
+  engine -->|"extract_midi()"| utils
+  engine -.- helpers
+  engine --> music21
+  engine --> fluidsynth
+  fluidsynth --> libfluidsynth
 ```
 
 ---
@@ -153,12 +128,13 @@ getter, so tests can swap the store. No MCP imports.
 
 ### Practice Player flow
 
-```
-synthesize ──► synthesize_midi ──► WAV file ──► artifact_store.put ──► audio_id
-          └──► describe_mix (engine) ──► parts[{id,name,included,gain}]
-          └──► score_book.remember(audio_id, cut MusicXML)
-app: read_audio_chunk(audio_id, offset, length) ──► chunk_payload(store) ──► base64 slice
-app: get_score_xml(audio_id) ──► score_book.get ──► MusicXML
+```mermaid
+flowchart LR
+  synthesize["synthesize"] --> synth_midi["synthesize_midi"] --> wav["WAV file"] --> put["artifact_store.put"] --> audio_id["audio_id"]
+  synthesize --> mix["describe_mix (engine)"] --> parts["parts[{id, name, included, gain}]"]
+  synthesize --> remember["score_book.remember(audio_id, cut MusicXML)"]
+  read_chunk["app: read_audio_chunk(audio_id, offset, length)"] --> chunk["chunk_payload(store)"] --> slice["base64 slice"]
+  get_xml["app: get_score_xml(audio_id)"] --> book_get["score_book.get"] --> musicxml["MusicXML"]
 ```
 
 The page is `ui/apps/practice-player/` (see requirements IR-3d): `player.ts` (controller over a

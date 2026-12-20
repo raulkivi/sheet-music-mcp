@@ -1,6 +1,6 @@
 # omr-mcp — Technical Architecture
 
-**Last changed:** 2026-12-03 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-20 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Overview
 
@@ -25,49 +25,19 @@ Two selectable OMR backends are supported via an `engine` parameter (default `"o
 
 ## Component Diagram
 
-```
-┌───────────────────────────────────────────────────────────┐
-│                      MCP Client                           │
-│              (Claude Desktop / web app)                   │
-└──────────────────────────┬────────────────────────────────┘
-                           │  stdio (JSON-RPC)
-┌──────────────────────────▼────────────────────────────────┐
-│                       server.py                           │
-│                                                           │
-│  list_tools()          → Tool definitions (11 tools)      │
-│  call_tool(name, args) → dispatches to engine functions   │
-│  _detect_input_format  → "path" | "base64"                │
-│  _run_with_progress    → runs engine call off the event   │
-│                           loop, sends MCP progress pings   │
-│  start/get/cancel      → durable job-control handlers     │
-│  main()                → stdio_server() entry point       │
-└────────────┬──────────────────────────┬───────────────────┘
-             │                          │
-┌────────────▼────────────┐  ┌──────────▼───────────────────┐
-│      omr_engine.py      │  │         utils.py             │
-│                         │  │                              │
-│  recognize_image(       │  │  validate_image_path()       │
-│    path, engine=)       │  │  decode_base64_image()       │
-│  recognize_image_to_    │  │  get_image_info()            │
-│    file(path, engine=)  │  │  format_file_size()          │
-│  recognize_images(      │  └──────────────────────────────┘
-│    paths, engine=)      │
-│  _merge_musicxml_pages()│
-│  _run_oemer()           │
-│  _run_audiveris()       │
-│  _ensure_audiveris_     │
-│    installed()          │
-│  _extract_musicxml_     │
-│    metadata()           │
-└──────┬───────────┬──────┘
-       │           │
-┌──────▼──────┐ ┌──▼──────────────────────┐
-│ oemer library│ │  Audiveris (subprocess) │
-│ (in-process) │ │  self-contained JVM     │
-│ UNet + SVM   │ │  bundle, downloaded to  │
-│ ONNX Runtime │ │  ~/.cache/omr-mcp/      │
-│              │ │  audiveris/ on first use│
-└──────────────┘ └─────────────────────────┘
+```mermaid
+flowchart TD
+  client["<b>MCP Client</b><br/>Claude Desktop / web app"]
+  server["<b>server.py</b><br/>list_tools() → tool definitions (11 tools)<br/>call_tool(name, args) → dispatches to engine functions<br/>_detect_input_format → path or base64<br/>_run_with_progress → runs engine call off the event loop,<br/>sends MCP progress pings<br/>start/get/cancel → durable job-control handlers<br/>main() → stdio_server() entry point"]
+  engine["<b>omr_engine.py</b><br/>recognize_image(path, engine=)<br/>recognize_image_to_file(path, engine=)<br/>recognize_images(paths, engine=)<br/>_merge_musicxml_pages()<br/>_run_oemer()<br/>_run_audiveris()<br/>_ensure_audiveris_installed()<br/>_extract_musicxml_metadata()"]
+  utils["<b>utils.py</b><br/>validate_image_path()<br/>decode_base64_image()<br/>get_image_info()<br/>format_file_size()"]
+  oemer["<b>oemer library</b><br/>UNet + SVM<br/>ONNX Runtime"]
+  audiveris["<b>Audiveris</b><br/>self-contained JVM bundle,<br/>downloaded to ~/.cache/omr-mcp/audiveris/<br/>on first use"]
+  client -->|stdio JSON-RPC| server
+  server --> engine
+  server --> utils
+  engine -->|in-process| oemer
+  engine -->|subprocess| audiveris
 ```
 
 `recognition_jobs.py` owns the bounded `ExpiringTable` of queued/running/terminal jobs. Each mutable

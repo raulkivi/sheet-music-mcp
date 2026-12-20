@@ -1,6 +1,6 @@
 # sheet-music-mcp
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-20 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 [![Tests](https://github.com/raulkivi/sheet-music-mcp/actions/workflows/tests.yml/badge.svg)](https://github.com/raulkivi/sheet-music-mcp/actions/workflows/tests.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/raulkivi/sheet-music-mcp/badge)](https://scorecard.dev/viewer/?uri=github.com/raulkivi/sheet-music-mcp)
@@ -115,41 +115,19 @@ Known limitation: `omr-mcp`'s default engine (oemer) flattens multi-staff SATB s
 
 ### Data flow
 
-```
-Paper score
-    │  (photo)
-    ▼
-[omr-mcp]
-    │  MusicXML
-    ├──────────────────────────► [render-mcp] ──► PDF / PNG         (goal 2)
-    │
-    ├──────────────────────────► [synth-mcp]                        (goal 3)
-    │                                │  voice selection + tempo
-    │                                ▼
-    │                            Audio file
-    │
-    ├──────────────────────────► [musicxml-abc-mcp]
-    │                                │  ABC text
-    │                                ▼
-    │                            Claude (reads / edits)
-    │                                │  ABC text (edited)
-    │                                ▼
-    │                            [musicxml-abc-mcp]
-    │                                │  MusicXML (AI-edited)
-    │                                ▼
-    │                            (back into pipeline)
-    │
-    ├──────────────────────────► [pitch-mcp]
-    │                                │  loads reference score
-    │                                ▲  microphone audio stream
-    │                                │
-    │                            score position + pitch accuracy    (goals 4, 5, 6)
-    │
-    └──────────────────────────► [comparer-mcp]  (also compares against any MusicXML)
-                                     │  reference score
-                                     ▲  second MusicXML (edition / arrangement / OMR output)
-                                     │
-                                 structured diff                    (goal 7)
+```mermaid
+flowchart TD
+  paper(["Paper score"]) -->|photo| omr["omr-mcp"]
+  omr -->|MusicXML| render["render-mcp"] --> pdf[/"PDF or PNG (goal 2)"/]
+  omr -->|MusicXML| synth["synth-mcp"] -->|voice selection + tempo| audio[/"Audio file (goal 3)"/]
+  omr -->|MusicXML| abc1["musicxml-abc-mcp"] -->|ABC text| claude["Claude (reads / edits)"]
+  claude -->|ABC text, edited| abc2["musicxml-abc-mcp"] -->|MusicXML, AI-edited| back(["back into pipeline"])
+  omr -->|MusicXML, loaded as reference score| pitch["pitch-mcp"]
+  mic(["Microphone audio stream"]) --> pitch
+  pitch --> position[/"Score position + pitch accuracy (goals 4, 5, 6)"/]
+  omr -->|MusicXML, reference score| comparer["comparer-mcp"]
+  second(["Second MusicXML: edition, arrangement or OMR output<br/>(comparer-mcp also compares any two MusicXML scores)"]) --> comparer
+  comparer --> diff[/"Structured diff (goal 7)"/]
 ```
 
 ### Why ABC notation?

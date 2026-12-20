@@ -1,0 +1,41 @@
+# Checks Markdown diagrams against docs/conventions.md#diagrams: no ASCII box or
+# arrow diagrams, and every mermaid block renders with the pinned mermaid-cli
+# (.github/mermaid). Scans every tracked Markdown file.
+name: Diagrams
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  diagrams:
+    name: Diagrams
+    runs-on: ubuntu-latest
+    # Bounds a hung headless browser.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Unit tests for the checker
+        run: python -m unittest discover -s .github/scripts/tests -v
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: .github/mermaid/package-lock.json
+      - name: Install mermaid-cli
+        working-directory: .github/mermaid
+        # Puppeteer's install script downloads the headless browser mmdc uses.
+        run: npm ci
+      - name: Check diagrams
+        run: |
+          git ls-files -z '*.md' \
+            | xargs -0 python .github/scripts/check_diagrams.py --mmdc .github/mermaid/node_modules/.bin/mmdc

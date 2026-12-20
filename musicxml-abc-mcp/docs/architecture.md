@@ -1,6 +1,6 @@
 # musicxml-abc-mcp — Technical Architecture
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-20 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Overview
 
@@ -13,43 +13,22 @@ Its MCP Apps registry serves ABC Workbench, the shared Rehearsal Studio
 
 ## Component Diagram
 
-```
-┌───────────────────────────────────────────────────────────┐
-│                      MCP Client                           │
-│                   (Claude / web app)                      │
-└──────────────────────────┬────────────────────────────────┘
-                           │  stdio (JSON-RPC)
-┌──────────────────────────▼────────────────────────────────┐
-│                       server.py                           │
-│                                                           │
-│  list_tools()   → 8 tool definitions                      │
-│  call_tool()    → dispatches to engine / abc_edit         │
-│  load_score / deliver_score / describe_score (core)       │
-└──────────┬────────────────────────────────────────────────┘
-           │
-┌──────────▼──────────────────────────────────────────────┐
-│                       engine.py                          │
-│                                                          │
-│  musicxml_to_abc()          abc_to_musicxml()            │
-│  validate_abc()             list_capabilities()          │
-│                                                          │
-│  ─── Custom ABC serializer ──────────────────────────── │
-│  _part_to_abc_tune()        _pitch_to_abc()             │
-│  _duration_to_abc()         _key_to_abc()               │
-│  _note_to_abc_token()       _wrap_bars()                │
-│  _find_title()              _is_dynamic()               │
-│  ProcessingError                                         │
-└──────────┬──────────────────────────────────────────────┘
-           │   abc_edit.py: apply_abc_edit() (bar edits, uses
-           │   abc_bars.split_bars() and abc_to_musicxml())
-┌──────────▼──────────────┐  ┌──────────────────────────────┐
-│        utils.py         │  │          music21             │
-│                         │  │                              │
-│  validate_musicxml()    │  │  converter.parseData()       │
-│  validate_abc_str()     │  │  converter.toData()          │
-└─────────────────────────┘  │  Note, Chord, Rest, Key,     │
-                             │  MetronomeMark, Dynamic, ...  │
-                             └──────────────────────────────┘
+```mermaid
+flowchart TD
+  client["<b>MCP Client</b><br/>Claude / web app"]
+  server["<b>server.py</b><br/>list_tools() → 8 tool definitions<br/>call_tool() → dispatches to engine / abc_edit<br/>load_score / deliver_score / describe_score (core)"]
+  engine["<b>engine.py</b><br/>musicxml_to_abc(), abc_to_musicxml()<br/>validate_abc(), list_capabilities()<br/><i>Custom ABC serializer</i><br/>_part_to_abc_tune(), _pitch_to_abc()<br/>_duration_to_abc(), _key_to_abc()<br/>_note_to_abc_token(), _wrap_bars()<br/>_find_title(), _is_dynamic()<br/>ProcessingError"]
+  abc_edit["<b>abc_edit.py</b><br/>apply_abc_edit() (bar edits)"]
+  abc_bars["<b>abc_bars.py</b><br/>split_bars()"]
+  utils["<b>utils.py</b><br/>validate_musicxml()<br/>validate_abc_str()"]
+  music21["<b>music21</b><br/>converter.parseData()<br/>converter.toData()<br/>Note, Chord, Rest, Key,<br/>MetronomeMark, Dynamic, ..."]
+  client -->|stdio JSON-RPC| server
+  server --> engine
+  server --> abc_edit
+  abc_edit -->|"split_bars()"| abc_bars
+  abc_edit -->|"abc_to_musicxml()"| engine
+  engine --> utils
+  engine --> music21
 ```
 
 ---
