@@ -1,6 +1,6 @@
 # MCP Server Conventions
 
-**last changed:** 2026-11-26 · **source:** https://github.com/raulkivi/sheet-music-mcp
+**last changed:** 2026-12-20 · **source:** https://github.com/raulkivi/sheet-music-mcp
 
 Shared standards for all MCP servers in this project. Every server must follow these conventions
 so they compose cleanly in Phase 2 and are consistent for contributors.
@@ -613,3 +613,22 @@ Every server's `examples/claude_desktop_config.json` must use this format:
 ```
 
 Users merge this into `~/.config/claude/claude_desktop_config.json`.
+
+---
+
+## Diagrams
+
+Draw diagrams in documentation with [Mermaid](https://mermaid.js.org/) in a fenced `mermaid`
+code block, so GitHub renders them and they stay editable as text:
+
+````markdown
+```mermaid
+flowchart LR
+  client([MCP client]) --> server[omr-mcp] --> engine[engine.py]
+```
+````
+
+- Use Mermaid for component, data-flow, sequence, state and use-case diagrams.
+- Do not add new ASCII box-drawing diagrams. Convert an existing one to Mermaid when you change it.
+- Directory trees, such as the one under [Directory Structure](#directory-structure), stay as
+  plain-text code blocks.
