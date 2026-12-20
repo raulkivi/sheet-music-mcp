@@ -629,6 +629,7 @@ flowchart LR
 ````
 
 - Use Mermaid for component, data-flow, sequence, state and use-case diagrams.
-- Do not add new ASCII box-drawing diagrams. Convert an existing one to Mermaid when you change it.
-- Directory trees, such as the one under [Directory Structure](#directory-structure), stay as
-  plain-text code blocks.
+- Do not add ASCII box-drawing or arrow diagrams.
+- Directory trees, such as the one under [Directory Structure](#directory-structure), and
+  annotated call traces (`call_tool(...)` followed by an indented outline of the calls it makes)
+  are text, not diagrams: keep them as plain-text code blocks.

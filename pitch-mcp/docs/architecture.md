@@ -1,6 +1,6 @@
 # pitch-mcp — Technical Architecture
 
-**Last changed:** 2026-12-04 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-20 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 > The Practice Coach page lives in `ui/apps/practice-coach/` (not in this package): `coach.ts`
 > (behavior over ports), `audioCapture.ts` (AudioWorklet PCM capture), `polling.ts` (adaptive
@@ -24,61 +24,25 @@ The server is stateful in Phase B: sessions live in a module-level `SessionRegis
 
 ## Component Diagram
 
-```
-┌───────────────────────────────────────────────────────────┐
-│                      MCP Client                           │
-└──────────────────────────┬────────────────────────────────┘
-                           │  stdio (JSON-RPC)
-┌──────────────────────────▼────────────────────────────────┐
-│                       server.py                           │
-│                                                           │
-│  list_tools()         → 12 tool definitions              │
-│  call_tool()          → dispatches to engine             │
-│  _active_backend()    → reads PITCH_BACKEND env var      │
-│  _check_microphone()  → queries sounddevice devices      │
-└──────────┬────────────────────────────────────────────────┘
-           │
-     ┌─────┴─────────────────────────────────────────┐
-     │                   engine.py                    │
-     │                                               │
-     │  ── Phase A (offline) ─────────────────────── │
-     │  analyze_recording()                          │
-     │                                               │
-     │  ── Phase B (real-time) ───────────────────── │
-     │  AudioSource: SoundDeviceSource (server mic)   │
-     │               PushedChunkSource (browser mic)  │
-     │  PitchFrames (rolling YIN, one frame per hop)  │
-     │  ScoreSession                                  │
-     │    start(source) / get_position() / stop()     │
-     │  load_score() / start_monitoring(source)       │
-     │  push_audio_chunk() (app-only, pushed mode)    │
-     │  start_practice() (= both, no orphan on error) │
-     │  get_position() / stop_monitoring()            │
-     │  list_sessions()                               │
-     │  _registry: SessionRegistry (+ Reaper thread)  │
-     └─────┬─────────────────┬─────────────────────┘
-           │                 │
-  ┌────────▼──────┐  ┌───────▼──────────────────────────┐
-  │pitch_detector │  │           utils.py               │
-  │               │  │                                  │
-  │detect_pitches │  │  extract_note_sequence()         │
-  │_detect_librosa│  │  _build_metronome_map()          │
-  │_detect_crepe  │  │  _offset_to_seconds()            │
-  └────────┬──────┘  │  hz_to_note()                   │
-           │         │  note_name_to_hz()               │
-  ┌────────▼──────┐  │  classify_accuracy()             │
-  │   aligner.py  │  │  validate_audio_path()           │
-  │               │  │  validate_musicxml()             │
-  │  align()      │  └──────────────────────────────────┘
-  │  summarize()  │
-  │  highlights() │
-  │  _hz_to_      │
-  │   cents_dev() │
-  │  _classify()  │
-  └───────────────┘
-
-  ─── Python libraries ───────────────────────────────────
-  librosa (pYIN)    sounddevice      music21     numpy/scipy
+```mermaid
+flowchart TD
+  client["<b>MCP Client</b>"]
+  server["<b>server.py</b><br/>list_tools() → 12 tool definitions<br/>call_tool() → dispatches to engine<br/>_active_backend() → reads PITCH_BACKEND env var<br/>_check_microphone() → queries sounddevice devices"]
+  engine["<b>engine.py</b><br/><i>Phase A (offline)</i><br/>analyze_recording()<br/><i>Phase B (real-time)</i><br/>AudioSource: SoundDeviceSource (server mic),<br/>PushedChunkSource (browser mic)<br/>PitchFrames (rolling YIN, one frame per hop)<br/>ScoreSession: start(source) / get_position() / stop()<br/>load_score() / start_monitoring(source)<br/>push_audio_chunk() (app-only, pushed mode)<br/>start_practice() (both, no orphan on error)<br/>get_position() / stop_monitoring()<br/>list_sessions()<br/>_registry: SessionRegistry (+ Reaper thread)"]
+  detector["<b>pitch_detector</b><br/>detect_pitches<br/>_detect_librosa<br/>_detect_crepe"]
+  utils["<b>utils.py</b><br/>extract_note_sequence()<br/>_build_metronome_map()<br/>_offset_to_seconds()<br/>hz_to_note()<br/>note_name_to_hz()<br/>classify_accuracy()<br/>validate_audio_path()<br/>validate_musicxml()"]
+  aligner["<b>aligner.py</b><br/>align()<br/>summarize()<br/>highlights()<br/>_hz_to_cents_dev()<br/>_classify()"]
+  subgraph libs["Python libraries"]
+    librosa["librosa (pYIN)"]
+    sounddevice["sounddevice"]
+    music21["music21"]
+    numpy["numpy / scipy"]
+  end
+  client -->|stdio JSON-RPC| server
+  server --> engine
+  engine --> detector
+  engine --> utils
+  detector --> aligner
 ```
 
 ---

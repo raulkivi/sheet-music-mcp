@@ -1,6 +1,6 @@
 # MusicXML Comparer — Vision & Architecture
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-20 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 Created: 2026-03-26
 Status: Implemented — Phases 1-4 complete (see `docs/HANDOVER.md`/`docs/PLAN.md` for current
@@ -46,57 +46,25 @@ same inclusive bar range in both panes. Local paths are never page state or deli
 
 ## 2. High-Level Architecture
 
-```
-┌───────────────────────────────────────────────────────────┐
-│                      MCP Client                           │
-│        (Claude Desktop / web app / test script)           │
-└──────────────────────────┬────────────────────────────────┘
-                           │  stdio (JSON-RPC)
-┌──────────────────────────▼────────────────────────────────┐
-│                     server.py                             │
-│                                                           │
-│  compare_musicxml()             → full diff JSON           │
-│  compare_musicxml_files()       → full diff JSON           │
-│  quick_similarity()             → score + summary          │
-│  list_changes()                 → filtered note diffs      │
-│  generate_comparison_report()   → human-readable report    │
-│  export_annotated_musicxml()    → colored MusicXML diff    │
-│                                   (inline, or paths: core  │
-│                                    deliver_score)          │
-│  describe_score()               → score summary (core)     │
-│  health_check()                 → status                   │
-│  list_capabilities()            → server metadata          │
-│                                                           │
-│  score_inputs.py: reference/target pair schema + loading  │
-│   (inline text, or a path read by core load_score under   │
-│    the shared read policy)                                │
-└──────────────────────────┬────────────────────────────────┘
-                           │
-┌──────────────────────────▼────────────────────────────────┐
-│                     engine.py                             │
-│              (NO mcp imports — unit-testable)             │
-│                                                           │
-│  compare(ref_xml, tgt_xml, options) → ComparisonResult    │
-│  compare_files(ref_path, tgt_path, options)               │
-│  compare_with_annotations(...) → (result, ref, tgt, pairs) │
-│                                                           │
-│  Internally delegates to:                                 │
-│   ┌─────────────────────────────────────────────────┐     │
-│   │  1. PartMatcher  (part_matcher.py)              │     │
-│   │     └─ 2. MeasureComparator (measure_comparator.py) │  │
-│   │         └─ 3. NoteAligner (note_aligner.py)     │     │
-│   └─────────────────────────────────────────────────┘     │
-│  report.py / annotator.py consume ComparisonResult          │
-│  downstream of engine.py, no mcp imports either             │
-└──────────────────────────┬────────────────────────────────┘
-                           │
-┌──────────────────────────▼────────────────────────────────┐
-│                    music21 library                         │
-│   converter.parse() → Score → Part → Measure → Note       │
-│   (a custom Wagner-Fischer edit-distance implementation    │
-│   in note_aligner.py is used, not the alpha-status         │
-│   alpha.analysis.aligner.StreamAligner — see §10/PLAN.md)  │
-└───────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+  client["<b>MCP Client</b><br/>Claude Desktop / web app / test script"]
+  server["<b>server.py</b><br/>compare_musicxml() → full diff JSON<br/>compare_musicxml_files() → full diff JSON<br/>quick_similarity() → score + summary<br/>list_changes() → filtered note diffs<br/>generate_comparison_report() → human-readable report<br/>export_annotated_musicxml() → colored MusicXML diff<br/>(inline, or paths: core deliver_score)<br/>describe_score() → score summary (core)<br/>health_check() → status<br/>list_capabilities() → server metadata"]
+  inputs["<b>score_inputs.py</b><br/>reference/target pair schema + loading<br/>(inline text, or a path read by core load_score<br/>under the shared read policy)"]
+  subgraph engine_sg["engine.py (no mcp imports, unit-testable)"]
+    engine["compare(ref_xml, tgt_xml, options) → ComparisonResult<br/>compare_files(ref_path, tgt_path, options)<br/>compare_with_annotations(...) → (result, ref, tgt, pairs)"]
+    matcher["1. PartMatcher<br/>part_matcher.py"]
+    measures["2. MeasureComparator<br/>measure_comparator.py"]
+    aligner["3. NoteAligner<br/>note_aligner.py"]
+    engine -->|delegates to| matcher --> measures --> aligner
+  end
+  consumers["<b>report.py / annotator.py</b><br/>consume ComparisonResult downstream of engine.py<br/>(no mcp imports either)"]
+  music21["<b>music21 library</b><br/>converter.parse() → Score → Part → Measure → Note<br/>A custom Wagner-Fischer edit-distance implementation in note_aligner.py<br/>is used, not the alpha-status alpha.analysis.aligner.StreamAligner<br/>(see §10 / PLAN.md)"]
+  client -->|stdio JSON-RPC| server
+  server --> inputs
+  server --> engine_sg
+  engine_sg -->|ComparisonResult| consumers
+  engine_sg --> music21
 ```
 
 ---

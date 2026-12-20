@@ -1,6 +1,6 @@
 # render-mcp — Technical Architecture
 
-**Last changed:** 2026-12-03 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-20 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Overview
 
@@ -18,60 +18,30 @@ the last score `render_page_svg` parsed and the table of PDFs `get_pdf` wrote (l
 
 ## Component Diagram
 
-```
-┌───────────────────────────────────────────────────────────┐
-│                      MCP Client                           │
-└──────────────────────────┬────────────────────────────────┘
-                           │  stdio (JSON-RPC)
-┌──────────────────────────▼────────────────────────────────┐   ┌──────────────────────────┐
-│                       server.py                           │   │ sheet_music_mcp_core     │
-│                                                           │   │                          │
-│  list_tools()        → 8 tools (3 app-only)                    │──►│ wiring.make_handlers()   │
-│  call_tool_result()  → load_score(), engine, presenter    │   │  hides app-only tools    │
-│  call_tool()         → the same result's content only     │   │  from non-UI clients     │
-│  ui_registry         → score-viewer, setup-doctor         │──►│ wiring.make_resource_    │
-│  resources/list, resources/read                           │   │  handlers()              │
-└──────┬─────────────────────────┬──────────────────────────┘   │ ui.UiRegistry,           │
-       │                         │                              │  PackageAssetSource      │
-       │                 ┌───────▼─────────┐                    └────────────┬─────────────┘
-       │                 │  presenter.py   │                                 │ reads
-       │                 │                 │                    ┌────────────▼─────────────┐
-       │                 │ present_pdf()   │                    │ render_mcp/ui/assets/    │
-       │                 │ present_image() │                    │ score-viewer.html,       │
-       │                 │ present_page_   │                    │ setup-doctor.html; built │
-       │                 │   svg()         │                    │ in ui/, gitignored,      │
-       │                 │ *_OUTPUT_SCHEMA │                    │ packaged by hatch        │
-       │                 └─────────────────┘                    └──────────────────────────┘
-┌──────▼──────────────────┐  ┌──────────────────────────────┐
-│       engine.py         │  │          utils.py            │
-│                         │  │                              │
-│  detect_backend()       │  │  validate_musicxml()         │
-│  render_to_pdf()        │  │  validate_dpi()              │
-│  render_to_image()      │  │  validate_page()             │
-│  page_layout()          │  │  validate_image_format()     │
-│  SvgPageRenderer        │  │  generate_pdf_path()         │
-│  _render_pdf_verovio()  │  │  generate_image_path()       │
-│  _render_image_verovio()│  └──────────────────────────────┘
-│  _render_pdf_musescore()│
-│  _render_image_musescore│
-│  _get_pdf_page_count()  │
-│  _get_image_dimensions()│
-└──────────┬──────────────┘
-           │
-    ┌──────┴────────────────────────────────────┐
-    │                                           │
-┌───▼──────────┐  ┌────────────┐  ┌────────────▼──┐
-│   verovio    │  │  cairosvg  │  │    pypdf      │
-│              │  │            │  │               │
-│  toolkit()   │  │  svg2pdf() │  │  PdfReader()  │
-│  loadData()  │  │  svg2png() │  │  PdfWriter()  │
-│  renderToSVG │  │  (scale=)  │  │  merge pages  │
-└──────────────┘  └─────┬──────┘  └───────────────┘
-                        │
-               ┌────────▼────────┐
-               │  libcairo.so.2  │
-               │ (system library)│
-               └─────────────────┘
+```mermaid
+flowchart TD
+  client["<b>MCP Client</b>"]
+  server["<b>server.py</b><br/>list_tools() → 8 tools (3 app-only)<br/>call_tool_result() → load_score(), engine, presenter<br/>call_tool() → the same result's content only<br/>ui_registry → score-viewer, setup-doctor<br/>resources/list, resources/read"]
+  core["<b>sheet_music_mcp_core</b><br/>wiring.make_handlers(): hides app-only tools from non-UI clients<br/>wiring.make_resource_handlers()<br/>ui.UiRegistry, PackageAssetSource"]
+  assets["<b>render_mcp/ui/assets/</b><br/>score-viewer.html, setup-doctor.html<br/>built in ui/, gitignored, packaged by hatch"]
+  presenter["<b>presenter.py</b><br/>present_pdf()<br/>present_image()<br/>present_page_svg()<br/>*_OUTPUT_SCHEMA"]
+  engine["<b>engine.py</b><br/>detect_backend()<br/>render_to_pdf()<br/>render_to_image()<br/>page_layout()<br/>SvgPageRenderer<br/>_render_pdf_verovio()<br/>_render_image_verovio()<br/>_render_pdf_musescore()<br/>_render_image_musescore()<br/>_get_pdf_page_count()<br/>_get_image_dimensions()"]
+  utils["<b>utils.py</b><br/>validate_musicxml()<br/>validate_dpi()<br/>validate_page()<br/>validate_image_format()<br/>generate_pdf_path()<br/>generate_image_path()"]
+  verovio["<b>verovio</b><br/>toolkit()<br/>loadData()<br/>renderToSVG"]
+  cairosvg["<b>cairosvg</b><br/>svg2pdf()<br/>svg2png() (scale=)"]
+  pypdf["<b>pypdf</b><br/>PdfReader()<br/>PdfWriter()<br/>merge pages"]
+  libcairo["<b>libcairo.so.2</b><br/>(system library)"]
+  client -->|stdio JSON-RPC| server
+  server -->|list_tools, call_tool| core
+  server -->|ui_registry| core
+  core -->|reads| assets
+  server --> presenter
+  server --> engine
+  server --> utils
+  engine --> verovio
+  engine --> cairosvg
+  engine --> pypdf
+  cairosvg --> libcairo
 ```
 
 ---
@@ -244,32 +214,30 @@ call_tool("render_to_image", {musicxml, page=2, format="png", dpi=150})
 
 ## Score Viewer (MCP Apps)
 
-```
- Host (Claude, VS Code, …)                      render-mcp
- ─────────────────────────                      ──────────
- tools/list ──────────────────────────────────► render_to_pdf / render_to_image
-                                                  _meta.ui.resourceUri = ui://render/score-viewer
-                                                render_page_svg  (only for UI clients;
-                                                  _meta.ui.visibility = ["app"])
- resources/read ui://render/score-viewer ─────► score-viewer.html (text/html;profile=mcp-app)
- tools/call render_to_pdf {musicxml} ─────────► content (unchanged) + structuredContent
-        │
-        ▼  sandboxed iframe: tool-input = {musicxml}, tool-result = structuredContent
- ┌────────────────────────────────────────────────────────────────────────────────┐
- │ Score Viewer   openScore(): first renderer that starts and loads wins         │
- │                                                                                │
- │  1. ScoreView (Verovio WASM in the page)                                       │
- │       needs 'wasm-unsafe-eval' in the host CSP                                 │
- │            │ CompileError (CSP refused) / RendererUnavailable                  │
- │            ▼                                                                   │
- │  2. ServerScoreRenderer ── tools/call render_page_svg ─────────────────────────┼──► SvgPageRenderer
- │       {musicxml, page, width_px, zoom}  ◄── {svg, page, page_count} ───────────┼─── (cache by hash)
- │            │ RendererUnavailable                                               │
- │            ▼                                                                   │
- │  3. notice: "could not start the notation engine" + saved file path            │
- │                                                                                │
- │  #engine line under the score: data-engine="wasm" | "server"                   │
- └────────────────────────────────────────────────────────────────────────────────┘
+```mermaid
+sequenceDiagram
+  participant H as Host (Claude, VS Code, ...)
+  participant V as Score Viewer (sandboxed iframe)
+  participant R as render-mcp
+  H->>R: tools/list
+  R-->>H: render_to_pdf / render_to_image (_meta.ui.resourceUri = ui://render/score-viewer)
+  R-->>H: render_page_svg, only for UI clients (_meta.ui.visibility = ["app"])
+  H->>R: resources/read ui://render/score-viewer
+  R-->>H: score-viewer.html (text/html#59;profile=mcp-app)
+  H->>R: tools/call render_to_pdf {musicxml}
+  R-->>H: content (unchanged) + structuredContent
+  H->>V: tool-input = {musicxml}, tool-result = structuredContent
+  Note over V: openScore(): the first renderer that starts and loads wins
+  alt 1. ScoreView (Verovio WASM in the page)
+    Note over V: needs 'wasm-unsafe-eval' in the host CSP
+  else 2. ServerScoreRenderer, after CompileError (CSP refused) or RendererUnavailable
+    V->>R: tools/call render_page_svg {musicxml, page, width_px, zoom}
+    Note over R: SvgPageRenderer (cache by hash)
+    R-->>V: {svg, page, page_count}
+  else 3. Notice, after RendererUnavailable
+    Note over V: "could not start the notation engine" + saved file path
+  end
+  Note over V: The engine line under the score shows data-engine="wasm" or "server"
 ```
 
 The Setup Doctor (`ui://render/setup-doctor`) is a separate page from `ui/apps/setup-doctor/`, built
