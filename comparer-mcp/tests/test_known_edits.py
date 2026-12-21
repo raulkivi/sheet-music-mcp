@@ -237,3 +237,59 @@ class TestTieRemoved:
 
         assert changes(result) == [("Soprano", "2", "TIE_CHANGE"), ("Soprano", "3", "TIE_CHANGE")]
         assert structural(result) == NO_STRUCTURAL_CHANGE
+
+
+def _reorder_parts(root, order: list[str]):
+    part_list = root.find("part-list")
+    entries = {entry.get("id"): entry for entry in part_list.findall("score-part")}
+    parts = {part.get("id"): part for part in root.findall("part")}
+    for entry in entries.values():
+        part_list.remove(entry)
+    for part in parts.values():
+        root.remove(part)
+    for part_id in order:
+        part_list.append(entries[part_id])
+    for part_id in order:
+        root.append(parts[part_id])
+
+
+def _drop_part(root, part_id: str):
+    part_list = root.find("part-list")
+    part_list.remove(part_list.find(f"score-part[@id='{part_id}']"))
+    root.remove(_part(root, part_id))
+
+
+class TestPartsReordered:
+    def test_reordered_parts_report_no_differences(self):
+        root = _root(SIMPLE)
+        _reorder_parts(root, ["P7", "P5", "P3", "P1"])
+
+        result = compare(_text(SIMPLE), _xml(root))
+
+        assert changes(result) == []
+        assert structural(result) == NO_STRUCTURAL_CHANGE
+        assert result.warnings == []
+        assert result.similarity_score == pytest.approx(1.0)
+
+
+class TestPartDropped:
+    def test_reports_the_missing_part_and_nothing_else(self):
+        root = _root(SIMPLE)
+        _drop_part(root, "P3")
+
+        result = compare(_text(SIMPLE), _xml(root))
+
+        assert changes(result) == []
+        assert structural(result) == {**NO_STRUCTURAL_CHANGE, "parts_missing": ["Alto"]}
+        assert [pd.part_name for pd in result.part_diffs] == ["Soprano", "Tenor", "Bass"]
+        assert result.similarity_score < 1.0
+
+    def test_reverse_reports_the_extra_part(self):
+        root = _root(SIMPLE)
+        _drop_part(root, "P3")
+
+        result = compare(_xml(root), _text(SIMPLE))
+
+        assert changes(result) == []
+        assert structural(result) == {**NO_STRUCTURAL_CHANGE, "parts_extra": ["Alto"]}
+        assert result.similarity_score < 1.0

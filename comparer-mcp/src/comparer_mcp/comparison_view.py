@@ -108,7 +108,7 @@ def view_of(result: ComparisonResult, detail: str, max_changes: int = MAX_CHANGE
         "similarity_score": result.similarity_score,
         "summary": result.summary.to_dict(),
     }
-    warnings: list[str] = []
+    warnings: list[str] = list(result.warnings)
     if detail in ("changes", "full"):
         changes = changes_of(result)
         returned = changes[:max_changes]

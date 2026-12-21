@@ -149,6 +149,8 @@ class ComparisonResult:
     similarity_score: float  # 0.0 (completely different) - 1.0 (identical)
     summary: ComparisonSummary
     part_diffs: list[PartDiff] = field(default_factory=list)
+    # Things the caller should check before trusting the result (e.g. parts matched by position)
+    warnings: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)

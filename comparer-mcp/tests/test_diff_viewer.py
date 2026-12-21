@@ -141,7 +141,7 @@ class TestResultSchema:
 
         assert schema == COMPARISON_OUTPUT_SCHEMA
         assert schema["type"] == "object"
-        assert set(schema["required"]) == {"similarity_score", "summary", "part_diffs"}
+        assert set(schema["required"]) == {"similarity_score", "summary", "part_diffs", "warnings"}
 
     def test_optional_fields_accept_null(self):
         note = json_schema_for(ComparisonResult)["properties"]["part_diffs"]["items"]["properties"][

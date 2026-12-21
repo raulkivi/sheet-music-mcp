@@ -51,7 +51,7 @@ from comparer_mcp.note_attributes import (
     TIE_CHANGE,
     attribute_changes,
 )
-from comparer_mcp.part_matcher import match_parts
+from comparer_mcp.part_matcher import GUESSED, match_parts
 from comparer_mcp.pitches import pitch_keys
 from comparer_mcp.utils import as_event, note_to_info, validate_musicxml
 
@@ -377,6 +377,22 @@ def _measure_alignments(matched_pairs) -> list[list[MeasurePair]]:
     )
 
 
+def _quoted(info) -> str:
+    return f"'{info.name}'" if info.name else info.id
+
+
+def _part_match_warnings(match_result, info_of: dict) -> list[str]:
+    """One warning per part pair matched by a guess (pitch range or position) rather than by name."""
+    warnings = []
+    for (ref, tgt), method in zip(match_result.matched, match_result.methods):
+        if method in GUESSED:
+            warnings.append(
+                f"Reference part {_quoted(info_of[id(ref)])} was compared with target part "
+                f"{_quoted(info_of[id(tgt)])} by {method}, not by name; check that they are the same part."
+            )
+    return warnings
+
+
 def _build_summary(match_result, part_diffs: list, info_of: dict) -> ComparisonSummary:
     all_note_diffs = [nd for pd in part_diffs for md in pd.measure_diffs for nd in md.note_diffs]
 
@@ -459,7 +475,12 @@ def _compare_scores(reference, target, options: Optional[dict] = None, aligned_c
             part_filter, reference_parts, reference_infos, target_parts, target_infos
         )
 
-    match_result = match_parts(reference_parts, target_parts)
+    match_result = match_parts(
+        reference_parts,
+        target_parts,
+        [info_of[id(p)] for p in reference_parts],
+        [info_of[id(p)] for p in target_parts],
+    )
     alignments = _measure_alignments(match_result.matched)
     part_diffs = [
         _compare_part(
@@ -473,6 +494,7 @@ def _compare_scores(reference, target, options: Optional[dict] = None, aligned_c
         similarity_score=_overall_similarity(match_result, part_diffs),
         summary=_build_summary(match_result, part_diffs, info_of),
         part_diffs=part_diffs,
+        warnings=_part_match_warnings(match_result, info_of),
     )
     return result, reference, target
 

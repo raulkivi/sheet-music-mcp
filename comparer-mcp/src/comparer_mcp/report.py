@@ -151,6 +151,7 @@ def _labels(labels: list, numbers: list) -> list:
 def generate_report(result: ComparisonResult) -> str:
     """Build a human-readable multi-line summary of a ComparisonResult."""
     lines = [_headline(result)]
+    lines.extend(f"Note: {warning}" for warning in getattr(result, "warnings", []))
 
     if result.summary.parts_missing:
         lines.append(f"Missing from target: {', '.join(result.summary.parts_missing)}")
