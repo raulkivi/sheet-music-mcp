@@ -4,6 +4,7 @@ import createVerovioModule, { type VerovioModule } from "verovio/wasm";
 import { VerovioToolkit, enableLogToBuffer, type TimemapEntry } from "verovio/esm";
 import { clampPage, layoutFor } from "./paging.ts";
 import { toSystemText } from "./smuflText.ts";
+import { withSafeIds } from "./scoreIds.ts";
 import { ScoreLoadError, type RenderedPage, type ScoreRenderer } from "./ScoreRenderer.ts";
 
 export type { TimemapEntry };
@@ -37,9 +38,14 @@ export class ScoreView implements ScoreRenderer {
     return new ScoreView(new VerovioToolkit(await verovioModule()));
   }
 
+  /**
+   * Score ids go through withSafeIds first: Verovio throws on quotes in some of them and copies
+   * the others into SVG ids and class names (scoreIds.ts). Unreadable markup is a ScoreLoadError.
+   */
   load(xml: string): void {
     this.applyLayout();
-    this.loaded = this.toolkit.loadData(xml) && this.toolkit.getPageCount() >= 1;
+    this.loaded = false;
+    this.loaded = this.toolkit.loadData(withSafeIds(xml)) && this.toolkit.getPageCount() >= 1;
     if (!this.loaded) {
       throw new ScoreLoadError(`Verovio could not read the score. ${this.toolkit.getLog()}`.trim());
     }
