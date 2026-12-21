@@ -46,6 +46,13 @@ def starting_pitches(musicxml_str: str, parts: Optional[Sequence[str]] = None) -
     if parts is None:
         return entries
     infos = [PartInfo(e["id"], e["name"] or "", e["abbreviation"] or "") for e in entries]
+    if not parts:
+        raise ProcessingError(
+            "parts is empty: select at least one part.",
+            "INVALID_PARAMETER",
+            hint="Leave parts out for every part, or pass part IDs, names or voices.",
+            choices=[f"{i.name} ({i.id})" if i.name else i.id for i in infos],
+        )
     wanted = set(resolve_parts(parts, infos))
     return [e for e in entries if e["id"] in wanted]
 

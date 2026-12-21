@@ -172,6 +172,14 @@ def extract_midi(
     # Select by position against the stable part IDs, never by music21's part.id
     infos = music21_part_infos(all_parts)
     if part_ids is not None:
+        if not part_ids:
+            # An empty selection would render silence and report success (SYN-5).
+            raise ProcessingError(
+                "parts is empty: select at least one part.",
+                "INVALID_PARAMETER",
+                hint="Leave parts out to play every part, or pass part IDs, names or voices.",
+                choices=[f"{info.name} ({info.id})" if info.name else info.id for info in infos],
+            )
         wanted = set(resolve_parts(part_ids, infos))
         chosen = [(p, info) for p, info in zip(all_parts, infos) if info.id in wanted]
     else:

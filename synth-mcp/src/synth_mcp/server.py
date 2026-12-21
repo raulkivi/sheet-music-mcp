@@ -198,6 +198,7 @@ async def list_tools():
                     "parts": {
                         "type": "array",
                         "items": {"type": "string"},
+                        "minItems": 1,
                         "description": (
                             "Parts to include, each a part ID, name or voice "
                             "(e.g. 'P1', 'Soprano', 'S'). Default: all parts."
@@ -206,6 +207,7 @@ async def list_tools():
                     "part_ids": {
                         "type": "array",
                         "items": {"type": "string"},
+                        "minItems": 1,
                         "description": "(Deprecated: use `parts`) Parts to include.",
                     },
                     "tempo_factor": {
@@ -242,6 +244,7 @@ async def list_tools():
                     "parts": {
                         "type": "array",
                         "items": {"type": "string"},
+                        "minItems": 1,
                         "description": (
                             "Parts to include, each a part ID, name or voice "
                             "(e.g. 'P1', 'Soprano', 'S'). Default: all parts."
