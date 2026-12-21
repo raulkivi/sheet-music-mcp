@@ -8,7 +8,7 @@ import mcp.server.stdio
 from mcp.server import Server
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from sheet_music_mcp_core.annotations import READ_ONLY, WRITES_FILE
-from sheet_music_mcp_core.artifacts import MAX_CHUNK_BYTES, FileArtifactStore, chunk_payload
+from sheet_music_mcp_core.artifacts import MAX_CHUNK_BYTES, ArtifactError, FileArtifactStore, chunk_payload
 from sheet_music_mcp_core.blocking import run_blocking
 from sheet_music_mcp_core.content import audio_block, error_content, file_link, processing_error_content
 from sheet_music_mcp_core.errors import public_message
@@ -611,12 +611,13 @@ def _store_clip(audio_path: str) -> tuple[str | None, int | None]:
     """``(audio_id, byte_length)`` of the finished clip, or ``(None, None)`` if it cannot be stored.
 
     The clip is complete and never written again, so it can be read back by id like a synthesize
-    track. A store failure leaves the path, the inline audio and the link as they were.
+    track. A store failure (the store's ``ArtifactError`` or an ``OSError``) leaves the path, the
+    inline audio and the link as they were; any other exception is a bug and propagates.
     """
     try:
         audio_id = artifact_store.put(Path(audio_path), "audio/wav")
         return audio_id, artifact_store.info(audio_id).byte_length
-    except Exception as e:
+    except (ArtifactError, OSError) as e:
         logger.warning("Starting-pitches clip not offered by id: %s", e)
         return None, None
 

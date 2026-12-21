@@ -264,7 +264,8 @@ call_tool("starting_pitches", {musicxml | musicxml_path, parts, output_path})
   │     └─ ProcessingError (no soundfont / FluidSynth / render failure)
   │           → payload.audio_unavailable = reason, return [json]   (not an error, W3-6)
   ├─ _store_clip(path): artifact_store.put(path, "audio/wav") → audio_id, byte_length
-  │     (null on failure, logged; the clip is still returned)
+  │     (null on ArtifactError or OSError, logged; the clip is still returned;
+  │      any other exception propagates: PROCESSING_FAILED from the core wiring)
   └─ return [json, audio_block(path) if ≤ 200 KB, file_link(path, "audio/wav")]
        + structuredContent from presenter.present_starting_pitches (no audio_path)
 ```
