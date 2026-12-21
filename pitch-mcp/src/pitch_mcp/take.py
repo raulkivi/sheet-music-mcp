@@ -10,7 +10,7 @@ note's distribution (its stable-middle median) while bounding a note held for mi
 
 from __future__ import annotations
 
-from typing import Callable
+from typing import Callable, Iterable
 
 MAX_FRAMES_PER_NOTE = 4096  # about 95 s of frames at 43 per second
 
@@ -45,11 +45,17 @@ class TakeHistory:
     def stored_frames(self) -> int:
         return sum(len(frames) for frames in self._frames.values())
 
-    def entries(self, grade: Callable[[int, float, float], dict], unsung: Callable[[int], dict]) -> list[dict]:
+    def entries(
+        self,
+        grade: Callable[[int, float, float], dict],
+        unsung: Callable[[int], dict],
+        notes: Iterable[int] = (),
+    ) -> list[dict]:
         """Per-frame entries in score order: ``grade(note, freq, confidence)`` for each stored
-        frame, ``unsung(note)`` once for each skipped note without frames."""
+        frame, ``unsung(note)`` once for each note without frames among the skipped ones and
+        ``notes`` (the whole selection, so a take stopped early lists the rest as unsung)."""
         out: list[dict] = []
-        for note in sorted(set(self._frames) | self._skipped):
+        for note in sorted(set(self._frames) | self._skipped | set(notes)):
             frames = self._frames.get(note)
             if frames:
                 out.extend(grade(note, freq_hz, confidence) for freq_hz, confidence in frames)

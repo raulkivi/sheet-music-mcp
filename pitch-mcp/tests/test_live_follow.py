@@ -159,4 +159,29 @@ class TestRestart:
 
         second.play(singer.render(perfect(SCALE_8)[:2]))
         notes = take_notes(session)
-        assert statuses(notes) == [("C4", "on_pitch"), ("D4", "on_pitch")]
+        assert statuses(notes)[:3] == [("C4", "on_pitch"), ("D4", "on_pitch"), ("E4", "no_signal")]
+
+
+class TestLiveSummaryCountsNotes:
+    """P3: the live summary counts notes, as analyze_recording does, and lists unsung notes."""
+
+    def test_a_take_stopped_after_three_notes_lists_the_other_five_as_no_signal(self):
+        session = session_for(SCALE_8)
+        sing(session, singer.render(perfect(SCALE_8)[:3]))
+        summary = session.stop()["summary"]
+        assert [n["expected"] for n in summary["notes"]] == ["C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5"]
+        assert [n["status"] for n in summary["notes"]] == ["on_pitch"] * 3 + ["no_signal"] * 5
+        assert summary["accuracy_histogram"] == {"on_pitch": 3, "sharp": 0, "flat": 0, "uncertain": 0, "no_signal": 5}
+
+    def test_the_histogram_counts_one_per_note_not_one_per_frame(self):
+        session = session_for(SCALE_8)
+        sing(session, singer.render(singer.sharpen(perfect(SCALE_8), 2, cents=60)))
+        summary = session.stop()["summary"]
+        assert summary["accuracy_histogram"] == {"on_pitch": 7, "sharp": 1, "flat": 0, "uncertain": 0, "no_signal": 0}
+
+    def test_a_take_with_no_singing_lists_every_note_as_no_signal(self):
+        session = session_for(SCALE_8)
+        sing(session, silence(1.0))
+        summary = session.stop()["summary"]
+        assert summary["accuracy_histogram"]["no_signal"] == 8
+        assert summary["avg_accuracy_cents"] is None and summary["highlights"] == []

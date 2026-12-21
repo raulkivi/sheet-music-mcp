@@ -102,5 +102,6 @@ class TestSummaryNotes:
 
         notes = session.stop()["summary"]["notes"]
 
-        assert [(n["expected"], n["status"]) for n in notes] == [("C4", "flat"), ("E4", "flat")]
-        assert all(abs(n["cents"] + 40) <= 1 for n in notes)
+        sung = [n for n in notes if n["status"] != "no_signal"]
+        assert [(n["expected"], n["status"]) for n in sung] == [("C4", "flat"), ("E4", "flat")]
+        assert all(abs(n["cents"] + 40) <= 1 for n in sung)

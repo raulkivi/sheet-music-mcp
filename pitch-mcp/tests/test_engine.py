@@ -301,13 +301,19 @@ class TestProcessPitchFrame:
         session._process_pitch_frame(note_name_to_hz("C4") / 2, 0.9, 0.1)
         assert session.get_position()["status"] == "uncertain"
 
-    def test_summary_counts_uncertain_frames_apart_from_in_tune(self):
+    def test_summary_counts_a_note_with_only_uncertain_frames_as_uncertain(self):
+        session = self._make_session()
+        session._process_pitch_frame(note_name_to_hz("C4"), 0.4, 0.1)
+        session._process_pitch_frame(note_name_to_hz("C4"), 0.4, 0.15)
+        hist = session.stop()["summary"]["accuracy_histogram"]
+        assert (hist["on_pitch"], hist["uncertain"]) == (0, 1)
+
+    def test_an_uncertain_frame_does_not_spoil_a_graded_note(self):
         session = self._make_session()
         session._process_pitch_frame(note_name_to_hz("C4"), 0.9, 0.1)
         session._process_pitch_frame(note_name_to_hz("C4"), 0.4, 0.15)
         hist = session.stop()["summary"]["accuracy_histogram"]
-        assert hist["on_pitch"] == 1
-        assert hist["uncertain"] == 1
+        assert (hist["on_pitch"], hist["uncertain"]) == (1, 0)
 
     def test_silence_after_singing_is_no_signal(self):
         session = self._make_session()

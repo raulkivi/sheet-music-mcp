@@ -901,9 +901,13 @@ class ScoreSession:
             self._frames = PitchFrames()
 
         with self._lock:
-            entries = self._take.entries(self._graded, lambda i: _unvoiced_entry(self.note_sequence, i))
+            entries = self._take.entries(
+                self._graded,
+                lambda i: _unvoiced_entry(self.note_sequence, i),
+                notes=range(len(self.note_sequence)),
+            )
 
-        # An empty take gives zero counts and no highlights.
+        # Every note of the selection is counted; a note never sung is no_signal.
         summary = {**summarize(entries), "octave_shift": self._follower.octave_shift}
         return {"session_id": self.session_id, "summary": summary}
 

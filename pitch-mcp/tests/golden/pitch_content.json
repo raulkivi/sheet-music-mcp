@@ -91,7 +91,7 @@
   ],
   "stop": [
     {
-      "text": "{\n  \"session_id\": \"<SESSION>\",\n  \"summary\": {\n    \"measures_covered\": 0,\n    \"avg_accuracy_cents\": null,\n    \"accuracy_histogram\": {\n      \"on_pitch\": 0,\n      \"sharp\": 0,\n      \"flat\": 0,\n      \"uncertain\": 0,\n      \"no_signal\": 0\n    },\n    \"highlights\": [],\n    \"notes\": [],\n    \"octave_shift\": 0\n  },\n  \"timed_out\": false\n}",
+      "text": "{\n  \"session_id\": \"<SESSION>\",\n  \"summary\": {\n    \"measures_covered\": 0,\n    \"avg_accuracy_cents\": null,\n    \"accuracy_histogram\": {\n      \"on_pitch\": 0,\n      \"sharp\": 0,\n      \"flat\": 0,\n      \"uncertain\": 0,\n      \"no_signal\": 2\n    },\n    \"highlights\": [],\n    \"notes\": [\n      {\n        \"measure\": 1,\n        \"beat\": 1.0,\n        \"expected\": \"A4\",\n        \"cents\": null,\n        \"status\": \"no_signal\"\n      },\n      {\n        \"measure\": 1,\n        \"beat\": 3.0,\n        \"expected\": \"G4\",\n        \"cents\": null,\n        \"status\": \"no_signal\"\n      }\n    ],\n    \"octave_shift\": 0\n  },\n  \"timed_out\": false\n}",
       "type": "text"
     }
   ]

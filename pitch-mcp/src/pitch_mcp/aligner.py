@@ -216,6 +216,7 @@ def _classify(cents: int, threshold: int = 25) -> str:
 
 # Every grading state. Add new states here (and to the histogram) so schemas follow.
 STATUSES = ("on_pitch", "sharp", "flat", "uncertain", "no_signal")
+GRADED_STATUSES = ("on_pitch", "sharp", "flat")
 
 VOICING_CONFIDENCE = 0.3  # below this a frame is unvoiced: no_signal
 GRADING_CONFIDENCE = 0.6  # voiced but below this the YIN dip is too shallow to grade
@@ -249,28 +250,27 @@ def summarize(note_results: list[dict]) -> dict:
             "notes": [...],  # one per note, see note_summaries()
         }
     """
+    # Counts are per note: a live history has one entry per frame, merged here (P3).
+    notes = note_summaries(note_results)
     histogram = {status: 0 for status in STATUSES}
-    cents_values: list[int] = []
-
-    measures_seen: set[int] = set()
-
-    for note in note_results:
-        status = note.get("status", "no_signal")
-        histogram[status] = histogram.get(status, 0) + 1
-        # Only graded observations count toward accuracy.
-        if status in ("on_pitch", "sharp", "flat") and note.get("accuracy_cents") is not None:
-            cents_values.append(abs(note["accuracy_cents"]))
-        if note.get("measure") is not None:
-            measures_seen.add(note["measure"])
-
+    for note in notes:
+        histogram[note["status"]] = histogram.get(note["status"], 0) + 1
+    # Only graded notes count toward accuracy.
+    cents_values = [abs(note["cents"]) for note in notes if note["cents"] is not None]
     avg_cents = round(sum(cents_values) / len(cents_values)) if cents_values else None
+    # A measure is covered when the take was heard in it: unsung notes are listed, not covered.
+    measures_seen = {
+        entry["measure"]
+        for entry in note_results
+        if entry.get("measure") is not None and entry.get("status", "no_signal") != "no_signal"
+    }
 
     return {
         "measures_covered": len(measures_seen),
         "avg_accuracy_cents": avg_cents,
         "accuracy_histogram": histogram,
         "highlights": highlights(note_results),
-        "notes": note_summaries(note_results),
+        "notes": notes,
     }
 
 
@@ -331,12 +331,15 @@ def _note_groups(note_results: list[dict]) -> list[tuple[tuple, list[dict]]]:
 
     Entries that carry a ``note_index`` (the live history) are grouped by it as well, so a bar
     sung twice through a repeat stays two notes even where both share measure, beat and pitch.
+    Per-note results (``expected``) are never merged.
     """
     groups: list[tuple[tuple, list[dict]]] = []
-    for entry in note_results:
+    for position, entry in enumerate(note_results):
         pitch = entry.get("expected", entry.get("expected_note"))
         key = (entry.get("measure"), entry.get("beat"), pitch)
-        identity = (entry.get("note_index"), key)
+        # analyze_recording's results (``expected``) are one entry per note already: never merged,
+        # so a one-note bar sung twice through a repeat stays two notes.
+        identity = (position,) if "expected" in entry else (entry.get("note_index"), key)
         if groups and groups[-1][2] == identity:
             groups[-1][1].append(entry)
         else:
@@ -348,7 +351,7 @@ def _graded_cents(entries: list[dict]) -> list[int]:
     return [
         entry["accuracy_cents"]
         for entry in entries
-        if entry.get("status") != "uncertain" and entry.get("accuracy_cents") is not None
+        if entry.get("status") in GRADED_STATUSES and entry.get("accuracy_cents") is not None
     ]
 
 

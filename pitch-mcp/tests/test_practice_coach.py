@@ -360,6 +360,6 @@ class TestSessionToolErrorsAreIsError:
             "sharp": 0,
             "flat": 0,
             "uncertain": 0,
-            "no_signal": 0,
+            "no_signal": 6,  # nothing sung: every note of the six bars is listed unsung
         }
         assert stopped.structured_content["timed_out"] is False

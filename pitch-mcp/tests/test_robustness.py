@@ -108,5 +108,5 @@ class TestBounds:
         for i in range(3 * engine.MAX_FRAMES_PER_NOTE):
             session._process_pitch_frame(261.63, 0.9, i * 0.023)
         assert session.stored_frames() <= engine.MAX_FRAMES_PER_NOTE
-        [note] = session.stop()["summary"]["notes"]
+        note = session.stop()["summary"]["notes"][0]
         assert (note["expected"], note["status"]) == ("C4", "on_pitch")
