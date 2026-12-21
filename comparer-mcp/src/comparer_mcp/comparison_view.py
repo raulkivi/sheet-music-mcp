@@ -83,7 +83,7 @@ def _cut_part_diffs(result: ComparisonResult, budget: int) -> list[dict]:
         data = part_diff.to_dict()
         measures = []
         for measure_diff in part_diff.measure_diffs:
-            kept = [nd.to_dict() for nd in measure_diff.note_diffs if nd.operation != "MATCH"][: max(budget, 0)]
+            kept = [ndiff.to_dict() for ndiff in measure_diff.note_diffs if ndiff.operation != "MATCH"][: max(budget, 0)]
             budget -= len(kept)
             if kept:
                 measure = measure_diff.to_dict()

@@ -1,6 +1,6 @@
 # comparer-mcp — Requirements
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Functional requirements
 
@@ -13,26 +13,67 @@ Compare two MusicXML inputs (string or file path) and return a structured `Compa
 
 ### FR-2: Part matching
 
-Match parts between two scores using a priority cascade:
-1. Exact part name (case-insensitive)
-2. MIDI program / instrument
-3. Positional order
-4. Pitch range heuristic
+Match parts between two scores using a priority cascade (`part_matcher.py`); each tier pairs
+only what the earlier tiers left:
+1. Same part name (case-insensitive) or abbreviation
+2. Same voice role through the core's `voice_label` ("S" and "Soprano", "Alt" and "Alto",
+   "S1" and "Soprano 1")
+3. Same MusicXML part ID, for parts unnamed on both sides
+4. Pitch range: with two or more parts left on each side, parts whose median pitches are each
+   other's nearest
+5. Positional order
 
-**Currently implemented: steps 1 and 3 only.** Steps 2 and 4 are not implemented (see
-`docs/HANDOVER.md` "What does NOT exist yet" and "Next steps (beyond Phase 4)") — a part with no
-name match falls straight to positional pairing, skipping any instrument- or range-based match.
+A pair made by tier 4 or 5 is a guess: it adds a warning to `ComparisonResult.warnings` (and to
+the report and the `compare_scores` view). Matched pairs are listed in reference order.
+Instrument (MIDI program) matching is not implemented.
 
 Report unmatched parts as missing (in reference only) or extra (in target only).
 
+### FR-2a: Measure identity and alignment
+
+Measures are identified by position (written order in their part), never by printed number, using
+the core's `MeasureIndex`: suffixed (`1a`), implicit (`X1`) and duplicate numbers are all compared.
+Every measure, note difference and missing or extra measure carries its bar number
+(`measure_number`: the leading integer of the printed number, 0 for a pickup) and its printed
+label (`measure_label`, `measures_missing_labels`, `measures_extra_labels`); a compared measure
+also names its target measure (`target_measure_number`, `target_measure_label`, positions).
+
+Before notes are compared, each part's two measure sequences are aligned by content
+(`measure_aligner.py`: edit distance over measure contents), so one inserted or deleted bar is
+one added or missing measure, and a pickup numbered 1 instead of 0 still compares bar by bar.
+Each part is aligned on its own (a bar dropped from one part only does not shift the others) and
+takes the joint alignment of all parts when that is as good, so an insertion is placed at the same
+bar in every part. The search is banded: more than 24 measures deleted in one place and inserted
+in another (beyond the length difference) are reported as changed measures.
+
+Key and time signatures are compared at the change points of both scores (carried forward on
+both sides over the measure alignment; a change only in the target is reported, with
+`reference_value` null when the reference has none). Keys compare by number of sharps; the mode
+counts only when both sides write one ("G major" equals "1 sharp").
+
 ### FR-3: Note-level alignment
 
-Within matched measures, align note sequences using edit-distance. Classify each difference as:
-`MATCH`, `PITCH_CHANGE`, `DURATION_CHANGE`, `SUBSTITUTION`, `INSERTION`, `DELETION`.
+Within matched measures, voice by voice, align note sequences using an onset-aware edit distance:
+pairing two notes costs what differs (0.5 for pitch-only or duration-only, 1 for both) plus 0.5
+when their onsets differ, so a transposed melody pairs note by note. Before aligning, tie chains
+inside a measure are merged into one note event (tied halves match a whole note), chord symbols
+are left out, and gaps in a voice (`<forward>`) become rests. Voice IDs that are not numbers are
+reported as stable ordinals (numbers keep their value, names follow the highest number).
+
+Each pair is classified as `MATCH`, `PITCH_CHANGE`, `DURATION_CHANGE`, `SUBSTITUTION`,
+`REST_CHANGE` (a note replaced by a rest or the reverse), `INSERTION` or `DELETION`. A pair equal
+in pitch and duration is then checked for notation differences, in this order:
+`LYRIC_CHANGE`, `TIE_CHANGE`, `ARTICULATION_CHANGE` (skipped with `ignore_articulations`) and
+`SPELLING` (enharmonic respelling); the first is the operation and all are listed in
+`attribute_changes`. Unpitched (percussion) notes compare by display step and octave and have no
+MIDI number. `interval_error` is the signed semitone distance from reference to target, set for a
+chord only when every note moved by the same interval.
 
 ### FR-4: Similarity scoring
 
-Weighted aggregate: 30% structure (parts + measures matched) + 70% note accuracy.
+Weighted aggregate: 30% structure (parts + measures matched) + 70% note accuracy. In the note
+term a match counts 1, a notation-only difference 0.75, a pitch-only or duration-only change (or a
+rest change of the same length) 0.5, anything else 0.
 
 ### FR-5: Filtering
 
@@ -41,10 +82,16 @@ Support filtering comparison by, via `options` on `compare()`/`compare_files()`:
   reference score and applied before part matching; target parts are picked by the selected
   parts' names (by ID when unnamed). An unknown part is `INVALID_PARAMETER` with `choices`.
 - `list_changes.part`: one part ID, name or voice, resolved against the compared parts
+- The selected reference parts are found in the target with the same shared resolver: by name,
+  abbreviation or voice role ("Soprano" finds "S"), by ID for unnamed parts; one the target lacks
+  is reported missing
 - Part IDs in results are MusicXML score-part ids (`"P1"`), never music21's `part.id`; unnamed
   parts are reported by ID in `part_name`, `parts_missing` and `parts_extra`
-- `measures` (deprecated alias `measure_range`, one minor release): `[start, end]` inclusive measure
-  numbers, applied to measures and key/time signature diffs. A filter: the scores are not cut
+- `measures` (deprecated alias `measure_range`, one minor release): `[start, end]` inclusive bar
+  numbers, applied to measures and key/time signature diffs. A compared pair is in range by its
+  reference measure, an added measure by its own; a suffixed measure (`12a`) is in the range of its
+  bar, a pickup is bar 0. A range printed in more than one numbering run (numbers that restart) is
+  `INVALID_PARAMETER`; a range outside one score is not an error. A filter: the scores are not cut
   (unlike the other servers' `measures`). Validated by the core's
   `measures.parse_range(..., param="options.measures")`: a reversed or malformed range is
   `INVALID_PARAMETER` with a hint; both names with different values is `INVALID_PARAMETER`
@@ -73,6 +120,15 @@ summary = `{detail, similarity_score, summary}`; changes adds `changes[]` (note 
 report adds `report`; full adds all of them plus `part_diffs`. Top-level `parts` and `measures` are folded
 into `options` (same value in both places is fine, different values are `INVALID_PARAMETER`). Unlike the
 old `list_changes.part`, `parts` narrows the comparison, so the similarity covers those parts only.
+
+The view is bounded (CMP-13): at most 500 changes (`MAX_CHANGES`) are returned in score order;
+`changes` and `full` add `total_changes` (all changes found) and `truncated`, and a cut adds a
+`warnings` entry. In `full`, `part_diffs` list only the measures with returned changes and only
+those changes (no `MATCH` entries), so the JSON text stays under 1.5 MB (`MAX_FULL_TEXT_BYTES`)
+whatever the size of the scores. `warnings` (present only when not empty) also carries the
+result's own warnings (parts matched by pitch range or position). The deprecated aliases are not
+bounded and include matches. `quick_similarity` and `list_changes` take `options` like the other
+aliases.
 The five older tools stay for one minor release as deprecated aliases: same output shapes, a
 "Deprecated: use compare_scores(detail=…)" description and one log warning per process.
 
@@ -84,16 +140,19 @@ JSON, from `musicxml` or `musicxml_path`.
 
 `generate_comparison_report` returns a multi-line text summary of a `ComparisonResult`: overall
 similarity headline, missing/extra parts, missing/extra measures, key/time signature changes, and
-note-level differences grouped into measure-range runs (e.g. "8 pitch changes in measures 17-24",
-or "transposed by 3 semitones in measures 17-24" when every pitch change in a run shares the same
-`interval_error`).
+note-level differences grouped into runs of adjacent measures, named by printed measure number
+(e.g. "8 pitch changes in measures 17-24", "2 notes removed in measure 3", "1 note replaced by a
+rest in measure 5", "2 lyric changes in measure 1"). A run of at least three pitch changes that
+all share one signed `interval_error` reads "transposed up 3 semitones in measures 17-24" (or
+down). The result's warnings come first, as "Note: ..." lines.
 
 ### FR-9: Annotated MusicXML diff export
 
 `export_annotated_musicxml` produces two MusicXML documents — the annotated reference and the
 annotated target — with per-note `color` attributes marking the diff operation
-(`PITCH_CHANGE`, `DURATION_CHANGE`, `SUBSTITUTION`, `INSERTION`, `DELETION`; `MATCH` left
-uncolored). Both documents are valid standalone MusicXML. Structural-only diffs (a whole
+(`PITCH_CHANGE`, `DURATION_CHANGE`, `SUBSTITUTION`, `REST_CHANGE`, `INSERTION`, `DELETION`,
+`LYRIC_CHANGE`, `TIE_CHANGE`, `ARTICULATION_CHANGE`, `SPELLING`; `MATCH` left uncolored; every note
+of a merged tie chain is colored). Both documents are valid standalone MusicXML. Structural-only diffs (a whole
 measure/part missing or extra on one side) are not colored.
 
 How they are returned depends on `return` (UX Wave 2, C25; `deliver_score` from the core):
@@ -125,7 +184,11 @@ Standard error codes: `FILE_NOT_FOUND`, `FILE_TOO_LARGE`, `INVALID_INPUT`, `UNSU
 ### NFR-3: Performance
 
 - Simple SATB comparison (4 parts, 30 measures): < 5 seconds
+- 4 parts, 300 measures, every note different: about 2 seconds (beats are computed once per
+  measure; the measure alignment is banded and skipped when every measure is equal)
 - Large orchestral score: best-effort, no hard timeout
+- Every comparison and annotation runs in a worker thread (`asyncio.to_thread`, one `_off_loop`
+  call site in `server.py`), so the server keeps answering during a slow one
 
 ### NFR-4: Test coverage
 
@@ -163,7 +226,8 @@ id is `INVALID_PARAMETER` without echoing the id:
 
 - `get_diff_scores(diff_id)` returns `{diff_id, reference_musicxml, target_musicxml, legend}`: both
   scores annotated as `export_annotated_musicxml` does, so Verovio draws the changed notes in the
-  legend colors.
+  legend colors. The annotated pair is computed on first use and kept with the id's record, so
+  repeated fetches and `export_diff_scores` reuse one comparison (CMP-14).
 - `export_diff_scores(diff_id)` writes the two annotated scores under the output root (`return: path`)
   and returns `{reference_annotated_musicxml_path, target_annotated_musicxml_path, ...}` plus
   resource links. It stands in for `export_annotated_musicxml`, which needs the original scores or
@@ -197,7 +261,8 @@ server artifact is a Studio download location.
 
 ### Input formats
 
-- MusicXML string (`<score-partwise>` or `<score-timewise>`)
+- MusicXML string (`<score-partwise>`); `<score-timewise>` is rejected as `UNSUPPORTED_FORMAT`
+  with a hint to convert it (music21 reads only partwise)
 - MusicXML file path (`.musicxml`, `.xml`, `.mxl`)
 
 ### Score inputs (UX Wave 2)

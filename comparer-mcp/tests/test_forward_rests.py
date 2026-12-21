@@ -12,7 +12,7 @@ def _two_voices(*lower) -> str:
 
 
 def _ops(result):
-    return [nd.operation for pd in result.part_diffs for md in pd.measure_diffs for nd in md.note_diffs]
+    return [ndiff.operation for pd in result.part_diffs for md in pd.measure_diffs for ndiff in md.note_diffs]
 
 
 class TestForward:

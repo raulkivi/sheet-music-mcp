@@ -14,7 +14,7 @@ def _eighths(pitches) -> str:
 
 
 def _ops(result):
-    return [nd for pd in result.part_diffs for md in pd.measure_diffs for nd in md.note_diffs]
+    return [ndiff for pd in result.part_diffs for md in pd.measure_diffs for ndiff in md.note_diffs]
 
 
 class TestTransposedMelody:
@@ -22,14 +22,14 @@ class TestTransposedMelody:
         result = compare(_eighths(SCALE), _eighths(UP_A_SECOND))
 
         ops = _ops(result)
-        assert [nd.operation for nd in ops] == ["PITCH_CHANGE"] * 8
-        assert [nd.target.midi - nd.reference.midi for nd in ops] == [2] * 8
+        assert [ndiff.operation for ndiff in ops] == ["PITCH_CHANGE"] * 8
+        assert [ndiff.target.midi - ndiff.reference.midi for ndiff in ops] == [2] * 8
         assert "transposed" in generate_report(result) and "2 semitones" in generate_report(result)
 
     def test_pairs_keep_their_beats(self):
         ops = _ops(compare(_eighths(SCALE), _eighths(UP_A_SECOND)))
 
-        assert [nd.beat for nd in ops] == [1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5]
+        assert [ndiff.beat for ndiff in ops] == [1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5]
 
 
 class TestSplitNote:
@@ -37,6 +37,6 @@ class TestSplitNote:
         reference = score(part("P1", "Soprano", measure("1", n("C4", 2.0), n("E4"), n("F4"), time="4/4")))
         target = score(part("P1", "Soprano", measure("1", n("C4"), n("D4"), n("E4"), n("F4"), time="4/4")))
 
-        ops = [(nd.operation, nd.beat) for nd in _ops(compare(reference, target))]
+        ops = [(ndiff.operation, ndiff.beat) for ndiff in _ops(compare(reference, target))]
 
         assert ops == [("DURATION_CHANGE", 1.0), ("INSERTION", 2.0), ("MATCH", 3.0), ("MATCH", 4.0)]

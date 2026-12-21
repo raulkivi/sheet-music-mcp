@@ -25,11 +25,11 @@ def _part(name, bars, part_id="P1", first_label=1):
 
 def _changes(result):
     return [
-        (pd.part_name, nd.measure_label, nd.operation)
+        (pd.part_name, ndiff.measure_label, ndiff.operation)
         for pd in result.part_diffs
         for md in pd.measure_diffs
-        for nd in md.note_diffs
-        if nd.operation != "MATCH"
+        for ndiff in md.note_diffs
+        if ndiff.operation != "MATCH"
     ]
 
 

@@ -64,7 +64,7 @@ def _counted(count: int, forms: tuple[str, str]) -> str:
 
 def _transposition(items: list):
     """The shared signed interval of a run of pitch changes, if it reads as a transposition."""
-    errors = {nd.interval_error for nd in items}
+    errors = {ndiff.interval_error for ndiff in items}
     if len(items) < MIN_TRANSPOSED_NOTES or len(errors) != 1:
         return None
     (semitones,) = errors
@@ -72,7 +72,7 @@ def _transposition(items: list):
 
 
 def _rest_forms(items: list) -> tuple[str, str]:
-    kinds = {"rest" if nd.reference.is_rest else "note" for nd in items}
+    kinds = {"rest" if ndiff.reference.is_rest else "note" for ndiff in items}
     return _REST_LABELS[kinds.pop() if len(kinds) == 1 else "mixed"]
 
 
@@ -96,20 +96,20 @@ def _group_runs(measure_diffs: list) -> list:
     """Consecutive same-operation changes, in written order; a run may span adjacent measures."""
     non_match = sorted(
         (
-            (md.reference_position, nd)
+            (md.reference_position, ndiff)
             for md in measure_diffs
-            for nd in md.note_diffs
-            if nd.operation != "MATCH"
+            for ndiff in md.note_diffs
+            if ndiff.operation != "MATCH"
         ),
         key=lambda item: (item[0], item[1].beat),
     )
     runs = []
-    for position, nd in non_match:
-        if runs and runs[-1]["operation"] == nd.operation and position - runs[-1]["end"] <= 1:
+    for position, ndiff in non_match:
+        if runs and runs[-1]["operation"] == ndiff.operation and position - runs[-1]["end"] <= 1:
             runs[-1]["end"] = position
-            runs[-1]["items"].append(nd)
+            runs[-1]["items"].append(ndiff)
         else:
-            runs.append({"operation": nd.operation, "end": position, "items": [nd]})
+            runs.append({"operation": ndiff.operation, "end": position, "items": [ndiff]})
     return runs
 
 

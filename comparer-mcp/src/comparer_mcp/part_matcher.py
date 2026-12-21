@@ -1,6 +1,6 @@
 """Part matching between two music21 scores. No MCP imports.
 
-Priority cascade (docs/architecture.md §3, Layer 1); each tier pairs only what earlier tiers left:
+Priority cascade (docs/architecture.md section 3, Layer 1); each tier pairs only what earlier tiers left:
 
     1. Same part name (case-insensitive) or abbreviation
     2. Same voice role ("S" and "Soprano", "Alt" and "Alto", "Soprano 1" and "S1"), through the

@@ -17,7 +17,7 @@ def _quarters(*notes) -> str:
 
 
 def _diffs(result):
-    return [nd for pd in result.part_diffs for md in pd.measure_diffs for nd in md.note_diffs if nd.operation != "MATCH"]
+    return [ndiff for pd in result.part_diffs for md in pd.measure_diffs for ndiff in md.note_diffs if ndiff.operation != "MATCH"]
 
 
 class TestTransposition:
@@ -26,7 +26,7 @@ class TestTransposition:
 
         result = compare(_eighths(SCALE), _eighths(moved))
 
-        assert [nd.interval_error for nd in _diffs(result)] == [-2, 2, -2, 2, -2, 2, -2, 2]
+        assert [ndiff.interval_error for ndiff in _diffs(result)] == [-2, 2, -2, 2, -2, 2, -2, 2]
         report = generate_report(result)
         assert "transposed" not in report
         assert "8 pitch changes in measure 1" in report
@@ -45,7 +45,7 @@ class TestTransposition:
 
         result = compare(_eighths(SCALE), _eighths(down))
 
-        assert {nd.interval_error for nd in _diffs(result)} == {-2}
+        assert {ndiff.interval_error for ndiff in _diffs(result)} == {-2}
         assert "transposed down 2 semitones in measure 1" in generate_report(result)
 
     def test_up_is_named(self):

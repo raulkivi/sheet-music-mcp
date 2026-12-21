@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Proposed. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
+**Status:** Done except CMP-2 (see Outcome); APP-6 is left to the MCP Apps plan. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
 
 ## Scope
 
@@ -68,3 +68,34 @@ the index.
 - A test table of score pairs (inserted bar, missing part, pickup renumbering, transposition,
   lyrics, ties, chord symbols, percussion) passes in the default run.
 - `docs/requirements.md`, `docs/architecture.md`, `README.md` and `AGENTS.md` match the behavior.
+
+## Outcome
+
+Each item was reproduced with a failing test first (unless noted), fixed, and proved with
+unmocked comparisons of the repository fixtures (`tests/test_known_edits.py`: one pitch, one
+duration, a deleted and an inserted measure, a dropped and reordered parts, a lyric, a removed tie,
+the Tenor's notation transposed at the same sounding pitch; identical inputs report nothing; both
+directions agree).
+
+| Item | Outcome | Commit subject |
+|------|---------|----------------|
+| CMP-1 | Fixed. Measures by position (core `MeasureIndex`), bar number and printed label on every measure, note difference and missing/extra list; a `measures` range in two numbering runs is `INVALID_PARAMETER`. | comparer: compare measures by position and keep printed labels (CMP-1) |
+| CMP-3 | Fixed. `measure_aligner.py` aligns measure sequences by content per part, joint where as good. The pickup test (0 against 1) already passed after CMP-1. | comparer: align measures by content before comparing notes (CMP-3) |
+| CMP-4 | Fixed. Union of both sides' change points over the alignment; `reference_value` may be null. | comparer: compare key and time signatures at both scores' change points (CMP-4) |
+| CMP-5 | Fixed. Unpitched notes by display step and octave, no MIDI number. | comparer: compare unpitched notes by display position (CMP-5) |
+| CMP-6 | Fixed. Keys by sharps; modes only when both sides have one. | comparer: compare key signatures by sharps, modes only when both have one (CMP-6) |
+| CMP-7 | Fixed. `LYRIC_CHANGE`, `TIE_CHANGE`, `ARTICULATION_CHANGE`, `SPELLING` with `attribute_changes`; tie chains merged into note events. Grace status is not compared beyond its zero duration. | comparer: compare lyrics, ties, articulations and spelling (CMP-7) |
+| CMP-8 | Fixed. Onset-aware pairing costs. | comparer: make note alignment onset-aware (CMP-8) |
+| CMP-9 | Fixed. Chord symbols left out; not reported as their own category. | comparer: leave chord symbols out of the note comparison (CMP-9) |
+| CMP-10 | Fixed. Signed, chord-wide `interval_error`; "transposed up/down" needs three pitch changes with one interval; `REST_CHANGE`; plural wording. | comparer: signed intervals, rest changes and correct report wording (CMP-10) |
+| CMP-11 | Fixed. `voice_ordinals`. | comparer: map voice IDs to stable whole numbers (CMP-11) |
+| CMP-12 | Fixed. One `_off_loop` (`asyncio.to_thread`) call site; also beats computed per measure and a banded measure alignment (a 300-bar SATB pair: 13 s to 2 s). | comparer: run comparisons off the event loop (CMP-12); comparer: compute beats once per measure and band the measure alignment (CMP-12) |
+| CMP-13 | Fixed. At most 500 changes with `total_changes`, `truncated` and a warning; `full` part_diffs without matches; text under 1.5 MB. Deprecated aliases unchanged. | comparer: bound the compare_scores change list and say when it is cut (CMP-13) |
+| CMP-14 | Fixed. The annotated pair is computed once per `diff_id`. | comparer: keep the annotated comparison of each diff_id (CMP-14) |
+| P3 part matching | Done. Voice role and pitch range tiers; warnings for range and position matches. | comparer: match parts by voice role and pitch range, warn on guesses (CMP-P3) |
+| P3 `parts` on the target | Done. | comparer: find the selected parts in the target with the shared resolver (CMP-P3) |
+| P3 `forward` | Done. Gaps become rests. | comparer: treat a forward gap like an explicit rest (CMP-P3) |
+| P3 `score-timewise` | Rejected as `UNSUPPORTED_FORMAT` with a hint (not converted). | comparer: reject score-timewise MusicXML with a clear error (CMP-P3) |
+| P3 architecture | Corrected: clef comparison, total duration and the structural flag are marked not built. | comparer: document the remediation (CMP-1 to CMP-14) |
+| P3 alias options | Done for `quick_similarity` and `list_changes`. | comparer: honor options in quick_similarity and list_changes (CMP-P3) |
+| P3 APP-6 | Not done here: the Diff Viewer page change belongs to the MCP Apps plan. | - |

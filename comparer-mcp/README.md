@@ -28,12 +28,12 @@ and [TROUBLESHOOTING.md](TROUBLESHOOTING.md) if something doesn't work.
 
 | Tool | Description |
 |------|-------------|
-| `compare_scores` | **The comparison tool.** `detail`: `summary` (default: similarity + statistics), `changes` (adds note-level differences), `report` (adds the readable report) or `full` (adds the per-part, per-measure diff); `parts` and `measures` narrow it. Inline or by path → structured result with an `output_schema` |
+| `compare_scores` | **The comparison tool.** `detail`: `summary` (default: similarity + statistics), `changes` (adds note-level differences), `report` (adds the readable report) or `full` (adds the per-part, per-measure diff); `parts` and `measures` narrow it. Inline or by path → structured result with an `output_schema`. At most 500 changes come back (`total_changes`, `truncated` and a warning say when there were more) |
 | `compare_musicxml` | Deprecated: use `compare_scores(detail="full")`. Full diff of two scores, inline or by path → structured `ComparisonResult` JSON |
 | `compare_musicxml_files` | Deprecated: use `compare_scores(detail="full")`. Full diff of two MusicXML file paths (`.musicxml`, `.xml`, or `.mxl`) inside the allowed folders → structured `ComparisonResult` JSON |
-| `quick_similarity` | Deprecated: use `compare_scores(detail="summary")`. Similarity score (0.0–1.0) + summary statistics only, no per-note detail |
-| `list_changes` | Deprecated: use `compare_scores(detail="changes")`. Note-level diffs (operation != `MATCH`), optionally filtered by part name and/or measure range |
-| `generate_comparison_report` | Deprecated: use `compare_scores(detail="report")`. Human-readable version comparison report — similarity headline, missing/extra parts and measures, key/time signature changes, note-level differences grouped by measure range (e.g. "transposed by 3 semitones in measures 17-24") |
+| `quick_similarity` | Deprecated: use `compare_scores(detail="summary")`. Similarity score (0.0–1.0) + summary statistics only, no per-note detail; takes `options` |
+| `list_changes` | Deprecated: use `compare_scores(detail="changes")`. Note-level diffs (operation != `MATCH`), optionally filtered by part name and/or measure range; takes `options` |
+| `generate_comparison_report` | Deprecated: use `compare_scores(detail="report")`. Human-readable version comparison report — similarity headline, missing/extra parts and measures, key/time signature changes, note-level differences grouped by measure range (e.g. "transposed up 3 semitones in measures 17-24") |
 | `export_annotated_musicxml` | MusicXML with per-note color annotations marking the diff. Small results come back inline (`reference_annotated_musicxml` + `target_annotated_musicxml`); large ones are written to files and returned as `*_path` fields plus a `score_summary` (`return`: `auto`/`path`/`inline`). Pass the paths to render-mcp's `render_to_pdf`/`render_to_image` as `musicxml_path` |
 | `describe_score` | Title, key, time, tempo, parts (IDs, names, clefs, ranges), measures and duration of a score, without returning the score |
 | `health_check` | Server status — verifies music21 is importable and runs a self-comparison smoke test |
@@ -129,6 +129,18 @@ listed in `SHEET_MUSIC_INPUT_ROOTS`.
 }
 ```
 
+## How differences are reported
+
+- Measures are compared by content, not by number: one inserted or deleted bar is one added or
+  missing measure, and suffixed (`12a`), unnumbered or repeated numbers are all compared. Every
+  difference names the measure's bar number and its printed label.
+- Note kinds: `PITCH_CHANGE`, `DURATION_CHANGE`, `SUBSTITUTION`, `REST_CHANGE`, `INSERTION`,
+  `DELETION`, and for notes equal in pitch and duration `LYRIC_CHANGE`, `TIE_CHANGE`,
+  `ARTICULATION_CHANGE` and `SPELLING`. Tied notes inside a bar compare as one note; chord
+  symbols are not notes; percussion notes compare by staff position.
+- `interval_error` is signed (target minus reference, in semitones). Parts matched by pitch range
+  or by position, rather than by name or voice, come with a warning.
+
 ## Using the engine directly
 
 The comparison engine (`src/comparer_mcp/engine.py`) has no MCP dependency and is fully usable as
@@ -191,3 +203,4 @@ uv sync
 | Phase 4 — Advanced features (`options` wiring, `generate_comparison_report`, `export_annotated_musicxml`) | **Complete** — 134/134 tests passing (127 unit + 7 integration) |
 | UX Wave 2 — Score references (`reference_path`/`target_path`, `return` for the annotated export, `describe_score`) | **Complete** — 239 unit tests passing (+7 integration) |
 | UX Wave 3 and MCP Apps — `measures`, `compare_scores`, Diff Viewer page (`diff_id`, app-only tools) | **Complete** — 413 unit tests passing (+7 integration) |
+| Remediation CMP-1, CMP-3 to CMP-14 and P3: measures by position and aligned by content, notation differences, onset-aware alignment, bounded results | **Complete**: 539 unit tests passing (+7 integration) |

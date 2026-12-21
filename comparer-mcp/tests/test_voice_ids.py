@@ -34,12 +34,12 @@ class TestVoiceIds:
 
         assert result.similarity_score == pytest.approx(1.0)
         jsonschema.validate(result.to_dict(), COMPARISON_OUTPUT_SCHEMA)
-        assert sorted(nd.voice for nd in result.part_diffs[0].measure_diffs[0].note_diffs) == [1, 2]
+        assert sorted(ndiff.voice for ndiff in result.part_diffs[0].measure_diffs[0].note_diffs) == [1, 2]
 
     def test_a_change_in_voice_a_is_attributed_to_its_ordinal(self):
         result = compare(_two_voices("C4"), _two_voices("D4"))
 
-        (change,) = [nd for nd in result.part_diffs[0].measure_diffs[0].note_diffs if nd.operation != "MATCH"]
+        (change,) = [ndiff for ndiff in result.part_diffs[0].measure_diffs[0].note_diffs if ndiff.operation != "MATCH"]
         assert (change.voice, change.operation) == (2, "PITCH_CHANGE")
 
 

@@ -9,11 +9,11 @@ from .xmlbuild import bar, part, score
 
 def _changes(result):
     return [
-        (pd.part_name, nd.measure_label, nd.operation)
+        (pd.part_name, ndiff.measure_label, ndiff.operation)
         for pd in result.part_diffs
         for md in pd.measure_diffs
-        for nd in md.note_diffs
-        if nd.operation != "MATCH"
+        for ndiff in md.note_diffs
+        if ndiff.operation != "MATCH"
     ]
 
 
@@ -83,10 +83,10 @@ class TestDuplicateNumbers:
         result = compare(doc("C5"), doc("D5"))
 
         changed = [
-            (md.measure_number, nd.operation)
+            (md.measure_number, ndiff.operation)
             for md in result.part_diffs[0].measure_diffs
-            for nd in md.note_diffs
-            if nd.operation != "MATCH"
+            for ndiff in md.note_diffs
+            if ndiff.operation != "MATCH"
         ]
         assert changed == [(2, "PITCH_CHANGE")]
         # The second "2" is the third measure: its position tells it from the first.

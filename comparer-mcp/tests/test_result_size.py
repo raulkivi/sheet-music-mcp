@@ -52,9 +52,9 @@ class TestFullDetailSize:
     async def test_full_part_diffs_carry_only_the_returned_changes(self, big_pair):
         data = (await call_tool_result("compare_scores", {**big_pair, "detail": "full"})).structured_content
 
-        listed = [nd for pd in data["part_diffs"] for md in pd["measure_diffs"] for nd in md["note_diffs"]]
+        listed = [ndiff for pd in data["part_diffs"] for md in pd["measure_diffs"] for ndiff in md["note_diffs"]]
         assert len(listed) == MAX_CHANGES
-        assert all(nd["operation"] != "MATCH" for nd in listed)
+        assert all(ndiff["operation"] != "MATCH" for ndiff in listed)
 
     async def test_changes_detail_is_cut_the_same_way(self, big_pair):
         data = (await call_tool_result("compare_scores", {**big_pair, "detail": "changes"})).structured_content

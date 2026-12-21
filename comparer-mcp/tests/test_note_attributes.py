@@ -13,11 +13,11 @@ def _one_bar(*notes) -> str:
 
 def _diffs(result):
     return [
-        (nd.measure_label, nd.beat, nd.operation)
+        (ndiff.measure_label, ndiff.beat, ndiff.operation)
         for pd in result.part_diffs
         for md in pd.measure_diffs
-        for nd in md.note_diffs
-        if nd.operation != "MATCH"
+        for ndiff in md.note_diffs
+        if ndiff.operation != "MATCH"
     ]
 
 
@@ -29,7 +29,7 @@ class TestLyrics:
         result = compare(reference, target)
 
         assert _diffs(result) == [("1", 2.0, "LYRIC_CHANGE")]
-        (change,) = [nd for nd in result.part_diffs[0].measure_diffs[0].note_diffs if nd.operation != "MATCH"]
+        (change,) = [ndiff for ndiff in result.part_diffs[0].measure_diffs[0].note_diffs if ndiff.operation != "MATCH"]
         assert (change.reference.lyrics, change.target.lyrics) == ("ri", "ry")
         assert change.attribute_changes == ["LYRIC_CHANGE"]
         assert result.summary.notes_lyric_changed == 1

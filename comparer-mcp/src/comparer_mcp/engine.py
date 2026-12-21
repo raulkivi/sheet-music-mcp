@@ -257,7 +257,7 @@ def _compare_measure(
             note_diffs.append(note_diff)
             if aligned_collector is not None:
                 aligned_collector.append((note_diff, op))
-    note_diffs.sort(key=lambda nd: (nd.voice, nd.beat))
+    note_diffs.sort(key=lambda ndiff: (ndiff.voice, ndiff.beat))
 
     similarity = _note_score(note_diffs)
 
@@ -295,7 +295,7 @@ def _credit(note_diff: NoteDiff) -> float:
 def _note_score(note_diffs: list) -> float:
     if not note_diffs:
         return 1.0
-    return sum(_credit(nd) for nd in note_diffs) / len(note_diffs)
+    return sum(_credit(ndiff) for ndiff in note_diffs) / len(note_diffs)
 
 
 def _compare_part(
@@ -345,7 +345,7 @@ def _compare_part(
                 )
             )
 
-    all_note_diffs = [nd for md in measure_diffs for nd in md.note_diffs]
+    all_note_diffs = [ndiff for md in measure_diffs for ndiff in md.note_diffs]
     note_score = _note_score(all_note_diffs)
     matched_measures = len(measure_diffs)
     ref_count = sum(1 for ref in ref_index if measure_range.contains_bar(ref.bar))
@@ -407,10 +407,10 @@ def _part_match_warnings(match_result, info_of: dict) -> list[str]:
 
 
 def _build_summary(match_result, part_diffs: list, info_of: dict) -> ComparisonSummary:
-    all_note_diffs = [nd for pd in part_diffs for md in pd.measure_diffs for nd in md.note_diffs]
+    all_note_diffs = [ndiff for pd in part_diffs for md in pd.measure_diffs for ndiff in md.note_diffs]
 
     def _count(op):
-        return sum(1 for nd in all_note_diffs if nd.operation == op)
+        return sum(1 for ndiff in all_note_diffs if ndiff.operation == op)
 
     measures_missing = sum(len(pd.measures_missing) for pd in part_diffs)
     measures_extra = sum(len(pd.measures_extra) for pd in part_diffs)
@@ -449,7 +449,7 @@ def _overall_similarity(match_result, part_diffs: list) -> float:
     ) or 1
     part_structure_score = len(match_result.matched) / total_parts
 
-    all_note_diffs = [nd for pd in part_diffs for md in pd.measure_diffs for nd in md.note_diffs]
+    all_note_diffs = [ndiff for pd in part_diffs for md in pd.measure_diffs for ndiff in md.note_diffs]
     note_score = _note_score(all_note_diffs)
 
     total_measure_positions = sum(

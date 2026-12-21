@@ -1,6 +1,6 @@
 """Edit-distance alignment of two note sequences (one voice of one measure), onset-aware.
 
-Wagner-Fischer dynamic programming (docs/architecture.md §3, Layer 4). Leaving a note unpaired
+Wagner-Fischer dynamic programming (docs/architecture.md section 3, Layer 4). Leaving a note unpaired
 (insertion or deletion) costs 1. Pairing two notes costs what differs: nothing for equal notes,
 0.5 when only the pitch or only the duration differs, 1 when both do, plus 0.5 when they start
 at different onsets. So a transposed melody pairs note by note (eight pitch changes), instead of

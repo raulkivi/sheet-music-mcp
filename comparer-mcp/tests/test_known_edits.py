@@ -47,11 +47,11 @@ def _first_pitched_note(measure):
 def changes(result) -> list[tuple]:
     """(part, measure label, operation) of every difference, in report order."""
     return [
-        (pd.part_name, nd.measure_label, nd.operation)
+        (pd.part_name, ndiff.measure_label, ndiff.operation)
         for pd in result.part_diffs
         for md in pd.measure_diffs
-        for nd in md.note_diffs
-        if nd.operation != "MATCH"
+        for ndiff in md.note_diffs
+        if ndiff.operation != "MATCH"
     ]
 
 
@@ -107,10 +107,10 @@ class TestOnePitchChanged:
 
         assert changes(backward) == changes(forward)
         assert backward.similarity_score == pytest.approx(forward.similarity_score)
-        (ahead,) = [nd for pd in forward.part_diffs for md in pd.measure_diffs for nd in md.note_diffs
-                    if nd.operation != "MATCH"]
-        (behind,) = [nd for pd in backward.part_diffs for md in pd.measure_diffs for nd in md.note_diffs
-                     if nd.operation != "MATCH"]
+        (ahead,) = [ndiff for pd in forward.part_diffs for md in pd.measure_diffs for ndiff in md.note_diffs
+                    if ndiff.operation != "MATCH"]
+        (behind,) = [ndiff for pd in backward.part_diffs for md in pd.measure_diffs for ndiff in md.note_diffs
+                     if ndiff.operation != "MATCH"]
         assert (ahead.reference.pitch, ahead.target.pitch) == (behind.target.pitch, behind.reference.pitch)
 
 
@@ -293,3 +293,38 @@ class TestPartDropped:
         assert changes(result) == []
         assert structural(result) == {**NO_STRUCTURAL_CHANGE, "parts_extra": ["Alto"]}
         assert result.similarity_score < 1.0
+
+
+TRANSPOSING = "satb08_ab_major_44_transposing_tenor.musicxml"
+
+
+class TestNotationTransposedSoundingKept:
+    """The Tenor written at sounding pitch in bass clef instead of an octave up with <transpose>."""
+
+    def _edited(self):
+        root = _root(TRANSPOSING)
+        tenor = _part(root, "P5")
+        for attributes in tenor.iter("attributes"):
+            for transpose in attributes.findall("transpose"):
+                attributes.remove(transpose)
+            for clef in attributes.findall("clef"):
+                clef.find("sign").text, clef.find("line").text = "F", "4"
+                for octave_change in clef.findall("clef-octave-change"):
+                    clef.remove(octave_change)
+        for octave in tenor.iter("octave"):
+            octave.text = str(int(octave.text) - 1)
+        return _xml(root)
+
+    def test_with_normalize_pitch_reports_no_differences(self):
+        result = compare(_text(TRANSPOSING), self._edited(), {"normalize_pitch": True})
+
+        assert changes(result) == []
+        assert structural(result) == NO_STRUCTURAL_CHANGE
+
+    def test_as_written_reports_every_tenor_note_an_octave_down_and_nothing_else(self):
+        result = compare(_text(TRANSPOSING), self._edited())
+
+        assert {(part, op) for part, _, op in changes(result)} == {("Tenor", "PITCH_CHANGE")}
+        tenor = next(pd for pd in result.part_diffs if pd.part_name == "Tenor")
+        intervals = {ndiff.interval_error for md in tenor.measure_diffs for ndiff in md.note_diffs if ndiff.operation != "MATCH"}
+        assert intervals == {-12}

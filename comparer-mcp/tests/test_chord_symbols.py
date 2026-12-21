@@ -15,7 +15,7 @@ class TestChordSymbols:
     def test_adding_a_chord_symbol_above_an_unchanged_melody_reports_no_note_change(self):
         result = compare(_melody(), _melody(harmony("C", "major")))
 
-        ops = [nd.operation for pd in result.part_diffs for md in pd.measure_diffs for nd in md.note_diffs]
+        ops = [ndiff.operation for pd in result.part_diffs for md in pd.measure_diffs for ndiff in md.note_diffs]
         assert ops == ["MATCH"] * 4
         assert result.similarity_score == pytest.approx(1.0)
 

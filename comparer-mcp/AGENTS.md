@@ -1,6 +1,6 @@
 # comparer-mcp — Agent Instructions
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 Shared rules for all servers: [../AGENTS.md](../AGENTS.md).
 
@@ -15,8 +15,9 @@ version/arrangement comparison, OMR quality evaluation, round-trip fidelity test
 - UX Wave 3: `options.measure_range` renamed to `options.measures` (and `list_changes`'s `measure_range` to `measures`); old names kept as deprecated aliases.
 - `compare_scores` (C24) consolidates the five compare tools (`detail`: summary, changes, report, full); the old names are deprecated aliases for one minor release.
 - MCP Apps Diff Viewer done (`ui://comparer/diff-viewer`, `structuredContent`, output schemas, `diff_id`, two app-only tools; page in `ui/apps/diff-viewer/`); the Rehearsal Studio page is not served here (STU-1).
-- 413 unit tests (+7 integration, which need the omr-mcp `.mxl` samples). `server.py` exposes all 12 tools (two app-only).
-- `engine.py`, `models.py`, `part_matcher.py`, `note_aligner.py`, `measure_comparator.py`, `report.py`, `annotator.py` and `utils.py` are implemented and independently usable.
+- Remediation CMP-1 and CMP-3 to CMP-14 and the P3 improvements done (`docs/remediation-plan.md`, Outcome).
+- 539 unit tests (+7 integration, which need the omr-mcp `.mxl` samples). `server.py` exposes all 12 tools (two app-only).
+- `engine.py`, `models.py`, `part_matcher.py`, `measure_aligner.py`, `measure_selection.py`, `measure_comparator.py`, `events.py`, `pitches.py`, `beats.py`, `note_aligner.py`, `note_attributes.py`, `report.py`, `annotator.py` and `utils.py` are implemented and independently usable.
 
 ---
 
@@ -56,9 +57,15 @@ comparer-mcp/
 │   ├── presenter.py         # content + structuredContent + output schemas (Diff Viewer)
 │   ├── diff_book.py         # DiffBook: scores of a result under an opaque diff_id — NO mcp imports
 │   ├── result_schema.py     # JSON Schema generated from the models dataclasses
-│   ├── part_matcher.py      # Part matching (name, instrument, range)
-│   ├── measure_comparator.py # Measure-level structural comparison
-│   ├── note_aligner.py      # Edit-distance note alignment
+│   ├── part_matcher.py      # Part matching (name, voice role, ID, range, position)
+│   ├── measure_aligner.py   # Measure sequences aligned by content, NO mcp imports
+│   ├── measure_selection.py # options.measures as a filter over bar numbers
+│   ├── measure_comparator.py # Key/time signatures, voices, note events per measure
+│   ├── events.py            # Note events (tie chains merged, forward gaps as rests)
+│   ├── pitches.py           # Pitch identity, unpitched notes included
+│   ├── beats.py             # Beats from the time signature in force per measure
+│   ├── note_aligner.py      # Onset-aware edit-distance note alignment
+│   ├── note_attributes.py   # Lyric, tie, articulation and spelling differences
 │   ├── report.py            # Human-readable comparison report (pure ComparisonResult -> str)
 │   ├── annotator.py         # Colored MusicXML diff export
 │   └── utils.py             # Validation, pitch names, duration formatting
@@ -75,7 +82,8 @@ comparer-mcp/
 │   ├── test_annotator.py
 │   ├── test_score_references.py # Path inputs, read policy, return modes, describe_score
 │   ├── test_utils.py
-│   └── fixtures/            # MusicXML test files
+│   ├── test_known_edits.py  # One known edit to a repository fixture, exactly that edit reported
+│   └── xmlbuild.py          # Hand-built MusicXML for engine tests
 └── docs/
     ├── HANDOVER.md
     ├── PLAN.md
@@ -97,9 +105,13 @@ comparer-mcp/
 | `src/comparer_mcp/presenter.py` | `content` (unchanged JSON text) + `structuredContent` and output schemas for the Diff Viewer |
 | `src/comparer_mcp/diff_book.py` | `DiffBook`: the scores of each `compare_scores` result under an opaque `diff_id` (no MCP) |
 | `src/comparer_mcp/result_schema.py` | JSON Schema generated from the `models.py` dataclasses |
-| `src/comparer_mcp/part_matcher.py` | Part matching logic (name, instrument, range) |
-| `src/comparer_mcp/note_aligner.py` | Edit-distance note alignment |
-| `src/comparer_mcp/measure_comparator.py` | Measure-level structural comparison |
+| `src/comparer_mcp/part_matcher.py` | Part matching (name, voice role, ID, pitch range, position; warns on guesses) |
+| `src/comparer_mcp/measure_aligner.py` | Measure sequences aligned by content (banded edit distance, joint across parts) |
+| `src/comparer_mcp/measure_selection.py` | `options.measures` over bar numbers; ranges across numbering runs rejected |
+| `src/comparer_mcp/events.py` | Note events: tie chains merged, `<forward>` gaps as rests |
+| `src/comparer_mcp/note_aligner.py` | Onset-aware edit-distance note alignment |
+| `src/comparer_mcp/note_attributes.py` | `LYRIC_CHANGE`, `TIE_CHANGE`, `ARTICULATION_CHANGE`, `SPELLING` |
+| `src/comparer_mcp/measure_comparator.py` | Key/time signatures over the alignment, voices, note events |
 | `src/comparer_mcp/report.py` | Human-readable comparison report (pure `ComparisonResult` -> str) |
 | `src/comparer_mcp/annotator.py` | Colored MusicXML diff export |
 | `src/comparer_mcp/utils.py` | Validation, pitch names, duration formatting |
@@ -140,11 +152,20 @@ client roots, `SHEET_MUSIC_INPUT_ROOTS`) — `compare_musicxml_files` too, so te
 must set one of those to their tmp dir. Never open a score path yourself; use `load_pair()`.
 
 Measure ranges (UX Wave 3): `options.measures` and `list_changes`'s `measures` are `[start, end]`
-inclusive measure numbers (schema `sheet_music_mcp_core.measures.MEASURES_PROPERTY`, validated with
+inclusive bar numbers (`MeasureRef.bar`: a suffixed `12a` is bar 12, a pickup bar 0; a range in two
+numbering runs is `INVALID_PARAMETER`) (schema `sheet_music_mcp_core.measures.MEASURES_PROPERTY`, validated with
 `parse_range`). Unlike the other servers they **filter** the differences, they do not cut the
 scores. `measure_range` is a deprecated alias in both places (`params.aliased`): equal values are
 accepted, different values are `INVALID_PARAMETER`, the old name alone logs one warning per process.
 Remove the aliases in the release after 0.3.0.
+
+Gotchas (remediation, 2026-12):
+- Never key measures by `measure.number`: use positions and `MeasureIndex` (CMP-1); compared pairs
+  come from `measure_aligner.align_parts` (CMP-3).
+- The aligner and annotator work on `events.NoteEvent`s, not music21 notes: color `event.elements`.
+- Do not read `note.beat` (a context search per note, most of the old run time); use `beats.BeatClock`.
+- Blocking work in handlers goes through `server._off_loop` (one call site, Core C6 later).
+- `compare_scores` caps changes at `comparison_view.MAX_CHANGES`; the deprecated aliases do not.
 
 ---
 

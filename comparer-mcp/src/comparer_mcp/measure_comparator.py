@@ -3,7 +3,7 @@
 Phase 2 (docs/PLAN.md): key/time signature diffs with measure locations, plus
 voice-aware grouping so note_aligner can align voice-by-voice instead of a
 single sequence with every voice's notes interleaved by offset (Phase 1
-behaviour, see docs/HANDOVER.md).
+behavior, see docs/HANDOVER.md).
 """
 
 import operator
