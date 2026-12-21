@@ -9,7 +9,11 @@
 //   stubborn    like ok, but ignores SIGTERM and the end of stdin (only SIGKILL stops it)
 //   tool-error  health_check answers a tool error whose message holds an absolute path
 //   die-on-call like ok, but exits as soon as a tool is called
+//   tree        like stubborn, and starts a child process that also ignores SIGTERM, as `uv run`
+//               starts the Python server; prints "child-pid=<pid>" on stderr
+//   polite-tree like ok (stops at the end of stdin), but leaves a child that ignores SIGTERM
 
+import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
 const mode = process.argv[2] ?? "ok";
@@ -18,8 +22,17 @@ const keepAlive = setInterval(() => {}, 60_000);
 if (mode === "crash") {
   process.exit(3);
 }
-if (mode === "stubborn") {
+if (mode === "stubborn" || mode === "tree") {
   process.on("SIGTERM", () => {});
+}
+if (mode === "tree" || mode === "polite-tree") {
+  // The child shares the parent's stdio, as the Python server shares uv's.
+  const child = spawn(
+    process.execPath,
+    ["-e", 'process.on("SIGTERM", () => {}); setInterval(() => {}, 60_000);'],
+    { stdio: ["ignore", "inherit", "inherit"] },
+  );
+  process.stderr.write(`child-pid=${child.pid}\n`);
 }
 
 function send(message) {
@@ -95,7 +108,7 @@ lines.on("line", (line) => {
   }
 });
 lines.on("close", () => {
-  if (mode === "stubborn") return;
+  if (mode === "stubborn" || mode === "tree") return;
   clearInterval(keepAlive);
   process.exit(0);
 });

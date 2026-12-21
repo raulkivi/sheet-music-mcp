@@ -1,6 +1,26 @@
+import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { LaunchError, stdioConnector } from "./connection.ts";
 import { fakeSpec, isRunning, waitForExit } from "./testing.ts";
+
+/** A log sink and a wait for the "child-pid=" line the fake server's tree modes print. */
+function childPidLog(): { stream: PassThrough; childPid: () => Promise<number> } {
+  const stream = new PassThrough();
+  let text = "";
+  stream.on("data", (chunk: Buffer) => (text += chunk.toString()));
+  return {
+    stream,
+    async childPid() {
+      const deadline = Date.now() + 5_000;
+      for (;;) {
+        const found = /child-pid=(\d+)/.exec(text);
+        if (found) return Number(found[1]);
+        if (Date.now() > deadline) throw new Error("the fake server printed no child pid");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    },
+  };
+}
 
 describe("stdioConnector", () => {
   const connect = stdioConnector({ startTimeoutMs: 2_000 });
@@ -66,5 +86,29 @@ describe("stdioConnector", () => {
     const connection = await connect(fakeSpec("stubborn"));
     await connection.close();
     await waitForExit(connection.pid!, 2_000);
+  }, 15_000);
+
+  // A checkout server is uv with the Python server as its child. These use a real two-level
+  // process tree: a parent that starts a child, and a child that ignores SIGTERM.
+  it("ends a server that ignores the polite stop together with its child process", async () => {
+    const log = childPidLog();
+    const quick = stdioConnector({ startTimeoutMs: 5_000, stopGraceMs: 200, serverLogs: log.stream });
+    const connection = await quick(fakeSpec("tree"));
+    const child = await log.childPid();
+    expect(isRunning(connection.pid!)).toBe(true);
+    expect(isRunning(child)).toBe(true);
+    await connection.close();
+    await waitForExit(connection.pid!, 2_000);
+    await waitForExit(child, 2_000);
+  }, 15_000);
+
+  it("ends a child that outlives a server which stopped politely", async () => {
+    const log = childPidLog();
+    const quick = stdioConnector({ startTimeoutMs: 5_000, stopGraceMs: 200, serverLogs: log.stream });
+    const connection = await quick(fakeSpec("polite-tree"));
+    const child = await log.childPid();
+    await connection.close();
+    await waitForExit(connection.pid!, 2_000);
+    await waitForExit(child, 2_000);
   }, 15_000);
 });
