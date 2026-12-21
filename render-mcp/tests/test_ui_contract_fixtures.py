@@ -3,7 +3,7 @@
 Each test runs the real tool in-process and compares the result with
 ui/test/fixtures/contracts/render-mcp/. The UI's Vitest suite loads the same files. What varies by
 run is replaced: the engraved SVG by a short stand-in (its text changes with every Verovio
-release; the page treats it as opaque), file names by their directory and extension. After an
+release; the page treats it as opaque), file names by their directory and extension, image pixels by a stand-in. After an
 intended change to a result: ``UPDATE_UI_CONTRACTS=1 pytest tests/test_ui_contract_fixtures.py``
 and commit the fixtures.
 """
@@ -34,6 +34,8 @@ def _stable(payload):
         for block in payload["content"]:
             block["text"] = re.sub(r"<svg.*", "<svg>...</svg>", block.get("text", ""), flags=re.S)
     for block in payload["content"]:
+        if block.get("type") == "image":
+            block["data"] = "<base64>"  # the pixels depend on the machine's fonts and rasterizer
         if block.get("type") == "resource_link":
             block["size"] = "<bytes>"  # a PDF's size moves by a byte with its creation time
     text = OUTPUT_DIR.sub("<dir>/", STAMP.sub("<stamp>", json.dumps(payload)))
