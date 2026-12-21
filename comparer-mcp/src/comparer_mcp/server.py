@@ -563,7 +563,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
         try:
             diff_id = arguments.get("diff_id")
             record = diff_book.get(diff_id)
-            payload = await _off_loop(annotate, record.reference_xml, record.target_xml, record.options)
+            payload = await _off_loop(record.annotated, annotate)
             return _result(
                 present_diff_scores(
                     {
@@ -583,7 +583,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
     elif name == "export_diff_scores":
         try:
             record = diff_book.get(arguments.get("diff_id"))
-            payload = await _off_loop(annotate, record.reference_xml, record.target_xml, record.options)
+            payload = await _off_loop(record.annotated, annotate)
             content = deliver_score(
                 payload,
                 field=("reference_annotated_musicxml", "target_annotated_musicxml"),

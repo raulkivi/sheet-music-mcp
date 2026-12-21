@@ -123,3 +123,44 @@ class TestExportDiffScores:
 
 def test_the_diff_book_is_the_servers():
     assert server.diff_book is not None
+
+
+class TestComparisonCachedByDiffId:
+    """CMP-14: the viewer's tools reuse one comparison per diff_id."""
+
+    @pytest.fixture
+    def counted_annotate(self, monkeypatch):
+        calls = []
+        real = server.annotate
+
+        def counting(*args, **kwargs):
+            calls.append(args)
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(server, "annotate", counting)
+        return calls
+
+    async def test_two_get_diff_scores_calls_run_the_comparison_once(self, packaged_ui, counted_annotate):
+        diff_id = await _diff_id()
+
+        first = await call_tool_result("get_diff_scores", {"diff_id": diff_id})
+        second = await call_tool_result("get_diff_scores", {"diff_id": diff_id})
+
+        assert len(counted_annotate) == 1
+        assert first.structured_content == second.structured_content
+
+    async def test_export_reuses_the_same_comparison(self, packaged_ui, counted_annotate, tmp_path, monkeypatch):
+        monkeypatch.setenv("SHEET_MUSIC_OUTPUT_ROOT", str(tmp_path))
+        diff_id = await _diff_id()
+
+        await call_tool_result("get_diff_scores", {"diff_id": diff_id})
+        exported = await call_tool_result("export_diff_scores", {"diff_id": diff_id})
+
+        assert not exported.is_error
+        assert len(counted_annotate) == 1
+
+    async def test_each_diff_id_has_its_own_comparison(self, packaged_ui, counted_annotate):
+        await call_tool_result("get_diff_scores", {"diff_id": await _diff_id()})
+        await call_tool_result("get_diff_scores", {"diff_id": await _diff_id()})
+
+        assert len(counted_annotate) == 2

@@ -3,13 +3,17 @@
 The viewer draws both scores, but ``compare_scores`` returns only the differences. The tool stores
 the pair here and returns the id; app-only tools take the id, never a path (proposal §7), and
 ids are looked up in a per-process table that expires. No MCP imports.
+
+The annotated pair of an id is computed once and kept with its record (CMP-14), so the viewer's
+repeated fetches and its export reuse one comparison.
 """
 
 from __future__ import annotations
 
+import threading
 import time
-from dataclasses import dataclass
-from typing import Callable
+from dataclasses import dataclass, field
+from typing import Callable, Optional
 
 from sheet_music_mcp_core.errors import ProcessingError
 from sheet_music_mcp_core.expiring import EntryNotFound, ExpiringTable
@@ -20,11 +24,20 @@ DEFAULT_MAX_ENTRIES = 16
 _EXPIRED_HINT = "Ids are kept for a limited time and are lost when the server restarts. Run compare_scores again."
 
 
-@dataclass(frozen=True)
+@dataclass
 class DiffRecord:
     reference_xml: str
     target_xml: str
     options: dict | None
+    _annotated: Optional[dict] = field(default=None, repr=False, compare=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
+
+    def annotated(self, annotate: Callable[[str, str, dict | None], dict]) -> dict:
+        """``annotate(reference_xml, target_xml, options)``, computed on first use and then kept."""
+        with self._lock:
+            if self._annotated is None:
+                self._annotated = annotate(self.reference_xml, self.target_xml, self.options)
+            return self._annotated
 
 
 class DiffBook:
