@@ -442,6 +442,8 @@ Create every output file exclusively:
 
 - Default names come only from `paths.new_output_path(stem, suffix, subdir=...)`: unique even for
   two calls in the same instant, never an existing file.
+- Published files keep mode 0600: only the account that runs the server can read them. Another
+  local account or a tool running under one needs a copy or a changed mode.
 - Write through `output_commit.OutputCommitter().commit(target, write)`: `write(temporary)` fills
   a temporary file (mode 0600, same folder and suffix as the target), which is then published with
   a hard link that fails if the name exists and never follows a symlink there; where hard links are

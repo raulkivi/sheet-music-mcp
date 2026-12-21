@@ -748,8 +748,9 @@ def recognize_image_to_file(
             }
 
         musicxml_bytes = Path(result_path).read_bytes()
-        (committer or _COMMITTER).commit_bytes(target, musicxml_bytes)
+        # Decode first: output that is not UTF-8 must fail before a file is published.
         musicxml_content = musicxml_bytes.decode("utf-8")
+        (committer or _COMMITTER).commit_bytes(target, musicxml_bytes)
 
         processing_time_ms = int((time.time() - start_time) * 1000)
         xml_metadata = _extract_musicxml_metadata(musicxml_content)

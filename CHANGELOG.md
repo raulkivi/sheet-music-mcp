@@ -4,7 +4,26 @@
 
 Notable changes per release. Publish `sheet-music-mcp-core` first, then the servers.
 
-## Security hardening release (unreleased)
+## Unreleased
+
+Versions: `sheet-music-mcp-core` 0.3.4. The servers pick it up through their existing bound.
+
+### Added
+
+- **Retention of generated files (C3).** Files a server generates under a default name (render
+  PDFs and images, synth audio, omr source previews) are deleted once they are older than
+  `SHEET_MUSIC_OUTPUT_RETENTION_DAYS` (default 30; fractions allowed; 0 or a negative number turns
+  automatic deletion off). The check runs when a server first stores a file and then at most once
+  a day. Files written to an `output_path` the caller chose, files a user placed in the folder,
+  and delivered scores in `scores/` are never deleted. The core keeps a small ledger,
+  `.sheet-music-artifacts.jsonl`, in the output root to know which files it may delete.
+
+### Fixed
+
+- omr: `recognize_sheet_to_file` decodes the engine output before publishing it, so output that
+  is not UTF-8 leaves no file behind.
+
+## Security hardening release (core 0.3.3, merged in #294, not yet published)
 
 Versions: `sheet-music-mcp-core` 0.3.3; `omr-mcp`, `render-mcp`, `synth-mcp`, `musicxml-abc-mcp`
 and `comparer-mcp` 0.3.1; `pitch-mcp` 0.4.1. Every server now requires
