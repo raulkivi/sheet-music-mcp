@@ -31,6 +31,7 @@ from sheet_music_mcp_core.measures import select_measures
 from sheet_music_mcp_core.parts import music21_part_infos, resolve_part
 from sheet_music_mcp_core.tempos import DEFAULT_QUARTER_BPM, quarter_bpm
 
+from .abc_check import check_abc
 from .abc_prepare import prepare_abc
 from .loss_report import LossReport
 
@@ -192,8 +193,10 @@ def validate_abc(abc_str: str) -> dict:
     if not abc_str or not abc_str.strip():
         return {"valid": False, "errors": ["ABC string is empty."], "warnings": []}
 
+    # Checks music21 does not make: unknown keys and letters, overfull bars (with line numbers)
+    errors, warnings = check_abc(abc_str)
+
     # Check for minimal required header fields
-    warnings: list[str] = []
     lines = abc_str.strip().splitlines()
     has_x = any(l.startswith("X:") for l in lines)
     has_k = any(l.startswith("K:") for l in lines)
@@ -207,6 +210,8 @@ def validate_abc(abc_str: str) -> dict:
         # K: can be the last header, but the standard requires it
         warnings.append("Missing K: (key) header — required to terminate the header block.")
 
+    if errors:
+        return {"valid": False, "errors": errors, "warnings": warnings}
     try:
         parse_abc(abc_str)
         return {"valid": True, "errors": [], "warnings": warnings}
@@ -222,9 +227,31 @@ def parse_abc(abc_str: str):
     """
     import music21.converter
 
+    abc_str = _with_default_unit_length(abc_str)
     if not _DECLARED_VERSION.search(abc_str[:_VERSION_WINDOW]):
         abc_str = f"{ABC_VERSION_LINE}\n{abc_str}"
     return music21.converter.parseData(abc_str, format="abc")
+
+
+def _with_default_unit_length(abc_str: str) -> str:
+    """ABC 2.1 section 3.1.7: a tune header with neither L: nor M: means L:1/8; music21 rejects
+    such a tune, so ``L:1/8`` is added before its K: line."""
+    lines = abc_str.split("\n")
+    out: list[str] = []
+    seen: set[str] = set()
+    in_header = True
+    for line in lines:
+        field = line[:2]
+        if field == "X:":
+            seen, in_header = set(), True
+        elif in_header and field in ("L:", "M:"):
+            seen.add(field)
+        elif in_header and field == "K:":
+            if not seen:
+                out.append("L:1/8")
+            in_header = False
+        out.append(line)
+    return "\n".join(out)
 
 
 def _place_overlays(tunes: list, overlay_streams: list) -> None:
