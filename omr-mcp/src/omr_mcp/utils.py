@@ -64,17 +64,76 @@ def _decode_base64(value: str) -> bytes:
         raise ValueError("invalid base64 data") from error
 
 
-def is_base64_image_data(value: str) -> bool:
-    """Whether ``value`` is unambiguously encoded inline data.
+# Leading bytes of the image formats Pillow reads (and of a PDF), to tell inline data from a path.
+_IMAGE_MAGIC = (
+    b"\x89PNG\r\n\x1a\n",
+    b"\xff\xd8\xff",
+    b"GIF87a",
+    b"GIF89a",
+    b"BM",
+    b"II*\x00",
+    b"MM\x00*",
+    b"%PDF-",
+)
+# Pillow format names of the images the engines take.
+_ACCEPTED_PILLOW_FORMATS = {"PNG", "JPEG", "MPO"}
 
-    This deliberately validates bytes rather than relying on length or path separators. Base64
-    images commonly contain ``/`` and small fixtures can be shorter than a path heuristic.
-    """
-    try:
-        _decode_base64(value)
+
+def _looks_like_image(data: bytes) -> bool:
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return True
+    return data.startswith(_IMAGE_MAGIC)
+
+
+def is_base64_image_data(value: str) -> bool:
+    """Whether ``value`` is inline image data rather than a path (OMR-11).
+
+    A ``data:`` URL always is. Otherwise the text must decode as strict base64 to the bytes of an
+    image (or PDF) file: many paths are valid base64 too, so decoding alone does not decide. This
+    deliberately checks the decoded bytes rather than length or path separators: base64 images
+    commonly contain ``/`` and small fixtures can be shorter than a path heuristic.
+    """
+    if value.lower().startswith("data:"):
+        return True
+    try:
+        return _looks_like_image(_decode_base64(value))
     except (TypeError, ValueError):
         return False
+
+
+def check_image_file(image_path: str) -> None:
+    """The FR-5 checks for an image path; raises ProcessingError with the documented code.
+
+    FILE_NOT_FOUND: missing or not a regular file. UNSUPPORTED_FORMAT: a suffix other than PNG or
+    JPEG (or PDF with the ``pdf`` extra), or image content of another format. FILE_TOO_LARGE: over
+    ``MAX_IMAGE_SIZE``. INVALID_INPUT: Pillow cannot read it. Messages hold no path.
+    """
+    path = Path(image_path)
+    if not path.is_file():
+        raise ProcessingError("Image file not found", "FILE_NOT_FOUND")
+    supported = SUPPORTED_SOURCE_FORMATS if pdf_support_available() else SUPPORTED_IMAGE_FORMATS
+    if path.suffix.lower() not in supported:
+        raise ProcessingError(
+            f"Unsupported format: {path.suffix[:16]}. Supported: {', '.join(sorted(supported))}",
+            "UNSUPPORTED_FORMAT",
+        )
+    size = path.stat().st_size
+    if size > MAX_IMAGE_SIZE:
+        raise ProcessingError(
+            f"File too large: {size} bytes (max: {MAX_IMAGE_SIZE} bytes)", "FILE_TOO_LARGE"
+        )
+    if path.suffix.lower() == ".pdf":
+        return  # Pillow cannot open a PDF; rasterize_pdf reports unreadable ones.
+    try:
+        with Image.open(path) as img:
+            fmt = img.format
+            img.verify()
+    except Exception as e:
+        raise ProcessingError(f"Invalid image file: {e}", "INVALID_INPUT") from None
+    if fmt not in _ACCEPTED_PILLOW_FORMATS:
+        raise ProcessingError(
+            f"Unsupported image format: {fmt}. Supported: PNG, JPEG", "UNSUPPORTED_FORMAT"
+        )
 
 
 class ResolutionCheck(NamedTuple):
@@ -245,70 +304,64 @@ def cleanup_pdf_pages(pages) -> None:
 
 
 def validate_image_path(image_path: str) -> Tuple[bool, Optional[str]]:
-    """
-    Validate if the given path is a valid image file.
-    
-    Returns:
-        Tuple of (is_valid, error_message)
-    """
-    path = Path(image_path)
-    
-    if not path.exists():
-        return False, f"File not found: {image_path}"
-    
-    supported = SUPPORTED_SOURCE_FORMATS if pdf_support_available() else SUPPORTED_IMAGE_FORMATS
-    if path.suffix.lower() not in supported:
-        return False, f"Unsupported format: {path.suffix}. Supported: {', '.join(sorted(supported))}"
-    
-    if path.stat().st_size > MAX_IMAGE_SIZE:
-        return False, f"File too large: {path.stat().st_size} bytes (max: {MAX_IMAGE_SIZE} bytes)"
-
-    if path.suffix.lower() == ".pdf":
-        # Pillow cannot open a PDF; rasterize_pdf reports unreadable ones.
-        return True, None
-    
+    """``check_image_file`` as ``(is_valid, error_message)``."""
     try:
-        # Try to open the image to verify it's valid
-        with Image.open(path) as img:
-            img.verify()
-        return True, None
-    except Exception as e:
-        return False, f"Invalid image file: {str(e)}"
+        check_image_file(image_path)
+    except ProcessingError as e:
+        return False, str(e)
+    return True, None
+
+
+def decode_base64_to_file(base64_data: str) -> str:
+    """Decode inline image data to an owned temporary file and check it like a path (FR-5).
+
+    Raises ProcessingError: INVALID_INPUT for bad base64 or unreadable bytes, UNSUPPORTED_FORMAT
+    for an image that is not PNG or JPEG, FILE_TOO_LARGE past ``MAX_IMAGE_SIZE``. The caller owns
+    the returned file; on an error nothing is left behind.
+    """
+    try:
+        image_bytes = _decode_base64(base64_data)
+    except ValueError as e:
+        raise ProcessingError(f"Failed to decode base64 image: {e}", "INVALID_INPUT") from None
+    suffix = ".jpg" if image_bytes.startswith(b"\xff\xd8") else ".png"
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as temp_file:
+        temp_file.write(image_bytes)
+        owned_path = Path(temp_file.name)
+    try:
+        check_image_file(str(owned_path))
+    except BaseException:
+        owned_path.unlink(missing_ok=True)
+        raise
+    return str(owned_path)
+
 
 def decode_base64_image(base64_data: str, output_path: Optional[str] = None) -> Tuple[bool, str]:
     """
     Decode base64 image data and save to a temporary file.
-    
+
     Args:
         base64_data: Base64 encoded image data
         output_path: Optional path to save the decoded image
-        
+
     Returns:
         Tuple of (success, file_path_or_error_message)
     """
-    owned_path: Path | None = None
+    if output_path is None:
+        try:
+            return True, decode_base64_to_file(base64_data)
+        except ProcessingError as e:
+            return False, str(e)
     try:
         image_bytes = _decode_base64(base64_data)
-        if output_path is None:
-            suffix = ".jpg" if image_bytes.startswith(b"\xff\xd8") else ".png"
-            temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
-            output_path = temp_file.name
-            owned_path = Path(output_path)
-            temp_file.close()
-
         Path(output_path).write_bytes(image_bytes)
         is_valid, error = validate_image_path(output_path)
         if not is_valid:
-            if owned_path is not None:
-                owned_path.unlink(missing_ok=True)
             return False, error
-
         return True, output_path
     except Exception as error:
-        if owned_path is not None:
-            owned_path.unlink(missing_ok=True)
         logger.error("Failed to decode base64 image: %s", error)
         return False, f"Failed to decode base64 image: {error}"
+
 
 def format_file_size(size_bytes: int) -> str:
     """Format file size in human-readable format."""

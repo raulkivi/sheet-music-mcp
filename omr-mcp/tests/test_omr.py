@@ -9,6 +9,7 @@ import pytest
 from pathlib import Path
 from unittest.mock import patch
 
+from .conftest import AUDIVERIS_PNG, TINY_PNG
 from omr_mcp.omr_engine import (
     recognize_image,
     recognize_image_to_file,
@@ -76,7 +77,7 @@ class TestRecognizeImage:
 
     def test_unsupported_format(self, tmp_path):
         test_file = tmp_path / "test.bmp"
-        test_file.write_bytes(b"fake content")
+        test_file.write_bytes(TINY_PNG)
         
         result = recognize_image(str(test_file))
         assert "error" in result
@@ -240,7 +241,7 @@ class TestRecognizeImageToFile:
 
     def test_unsupported_format(self, tmp_path):
         test_file = tmp_path / "test.gif"
-        test_file.write_bytes(b"fake content")
+        test_file.write_bytes(TINY_PNG)
         
         result = recognize_image_to_file(str(test_file))
         assert "error" in result
@@ -265,7 +266,7 @@ class TestEngineSelection:
 
     def test_unknown_engine_returns_invalid_parameter(self, tmp_path):
         test_file = tmp_path / "test.png"
-        test_file.write_bytes(b"fake png content")
+        test_file.write_bytes(TINY_PNG)
 
         result = recognize_image(str(test_file), engine="not-a-real-engine")
         assert result["error_code"] == "INVALID_PARAMETER"
@@ -273,7 +274,7 @@ class TestEngineSelection:
 
     def test_unknown_engine_returns_invalid_parameter_to_file(self, tmp_path):
         test_file = tmp_path / "test.png"
-        test_file.write_bytes(b"fake png content")
+        test_file.write_bytes(TINY_PNG)
 
         result = recognize_image_to_file(str(test_file), engine="not-a-real-engine")
         assert result["error_code"] == "INVALID_PARAMETER"
@@ -282,7 +283,7 @@ class TestEngineSelection:
         import omr_mcp.omr_engine as eng
 
         test_file = tmp_path / "test.png"
-        test_file.write_bytes(b"fake png content")
+        test_file.write_bytes(TINY_PNG)
 
         result_path = tmp_path / "out.musicxml"
         result_path.write_text('<score-partwise><part id="P1"><measure number="1"/></part></score-partwise>')
@@ -295,7 +296,7 @@ class TestEngineSelection:
         import omr_mcp.omr_engine as eng
 
         test_file = tmp_path / "test.png"
-        test_file.write_bytes(b"fake png content")
+        test_file.write_bytes(AUDIVERIS_PNG)
 
         result_path = tmp_path / "out.musicxml"
         result_path.write_text(
@@ -448,7 +449,7 @@ class TestAudiverisEngine:
         monkeypatch.setattr(eng, "_ensure_audiveris_installed", lambda: fake_binary)
 
         image_path = tmp_path / "score.png"
-        image_path.write_bytes(b"fake image")
+        image_path.write_bytes(TINY_PNG)
 
         def _fake_run(cmd, capture_output, text, timeout):
             output_dir = Path(cmd[cmd.index("-output") + 1])
@@ -472,7 +473,7 @@ class TestAudiverisEngine:
         monkeypatch.setattr(eng, "_ensure_audiveris_installed", lambda: fake_binary)
 
         image_path = tmp_path / "score.png"
-        image_path.write_bytes(b"fake image")
+        image_path.write_bytes(TINY_PNG)
 
         def _fake_run(cmd, capture_output, text, timeout):
             return subprocess.CompletedProcess(cmd, 0, stdout="sheet rejected: low resolution", stderr="")
@@ -532,7 +533,7 @@ class TestAudiverisEngine:
         monkeypatch.setattr(eng.subprocess, "run", _fake_run)
 
         image_path = tmp_path / "score.png"
-        image_path.write_bytes(b"fake image")
+        image_path.write_bytes(AUDIVERIS_PNG)
 
         result = recognize_image(str(image_path), engine="audiveris")
         assert result["error_code"] == "PROCESSING_FAILED"

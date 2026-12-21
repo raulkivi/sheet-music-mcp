@@ -12,6 +12,8 @@ import omr_mcp.omr_engine as eng
 from omr_mcp.omr_engine import recognize_images
 from omr_mcp.server import call_tool_result
 
+from .conftest import TINY_PNG
+
 GOOD = (
     "<score-partwise><part-list><score-part id='P1'><part-name>S</part-name></score-part></part-list>"
     "<part id='P1'><measure number='1'><attributes><divisions>1</divisions></attributes>"
@@ -30,7 +32,7 @@ def pages(tmp_path, monkeypatch):
     paths = []
     for n in (1, 2):
         path = tmp_path / f"p{n}.png"
-        path.write_bytes(b"not an image")
+        path.write_bytes(TINY_PNG)
         paths.append(str(path))
 
     def runner(image_path: str) -> str:

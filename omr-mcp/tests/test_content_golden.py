@@ -14,6 +14,8 @@ import pytest
 
 import omr_mcp.server as srv
 
+from .conftest import TINY_PNG
+
 GOLDEN = Path(__file__).parent / "golden" / "omr_content.json"
 SMALL_XML = "<score-partwise><part id='P1'/></score-partwise>"
 LARGE_XML = "<score-partwise>" + "<note/>" * 3000 + "</score-partwise>"
@@ -53,7 +55,7 @@ def _normalised(blocks, tmp_path) -> list[dict]:
 async def _all_contents(tmp_path, monkeypatch) -> dict:
     monkeypatch.setenv("SHEET_MUSIC_OUTPUT_ROOT", str(tmp_path))
     image = tmp_path / "page.png"
-    image.write_bytes(b"x")
+    image.write_bytes(TINY_PNG)
     contents = {}
 
     async def record(name, tool, arguments):

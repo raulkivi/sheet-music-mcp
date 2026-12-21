@@ -11,6 +11,8 @@ import omr_mcp.omr_engine as eng
 from omr_mcp.omr_engine import recognize_images
 from omr_mcp.server import call_tool_result
 
+from .conftest import TINY_PNG
+
 
 @pytest.fixture
 def runner(monkeypatch, tmp_path):
@@ -34,7 +36,7 @@ def _sheets(images, **arguments):
 
 def test_unknown_engine_is_invalid_parameter_before_any_page(runner, tmp_path):
     page = tmp_path / "p1.png"
-    page.write_bytes(b"x")
+    page.write_bytes(TINY_PNG)
 
     payload = _sheets([str(page), str(page)], engine="tesseract")
 
@@ -45,7 +47,7 @@ def test_unknown_engine_is_invalid_parameter_before_any_page(runner, tmp_path):
 
 def test_a_missing_page_is_file_not_found(runner, tmp_path):
     good = tmp_path / "p1.png"
-    good.write_bytes(b"x")
+    good.write_bytes(TINY_PNG)
     missing = tmp_path / "private" / "p2.png"
 
     payload = _sheets([str(good), str(missing)])
@@ -57,7 +59,7 @@ def test_a_missing_page_is_file_not_found(runner, tmp_path):
 
 def test_a_gif_page_is_unsupported_format(runner, tmp_path):
     good = tmp_path / "p1.png"
-    good.write_bytes(b"x")
+    good.write_bytes(TINY_PNG)
     gif = tmp_path / "p2.gif"
     gif.write_bytes(b"GIF89a")
 

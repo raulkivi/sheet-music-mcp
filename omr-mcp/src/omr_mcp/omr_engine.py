@@ -20,7 +20,7 @@ from sheet_music_mcp_core.output_commit import OutputCommitter
 from .onnx_compat import fix_negative_convtranspose_pads
 from .page_merge import MergedScore, PageMerger
 from .score_output import encode_score, output_target
-from .utils import RESOLUTION_HINT, ResolutionCheck, check_resolution
+from .utils import RESOLUTION_HINT, ResolutionCheck, check_image_file, check_resolution
 
 logger = logging.getLogger(__name__)
 
@@ -400,6 +400,18 @@ def _audiveris_precheck(image_path: str, engine: str) -> Optional[ResolutionChec
         return None
 
 
+def _input_error(path: Path) -> Optional[dict[str, Any]]:
+    """The FR-5 checks before any engine runs (OMR-11): an error payload, or None."""
+    if path.suffix.lower() == ".pdf":
+        # PDFs are rasterized by the server first; the engines take PNG or JPEG pages only.
+        return error_payload(f"Unsupported format: {path.suffix}. Supported formats: PNG, JPEG", "UNSUPPORTED_FORMAT")
+    try:
+        check_image_file(str(path))
+    except ProcessingError as e:
+        return e.to_payload()
+    return None
+
+
 def _too_small_error(check: ResolutionCheck, message: Optional[str] = None) -> dict[str, Any]:
     return error_payload(message or check.message or "", "INVALID_INPUT", hint=RESOLUTION_HINT)
 
@@ -427,15 +439,9 @@ def recognize_image(
             download and requiring 300+ DPI source images.
     """
     path = Path(image_path)
-
-    if not path.exists():
-        return {"error": f"File not found: {image_path}", "error_code": "FILE_NOT_FOUND"}
-
-    if path.suffix.lower() not in [".png", ".jpg", ".jpeg"]:
-        return {
-            "error": f"Unsupported format: {path.suffix}. Supported formats: PNG, JPEG",
-            "error_code": "UNSUPPORTED_FORMAT",
-        }
+    input_error = _input_error(path)
+    if input_error is not None:
+        return input_error
 
     run_fn = _ENGINE_RUNNERS.get(engine)
     if run_fn is None:
@@ -717,15 +723,9 @@ def recognize_image_to_file(
         committer: publishes the file exclusively (core ``OutputCommitter``); injectable for tests.
     """
     path = Path(input_path)
-
-    if not path.exists():
-        return {"error": f"File not found: {input_path}", "error_code": "FILE_NOT_FOUND"}
-
-    if path.suffix.lower() not in [".png", ".jpg", ".jpeg"]:
-        return {
-            "error": f"Unsupported format: {path.suffix}. Supported formats: PNG, JPEG",
-            "error_code": "UNSUPPORTED_FORMAT",
-        }
+    input_error = _input_error(path)
+    if input_error is not None:
+        return input_error
 
     run_fn = _ENGINE_RUNNERS.get(engine)
     if run_fn is None:

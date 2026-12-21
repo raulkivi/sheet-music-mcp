@@ -11,6 +11,17 @@ from sheet_music_mcp_core.ui import InMemoryAssetSource, UiRegistry
 import omr_mcp.server as server
 from omr_mcp.previews import ReviewJobs
 
+def _png(size) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", size, "white").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+# Real, readable PNGs for tests whose engine is a fake: the FR-5 checks open every input (OMR-11).
+TINY_PNG = _png((4, 4))
+# Long enough for the Audiveris resolution pre-check to pass without a warning.
+AUDIVERIS_PNG = _png((2600, 40))
+
 REVIEW_HTML = "<!doctype html><title>Recognition Review</title>"
 REHEARSAL_HTML = "<!doctype html><title>Rehearsal Studio</title>"
 SETUP_HTML = "<!doctype html><title>Setup Doctor</title>"

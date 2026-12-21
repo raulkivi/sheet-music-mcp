@@ -15,6 +15,7 @@ import pytest
 import omr_mcp.omr_engine as eng
 from omr_mcp.server import call_tool_result
 
+from .conftest import TINY_PNG
 from .test_page_merge import _page
 
 
@@ -36,7 +37,7 @@ def images(tmp_path):
     paths = []
     for n in (1, 2, 3):
         path = tmp_path / f"p{n}.png"
-        path.write_bytes(b"not decoded by the fake engine")
+        path.write_bytes(TINY_PNG)
         paths.append(str(path))
     return paths
 

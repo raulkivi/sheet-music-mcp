@@ -41,7 +41,7 @@ from .recognition_jobs import RecognitionJobs
 from .staff_estimate import estimate_staves
 from .utils import (
     SUPPORTED_IMAGE_FORMATS,
-    decode_base64_image,
+    decode_base64_to_file,
     is_base64_image_data,
     inline_pdf_bytes,
     is_pdf_path,
@@ -443,12 +443,13 @@ def _resolve_images(images, format_hint: str | None = None, *, allow_empty: bool
             owned_paths.append(str(pages[0].parent))
             sources.extend({"file": os.path.basename(image), "page": n} for n in range(1, len(pages) + 1))
             continue
-        success, path_or_error = decode_base64_image(image)
-        if not success:
+        try:
+            decoded = decode_base64_to_file(image)
+        except ProcessingError as e:  # its own code: INVALID_INPUT, UNSUPPORTED_FORMAT, ... (OMR-11)
             _cleanup_owned_paths(owned_paths)
-            return None, _error(error_content(path_or_error, "INVALID_INPUT"))
-        paths.append(path_or_error)
-        owned_paths.append(path_or_error)
+            return None, _error(processing_error_content(e))
+        paths.append(decoded)
+        owned_paths.append(decoded)
         sources.append({"file": "inline image", "page": 1})
     resolved = _ResolvedImages(paths, owned_paths)
     if has_pdf:
