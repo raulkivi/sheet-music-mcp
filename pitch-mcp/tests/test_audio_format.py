@@ -25,8 +25,8 @@ async def analyze(path):
     lambda d: ((d / "take.wav").write_bytes(b"ID3\x04\x00\x00\x00\x00\x00\x00" + b"\xff\xfb" * 500), d / "take.wav")[1],
     lambda d: ((d / "take.wav").write_bytes(b""), d / "take.wav")[1],
 ], ids=["24_bit", "8_bit", "32_bit_float", "renamed_mp3", "empty"])
-async def test_anything_but_16_bit_pcm_is_unsupported(tmp_path, make):
-    result = await analyze(make(tmp_path))
+async def test_anything_but_16_bit_pcm_is_unsupported(audio_root, make):
+    result = await analyze(make(audio_root))
     assert result["error_code"] == "UNSUPPORTED_FORMAT"
 
 

@@ -55,8 +55,8 @@ DESCRIBED = {**LOADED, "tempo_bpm": 120.0}
 
 
 @pytest.fixture
-def wav(tmp_path):
-    path = pcm_wav(tmp_path / "take.wav")
+def wav(audio_root):
+    path = pcm_wav(audio_root / "take.wav")
     return str(path)
 
 

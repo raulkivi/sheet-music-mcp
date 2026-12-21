@@ -206,6 +206,7 @@ Score parsing, time conversion, and validation.
 ```mermaid
 flowchart TD
   start["analyze_recording(audio_path, musicxml, part, measures, octave_shift)"]
+  confine["server._confine_audio: core confine_input_path<br/>(read roots, before the file is opened)"]
   check["validate_audio_path: exists, 16-bit PCM WAV header"]
   select["_select: core select_measures (bars start..end)"]
   extract["utils.extract_part_notes: repeats expanded, one voice,<br/>ties merged, sounding pitch, core tempo map"]
@@ -214,8 +215,13 @@ flowchart TD
   assign["warping.assign_frames: ordered DP, then time warp from matching frames"]
   grade["per note: frames inside the warped window,<br/>stable-middle median, cents, status"]
   summary["aligner.summarize: per-note histogram, measures heard,<br/>average cents, highlights, notes"]
-  start --> check --> select --> extract --> detect --> shift --> assign --> grade --> summary
+  start --> confine --> check --> select --> extract --> detect --> shift --> assign --> grade --> summary
 ```
+
+`server._confine_audio` resolves `audio_path` inside the read roots (output root, client MCP roots,
+`SHEET_MUSIC_INPUT_ROOTS`) at the tool boundary and passes the resolved path on; outside is
+`INVALID_PARAMETER`. The engine (`analyze_recording`, `detect_pitches`) does not confine: call it
+only with a confined path.
 
 A note whose frames fall outside its window (max(0.15 s, 75% of its length) either side, in warped
 time) is `no_signal`; a note with weak detections that slipped an octave is `uncertain`.

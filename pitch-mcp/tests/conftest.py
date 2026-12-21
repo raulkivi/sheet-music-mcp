@@ -29,6 +29,13 @@ def unpackaged_ui(monkeypatch):
 
 
 @pytest.fixture
+def audio_root(tmp_path, monkeypatch):
+    """tmp_path is an allowed folder for audio_path (SHEET_MUSIC_INPUT_ROOTS), as a user would set it."""
+    monkeypatch.setenv("SHEET_MUSIC_INPUT_ROOTS", str(tmp_path))
+    return tmp_path
+
+
+@pytest.fixture
 def packaged_ui(monkeypatch):
     """The Practice Coach HTML is packaged, as in a released wheel."""
     monkeypatch.setattr(server, "ui_registry", registry(packaged=True))

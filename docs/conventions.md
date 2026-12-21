@@ -437,8 +437,8 @@ messages give a line and column at most and **never echo file contents**, so a m
 cannot leak another file into the conversation.
 
 Other inputs read by path use the same read roots through `paths.confine_input_path()`, the root
-check alone, and then their own type and size checks: omr-mcp's image and PDF paths do. pitch-mcp's
-`audio_path` is not confined yet.
+check alone, and then their own type and size checks: omr-mcp's image and PDF paths and pitch-mcp's
+`audio_path` do.
 
 ### Outputs
 

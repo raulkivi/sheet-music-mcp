@@ -185,7 +185,14 @@ through `sheet_music_mcp_core.references.load_score()`, which confines it to the
 file contents in an error. A score loaded by path then gets the same checks and gives the same
 result as the same score inline: `load_score` creates the same session (part, notes, tempo).
 
-`audio_path` is not confined in this wave (plan decision W2-3): it is read as before.
+`audio_path` MUST be read only inside the same read roots (owner decision 2026-12-21, W2-3). It
+goes through the core `paths.confine_input_path()` before the file is opened or its header read:
+`~`, a relative path (against the output root), `..` and symlinks are resolved first, so a link
+inside a root that points outside is refused. Outside every root is `INVALID_PARAMETER`
+("audio_path must be inside one of the allowed folders", with a `hint` naming the allowed folders
+and `SHEET_MUSIC_INPUT_ROOTS`); the error is the same whether or not the file exists and never
+echoes the path. The resolved path then gets the existing checks (`FILE_NOT_FOUND`,
+`UNSUPPORTED_FORMAT`). Inline audio (`push_audio_chunk`) has no path and is not affected.
 
 The server MUST expose the shared `describe_score` tool (title, composer, key, time, tempo,
 parts with IDs, names, clefs and ranges, measures, lyrics, duration) so a client can learn the
@@ -294,7 +301,9 @@ sessions close after `PITCH_SESSION_IDLE_MINUTES` (default 10).
 
 ```
 Input:
-  audio_path     string  required  absolute path to a 16-bit PCM WAV file (not confined, W2-3)
+  audio_path     string  required  path to a 16-bit PCM WAV file inside the read roots (output
+                                   root, client MCP roots, SHEET_MUSIC_INPUT_ROOTS); a relative
+                                   path is read from the output root (FR-8, W2-3)
   musicxml       string            MusicXML text of the reference score
   musicxml_path  string            path to the score (.musicxml, .xml, .mxl) inside the read roots;
                                    exactly one of musicxml / musicxml_path (schema oneOf)
@@ -599,11 +608,11 @@ folders, `os.pathsep`-separated) and `SHEET_MUSIC_MAX_SCORE_BYTES` (default 16 M
 
 | Code | Condition |
 |------|-----------|
-| `FILE_NOT_FOUND` | Audio file path does not exist; `musicxml_path` inside the read roots does not exist |
+| `FILE_NOT_FOUND` | `audio_path` inside the read roots does not exist; `musicxml_path` inside the read roots does not exist |
 | `FILE_TOO_LARGE` | `musicxml_path` (or an `.mxl` member) is larger than `SHEET_MUSIC_MAX_SCORE_BYTES` |
 | `UNSUPPORTED_FORMAT` | Audio file is not 16-bit PCM WAV |
 | `INVALID_INPUT` | MusicXML cannot be parsed (inline or from `musicxml_path`) |
-| `INVALID_PARAMETER` | Part name not found in score; both or neither of `musicxml` / `musicxml_path`; `musicxml_path` outside the read roots or with a wrong suffix; `measures` reversed, malformed or outside the score (with a `hint` naming its first and last bars) |
+| `INVALID_PARAMETER` | Part name not found in score; both or neither of `musicxml` / `musicxml_path`; `audio_path` outside the read roots; `musicxml_path` outside the read roots or with a wrong suffix; `measures` reversed, malformed or outside the score (with a `hint` naming its first and last bars) |
 | `SESSION_NOT_FOUND` | session_id is unknown; call `load_score` first. If the idle timeout closed it, the error adds a `hint`: "The session timed out after N minutes idle; call stop_monitoring for the summary, then load_score to start again." |
 | `PROCESSING_FAILED` | Microphone unavailable; no pitch detected; audio hardware error; a live session whose audio processing failed |
 

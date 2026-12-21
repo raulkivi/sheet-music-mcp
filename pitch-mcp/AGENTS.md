@@ -128,7 +128,7 @@ MXL test fixtures are in `../tests/fixtures/scores/` (12 SATB files, original, g
 
 | Tool | Phase | Description |
 |------|-------|-------------|
-| `analyze_recording` | A | Pre-recorded WAV + MusicXML (`musicxml` or `musicxml_path`, optional `measures`) → per-note accuracy report + `highlights` |
+| `analyze_recording` | A | Pre-recorded WAV (`audio_path`, inside the read roots) + MusicXML (`musicxml` or `musicxml_path`, optional `measures`) → per-note accuracy report + `highlights` |
 | `load_score` | B | Load MusicXML (`musicxml` or `musicxml_path`, optional `measures`) into a session, return session_id |
 | `start_practice` | W3 | `load_score` + `start_monitoring` in one call (`part`, `tempo_bpm`, `measures`); no orphan session if the mic fails |
 | `describe_score` | W2 | Shared core tool: title, key, tempo, parts with IDs and ranges, without loading a session |
@@ -186,9 +186,16 @@ MXL test fixtures are in `../tests/fixtures/scores/` (12 SATB files, original, g
   `sheet_music_mcp_core.references.load_score()` (read roots: `SHEET_MUSIC_OUTPUT_ROOT`, client
   MCP roots, `SHEET_MUSIC_INPUT_ROOTS`), then the same `validate_musicxml()` inline text gets.
   Never open a score path yourself. The core function is imported as `read_score` because
-  `engine.load_score` (the session tool) has the same name. `audio_path` is deliberately not
-  confined (Wave 2 decision W2-3). The schemas carry both `anyOf` (`part` / `part_id`) and
+  `engine.load_score` (the session tool) has the same name. The schemas carry both `anyOf` (`part` / `part_id`) and
   `oneOf` (`musicxml` / `musicxml_path`) at the top level.
+- **`audio_path` is confined to the read roots (W2-3, owner decision 2026-12-21).** Output root,
+  client MCP roots and `SHEET_MUSIC_INPUT_ROOTS`, through the core `paths.confine_input_path` in
+  `server._confine_audio`, before the file is opened or its header read; outside is
+  `INVALID_PARAMETER` ("audio_path must be inside one of the allowed folders"). The existence and
+  format checks follow on the resolved path. Tests that write audio to `tmp_path` take the
+  `audio_root` fixture (`tests/conftest.py`), which sets `SHEET_MUSIC_INPUT_ROOTS` to `tmp_path`;
+  cases are in `tests/test_audio_roots.py`. Engine functions (`analyze_recording`,
+  `detect_pitches`) do not confine: call them only with a confined path.
 - **`analyze_recording` accepts 16-bit PCM WAV only**, judged by the header (`wave` module), not the
   extension. Tests that only need an accepted path write one with `tests/wav_files.pcm_wav`.
 - **`measures` cuts the score in the engine** (`_select` / `ScoreSession.__init__`: core
