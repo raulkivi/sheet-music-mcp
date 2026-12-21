@@ -60,6 +60,12 @@ servers then adopt. Priorities and working rules are defined in the index.
   `confine_read_path` alone (which now calls it), so omr confines its image and PDF inputs and
   keeps its own type and size checks and codes. Done 2026-12-21 for audio: pitch confines
   `audio_path` the same way.
+- Done (security follow-up, low): the check-then-open gap for confined non-score inputs is closed by
+  `paths.open_confined_input()`: the root check and an `O_NOFOLLOW` open (folder by folder from the
+  root where supported), then a regular-file, device/inode and re-resolve check; a swapped symlink
+  is `INVALID_PARAMETER`. pitch-mcp reads the recording and omr-mcp its images and PDFs through it.
+  Tested in `tests/test_open_confined_input.py`. Open: score paths (`confine_read_path`,
+  `references.load_score`) are still checked, then opened by name.
 - Windows: no `os.getuid()` at import, no hard-coded `/tmp`, no `os.killpg` without a guard.
 - Log once when UI assets are absent, so a source install explains why no page appears.
 

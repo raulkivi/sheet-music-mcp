@@ -50,19 +50,20 @@ def elsewhere(tmp_path):
 
 @pytest.fixture
 def opened(monkeypatch):
-    """Record every path whose header is read and every analysis; never really analyze."""
+    """Record every file whose header is read and every analysis, by the open file's name (the
+    resolved path); never really analyze."""
     calls: dict[str, list[str]] = {"validated": [], "analyzed": []}
-    real_validate = srv.validate_audio_path
+    real_validate = srv.validate_audio_source
 
-    def validate(path):
-        calls["validated"].append(path)
-        return real_validate(path)
+    def validate(audio):
+        calls["validated"].append(audio.name)
+        return real_validate(audio)
 
-    def analyze(audio_path, musicxml, part_id, **options):
-        calls["analyzed"].append(audio_path)
+    def analyze(audio, musicxml, part_id, **options):
+        calls["analyzed"].append(audio.name)
         return dict(ANALYSIS)
 
-    monkeypatch.setattr(srv, "validate_audio_path", validate)
+    monkeypatch.setattr(srv, "validate_audio_source", validate)
     monkeypatch.setattr(srv, "analyze_recording", analyze)
     monkeypatch.setattr(srv, "present_analysis", lambda result: ([], {}))
     return calls

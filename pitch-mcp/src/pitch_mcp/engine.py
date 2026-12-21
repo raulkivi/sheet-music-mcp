@@ -19,7 +19,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Mapping, Optional, Protocol, Sequence, runtime_checkable
+from typing import BinaryIO, Callable, Mapping, Optional, Protocol, Sequence, Union, runtime_checkable
 
 import numpy as np
 from sheet_music_mcp_core.errors import ProcessingError, public_message  # re-exported for server.py
@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 def analyze_recording(
-    audio_path: str,
+    audio_path: Union[str, BinaryIO],
     musicxml_str: str,
     part_id: str,
     measures: Optional[Sequence[int]] = None,
@@ -45,7 +45,9 @@ def analyze_recording(
     """Analyze a pre-recorded WAV file against a reference score.
 
     Args:
-        audio_path: Path to a 16-bit PCM WAV file.
+        audio_path: Path to a 16-bit PCM WAV file, or that file open in binary mode (the server
+            passes the file it opened through the core ``open_confined_input``, so the name is
+            not opened again). The caller closes an open file.
         musicxml_str: MusicXML document as a string.
         part_id: Part to compare against: ID, name or voice (e.g. 'P1', 'Soprano', 'S').
         measures: Optional inclusive [start, end] printed measure numbers; the recording is
@@ -67,12 +69,11 @@ def analyze_recording(
     """
     from .aligner import align, detect_octave_shift, summarize
     from .pitch_detector import detect_pitches
-    from .utils import extract_part_notes
+    from .utils import AUDIO_NOT_FOUND, extract_part_notes
 
-    if not Path(audio_path).exists():
-        raise ProcessingError(
-            f"Audio file not found: {audio_path!r}", "FILE_NOT_FOUND"
-        )
+    if not hasattr(audio_path, "read") and not Path(audio_path).exists():
+        logger.warning("Audio file not found: %s", audio_path)
+        raise ProcessingError(AUDIO_NOT_FOUND, "FILE_NOT_FOUND")
 
     musicxml_str = _select(musicxml_str, measures)
 
@@ -98,7 +99,8 @@ def analyze_recording(
     try:
         detected = detect_pitches(audio_path)
     except FileNotFoundError as e:
-        raise ProcessingError(str(e), "FILE_NOT_FOUND")
+        logger.warning("Audio file vanished before pitch detection: %s", e)
+        raise ProcessingError(AUDIO_NOT_FOUND, "FILE_NOT_FOUND") from None
     except Exception as e:
         raise ProcessingError(public_message(e, "Pitch detection failed", logger=logger), "PROCESSING_FAILED")
 

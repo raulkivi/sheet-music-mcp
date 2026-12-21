@@ -42,13 +42,14 @@ def elsewhere(tmp_path):
 
 @pytest.fixture
 def runner(monkeypatch, tmp_path):
-    """A fake oemer that records every image it is given."""
-    calls: list[str] = []
+    """A fake oemer that records every image it is given, as (file name, bytes): the engine reads
+    a private copy of the caller's file, never the caller's path (tests/test_image_open_once.py)."""
+    calls: list[tuple[str, bytes]] = []
     work = tmp_path / "engine"
     work.mkdir()
 
     def fake(image_path: str) -> str:
-        calls.append(image_path)
+        calls.append((Path(image_path).name, Path(image_path).read_bytes()))
         result = work / f"result-{len(calls)}.musicxml"
         result.write_text(SCORE)
         return str(result)
@@ -82,6 +83,11 @@ def started(monkeypatch):
 
     monkeypatch.setattr(srv.recognition_jobs, "start", recording)
     return calls
+
+
+def _page(path: Path) -> tuple[str, bytes]:
+    """What the fake engine records for the caller's file ``path``."""
+    return (path.name, path.read_bytes())
 
 
 def _png(folder: Path, name: str = "page.png") -> Path:
@@ -170,7 +176,7 @@ def test_image_inside_the_output_root_still_works(tool, out, runner):
 
     _ok(tool, _arguments(tool, str(inside)))
 
-    assert runner == [str(inside)]
+    assert runner == [_page(inside)]
 
 
 @pytest.mark.parametrize("tool", TOOLS)
@@ -180,7 +186,7 @@ def test_relative_path_resolves_against_the_output_root(tool, out, runner, tmp_p
 
     _ok(tool, _arguments(tool, "scans/page.png"))
 
-    assert runner == [str(out / "scans" / "page.png")]
+    assert runner == [_page(out / "scans" / "page.png")]
 
 
 @pytest.mark.parametrize("tool", TOOLS)
@@ -190,7 +196,7 @@ def test_image_in_an_input_root_works(tool, out, elsewhere, runner, monkeypatch)
 
     _ok(tool, _arguments(tool, str(image)))
 
-    assert runner == [str(image)]
+    assert runner == [_page(image)]
 
 
 @pytest.mark.parametrize("tool", TOOLS)
@@ -275,7 +281,7 @@ def test_client_roots_extend_the_allowed_set(out, elsewhere, runner, monkeypatch
 
     _ok("recognize_sheet", {"image": str(image), "return": "inline"})
 
-    assert runner == [str(image)]
+    assert runner == [_page(image)]
 
 
 def test_to_file_names_the_default_output_after_the_input(out, runner):
@@ -309,7 +315,7 @@ def test_a_preview_file_can_be_recognized_again(out, runner):
 
     _ok("recognize_sheet", {"image": str(preview), "return": "inline"})
 
-    assert runner == [str(preview)]
+    assert runner == [_page(preview)]
 
 
 @pytest.mark.parametrize("tool, param", [

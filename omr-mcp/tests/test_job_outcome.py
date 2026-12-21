@@ -36,7 +36,8 @@ def pages(tmp_path, monkeypatch):
         paths.append(str(path))
 
     def runner(image_path: str) -> str:
-        xml = outputs[image_path]
+        # The engine reads a private copy with the caller's file name; map it back by name.
+        xml = outputs[str(tmp_path / image_path.rsplit("/", 1)[-1])]
         if xml is None:
             raise RuntimeError(f"engine crashed on {image_path}")
         out = tmp_path / (image_path.rsplit("/", 1)[-1] + ".musicxml")

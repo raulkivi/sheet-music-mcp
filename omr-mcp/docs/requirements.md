@@ -171,6 +171,15 @@ and before a job starts, with `"<param> must be inside one of the allowed folder
 echoes the path. A symlink inside a root that points outside is refused. Inline data is not a path
 and is not affected.
 
+Each caller path MUST be read once, through the core `paths.open_confined_input()`: the file is
+opened without following a symlink swapped in after the check (refused with the same
+`INVALID_PARAMETER`), and its bytes are copied from the open file into a private temporary folder,
+with `MAX_IMAGE_SIZE` enforced while copying. The engines and the PDF rasterizer read only that
+copy, which is removed like a decoded inline input. Error codes are unchanged: a missing file is
+`FILE_NOT_FOUND` ("Image file not found"), a wrong suffix `UNSUPPORTED_FORMAT`, an oversized image
+or PDF `FILE_TOO_LARGE`; for a multi-page request they stay the failing page's error.
+`page_sources` and `metadata.source` name the caller's file, not the copy.
+
 Raw standard base64 is accepted regardless of length or path-separator characters, including
 unpadded standard base64, when it decodes to the bytes of an image (or PDF) file; many paths are
 valid base64 too, so other text is taken as a path (a missing one is `FILE_NOT_FOUND`). Explicit

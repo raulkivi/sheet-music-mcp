@@ -76,8 +76,15 @@ Entry point and MCP protocol layer. Contains no business logic.
 - Confines every caller path to the read roots at the tool boundary (`_confine_image`, the core
   `paths.confine_input_path` over `read_roots(client_roots(ctx))`): `_resolve_images` checks all
   paths of a request before it decodes, rasterizes or starts anything, and
-  `recognize_sheet_to_file` checks `input_path` before the engine. The engines receive the resolved
-  path; `utils.check_image_file` still applies its type and size checks
+  `recognize_sheet_to_file` checks `input_path` before the engine. Each path is then read once
+  (`_private_copy`): the core `paths.open_confined_input` opens it without following a symlink
+  swapped in after the check, and `utils.copy_to_private_file` copies the open file into a private
+  temporary folder (`omr-src-*`, 0700), stopping at `MAX_IMAGE_SIZE`. The engines and the PDF
+  rasterizer receive that copy, owned and removed like decoded inline inputs; `page_sources` and
+  `metadata.source` keep naming the caller's file. A missing, wrongly typed or oversized page is
+  handed on as a `utils.RefusedInput` (a never-created private path carrying the error), so the
+  engine reports it for that page as before; `utils.check_image_file` still applies its type and
+  content checks to the copy
 - Resolves strict raw base64 and explicit base64 data URLs to owned temporary files, tracks those
   files separately from caller paths, and removes them after previews or publication no longer
   need them (including cancellation, expiry and partial decode failure)

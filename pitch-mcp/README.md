@@ -96,6 +96,8 @@ uv run pitch-mcp
 | `PITCH_BACKEND` | `librosa` | Pitch detection algorithm: `librosa` or `crepe` |
 | `SHEET_MUSIC_INPUT_ROOTS` | none | Folders that `audio_path` recordings and `musicxml_path` scores may be read from (`:`-separated; `;` on Windows). Paths are read only inside these, the client's MCP roots and the output root |
 | `SHEET_MUSIC_OUTPUT_ROOT` | a per-user data folder such as `~/.local/share/sheet-music-mcp` | Also readable; a relative `audio_path` or `musicxml_path` is read from here |
+| `PITCH_MAX_AUDIO_BYTES` | `209715200` (200 MiB) | Largest recording `analyze_recording` reads; a larger one is refused with `FILE_TOO_LARGE`. Invalid or non-positive values use the default |
+| `PITCH_MAX_AUDIO_SECONDS` | `1800` (30 minutes) | Longest recording `analyze_recording` reads, by the WAV header; fractions allowed. A longer one is refused with `FILE_TOO_LARGE`. Invalid or non-positive values use the default |
 | `PITCH_SESSION_IDLE_MINUTES` | `10` | Close a practice session (and its microphone) after this many idle minutes; `0` never closes. `stop_monitoring` still returns the summary of a closed session for an hour, with `"timed_out": true`. |
 
 ### Let pitch-mcp read your recordings

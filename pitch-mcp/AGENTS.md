@@ -189,15 +189,20 @@ MXL test fixtures are in `../tests/fixtures/scores/` (12 SATB files, original, g
   `engine.load_score` (the session tool) has the same name. The schemas carry both `anyOf` (`part` / `part_id`) and
   `oneOf` (`musicxml` / `musicxml_path`) at the top level.
 - **`audio_path` is confined to the read roots (W2-3, owner decision 2026-12-21).** Output root,
-  client MCP roots and `SHEET_MUSIC_INPUT_ROOTS`, through the core `paths.confine_input_path` in
-  `server._confine_audio`, before the file is opened or its header read; outside is
-  `INVALID_PARAMETER` ("audio_path must be inside one of the allowed folders"). The existence and
-  format checks follow on the resolved path. Tests that write audio to `tmp_path` take the
+  client MCP roots and `SHEET_MUSIC_INPUT_ROOTS`, through the core `paths.open_confined_input` in
+  `server._open_audio`, which opens the file once without following a symlink swapped in after the
+  check; outside (or swapped) is `INVALID_PARAMETER` ("audio_path must be inside one of the allowed
+  folders"). The header check, limits and analysis read that open file; never reopen the name
+  (`engine.analyze_recording` and `detect_pitches` take a binary file object or a path). Cases are
+  in `tests/test_audio_open_once.py` too. Tests that write audio to `tmp_path` take the
   `audio_root` fixture (`tests/conftest.py`), which sets `SHEET_MUSIC_INPUT_ROOTS` to `tmp_path`;
   cases are in `tests/test_audio_roots.py`. Engine functions (`analyze_recording`,
   `detect_pitches`) do not confine: call them only with a confined path.
 - **`analyze_recording` accepts 16-bit PCM WAV only**, judged by the header (`wave` module), not the
-  extension. Tests that only need an accepted path write one with `tests/wav_files.pcm_wav`.
+  extension. Then `utils.check_audio_limits` refuses (`FILE_TOO_LARGE`) a file over
+  `PITCH_MAX_AUDIO_BYTES` (default 200 MiB, by `stat`) or longer than `PITCH_MAX_AUDIO_SECONDS`
+  (default 1800, from the header), read per call; invalid values fall back with a warning, like
+  `PITCH_SESSION_IDLE_MINUTES`. Errors name `audio_path`, never the path (logged instead). Tests that only need an accepted path write one with `tests/wav_files.pcm_wav`.
 - **`measures` cuts the score in the engine** (`_select` / `ScoreSession.__init__`: core
   `select_measures(text, measures)` before `extract_part_notes`). The timeline starts at
   0 s at `start`; measures keep printed numbers; `measure_count` counts from `start` (bar 1 without

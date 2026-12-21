@@ -1,21 +1,25 @@
 """Read and write confinement for paths the model chooses (docs/conventions.md, Score References).
 
-No MCP imports: engines may use it. Other input kinds (images, PDFs, audio) use
-``confine_input_path``, the root check alone, and keep their own type and size checks.
+No MCP imports: engines may use it. Other input kinds (images, PDFs, audio) are read through
+``open_confined_input``: the root check of ``confine_input_path`` and the open as one step, so a
+symlink swapped in after the check is not followed. Callers keep their own type and size checks.
 """
 
 from __future__ import annotations
 
+import errno
+import io
 import logging
 import math
 import os
 import re
+import stat
 import sys
 import threading
 from collections import OrderedDict, deque
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Iterable, Mapping, Sequence
+from typing import BinaryIO, Callable, Iterable, Mapping, Sequence
 
 from .errors import ProcessingError
 
@@ -30,6 +34,7 @@ __all__ = [
     "input_roots",
     "read_roots",
     "confine_input_path",
+    "open_confined_input",
     "confine_read_path",
     "confine_output_path",
     "new_output_path",
@@ -148,8 +153,10 @@ def read_roots(client_roots: Iterable[str | os.PathLike] = ()) -> list[Path]:
 def confine_input_path(path: str | os.PathLike, *, roots: Sequence[str | os.PathLike], param: str) -> Path:
     """Return ``path`` resolved, if it lies inside one of ``roots``; the root check alone.
 
-    For inputs that are not scores (images, PDFs): the caller keeps its own type, existence and
-    size checks and their error codes. ``~``, relative paths (against the output root), ``..`` and
+    For inputs that are not scores (images, PDFs, audio): the caller keeps its own type, existence
+    and size checks and their error codes. To read such an input, use ``open_confined_input``,
+    which runs this check and opens the file in one step; opening the returned name later would
+    follow a symlink swapped in after the check. ``~``, relative paths (against the output root), ``..`` and
     symlinks are resolved first, so a link inside a root that points outside is refused. Raises
     PathPolicyError INVALID_PARAMETER for a path that cannot be resolved, and for one outside every
     root, with a hint naming the allowed folders and ``SHEET_MUSIC_INPUT_ROOTS``. The message names
@@ -165,16 +172,125 @@ def confine_input_path(path: str | os.PathLike, *, roots: Sequence[str | os.Path
         raise PathPolicyError(f"{param} is not a usable path", "INVALID_PARAMETER") from None
 
     if not any(resolved.is_relative_to(root) for root in allowed):
-        folders = ", ".join(str(root) for root in allowed) or "none"
-        raise PathPolicyError(
-            f"{param} must be inside one of the allowed folders",
-            "INVALID_PARAMETER",
-            hint=(
-                f"Allowed folders: {folders}. Move the file into one of them, or add its folder to "
-                "SHEET_MUSIC_INPUT_ROOTS in the server configuration."
-            ),
-        )
+        raise _outside_error(param, allowed)
     return resolved
+
+
+def _outside_error(param: str, allowed: Sequence[Path]) -> PathPolicyError:
+    folders = ", ".join(str(root) for root in allowed) or "none"
+    return PathPolicyError(
+        f"{param} must be inside one of the allowed folders",
+        "INVALID_PARAMETER",
+        hint=(
+            f"Allowed folders: {folders}. Move the file into one of them, or add its folder to "
+            "SHEET_MUSIC_INPUT_ROOTS in the server configuration."
+        ),
+    )
+
+
+# O_NOFOLLOW refuses a symlink as the last component (absent on Windows); O_NONBLOCK keeps a FIFO
+# from blocking the open until a writer appears.
+_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_INPUT_FLAGS = (
+    os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0)
+)
+_FOLDER_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_CLOEXEC", 0)
+# Walk from the root one folder at a time, so no folder level is a symlink either.
+_WALK_SUPPORTED = hasattr(os, "O_DIRECTORY") and bool(_NOFOLLOW) and os.open in os.supports_dir_fd
+
+
+def open_confined_input(
+    path: str | os.PathLike,
+    *,
+    roots: Sequence[str | os.PathLike],
+    param: str,
+    missing_message: str | None = None,
+) -> BinaryIO:
+    """Open ``path`` read-only, if it is a regular file inside one of ``roots``; the caller closes it.
+
+    ``confine_input_path`` first (outside every root is its INVALID_PARAMETER error). Then the
+    resolved path is opened without following a symlink: with ``O_NOFOLLOW``, from the root one
+    folder at a time where the platform allows, so neither the file nor a folder above it can be a
+    symlink swapped in after the check. The open file must be a regular file, the same file
+    (device and inode) the resolved path names now, and the path must still resolve to the same
+    place inside the roots. A symlink or any mismatch raises the same INVALID_PARAMETER as an
+    outside path. A missing file, a folder, a FIFO or an unreadable file raises PathPolicyError
+    FILE_NOT_FOUND with ``missing_message`` (default "<param> does not exist or is not a readable
+    file"). No message names the path. The file object's ``name`` is the resolved path.
+
+    Read the file through the returned object only; reopening the name gives up the guarantee.
+    Without ``O_NOFOLLOW`` (Windows) the last component is checked with ``lstat`` before the open
+    and the identity after it, which leaves a short window for a swap that is undone in between.
+    """
+    resolved = confine_input_path(path, roots=roots, param=param)
+    allowed = [Path(root).expanduser().resolve() for root in roots]
+    missing = PathPolicyError(
+        missing_message or f"{param} does not exist or is not a readable file", "FILE_NOT_FOUND"
+    )
+    try:
+        fd = _open_without_symlinks(resolved, allowed)
+    except OSError as error:
+        if error.errno == errno.ELOOP or _moved(path, resolved, roots, param):
+            raise _outside_error(param, allowed) from None
+        raise missing from None
+    except _SymlinkFound:
+        raise _outside_error(param, allowed) from None
+    try:
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode):
+            raise missing
+        try:
+            now = os.lstat(resolved)
+        except OSError:
+            now = None
+        if now is None or (now.st_dev, now.st_ino) != (opened.st_dev, opened.st_ino):
+            raise _outside_error(param, allowed)
+        if _moved(path, resolved, roots, param):
+            raise _outside_error(param, allowed)
+        _set_blocking(fd)
+        raw = io.FileIO(fd, "rb", closefd=True)
+    except BaseException:
+        os.close(fd)
+        raise
+    raw.name = str(resolved)
+    return io.BufferedReader(raw)
+
+
+class _SymlinkFound(Exception):
+    """lstat saw a symlink where the file should be (platforms without O_NOFOLLOW)."""
+
+
+def _open_without_symlinks(resolved: Path, allowed: Sequence[Path]) -> int:
+    root = max((root for root in allowed if resolved.is_relative_to(root)), key=lambda r: len(r.parts))
+    parts = resolved.relative_to(root).parts
+    if not _WALK_SUPPORTED or not parts:
+        if not _NOFOLLOW and stat.S_ISLNK(os.lstat(resolved).st_mode):
+            raise _SymlinkFound()
+        return os.open(resolved, _INPUT_FLAGS | _NOFOLLOW)
+    folder = os.open(root, _FOLDER_FLAGS)
+    try:
+        for part in parts[:-1]:
+            inner = os.open(part, _FOLDER_FLAGS | _NOFOLLOW, dir_fd=folder)
+            os.close(folder)
+            folder = inner
+        return os.open(parts[-1], _INPUT_FLAGS | _NOFOLLOW, dir_fd=folder)
+    finally:
+        os.close(folder)
+
+
+def _moved(path, resolved: Path, roots, param: str) -> bool:
+    """Whether ``path`` no longer resolves to ``resolved`` inside the roots."""
+    try:
+        return confine_input_path(path, roots=roots, param=param) != resolved
+    except PathPolicyError:
+        return True
+
+
+def _set_blocking(fd: int) -> None:
+    try:
+        os.set_blocking(fd, True)
+    except (AttributeError, OSError):  # Windows before 3.12 has no set_blocking for files
+        pass
 
 
 def confine_read_path(
