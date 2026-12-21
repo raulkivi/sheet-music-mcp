@@ -31,6 +31,7 @@ import {
   type ServerId,
 } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { isAllowedTool, isKnownServer } from "./allowlist.ts";
+import { CallLimiter, CallRefused, type CallLimits } from "./callLimiter.ts";
 import { stdioConnector, type Connector, type ServerConnection, type StdioConnectorOptions, type ToolCallResult } from "./connection.ts";
 import { launchSpec, type HostConfig } from "./launchConfig.ts";
 import { ServerPool } from "./pool.ts";
@@ -91,26 +92,27 @@ function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
 }
 
-function aborted(signal: AbortSignal | undefined): Promise<"aborted"> | undefined {
-  if (signal === undefined) return undefined;
-  return new Promise((resolve) => {
-    if (signal.aborted) resolve("aborted");
-    else signal.addEventListener("abort", () => resolve("aborted"), { once: true });
-  });
-}
-
 export interface LocalStudioHostOptions {
   pool: ServerPool;
   clock?: () => Date;
+  /** Bounds every tool call: how many at once, how many waiting, and how long each may take. */
+  limiter?: CallLimiter;
 }
 
 export class LocalStudioHost implements StudioHost {
   readonly #pool: ServerPool;
   readonly #clock: () => Date;
+  readonly #limiter: CallLimiter;
 
   constructor(options: LocalStudioHostOptions) {
     this.#pool = options.pool;
     this.#clock = options.clock ?? (() => new Date());
+    this.#limiter = options.limiter ?? new CallLimiter();
+  }
+
+  /** One tool call through the limiter. Rejects with CallRefused or the call's own error. */
+  #call(connection: ServerConnection, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<ToolCallResult> {
+    return this.#limiter.run((bounded) => connection.callTool(tool, args, bounded), signal);
   }
 
   async discover(_options?: RequestOptions): Promise<CapabilitySnapshot> {
@@ -127,7 +129,7 @@ export class LocalStudioHost implements StudioHost {
     if (acquired.availability !== "reachable") return { server, availability: acquired.availability, tools: [] };
     let tools: string[];
     try {
-      tools = await acquired.connection.listTools();
+      tools = await this.#limiter.run(() => acquired.connection.listTools());
     } catch {
       return { server, availability: "unreachable", tools: [] };
     }
@@ -138,7 +140,7 @@ export class LocalStudioHost implements StudioHost {
 
   async #readiness(connection: ServerConnection): Promise<ServerReadiness> {
     try {
-      const result = await connection.callTool("health_check", {});
+      const result = await this.#call(connection, "health_check", {});
       const data = resultData(result);
       if (resultError(result, data) !== undefined) return "unavailable";
       return typeof data?.status === "string" && READINESS.has(data.status) ? (data.status as ServerReadiness) : "unavailable";
@@ -174,18 +176,15 @@ export class LocalStudioHost implements StudioHost {
     if (acquired.availability !== "reachable") {
       return failed(studioError("SERVER_UNAVAILABLE", `${call.server} is ${acquired.availability.replace("_", " ")}.`));
     }
-    const abort = aborted(options?.signal);
-    let result: ToolCallResult | "aborted";
+    let result: ToolCallResult;
     try {
-      const pending = acquired.connection.callTool(call.tool, { ...args }, options?.signal);
-      result = await (abort === undefined ? pending : Promise.race([pending, abort]));
+      result = await this.#call(acquired.connection, call.tool, { ...args }, options?.signal);
     } catch (error) {
-      if (isAborted(options?.signal)) return CANCELED;
+      if (isAborted(options?.signal) || (error instanceof CallRefused && error.reason === "aborted")) return CANCELED;
       return failed(
         studioError("SERVER_UNAVAILABLE", publicMessage(error instanceof Error ? error.message : `${call.server} did not answer.`)),
       );
     }
-    if (result === "aborted") return CANCELED;
     const data = resultData(result);
     const error = resultError(result, data);
     if (error !== undefined) return failed(error);
@@ -224,6 +223,8 @@ export interface CreateStudioHostOptions {
   connectorOptions?: StdioConnectorOptions;
   fileExists?: (path: string) => boolean;
   clock?: () => Date;
+  /** Tool call bounds; DEFAULT_CALL_LIMITS when omitted. */
+  callLimits?: CallLimits;
 }
 
 /** The production host: launches come from the config through the fixed templates only. */
@@ -239,5 +240,9 @@ export function createStudioHost(options: CreateStudioHostOptions): LocalStudioH
     },
     connect: options.connect ?? stdioConnector(options.connectorOptions),
   });
-  return new LocalStudioHost({ pool, ...(options.clock === undefined ? {} : { clock: options.clock }) });
+  return new LocalStudioHost({
+    pool,
+    limiter: new CallLimiter(options.callLimits),
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+  });
 }

@@ -28,7 +28,8 @@
     "./studio/references": "./src/studio/references.ts",
     "./studio/capabilityMap": "./src/studio/capabilityMap.ts",
     "./studio/fixtures": "./src/studio/fixtures.ts",
-    "./studio/FakeStudioHost": "./src/studio/FakeStudioHost.ts"
+    "./studio/FakeStudioHost": "./src/studio/FakeStudioHost.ts",
+    "./studio/HttpStudioHost": "./src/studio/HttpStudioHost.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.5.0",

@@ -26,6 +26,15 @@ needs core 0.3.7 or later, so publish the core first.
   (`npm run studio-host` from `ui/`, Node 22.18 or later). It calls only `health_check`. The
   design and its security model are in `ui/docs/rehearsal-studio-host-design.md`.
 - **`tools/check-fast`.** One command for the fast CI checks before pushing; see `AGENTS.md`.
+- **Rehearsal Studio host, phase 2 (not released).** `npm run studio-host` (from `ui/`) now
+  serves the Studio page on this computer only and keeps running until Ctrl+C; the page's Setup
+  tab lists the six servers and their health. The listener binds to the loopback address only
+  and has no option to change that, refuses requests addressed to another host name or sent by
+  another web page, and requires a per-run session token on every API and live-socket request.
+  Request size, concurrent tool calls and call time are bounded. A server is stopped together
+  with the processes it started. `--check` prints the phase 1 status table and exits. On a
+  computer shared with other user accounts, another local account that can reach the port can
+  load the page; see the security model in `ui/docs/rehearsal-studio-host-design.md`.
 
 - **Release gates and test quality (Q3 to Q10).** Publishing a server tag now fails while the
   `sheet-music-mcp-core` minimum it requires is not on PyPI, so publish the core first. Every

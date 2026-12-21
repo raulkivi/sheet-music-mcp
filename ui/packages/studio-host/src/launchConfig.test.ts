@@ -35,6 +35,12 @@ describe("parseHostConfig", () => {
     expect(() => parseHostConfig({ servers: {}, shell: true }, "/repo")).toThrow(ConfigError);
   });
 
+  it("has no field for the listening address or port (security 1)", () => {
+    for (const field of ["listen", "address", "host", "bind", "port"]) {
+      expect(() => parseHostConfig({ servers: {}, [field]: "0.0.0.0" }, "/repo"), field).toThrow(ConfigError);
+    }
+  });
+
   it("refuses an unknown source and a version that is not a plain version string", () => {
     expect(() => parseHostConfig({ servers: { "render-mcp": { source: "pip" } } }, "/repo")).toThrow(ConfigError);
     for (const version of ["0.4.0; rm -rf /", "--from=x", "", "1.0 2", "a".repeat(65)]) {
@@ -99,5 +105,21 @@ describe("launchSpec", () => {
       HTTPS_PROXY: "http://proxy:3128",
       SHEET_MUSIC_OUTPUT_ROOT: "/out/pitch-mcp",
     });
+  });
+
+  it("passes proxy settings to published packages only, never to checkout servers", () => {
+    const proxies = {
+      PATH: "/usr/bin",
+      HTTP_PROXY: "http://proxy:3128",
+      HTTPS_PROXY: "http://proxy:3128",
+      NO_PROXY: "localhost",
+      http_proxy: "http://proxy:3128",
+      https_proxy: "http://proxy:3128",
+      no_proxy: "localhost",
+    };
+    const published = launchSpec("synth-mcp", { kind: "uvx" }, { outputRoot: "/out", env: proxies });
+    expect(published.env).toEqual({ ...proxies, SHEET_MUSIC_OUTPUT_ROOT: "/out/synth-mcp" });
+    const checkout = launchSpec("synth-mcp", { kind: "checkout", directory: "/repo/synth-mcp" }, { outputRoot: "/out", env: proxies });
+    expect(checkout.env).toEqual({ PATH: "/usr/bin", SHEET_MUSIC_OUTPUT_ROOT: "/out/synth-mcp" });
   });
 });

@@ -4,7 +4,9 @@
 import type { ServerId } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { LaunchError, type Connector, type ServerConnection } from "./connection.ts";
 import type { LaunchSpec } from "./launchConfig.ts";
+import { publicMessage } from "./publicMessage.ts";
 
+/** `reason` can reach the page, so it never holds an absolute path (publicMessage). */
 export type Acquired =
   | { availability: "reachable"; connection: ServerConnection }
   | { availability: "not_configured" | "unreachable"; reason: string };
@@ -55,9 +57,12 @@ export class ServerPool {
       connection = await this.#connect(spec, this.#abort.signal);
     } catch (error) {
       if (error instanceof LaunchError && error.reason === "not_found") {
-        return { availability: "not_configured", reason: error.message };
+        return { availability: "not_configured", reason: publicMessage(error.message) };
       }
-      return { availability: "unreachable", reason: error instanceof Error ? error.message : "The server did not start." };
+      return {
+        availability: "unreachable",
+        reason: publicMessage(error instanceof Error ? error.message : "The server did not start."),
+      };
     }
     if (this.#stopped) {
       await connection.close().catch(() => {});

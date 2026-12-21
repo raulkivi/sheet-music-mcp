@@ -71,6 +71,30 @@ describe("ServerPool", () => {
     expect(await failing.acquire("render-mcp")).toMatchObject({ availability: "unreachable" });
   });
 
+  it("keeps absolute paths out of the reason a server did not start", async () => {
+    const pool = new ServerPool({
+      resolve: configured,
+      connect: async () => {
+        throw new Error("spawn /home/singer/.local/bin/uv EACCES in /home/singer/repo/render-mcp");
+      },
+    });
+    const acquired = await pool.acquire("render-mcp");
+    expect(acquired).toMatchObject({ availability: "unreachable" });
+    const reason = (acquired as { reason: string }).reason;
+    expect(reason).toContain("EACCES");
+    expect(reason).not.toContain("/home");
+    const missing = new ServerPool({
+      resolve: configured,
+      connect: async () => {
+        throw new LaunchError("not_found", "The command /opt/tools/uvx was not found.");
+      },
+    });
+    expect(await missing.acquire("render-mcp")).toEqual({
+      availability: "not_configured",
+      reason: "The command <path> was not found.",
+    });
+  });
+
   it("starts a server again after its child ended", async () => {
     const first = new FakeConnection();
     const second = new FakeConnection();
