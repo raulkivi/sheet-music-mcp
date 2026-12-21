@@ -1,6 +1,7 @@
 // Public entry of the local Rehearsal Studio host (ui/docs/rehearsal-studio-host-design.md).
 
 export { HOST_TOOL_ALLOWLIST, isAllowedTool, isKnownServer } from "./allowlist.ts";
+export { CallLimiter, CallRefused, DEFAULT_CALL_LIMITS, type CallLimits } from "./callLimiter.ts";
 export { LaunchError, stdioConnector, type Connector, type ServerConnection, type StdioConnectorOptions } from "./connection.ts";
 export { createStudioHost, LocalStudioHost, MAX_ARGS_BYTES, type CreateStudioHostOptions } from "./host.ts";
 export {

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SERVER_IDS, type ServerId } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import { stdioConnector, type Connector, type ServerConnection, type ToolCallResult } from "./connection.ts";
+import { CallLimiter } from "./callLimiter.ts";
 import { createStudioHost, LocalStudioHost } from "./host.ts";
 import type { LaunchSpec } from "./launchConfig.ts";
 import { ServerPool } from "./pool.ts";
@@ -190,6 +191,63 @@ describe("LocalStudioHost.invoke", () => {
     const pending = hostWith(connection).invoke({ server: "render-mcp", tool: "health_check" }, { signal: controller.signal });
     controller.abort();
     expect(await pending).toMatchObject({ ok: false, state: "canceled", error: { code: "CANCELED" } });
+  });
+});
+
+describe("LocalStudioHost call limits", () => {
+  function poolFor(connection: ServerConnection): ServerPool {
+    return new ServerPool({ resolve: () => ({ command: "fake", args: [], env: {} }), connect: async () => connection });
+  }
+
+  it("gives every tool call a timeout and aborts the call when it runs out", async () => {
+    let seen: AbortSignal | undefined;
+    const connection: ServerConnection = {
+      ...stubConnection({}),
+      callTool: (_name, _args, signal) => {
+        seen = signal;
+        return new Promise(() => {});
+      },
+    };
+    const limiter = new CallLimiter({ maxConcurrent: 4, maxQueued: 4, timeoutMs: 40 });
+    const host = new LocalStudioHost({ pool: poolFor(connection), clock: CLOCK, limiter });
+    const outcome = await host.invoke({ server: "render-mcp", tool: "health_check" });
+    expect(outcome).toMatchObject({ ok: false, state: "failed", error: { code: "SERVER_UNAVAILABLE" } });
+    expect(seen?.aborted).toBe(true);
+    // discover's health_check is bounded the same way.
+    const snapshot = await host.discover();
+    expect(snapshot.servers["render-mcp"].readiness).toBe("unavailable");
+  });
+
+  it("bounds the number of tool calls running at once and refuses beyond the queue", async () => {
+    let running = 0;
+    let most = 0;
+    const release: Array<() => void> = [];
+    const connection: ServerConnection = {
+      ...stubConnection({}),
+      callTool: async () => {
+        running += 1;
+        most = Math.max(most, running);
+        await new Promise<void>((resolve) => release.push(resolve));
+        running -= 1;
+        return { structuredContent: { status: "ready", checks: [] } };
+      },
+    };
+    const limiter = new CallLimiter({ maxConcurrent: 2, maxQueued: 2, timeoutMs: 10_000 });
+    const host = new LocalStudioHost({ pool: poolFor(connection), clock: CLOCK, limiter });
+    const calls = Array.from({ length: 5 }, () => host.invoke({ server: "render-mcp", tool: "health_check" }));
+    while (release.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(most).toBe(2);
+    while (release.length > 0 || running > 0) {
+      release.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    const outcomes = await Promise.all(calls);
+    expect(outcomes.filter((outcome) => outcome.ok)).toHaveLength(4);
+    expect(outcomes.filter((outcome) => !outcome.ok)).toEqual([
+      expect.objectContaining({ error: expect.objectContaining({ code: "SERVER_UNAVAILABLE", error: expect.stringMatching(/busy/) }) }),
+    ]);
+    expect(most).toBe(2);
   });
 });
 
