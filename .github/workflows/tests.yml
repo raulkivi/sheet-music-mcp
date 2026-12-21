@@ -32,6 +32,8 @@ jobs:
           python-version: ${{ matrix.python }}
           enable-cache: true
           cache-dependency-glob: ${{ matrix.server }}/uv.lock
+      # Q6: the committed uv.lock must match pyproject.toml; --frozen below would hide a stale lock.
+      - run: uv lock --check
       - run: uv sync --frozen --extra dev
       # Integration tests need real OMR/audio backends; they run locally with -m integration.
       - run: uv run --frozen --no-sync pytest -q -m "not integration"
