@@ -1,6 +1,7 @@
 """Exclusive output files (docs/conventions.md, Score References: Output files; remediation C2)."""
 
 import errno
+import os
 import threading
 from pathlib import Path
 
@@ -214,3 +215,26 @@ class TestUnexpectedFailures:
 
         assert info.value.error_code == "PROCESSING_FAILED"
         assert info.value.hint
+
+
+class TestPrivateFolders:
+    """Core C11: folders the committer creates are 0700 at every level."""
+
+    def test_missing_folders_are_created_private_at_every_level(self, tmp_path, committer):
+        previous = os.umask(0)
+        try:
+            committer.commit(tmp_path / "a" / "b" / "out.pdf", _writer(b"pdf"))
+        finally:
+            os.umask(previous)
+
+        assert (tmp_path / "a").stat().st_mode & 0o777 == 0o700
+        assert (tmp_path / "a" / "b").stat().st_mode & 0o777 == 0o700
+
+    def test_an_existing_folder_keeps_its_mode(self, tmp_path, committer):
+        folder = tmp_path / "mine"
+        folder.mkdir()
+        folder.chmod(0o755)
+
+        committer.commit(folder / "out.pdf", _writer(b"pdf"))
+
+        assert folder.stat().st_mode & 0o777 == 0o755

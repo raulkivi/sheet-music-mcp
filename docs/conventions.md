@@ -452,6 +452,12 @@ Create every output file exclusively:
   two calls in the same instant, never an existing file.
 - Published files keep mode 0600: only the account that runs the server can read them. Another
   local account or a tool running under one needs a copy or a changed mode.
+- Folders are private too. `new_output_path` creates every missing level (the output root
+  included) with mode 0700, one level at a time, and makes every existing level below the root
+  0700 (a store folder such as `scores/` left at 0777 is fixed on the next delivery); a level owned
+  by another user raises `PermissionError`. An existing output root keeps its mode, since it may be
+  a folder the user chose. `OutputCommitter` creates missing folders of a caller-chosen
+  `output_path` the same way (`paths.make_private_folders()`) and leaves existing ones alone.
 - Write through `output_commit.OutputCommitter().commit(target, write)`: `write(temporary)` fills
   a temporary file (mode 0600, same folder and suffix as the target), which is then published with
   a hard link that fails if the name exists and never follows a symlink there; where hard links are
@@ -541,7 +547,7 @@ code every server needs, so it is written and tested once.
 | `annotations` | Annotation presets | no |
 | `content` | `error_content()`, `processing_error_content()`, `file_link()`, `png_block()`, `audio_block()` | yes |
 | `output_commit` | `OutputCommitter(link=os.link, copy=copy_exclusive)`: `commit(target, write)` and `commit_bytes(target, data)` publish an output file exclusively (see [Output files](#output-files)); `copy_exclusive()` is the fallback for file systems without hard links | no |
-| `paths` | Output root (`default_output_root()`: the per-user data folder), read roots, `confine_read_path()`, `confine_output_path()`, `new_output_path()`, `is_generated_output()` (whether `new_output_path` minted a path in this process; the artifact store owns only those), `output_retention_seconds()` (`SHEET_MUSIC_OUTPUT_RETENTION_DAYS` in seconds, default 30 days, None when 0 or less), `PathPolicyError` (see [Score References](#score-references)) | no |
+| `paths` | Output root (`default_output_root()`: the per-user data folder), read roots, `confine_read_path()`, `confine_output_path()`, `new_output_path()`, `make_private_folders()` (each missing level 0700), `is_generated_output()` (whether `new_output_path` minted a path in this process; the artifact store owns only those), `output_retention_seconds()` (`SHEET_MUSIC_OUTPUT_RETENTION_DAYS` in seconds, default 30 days, None when 0 or less), `PathPolicyError` (see [Score References](#score-references)) | no |
 | `scores` | `read_score_file()` (`.musicxml`, `.xml`, `.mxl`), `check_score_text()` (inline text), `parse_score()`, `describe_score()`, `score_summary()`, `first_pitches()`, `ScoreFormatError`; parses with `defusedxml`, not music21 | no |
 | `sounding` | `sounding_pitches(element) -> list[Pitch]`: new music21 pitches a note (one), chord (each) or rest (none) sounds, after the `<transpose>` in force at it (music21 keeps one `Instrument.transposition` per change, found through the element's context); nothing is applied when the enclosing part is already `atSoundingPitch`, and the input is never changed. `transposition_at(element)` returns that written-to-sounding interval or `None`. An octave clef alone needs no shift: MusicXML writes those notes at sounding octave. music21 objects are duck-typed, not imported | no |
 | `tempos` | `tempo_map(score_or_part) -> [(offset_ql, quarter_bpm), ...]`: tempo changes in offset order, starting at 0.0 with `DEFAULT_QUARTER_BPM` (120) until the first mark; marks repeated across parts count once and a mark that does not change the tempo adds no entry. `quarter_bpm(mark)` converts one `MetronomeMark`: `numberSounding` as is, else `number` times the referent's quarter length (dotted quarter = 60 is 90); a number music21 implies from text only ("Allegro") is ignored, so the tempo in force continues. music21 objects are duck-typed, not imported | no |

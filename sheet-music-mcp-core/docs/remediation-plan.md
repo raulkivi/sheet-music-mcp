@@ -40,7 +40,7 @@ servers then adopt. Priorities and working rules are defined in the index.
 
 | ID | Problem | Change | First failing test |
 |----|---------|--------|--------------------|
-| C11 | The private output folder is not enforced: an existing `scores/` at 0777 stays so, intermediate folders get the default mode, and PDF and WAV files are world-readable (`paths.py:149`). | Check owner and mode or fix them; create parents explicitly; write all generated files 0600. | A pre-existing 0777 folder is 0700 after a delivery; a nested subfolder is 0700 at every level. |
+| C11 | Fixed: the private output folder was not enforced: an existing `scores/` at 0777 stayed so and intermediate folders got the default mode. (Generated files were already 0600 since C2: every server writes through `OutputCommitter`.) | `new_output_path` creates each missing level 0700 (`paths.make_private_folders`), makes existing levels below the root 0700 and refuses a level owned by another user (`PermissionError`); an existing output root keeps its mode. `OutputCommitter` creates missing folders the same way. | A pre-existing 0777 folder is 0700 after a delivery; a nested subfolder is 0700 at every level. |
 | C12 | `load_score` returns text with a stale encoding declaration, and `deliver_score` writes it as UTF-8. Latent today (`references.py:154-158`). | Normalize the declaration to UTF-8 on read. | An ISO-8859-1 file with a non-ASCII part name survives load, deliver and load. |
 | C13 | Namespaced MusicXML passes `parse_score`, but `describe_score` returns no parts and no measures without an error. | Strip or honor the namespace, or return `INVALID_INPUT`. | A namespaced score describes its parts, or is rejected. |
 

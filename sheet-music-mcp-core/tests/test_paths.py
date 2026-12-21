@@ -467,3 +467,56 @@ class TestNewOutputPath:
 
         with pytest.raises(PathPolicyError):
             new_output_path("x", ".musicxml")
+
+
+@pytest.fixture
+def open_umask():
+    """umask 0, so only an explicit mode makes a folder private."""
+    previous = os.umask(0)
+    yield
+    os.umask(previous)
+
+
+class TestPrivateOutputFolders:
+    """Core C11: every folder under the output root that holds generated files is 0700."""
+
+    def _mode(self, path):
+        return path.stat().st_mode & 0o777
+
+    def test_a_pre_existing_open_folder_is_made_private(self, root):
+        (root / "scores").mkdir()
+        (root / "scores").chmod(0o777)
+
+        new_output_path("x", ".musicxml")
+
+        assert self._mode(root / "scores") == 0o700
+
+    def test_a_nested_subfolder_is_private_at_every_level(self, root, open_umask):
+        new_output_path("x", ".png", subdir="a/b/c")
+
+        for level in (root / "a", root / "a" / "b", root / "a" / "b" / "c"):
+            assert self._mode(level) == 0o700, level
+
+    def test_a_missing_output_root_is_created_private(self, tmp_path, monkeypatch, open_umask):
+        out = tmp_path / "new" / "root"
+        monkeypatch.setenv("SHEET_MUSIC_OUTPUT_ROOT", str(out))
+
+        new_output_path("x", ".musicxml")
+
+        assert self._mode(out) == 0o700
+        assert self._mode(out / "scores") == 0o700
+
+    def test_an_existing_output_root_keeps_its_mode(self, root):
+        # The root may be a folder the user chose (SHEET_MUSIC_OUTPUT_ROOT=~/Music); never chmod it.
+        root.chmod(0o755)
+
+        new_output_path("x", ".musicxml")
+
+        assert self._mode(root) == 0o755
+
+    def test_a_folder_owned_by_another_user_is_refused(self, root, monkeypatch):
+        (root / "scores").mkdir(mode=0o700)
+        monkeypatch.setattr(paths, "_current_uid", lambda: (root / "scores").stat().st_uid + 1)
+
+        with pytest.raises(PermissionError, match="another user"):
+            new_output_path("x", ".musicxml")

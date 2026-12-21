@@ -431,6 +431,15 @@ class TestDeliverScore:
         assert "musicxml_path" in json.loads(content[0].text)
         assert len(content) == 2
 
+    def test_a_pre_existing_open_scores_folder_is_private_after_a_delivery(self, root):
+        # Core C11: an existing scores/ at 0777 must not let other users list or read scores.
+        (root / "scores").mkdir()
+        (root / "scores").chmod(0o777)
+
+        deliver_score(self._payload(), field="musicxml", musicxml=SATB, mode="path", stem="x")
+
+        assert (root / "scores").stat().st_mode & 0o777 == 0o700
+
     def test_written_score_is_private_to_the_user(self, root):
         # Like the 0700 scores folder: other local users cannot read the score, whatever the umask.
         content = deliver_score(self._payload(), field="musicxml", musicxml=SATB, mode="path", stem="x")

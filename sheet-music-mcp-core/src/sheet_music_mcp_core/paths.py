@@ -32,6 +32,7 @@ __all__ = [
     "confine_read_path",
     "confine_output_path",
     "new_output_path",
+    "make_private_folders",
     "is_generated_output",
 ]
 
@@ -223,7 +224,9 @@ def confine_output_path(output_path: str, suffixes: tuple[str, ...]) -> str:
 def new_output_path(stem: str, suffix: str, *, subdir: str = "scores") -> Path:
     """A new file name ``<output root>/<subdir>/<stem>-<YYYYmmdd-HHMMSS-ffffff><suffix>``.
 
-    The single source of default output names. The folder is created with mode 0700. A name that
+    The single source of default output names. Every missing folder level (the output root
+    included) is created with mode 0700, and every existing level below the root is made 0700; a
+    level owned by another user raises PermissionError. An existing root keeps its mode. A name that
     exists, or that this process already handed out (the file may not be written yet), gets a
     counter (``-1``, ``-2`` ...). The stem is reduced to letters, digits, ``.``, ``_`` and ``-``.
     Create the file with ``OutputCommitter`` (or ``O_EXCL``): another process may pick the same
@@ -233,7 +236,8 @@ def new_output_path(stem: str, suffix: str, *, subdir: str = "scores") -> Path:
     folder = (root / subdir).resolve()
     if not folder.is_relative_to(root):
         raise PathPolicyError(f"Output folder {subdir!r} must be inside {root}", "INVALID_PARAMETER")
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    make_private_folders(folder)
+    _make_private_below(root, folder)
 
     safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip(".-") or "score"
     base = f"{safe_stem}-{_timestamp()}"
@@ -246,6 +250,44 @@ def new_output_path(stem: str, suffix: str, *, subdir: str = "scores") -> Path:
         _issued.append(path)
     _remember_generated(path)
     return path
+
+
+def make_private_folders(folder: str | os.PathLike) -> None:
+    """Create each missing level of ``folder`` with mode 0700; existing levels are left as they are.
+
+    ``Path.mkdir(parents=True)`` gives the intermediate levels the default mode, so they are
+    created one at a time here.
+    """
+    missing: list[Path] = []
+    level = Path(folder)
+    while not os.path.lexists(level):
+        missing.append(level)
+        if level.parent == level:
+            break
+        level = level.parent
+    for path in reversed(missing):
+        try:
+            path.mkdir(mode=0o700)
+        except FileExistsError:
+            continue  # created meantime by another call; checked by the caller if it matters
+        os.chmod(path, 0o700)
+
+
+def _current_uid() -> int | None:
+    getuid = getattr(os, "getuid", None)  # absent on Windows
+    return getuid() if getuid is not None else None
+
+
+def _make_private_below(root: Path, folder: Path) -> None:
+    """Make every level below ``root`` down to ``folder`` private (0700), refusing another owner."""
+    uid = _current_uid()
+    levels = [folder, *folder.parents]
+    for level in reversed(levels[: levels.index(root)] if root in levels else []):
+        status = level.lstat()
+        if uid is not None and status.st_uid != uid:
+            raise PermissionError(f"Output folder {level} belongs to another user")
+        if status.st_mode & 0o077:
+            os.chmod(level, 0o700)
 
 
 # Names handed out recently: two calls in one clock tick must not get the same name before either
