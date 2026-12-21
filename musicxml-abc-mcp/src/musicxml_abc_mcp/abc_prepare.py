@@ -1,14 +1,19 @@
-"""Bar overlays (``&``) and invisible rests (``x``) in ABC, which music21 cannot read.
+"""Prepare ABC for music21: bar overlays (``&``), invisible rests (``x``) and chord ties, which
+music21 cannot read.
 
 ABC writes a second voice on the same staff as an overlay: ``e4 d4 & C8 |``. music21 ignores the
-``&`` and plays the overlay after the bar, so ``split_overlays`` takes every overlay out of the
+``&`` and plays the overlay after the bar, so ``prepare_abc`` takes every overlay out of the
 text before music21 sees it and returns each one as a small standalone tune (the key and unit note
 length in force, a meter long enough that music21 never splits it). The engine then places each
 overlay's notes as a voice of the bar it came from.
 
 music21 drops an invisible rest ``x`` without advancing time, so the notes after it move earlier.
 Each ``x`` is written as a rest ``z`` and its position among the rests of its tune or overlay is
-returned (``spacers``); the engine removes those rests after parsing, leaving the gap.
+returned (``spacers``); the engine hides those rests after parsing, leaving the gap.
+
+music21 reads a tie after a single note but not on a chord (``[CE]4-`` or ``[C-E]4``). The
+position of each tied chord among the chords of its tune or overlay is returned (``chord_ties``)
+with the indexes of its tied notes, and the engine ties them after parsing.
 
 No MCP imports, no music21: plain text handling.
 """
@@ -16,10 +21,10 @@ No MCP imports, no music21: plain text handling.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 
-__all__ = ["Overlay", "Prepared", "default_unit_length", "split_overlays"]
+__all__ = ["Marks", "Overlay", "Prepared", "default_unit_length", "prepare_abc"]
 
 # Longer than any real bar, so music21 keeps an overlay as one measure (see abc_bars.FREE_METER).
 _FREE_METER = "64/4"
@@ -29,6 +34,21 @@ _VOLTA = re.compile(r"[0-9][0-9,\-]*")
 _TUPLET = re.compile(r"\(\d+(?::\d*){0,2}")
 _BAR_CHARS = "|:]"
 _NOTE_CHARS = set("ABCDEFGabcdefgzxZ")
+_CHORD_NOTE = re.compile(r"[=^_]*[A-Ga-g][,']*[0-9/]*(-?)")
+_CHORD_TAIL = re.compile(r"[0-9/]*(-?)")
+
+
+@dataclass
+class Marks:
+    """What music21 loses in one tune or overlay, by position among its rests and chords."""
+
+    spacers: list[int] = field(default_factory=list)  # rests (in order) that were ``x``
+    chord_ties: dict[int, tuple[int, ...]] = field(default_factory=dict)  # chord -> tied notes
+    rests: int = 0
+    chords: int = 0
+
+    def __bool__(self) -> bool:
+        return bool(self.spacers or self.chord_ties)
 
 
 @dataclass(frozen=True)
@@ -39,7 +59,7 @@ class Overlay:
     bar: int  # index of the bar in its tune, from 0, counting bars that hold notes or rests
     voice: int  # 2 for the first overlay of the bar, 3 for the second, ...
     abc: str  # the overlay as a standalone tune
-    spacers: tuple[int, ...] = ()  # rests of ``abc`` (0-based, in order) that were ``x``
+    marks: Marks = field(default_factory=Marks)
 
 
 @dataclass(frozen=True)
@@ -48,7 +68,7 @@ class Prepared:
 
     abc: str
     overlays: list[Overlay]
-    spacers: dict[int, list[int]]  # tune index -> its rests (in order) that were ``x``
+    marks: dict[int, Marks]  # tune index -> what music21 loses in its main voice
 
 
 def default_unit_length(meter: str | None) -> str:
@@ -63,15 +83,17 @@ def default_unit_length(meter: str | None) -> str:
     return "1/16" if ratio < Fraction(3, 4) else "1/8"
 
 
-def split_overlays(abc: str) -> Prepared:
+def prepare_abc(abc: str) -> Prepared:
     """``abc`` without its overlays and with ``x`` written as ``z``, the overlays as standalone
-    tunes, and where the spacer rests are. Text without ``&`` and ``x`` comes back unchanged."""
-    if "&" not in abc and "x" not in abc:
+    tunes, and the spacer rests and chord ties of each. Text without ``&``, ``x`` and chords
+    comes back unchanged."""
+    if "&" not in abc and "x" not in abc and "[" not in abc:
         return Prepared(abc, [], {})
     scanner = _Scanner()
     lines = [scanner.line(line) for line in abc.split("\n")]
     scanner.close_bar()
-    return Prepared("\n".join(lines), scanner.overlays, scanner.spacers)
+    marks = {tune: found for tune, found in scanner.marks.items() if found}
+    return Prepared("\n".join(lines), scanner.overlays, marks)
 
 
 class _Scanner:
@@ -85,11 +107,9 @@ class _Scanner:
         self.bar = 0
         self.bar_has_music = False
         self.layers: list[str] = []  # overlay texts of the open bar
-        self.layer_spacers: list[list[int]] = []
-        self.layer_rests: list[int] = []
+        self.layer_marks: list[Marks] = []
         self.bar_state: dict[str, str] = {}
-        self.spacers: dict[int, list[int]] = {}
-        self.rests = 0  # rests of the main layer of the tune so far
+        self.marks: dict[int, Marks] = {}  # main voice of each tune
 
     # -- lines --
 
@@ -111,7 +131,6 @@ class _Scanner:
             self.state = {}
             self.in_header = True
             self.bar = 0
-            self.rests = 0
             return
         if name in ("L", "K", "M"):
             self.state[name] = value
@@ -138,6 +157,7 @@ class _Scanner:
                         self.state[inline.group(1)] = inline.group(2).strip()
                 else:
                     self._mark_music()
+                    self._chord(token, code, end + 1)
                 index = self._emit(kept, token, end + 1)
             elif char == "[":  # [| bar line or [1 volta
                 index = self._bar_line(code, index, kept)
@@ -147,8 +167,7 @@ class _Scanner:
                 index = self._bar_line(code, index, kept)
             elif char == "&":
                 self.layers.append("")
-                self.layer_spacers.append([])
-                self.layer_rests.append(0)
+                self.layer_marks.append(Marks())
                 index += 1
             else:
                 if char in _NOTE_CHARS:
@@ -165,17 +184,30 @@ class _Scanner:
             kept.append(text)
         return after
 
+    def _current(self) -> Marks:
+        if self.layers:
+            return self.layer_marks[-1]
+        return self.marks.setdefault(max(self.tune, 0), Marks())
+
     def _rest(self, char: str) -> str:
         """Count a rest of the current layer; an ``x`` is recorded and written as ``z``."""
-        if self.layers:
-            if char == "x":
-                self.layer_spacers[-1].append(self.layer_rests[-1])
-            self.layer_rests[-1] += 1
-        else:
-            if char == "x":
-                self.spacers.setdefault(max(self.tune, 0), []).append(self.rests)
-            self.rests += 1
+        marks = self._current()
+        if char == "x":
+            marks.spacers.append(marks.rests)
+        marks.rests += 1
         return "z" if char == "x" else char
+
+    def _chord(self, token: str, code: str, after: int) -> None:
+        """Count a chord of the current layer and record which of its notes are tied."""
+        marks = self._current()
+        notes = _CHORD_NOTE.findall(token[1:-1])
+        if _CHORD_TAIL.match(code, after).group(1):
+            tied = tuple(range(len(notes)))
+        else:
+            tied = tuple(index for index, tie in enumerate(notes) if tie)
+        if tied:
+            marks.chord_ties[marks.chords] = tied
+        marks.chords += 1
 
     def _mark_music(self) -> None:
         if not self.bar_has_music and not self.layers:
@@ -195,15 +227,14 @@ class _Scanner:
         return index
 
     def close_bar(self) -> None:
-        for offset, (text, spacers) in enumerate(zip(self.layers, self.layer_spacers)):
+        for offset, (text, marks) in enumerate(zip(self.layers, self.layer_marks)):
             if text.strip():
                 tune = self._tune(text)
-                self.overlays.append(Overlay(max(self.tune, 0), self.bar, offset + 2, tune, tuple(spacers)))
+                self.overlays.append(Overlay(max(self.tune, 0), self.bar, offset + 2, tune, marks))
         if self.bar_has_music:
             self.bar += 1
         self.layers = []
-        self.layer_spacers = []
-        self.layer_rests = []
+        self.layer_marks = []
         self.bar_has_music = False
 
     def _tune(self, text: str) -> str:

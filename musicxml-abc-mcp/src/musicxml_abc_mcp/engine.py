@@ -9,16 +9,16 @@ Key design decision:
     model and emits ABC text directly.  ABC → MusicXML uses music21's built-in parser.
 
 ABC output format:
-    One X: tune per part (Soprano=X:1, Alto=X:2, …), joined by blank lines.
-    Default note length L:1/8.  All accidentals are marked explicitly to avoid
-    ambiguity across playback tools.
+    A ``%abc-2.1`` line, then one X: tune per part (Soprano=X:1, Alto=X:2, ...), joined by blank
+    lines. Default note length L:1/8. Accidentals follow the ABC 2.1 bar rule; a natural is
+    written wherever a reader could otherwise alter the note.
 
-Known limitations (documented here rather than hidden):
-    - Dynamics (pp, mf, ff, …) have no ABC equivalent — silently dropped.
-    - Complex articulations (trills, ornaments, falls) are dropped.
-    - Chords within a single voice are represented as [notes] clusters.
-    - Tied notes are represented as repeated notes with a tie marker (~).
-    - Round-trips are not byte-identical; note *count* and *pitch* are preserved.
+What the serializer writes and what it drops:
+    - Several voices on one staff are written as bar overlays (``&``); gaps as ``x``.
+    - Ties are written ``-`` after the note (``[CE]4-`` for a chord, ``[C-E]4`` for some notes).
+    - Grace notes are written ``{D}`` before their note.
+    - Everything else it does not write (dynamics, lyrics, slurs, ...) is named once per kind in
+      ``warnings`` (``loss_report``).
 """
 
 import logging
@@ -30,7 +30,7 @@ from sheet_music_mcp_core.errors import ProcessingError  # re-exported for serve
 from sheet_music_mcp_core.measures import select_measures
 from sheet_music_mcp_core.parts import music21_part_infos, resolve_part
 
-from .abc_overlay import split_overlays
+from .abc_prepare import prepare_abc
 from .loss_report import LossReport
 
 logger = logging.getLogger(__name__)
@@ -138,7 +138,7 @@ def abc_to_musicxml(abc_str: str) -> dict:
     if not abc_str or not abc_str.strip():
         raise ProcessingError("ABC string is empty.", "INVALID_INPUT")
 
-    prepared = split_overlays(abc_str)
+    prepared = prepare_abc(abc_str)
     try:
         result = parse_abc(prepared.abc)
         overlay_streams = [(overlay, parse_abc(overlay.abc)) for overlay in prepared.overlays]
@@ -148,11 +148,11 @@ def abc_to_musicxml(abc_str: str) -> dict:
     # Handle both Score and Opus (multiple X: tunes)
     import music21.stream
     tunes = list(result.scores) if isinstance(result, music21.stream.Opus) else [result]
-    for index, spacers in prepared.spacers.items():
+    for index, marks in prepared.marks.items():
         if index < len(tunes):
-            _hide_spacers(tunes[index], spacers)
+            _apply_marks(tunes[index], marks)
     for overlay, stream in overlay_streams:
-        _hide_spacers(stream, overlay.spacers)
+        _apply_marks(stream, overlay.marks)
     _place_overlays(tunes, overlay_streams)
     for tune in tunes:
         for part in tune.parts:
@@ -238,6 +238,9 @@ def _place_overlays(tunes: list, overlay_streams: list) -> None:
         placed.append(measures[overlay.bar])
     for measure in dict.fromkeys(placed):
         _end_voices_together(measure)
+    for tune in tunes:
+        for part in tune.parts:
+            _join_overlay_ties(part)
 
 
 _HIDDEN_REST = re.compile(r'<note print-object="no"[^>]*>(?:(?!</note>).)*?</note>', re.DOTALL)
@@ -258,6 +261,41 @@ def _hidden_rests_as_forward(xml: str) -> str:
     return _HIDDEN_REST.sub(forward, xml)
 
 
+def _apply_marks(stream, marks) -> None:
+    """Restore what music21 lost while parsing: gaps for ``x`` and ties on chords."""
+    _hide_spacers(stream, marks.spacers)
+    _tie_chords(stream, marks.chord_ties)
+
+
+def _tie_chords(stream, chord_ties: dict) -> None:
+    """Tie the recorded notes of each chord to the same pitches in the next note or chord."""
+    import music21.tie
+
+    if not chord_ties:
+        return
+    chords = list(stream.recurse().getElementsByClass("Chord"))
+    events = [e for e in stream.recurse().notes if not e.duration.isGrace]
+    following = {id(event): after for event, after in zip(events, events[1:])}
+    for index, tied in sorted(chord_ties.items()):
+        if index >= len(chords):
+            continue
+        chord = chords[index]
+        nxt = following.get(id(chord))
+        for note_index in tied:
+            if note_index >= len(chord.notes):
+                continue
+            note = chord.notes[note_index]
+            note.tie = music21.tie.Tie("continue" if note.tie is not None and note.tie.type == "stop" else "start")
+            if nxt is None:
+                continue
+            for target in (nxt.notes if nxt.isChord else [nxt]):
+                if target.pitch.ps == note.pitch.ps:
+                    if target.tie is None:
+                        target.tie = music21.tie.Tie("stop")
+                    elif target.tie.type == "start":
+                        target.tie = music21.tie.Tie("continue")
+
+
 def _hide_spacers(stream, indices) -> None:
     """Hide the rests that were invisible rests ``x`` (by position among the stream's rests):
     music21 writes a hidden rest as ``<forward>``, a gap, as MusicXML does."""
@@ -267,6 +305,32 @@ def _hide_spacers(stream, indices) -> None:
     for index in indices:
         if index < len(rests):
             rests[index].style.hideObjectOnPrint = True
+
+
+def _join_overlay_ties(part) -> None:
+    """Each overlay was parsed alone, so a tie from the last note of an overlay voice lost its
+    stop: give it to the same pitch at the start of that voice in the next bar."""
+    import music21.tie
+
+    previous: dict[str, object] = {}  # voice id -> its last note or chord in the previous bar
+    for measure in part.getElementsByClass("Measure"):
+        current: dict[str, object] = {}
+        for voice in measure.voices:
+            notes = [n for n in voice.notes if not n.duration.isGrace]
+            if not notes or str(voice.id) == "1":
+                continue
+            last = previous.get(str(voice.id))
+            if last is not None and notes[0].offset == 0:
+                for note in last.notes if last.isChord else [last]:
+                    if note.tie is None or note.tie.type not in ("start", "continue"):
+                        continue
+                    for target in notes[0].notes if notes[0].isChord else [notes[0]]:
+                        if target.pitch.ps == note.pitch.ps and target.tie is None:
+                            target.tie = music21.tie.Tie("stop")
+                        elif target.pitch.ps == note.pitch.ps and target.tie.type == "start":
+                            target.tie = music21.tie.Tie("continue")
+            current[str(voice.id)] = notes[-1]
+        previous = current
 
 
 def _end_voices_together(measure) -> None:
@@ -482,14 +546,26 @@ def _note_to_abc_token(note_or_chord, accidentals: Optional[_Accidentals] = None
         pitches = note_or_chord.pitches
         if not pitches:
             return f"z{dur}"
-        inner = "".join(_pitch_to_abc(p, accidentals) for p in pitches)
+        tied = [_starts_tie(n) for n in note_or_chord.notes]
+        if all(tied):  # the whole chord: [CE]4-
+            inner = "".join(_pitch_to_abc(n.pitch, accidentals) for n in note_or_chord.notes)
+            return f"[{inner}]{dur}-"
+        inner = "".join(  # some notes only: [C-E]4
+            _pitch_to_abc(n.pitch, accidentals) + ("-" if tie else "")
+            for n, tie in zip(note_or_chord.notes, tied)
+        )
         return f"[{inner}]{dur}"
 
     # Single note
     if isinstance(note_or_chord, music21.note.Note):
-        return _pitch_to_abc(note_or_chord.pitch, accidentals) + dur
+        return _pitch_to_abc(note_or_chord.pitch, accidentals) + dur + ("-" if _starts_tie(note_or_chord) else "")
 
     return f"z{dur}"  # unknown — treat as rest
+
+
+def _starts_tie(note) -> bool:
+    """A tie that starts (or continues) at this note is written ``-`` after it."""
+    return note.tie is not None and note.tie.type in ("start", "continue")
 
 
 def _part_to_abc_tune(part, tune_num: int, score, part_name: str) -> tuple[str, list[str]]:

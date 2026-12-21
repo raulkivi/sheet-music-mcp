@@ -375,3 +375,69 @@ class TestLossWarnings:
         words = '<direction><direction-type><words>dolce</words></direction-type></direction>'
         xml = _bars_xml(words + _n("C", 5, 4, "whole"))
         assert any(w.startswith("Text directions") for w in musicxml_to_abc(xml)["warnings"])
+
+
+def _ties(musicxml: str) -> list:
+    out = []
+    for element in _score(musicxml).parts[0].flatten().notes:
+        if element.isChord:
+            out.append(tuple(getattr(n.tie, "type", None) for n in element.notes))
+        else:
+            out.append(getattr(element.tie, "type", None))
+    return out
+
+
+_TIE_START = '<tie type="start"/>'
+_TIE_STOP = '<tie type="stop"/>'
+
+
+class TestTies:
+    """ABC-8: ties were not exported; C4~C4 came back as two notes."""
+
+    def test_tied_pair_is_written_with_a_hyphen(self):
+        xml = _bars_xml(_n("C", 4, 4, "whole", _TIE_START), _n("C", 4, 4, "whole", _TIE_STOP))
+        assert "C8- | C8" in musicxml_to_abc(xml)["abc"]
+
+    def test_tied_pair_round_trips(self):
+        xml = _bars_xml(_n("C", 4, 2, "half") + _n("D", 4, 2, "half", _TIE_START), _n("D", 4, 4, "whole", _TIE_STOP))
+        back = _round_trip(xml)
+        assert _ties(back) == [None, "start", "stop"]
+        assert_same_content(_score(xml), _score(back), ignore_part_names=True)
+
+    def test_tie_chain_round_trips(self):
+        xml = _bars_xml(
+            _n("E", 4, 4, "whole", _TIE_START),
+            _n("E", 4, 4, "whole", _TIE_STOP + _TIE_START),
+            _n("E", 4, 4, "whole", _TIE_STOP),
+        )
+        assert _ties(_round_trip(xml)) == ["start", "continue", "stop"]
+
+    def test_tied_chord_round_trips(self):
+        chord = "<chord/>"
+        first = _n("C", 4, 4, "whole", _TIE_START) + _n("E", 4, 4, "whole", _TIE_START, pre=chord)
+        second = _n("C", 4, 4, "whole", _TIE_STOP) + _n("E", 4, 4, "whole", _TIE_STOP, pre=chord)
+        xml = _bars_xml(first, second)
+        assert "[CE]8- | [CE]8" in musicxml_to_abc(xml)["abc"]
+        assert _ties(_round_trip(xml)) == [("start", "start"), ("stop", "stop")]
+
+    def test_partly_tied_chord_round_trips(self):
+        chord = "<chord/>"
+        first = _n("C", 4, 4, "whole", _TIE_START) + _n("E", 4, 4, "whole", pre=chord)
+        second = _n("C", 4, 4, "whole", _TIE_STOP) + _n("G", 4, 4, "whole", pre=chord)
+        xml = _bars_xml(first, second)
+        assert "[C-E]8 | [CG]8" in musicxml_to_abc(xml)["abc"]
+        assert _ties(_round_trip(xml)) == [("start", None), ("stop", None)]
+
+    def test_tie_across_a_bar_line_in_a_second_voice_round_trips(self):
+        def bar(tie: str) -> str:
+            return (
+                _n("E", 5, 4, "whole", "<voice>1</voice>") + "<backup><duration>4</duration></backup>"
+                + _n("C", 4, 4, "whole", tie + "<voice>2</voice>")
+            )
+
+        xml = _bars_xml(bar(_TIE_START), bar(_TIE_STOP))
+        assert_same_content(_score(xml), _score(_round_trip(xml)), ignore_part_names=True)
+
+    def test_ties_are_no_longer_reported_as_dropped(self):
+        xml = _bars_xml(_n("C", 4, 4, "whole", _TIE_START), _n("C", 4, 4, "whole", _TIE_STOP))
+        assert musicxml_to_abc(xml)["warnings"] == []

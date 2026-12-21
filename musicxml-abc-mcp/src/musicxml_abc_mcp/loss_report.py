@@ -51,10 +51,6 @@ def _first_elements(spanners: Iterable) -> Iterable:
             yield first
 
 
-def _ties(part) -> Iterable:
-    return (n for n in part.recurse().notes if n.tie is not None)
-
-
 def _repeats(part) -> Iterable:
     yield from part.recurse().getElementsByClass(("Repeat", "RepeatExpression"))
     yield from _first_elements(_spanners("RepeatBracket")(part))
@@ -103,11 +99,6 @@ DETECTORS: tuple[Detector, ...] = (
         "slurs",
         "Slurs were dropped (first in measure {measure}).",
         lambda part: _first_elements(_spanners("Slur")(part)),
-    ),
-    Detector(
-        "ties",
-        "Ties were dropped (first in measure {measure}).",
-        _ties,
     ),
     Detector(
         "articulations",
