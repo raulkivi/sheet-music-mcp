@@ -83,6 +83,12 @@ def resolve_part(requested: str, available: Sequence[PartInfo]) -> str:
 
 
 def _match(request: str, available: Sequence[PartInfo]) -> list[PartInfo]:
+    if not isinstance(request, str):
+        # A number or a list from a schema-less caller is the caller's mistake (core C10).
+        raise PartSelectionError(
+            f"A part request must be a string, not {type(request).__name__}.",
+            [_label(p) for p in available],
+        )
     # Tier 1: exact ID, or the score-part ID of every staff of a multi-staff part.
     exact = [p for p in available if p.id == request] or [p for p in available if p.score_part == request]
     if exact:

@@ -10,12 +10,13 @@ at most once per 24 hours, deletes listed files older than the retention age (de
 import json
 import logging
 import os
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
-from sheet_music_mcp_core import paths
+from sheet_music_mcp_core import blocking, paths
 from sheet_music_mcp_core.artifacts import (
     LEDGER_NAME,
     MAX_LEDGER_LINES_PER_SWEEP,
@@ -91,7 +92,13 @@ def _age(path: Path, seconds: float) -> None:
     os.utime(path, (then, then), follow_symlinks=False)
 
 
+def _inline(job):
+    """Run the sweep in the calling thread, so a test sees its effect when ``put`` returns."""
+    job()
+
+
 def _store(root, clock=None, wall=None, **kwargs):
+    kwargs.setdefault("background", _inline)
     return FileArtifactStore(
         root, clock=clock or FakeClock(), wall_clock=wall or time.time, **kwargs
     )
@@ -333,6 +340,61 @@ class TestSweepSchedule:
         store.put(_generated(), "audio/wav")
 
         assert old.exists()
+
+
+class TestSweepOffTheCaller:
+    """Core C6: put() never waits for the sweep; it runs on the shared blocking pool."""
+
+    def test_put_returns_while_the_sweep_is_still_deleting(self, root):
+        old = _stored_days_ago(root, 400)
+        started, release, done = threading.Event(), threading.Event(), threading.Event()
+        threads = []
+
+        class SlowDeleter(SafeFileDeleter):
+            def delete(self, *args):
+                threads.append(threading.current_thread().name)
+                started.set()
+                release.wait(5)
+                try:
+                    return super().delete(*args)
+                finally:
+                    done.set()
+
+        store = FileArtifactStore(root, deleter=SlowDeleter())
+        new = _generated()
+
+        artifact_id = store.put(new, "audio/wav")  # returns although the deleter is blocked
+
+        assert store.info(artifact_id).byte_length == len(PAYLOAD)
+        assert started.wait(5)
+        assert old.exists()
+        release.set()
+        assert done.wait(5)
+        assert not old.exists()
+        assert threads[0].startswith(blocking.THREAD_NAME_PREFIX)
+        # The line put() added while the sweep rewrote the ledger is kept.
+        expected = [new.relative_to(root).as_posix()]
+        deadline = time.monotonic() + 5
+        while self._listed(root) != expected and time.monotonic() < deadline:
+            time.sleep(0.01)  # the sweep swaps the ledger just after its last delete
+        assert self._listed(root) == expected
+
+    @staticmethod
+    def _listed(root):
+        return [json.loads(line)["path"] for line in (root / LEDGER_NAME).read_text().splitlines()]
+
+    def test_the_sweep_uses_the_clock_of_the_put(self, root):
+        # The age is judged when put() schedules the sweep, not when a worker gets to it.
+        recent = _stored_days_ago(root, 29)
+        wall = FakeClock(time.time())
+        jobs = []
+        store = FileArtifactStore(root, wall_clock=wall, background=jobs.append)
+
+        store.put(_generated(), "audio/wav")
+        wall.advance(10 * DAY)
+        jobs.pop()()
+
+        assert recent.exists()
 
 
 class TestLedgerCompaction:

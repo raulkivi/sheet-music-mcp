@@ -77,7 +77,7 @@ Entry point and MCP protocol layer. Contains no business logic.
   files separately from caller paths, and removes them after previews or publication no longer
   need them (including cancellation, expiry and partial decode failure)
 - Runs the (blocking, multi-second-to-multi-minute) engine call via `_run_with_progress`, which
-  offloads it to a worker thread (`asyncio.to_thread`) and — if the client supplied an MCP
+  offloads it to a worker thread (the core's `run_blocking`, Core C6) and — if the client supplied an MCP
   `progressToken` — sends periodic elapsed-time heartbeat notifications until it completes
 - Converts engine results and exceptions into `TextContent` JSON responses
 - Delivers `recognize_sheet` / `recognize_sheets` successes through the core's
@@ -369,7 +369,7 @@ asyncio.run(_run())
 ```
 
 The server process is single-threaded, but engine calls no longer block the asyncio event loop:
-`_run_with_progress()` (added 2026-08-16) runs them via `asyncio.to_thread`, so the stdio
+`_run_with_progress()` (added 2026-08-16) runs them via the core's `run_blocking` (Core C6), so the stdio
 transport stays responsive during a multi-second-to-multi-minute recognition call. Each tool call
 is still handled one at a time end-to-end from the caller's perspective — there's no concurrent
 tool execution, just a non-blocked event loop during the wait.

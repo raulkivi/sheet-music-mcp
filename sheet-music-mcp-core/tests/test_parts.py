@@ -340,3 +340,21 @@ class TestVoiceLabel:
     @pytest.mark.parametrize("name", ["Piano", "Organ 2", "", None])
     def test_other_names_have_no_label(self, name):
         assert voice_label(name) is None
+
+
+class TestNonStringRequest:
+    """Core C10: a part request that is not a string is INVALID_PARAMETER, not AttributeError."""
+
+    @pytest.mark.parametrize("request_", [5, None, ["Alto"], {"id": "P1"}])
+    @pytest.mark.parametrize(
+        "resolve",
+        [lambda r: resolve_parts([r], SATB), lambda r: resolve_part(r, SATB), lambda r: resolve_one_part(r, SATB)],
+        ids=["resolve_parts", "resolve_part", "resolve_one_part"],
+    )
+    def test_is_invalid_parameter_with_choices(self, resolve, request_):
+        with pytest.raises(PartSelectionError) as info:
+            resolve(request_)
+
+        assert info.value.error_code == "INVALID_PARAMETER"
+        assert info.value.choices == ["Soprano (P1)", "Alto (P2)", "Tenor (P3)", "Bass (P4)"]
+        assert "must be a string" in str(info.value)

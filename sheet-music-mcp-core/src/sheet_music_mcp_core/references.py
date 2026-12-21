@@ -19,6 +19,7 @@ from urllib.request import url2pathname
 from mcp.types import TextContent, Tool, ToolAnnotations
 
 from .annotations import READ_ONLY
+from .blocking import run_blocking
 from .content import file_link
 from .errors import ProcessingError
 from .paths import SCORE_SUFFIXES, confine_read_path, max_score_bytes, new_output_path, read_roots
@@ -138,6 +139,7 @@ async def load_score(arguments: dict, ctx, *, inline: str = "musicxml", path: st
     ``SHEET_MUSIC_INPUT_ROOTS``), size-checked, read (``.mxl`` too) and checked to be well-formed
     MusicXML. Raises ProcessingError: INVALID_PARAMETER for both or neither parameter, a value that
     is not a string or a path outside the roots, FILE_NOT_FOUND, FILE_TOO_LARGE or INVALID_INPUT.
+    Reading and parsing run off the event loop (``blocking.run_blocking``, core C6).
     """
     has_inline = arguments.get(inline) is not None
     has_path = arguments.get(path) is not None
@@ -146,19 +148,24 @@ async def load_score(arguments: dict, ctx, *, inline: str = "musicxml", path: st
     if not has_inline and not has_path:
         raise ProcessingError(f"One of '{inline}' or '{path}' is required.", "INVALID_PARAMETER")
     if has_inline:
-        return _load_inline(arguments[inline], inline)
+        return await run_blocking(_load_inline, arguments[inline], inline)
 
     value = arguments[path]
     if not isinstance(value, str):
         raise ProcessingError(f"{path} must be a string.", "INVALID_PARAMETER")
+    return await run_blocking(_load_path, value, path, await client_roots(ctx))
+
+
+def _load_path(value: str, param: str, client_root_paths: list[Path]) -> str:
+    """The score file at ``value``, confined, read and checked; errors name ``param``. Blocking."""
     limit = max_score_bytes()
-    roots = read_roots(await client_roots(ctx))
-    file = confine_read_path(value, roots=roots, suffixes=SCORE_SUFFIXES, max_bytes=limit, param=path)
+    roots = read_roots(client_root_paths)
+    file = confine_read_path(value, roots=roots, suffixes=SCORE_SUFFIXES, max_bytes=limit, param=param)
     try:
         text = read_score_file(file, max_bytes=limit)
         parse_score(text)
     except ScoreFormatError as error:
-        raise ScoreFormatError(f"{path}: {error}", hint=error.hint) from None
+        raise ScoreFormatError(f"{param}: {error}", hint=error.hint) from None
     return text
 
 
@@ -330,4 +337,4 @@ async def describe_score_tool(arguments: dict, ctx) -> list[TextContent]:
     """Run ``describe_score`` for a tool call. Raises ProcessingError, which ``make_handlers``
     returns as an error result."""
     text = await load_score(arguments, ctx)
-    return [_json_block(describe_score(text))]
+    return [_json_block(await run_blocking(describe_score, text))]

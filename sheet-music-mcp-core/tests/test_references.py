@@ -4,6 +4,7 @@ describe_score tool (docs/conventions.md, Score References)."""
 import asyncio
 import copy
 import json
+import time
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -351,7 +352,7 @@ class TestLoadScore:
     async def test_inline_with_a_utf16_declaration_still_loads(self, root):
         text = SATB.replace('encoding="UTF-8"', 'encoding="UTF-16"')
 
-        assert await load_score({"musicxml": text}, None) == text
+        assert await load_score({"musicxml": text}, None) == SATB  # declares UTF-8 (core C12)
 
     async def test_file_with_a_hostile_declared_encoding_gives_the_shared_error(self, root):
         (root / "puny.musicxml").write_bytes(b'<?xml version="1.0" encoding="punycode"?><score-partwise/>')
@@ -368,6 +369,109 @@ class TestLoadScore:
             await load_score({"musicxml_path": 5}, None)
 
         assert info.value.error_code == "INVALID_PARAMETER"
+
+
+class TestLoadScoreOffTheEventLoop:
+    """Core C6: reading, unzipping and parsing a score never block the event loop."""
+
+    @staticmethod
+    async def _ticks_during(awaitable):
+        ticks = 0
+        stop = asyncio.Event()
+
+        async def ticker():
+            nonlocal ticks
+            while not stop.is_set():
+                ticks += 1
+                await asyncio.sleep(0.01)
+
+        task = asyncio.create_task(ticker())
+        try:
+            result = await awaitable
+        finally:
+            stop.set()
+            await task
+        return result, ticks
+
+    @staticmethod
+    def _slow(function):
+        def slow(*args, **kwargs):
+            time.sleep(0.3)
+            return function(*args, **kwargs)
+
+        return slow
+
+    async def test_a_path_is_read_off_the_loop(self, root, monkeypatch):
+        (root / "a.musicxml").write_text(SATB)
+        monkeypatch.setattr(references, "read_score_file", self._slow(references.read_score_file))
+
+        text, ticks = await self._ticks_during(load_score({"musicxml_path": "a.musicxml"}, None))
+
+        assert text == SATB
+        assert ticks >= 5
+
+    async def test_inline_text_is_checked_off_the_loop(self, root, monkeypatch):
+        monkeypatch.setattr(references, "check_score_text", self._slow(references.check_score_text))
+
+        text, ticks = await self._ticks_during(load_score({"musicxml": SATB}, None))
+
+        assert text == SATB
+        assert ticks >= 5
+
+    async def test_describe_score_runs_off_the_loop(self, root, monkeypatch):
+        monkeypatch.setattr(references, "describe_score", self._slow(references.describe_score))
+
+        content, ticks = await self._ticks_during(describe_score_tool({"musicxml": SATB}, None))
+
+        assert json.loads(content[0].text)["title"] == "Test Chorale"
+        assert ticks >= 5
+
+
+class TestEncodingDeclaration:
+    """Core C12: the text load_score returns declares UTF-8, the encoding it is delivered in."""
+
+    LATIN = single_part(note("C", 4), title="Lied").replace(
+        'encoding="UTF-8"', 'encoding="ISO-8859-1"', 1
+    ).replace("<part-name>Voice</part-name>", "<part-name>S\u00e4ngerin \u00c4</part-name>")
+
+    async def test_a_latin_1_file_survives_load_deliver_and_load(self, root):
+        assert 'encoding="ISO-8859-1"' in self.LATIN
+        (root / "latin.musicxml").write_bytes(self.LATIN.encode("iso-8859-1"))
+
+        text = await load_score({"musicxml_path": "latin.musicxml"}, None)
+        content = deliver_score({"musicxml": text}, mode="path", stem="latin")
+        again = await load_score({"musicxml_path": json.loads(content[0].text)["musicxml_path"]}, None)
+
+        assert describe_score(again)["parts"][0]["name"] == "S\u00e4ngerin \u00c4"
+        assert again == text
+
+    async def test_the_declaration_is_rewritten_to_utf_8(self, root):
+        (root / "latin.musicxml").write_bytes(self.LATIN.encode("iso-8859-1"))
+
+        text = await load_score({"musicxml_path": "latin.musicxml"}, None)
+
+        assert 'encoding="UTF-8"' in text.split("?>", 1)[0]
+        assert text == self.LATIN.replace("ISO-8859-1", "UTF-8")
+
+    async def test_a_utf_16_file_declares_utf_8_once_read(self, root):
+        utf16 = SATB.replace('encoding="UTF-8"', 'encoding="UTF-16"')
+        (root / "wide.musicxml").write_bytes(utf16.encode("utf-16"))
+
+        text = await load_score({"musicxml_path": "wide.musicxml"}, None)
+
+        assert text == SATB
+
+    async def test_inline_text_with_a_stale_declaration_declares_utf_8(self, root):
+        text = await load_score({"musicxml": self.LATIN}, None)
+
+        assert text == self.LATIN.replace("ISO-8859-1", "UTF-8")
+
+    async def test_a_utf_8_declaration_is_left_as_written(self, root):
+        lower = SATB.replace('encoding="UTF-8"', "encoding='utf-8'")
+        (root / "lower.musicxml").write_text(lower, encoding="utf-8")
+
+        assert await load_score({"musicxml_path": "lower.musicxml"}, None) == lower
+        assert await load_score({"musicxml": lower}, None) == lower
 
 
 class TestDeliverScore:
@@ -430,6 +534,15 @@ class TestDeliverScore:
 
         assert "musicxml_path" in json.loads(content[0].text)
         assert len(content) == 2
+
+    def test_a_pre_existing_open_scores_folder_is_private_after_a_delivery(self, root):
+        # Core C11: an existing scores/ at 0777 must not let other users list or read scores.
+        (root / "scores").mkdir()
+        (root / "scores").chmod(0o777)
+
+        deliver_score(self._payload(), field="musicxml", musicxml=SATB, mode="path", stem="x")
+
+        assert (root / "scores").stat().st_mode & 0o777 == 0o700
 
     def test_written_score_is_private_to_the_user(self, root):
         # Like the 0700 scores folder: other local users cannot read the score, whatever the umask.

@@ -27,8 +27,9 @@ from mcp.types import (
     Tool,
 )
 
+from .blocking import run_blocking  # noqa: F401  (handlers run blocking work through it, core C6)
 from .content import error_content, processing_error_content
-from .errors import ProcessingError, error_payload
+from .errors import ProcessingError, error_payload, public_message
 from .ui import client_supports_ui, is_app_only
 
 _logger = logging.getLogger(__name__)
@@ -56,7 +57,7 @@ def make_handlers(
 ):
     """Return ``(on_list_tools, on_call_tool)`` for ``Server(...)``.
 
-    Validation failures (INVALID_PARAMETER) and exceptions a tool did not handle itself
+    An unknown tool name and validation failures (INVALID_PARAMETER) and exceptions a tool did not handle itself
     (PROCESSING_FAILED, or a ProcessingError's own code, hint and choices) come back as ``isError``
     results carrying the ``{error, error_code}`` envelope.
 
@@ -79,13 +80,15 @@ def make_handlers(
     async def on_call_tool(ctx, params: CallToolRequestParams) -> CallToolResult:
         arguments = params.arguments or {}
         tool = next((t for t in await list_tools() if t.name == params.name), None)
-        if tool is not None:
-            try:
-                jsonschema.validate(instance=arguments, schema=tool.input_schema)
-            except jsonschema.ValidationError as e:
-                return _error_result(
-                    error_content(f"Input validation error: {_describe(e)}", "INVALID_PARAMETER")
-                )
+        if tool is None:
+            # A name the server does not list is the caller's mistake (core C10).
+            return _error_result(error_content(f"Unknown tool: {params.name}", "INVALID_PARAMETER"))
+        try:
+            jsonschema.validate(instance=arguments, schema=tool.input_schema)
+        except jsonschema.ValidationError as e:
+            return _error_result(
+                error_content(f"Input validation error: {_describe(e)}", "INVALID_PARAMETER")
+            )
         try:
             if pass_context:
                 result = await call_tool(params.name, arguments, ctx)
@@ -95,7 +98,7 @@ def make_handlers(
             log.error("Tool %s failed: %s", params.name, e)
             if isinstance(e, ProcessingError):
                 return _error_result(processing_error_content(e))
-            return _error_result(error_content(str(e), "PROCESSING_FAILED"))
+            return _error_result(error_content(public_message(e, logger=log), "PROCESSING_FAILED"))
         if isinstance(result, CallToolResult):
             return result
         return CallToolResult(content=result)
@@ -132,9 +135,9 @@ def _resource_error(error: Exception, uri: str) -> MCPError:
     if isinstance(error, ProcessingError):
         payload = error.to_payload()
     else:
-        payload = error_payload(str(error), "PROCESSING_FAILED")
+        payload = error_payload(public_message(error), "PROCESSING_FAILED")
     code = INVALID_PARAMS if payload["error_code"] == "RESOURCE_NOT_FOUND" else INTERNAL_ERROR
-    return MCPError(code, str(error), data={**payload, "uri": uri})
+    return MCPError(code, payload["error"], data={**payload, "uri": uri})
 
 
 def _describe(error: jsonschema.ValidationError) -> str:

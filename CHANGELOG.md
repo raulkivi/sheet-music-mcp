@@ -6,9 +6,9 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 
 ## Unreleased
 
-Versions: `sheet-music-mcp-core` 0.3.6; `musicxml-abc-mcp` 0.4.0; `omr-mcp` 0.4.0;
-`render-mcp` 0.4.0 (needs core 0.3.5); `comparer-mcp` 0.4.0; `synth-mcp` 0.4.0 (needs core
-0.3.6); `pitch-mcp` 0.5.0. The other servers pick the core up through their existing bound.
+Versions: `sheet-music-mcp-core` 0.3.7; `musicxml-abc-mcp` 0.4.1; `omr-mcp` 0.4.1;
+`render-mcp` 0.4.1; `comparer-mcp` 0.4.1; `synth-mcp` 0.4.1; `pitch-mcp` 0.5.1. Every server
+needs core 0.3.7 or later, so publish the core first.
 
 ### Added
 
@@ -225,6 +225,28 @@ round trip; not checked with a human voice or a real microphone. Details per ite
 - **Known limits.** A loud mains hum is still graded as singing. The live `auto` shift is fixed
   by the first frames of a take. Offline, a take with under 20 percent matching frames falls
   back to the written timing. The live tracker starts from the first note of the selection.
+
+### sheet-music-mcp-core 0.3.7 (C6, C9 to C13) and server patch releases
+
+- **Blocking work (C6).** One shared, bounded thread pool (`run_blocking`) replaces each server's
+  own wrapper; its size is the one `asyncio.to_thread` used. musicxml-abc conversions, validation
+  and edits now run off the event loop, and the retention sweep no longer delays the call that
+  triggers it.
+- **Error codes (C9, C10).** An `output_path` that cannot be used as a path, a tool name the
+  server does not list, and a part request that is not text are `INVALID_PARAMETER`; they were a
+  processing error or an unhandled exception.
+- **Private output folders (C11).** Missing output folders are created with access for the user
+  only, at every level; existing levels below the output root are tightened. A folder owned by
+  another user is refused. An existing output root keeps its mode.
+- **Encoding declaration (C12).** A score read from another text encoding now declares UTF-8,
+  matching its content; this also applies to inline text.
+- **Namespaced MusicXML (C13).** A score whose root element is in an XML namespace is refused as
+  `INVALID_INPUT` with a hint to remove the `xmlns` declaration; it failed later with an unclear
+  error.
+- **Error messages.** Library error text returned to the caller has absolute, home and Windows
+  paths and `file:` addresses replaced by `<path>`; the full detail goes to the server log. Error
+  codes are unchanged. Install hints, `health_check` details and messages that name the output
+  root or echo the caller's own path are left as they were.
 
 ### Changed
 
