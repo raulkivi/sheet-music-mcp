@@ -40,6 +40,18 @@ import { publicMessage } from "./publicMessage.ts";
 import { ReferenceStore } from "./referenceStore.ts";
 import { sizeText } from "./sizeText.ts";
 import { resultData, resultError } from "./toolResults.ts";
+import {
+  endedStatus,
+  namesJob,
+  needsRecognitionScope,
+  pageStatus,
+  RECOGNITION_LIMITS,
+  RecognitionCap,
+  RecognitionScope,
+  STARTING_TOOL,
+  TERMINAL_STATES,
+  type RecognitionJob,
+} from "./recognitionJobs.ts";
 import { droppedResults, idResult, keepsScoreText, scoreFields } from "./toolRules.ts";
 import { checkScoreText, checkUpload, DEFAULT_MAX_UPLOAD_BYTES, sourceMediaType, uploadLabel, type StudioUploads, type UploadedFile } from "./uploads.ts";
 
@@ -67,6 +79,21 @@ function isAborted(signal: AbortSignal | undefined): boolean {
 }
 
 const COACH_SERVER: ServerId = "pitch-mcp";
+const RECOGNITION_SERVER: ServerId = "omr-mcp";
+const RECOGNITION_LIVE_ONLY = "Recognition runs on the Studio page's live connection only.";
+const JOB_NOT_FOUND = studioError(
+  "RESOURCE_NOT_FOUND",
+  "This recognition is not known on this page's connection; it ends when the page is closed or reloaded.",
+  "Recognize the pages again.",
+);
+const JOB_DISCARDED = studioError("CANCELED", "This recognition was canceled; its result is discarded.");
+const NOT_CANCELED_YET = studioError("SERVER_UNAVAILABLE", "The recognition could not be canceled yet.", "Try again in a moment.");
+const NOT_A_PREVIEW = studioError("PROCESSING_FAILED", "The page preview could not be read as an image.");
+/** Health rows of omr-mcp that name an optional feature, and the feature each one turns on. */
+const OMR_FEATURE_ROWS: ReadonlyArray<{ row: string; feature: string }> = [
+  { row: "Audiveris (optional)", feature: "engine:audiveris" },
+  { row: "PDF pages (optional)", feature: "pdf" },
+];
 const LIVE_ONLY = "The Coach runs on the Studio page's live connection only.";
 const PREVIOUS_NOT_STOPPED = studioError(
   "SERVER_UNAVAILABLE",
@@ -97,6 +124,8 @@ export interface LocalStudioHostOptions {
   maxArtifactBytes?: number;
   /** The largest uploaded file. */
   maxUploadBytes?: number;
+  /** Recognition bounds: how long one job may run, and how many run at once host-wide. */
+  recognition?: { maxJobMs?: number; maxLive?: number };
 }
 
 const STORAGE_FULL = studioError(
@@ -112,10 +141,13 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
   readonly #limiter: CallLimiter;
   readonly #maxArtifactBytes: number;
   readonly #maxUploadBytes: number;
-  /** Score references already issued for a server result, so asking again stores nothing twice. */
-  readonly #issuedScores = new Map<string, StudioReference[]>();
+  /** References already issued for a server result (scores, previews), so asking again stores nothing twice. */
+  readonly #issuedProducts = new Map<string, StudioReference[]>();
   /** Live Coach sessions across every socket (MAX_LIVE_COACH_SESSIONS). */
   readonly #coachCap = new CoachSessionCap();
+  /** Running recognitions across every socket (MAX_LIVE_RECOGNITIONS). */
+  readonly #recognitionCap: RecognitionCap;
+  readonly #maxJobMs: number;
 
   constructor(options: LocalStudioHostOptions) {
     this.#pool = options.pool;
@@ -124,6 +156,8 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
     this.#limiter = options.limiter ?? new CallLimiter();
     this.#maxArtifactBytes = options.maxArtifactBytes ?? DEFAULT_MAX_ARTIFACT_BYTES;
     this.#maxUploadBytes = options.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
+    this.#recognitionCap = new RecognitionCap(options.recognition?.maxLive);
+    this.#maxJobMs = options.recognition?.maxJobMs ?? RECOGNITION_LIMITS.maxJobMs;
   }
 
   /** One tool call through the limiter. Rejects with CallRefused or the call's own error. */
@@ -151,17 +185,20 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
     }
     const status: ServerStatus = { server, availability: "reachable", tools };
     if (!tools.includes("health_check") || !isAllowedTool(server, "health_check")) return status;
-    return { ...status, readiness: await this.#readiness(acquired.connection) };
+    const health = await this.#health(acquired.connection);
+    if (server !== RECOGNITION_SERVER || health.checks === undefined) return { ...status, readiness: health.readiness };
+    return { ...status, readiness: health.readiness, features: omrFeatures(health.checks) };
   }
 
-  async #readiness(connection: ServerConnection): Promise<ServerReadiness> {
+  async #health(connection: ServerConnection): Promise<{ readiness: ServerReadiness; checks?: unknown[] }> {
     try {
       const result = await this.#call(connection, "health_check", {});
       const data = resultData(result);
-      if (resultError(result, data) !== undefined) return "unavailable";
-      return typeof data?.status === "string" && READINESS.has(data.status) ? (data.status as ServerReadiness) : "unavailable";
+      if (resultError(result, data) !== undefined) return { readiness: "unavailable" };
+      if (typeof data?.status !== "string" || !READINESS.has(data.status)) return { readiness: "unavailable" };
+      return { readiness: data.status as ServerReadiness, ...(Array.isArray(data.checks) ? { checks: data.checks } : {}) };
     } catch {
-      return "unavailable";
+      return { readiness: "unavailable" };
     }
   }
 
@@ -169,15 +206,42 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
     return this.#invoke(call, options, undefined);
   }
 
-  /** A live socket's scope: its calls may use the one Coach session it opens. */
+  /** A live socket's scope: its calls may use the one Coach session and the recognitions it opens. */
   openLiveScope(): LiveScope {
-    const scope = new CoachScope({ cap: this.#coachCap });
+    const coach = new CoachScope({ cap: this.#coachCap });
+    const recognition: RecognitionScope = new RecognitionScope({
+      cap: this.#recognitionCap,
+      maxJobMs: this.#maxJobMs,
+      onTimeout: (job) => void this.#cancelJob(job.serverId, recognition, job.id),
+    });
+    const scopes = { coach, recognition };
     return {
-      invoke: (call, options) => this.#invoke(call, options, scope),
+      invoke: (call, options) => this.#invoke(call, options, scopes),
       close: async () => {
-        await Promise.all(scope.close().map((session) => this.#stopSession(session)));
+        await Promise.all([
+          ...coach.close().map((session) => this.#stopSession(session)),
+          ...recognition.close().map((job) => this.#cancelJob(job.serverId)),
+        ]);
       },
     };
+  }
+
+  /**
+   * Cancels a recognition on omr-mcp and tells the scope once omr-mcp confirmed it (any answer
+   * that is not an error, or an unknown job: it is gone). True when confirmed.
+   */
+  async #cancelJob(serverId: string, scope?: RecognitionScope, jobId?: string): Promise<boolean> {
+    const acquired = await this.#pool.acquire(RECOGNITION_SERVER);
+    if (acquired.availability !== "reachable") return false;
+    try {
+      const result = await this.#call(acquired.connection, "cancel_recognition", { job_id: serverId });
+      const error = resultError(result, resultData(result));
+      if (error !== undefined && error.code !== "INVALID_PARAMETER" && error.code !== "RESOURCE_NOT_FOUND") return false;
+    } catch {
+      return false;
+    }
+    if (scope !== undefined && jobId !== undefined) scope.confirmed(jobId);
+    return true;
   }
 
   /**
@@ -199,13 +263,27 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
     return true;
   }
 
-  async #invoke(call: ToolCall, options: InvokeOptions | undefined, scope: CoachScope | undefined): Promise<InvokeOutcome> {
+  async #invoke(
+    call: ToolCall,
+    options: InvokeOptions | undefined,
+    scopes: { coach: CoachScope; recognition: RecognitionScope } | undefined,
+  ): Promise<InvokeOutcome> {
     const signal = options?.signal;
     if (isAborted(signal)) return CANCELED;
     const plan = planCall(call, this.#store);
     if (!plan.ok) return failed(plan.error);
 
     const tool = plan.tool.name;
+    if (plan.server === RECOGNITION_SERVER && needsRecognitionScope(tool)) {
+      if (scopes === undefined) return failed(studioError("FEATURE_UNAVAILABLE", RECOGNITION_LIVE_ONLY));
+      try {
+        return await this.#recognition(plan, scopes.recognition, signal);
+      } catch (error) {
+        if (isAborted(signal) || (error instanceof CallRefused && error.reason === "aborted")) return CANCELED;
+        return failed(studioError("SERVER_UNAVAILABLE", publicMessage(error instanceof Error ? error.message : `${plan.server} did not answer.`)));
+      }
+    }
+    const scope = scopes?.coach;
     const coach = plan.server === COACH_SERVER;
     let admission: Admission | undefined;
     if (coach) {
@@ -259,6 +337,123 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
     } finally {
       if (admission?.ok === true) admission.release();
     }
+  }
+
+  /** omr-mcp's job tools, for the jobs of one live socket (recognitionJobs.ts). */
+  async #recognition(plan: CallPlan, scope: RecognitionScope, signal: AbortSignal | undefined): Promise<InvokeOutcome> {
+    const tool = plan.tool.name;
+    if (tool === STARTING_TOOL) return this.#startRecognition(plan, scope, signal);
+    const job = namesJob(tool) ? scope.job(plan.args.job_id) : undefined;
+    if (job === undefined) return failed(JOB_NOT_FOUND);
+    const acquired = await this.#pool.acquire(RECOGNITION_SERVER);
+    if (acquired.availability !== "reachable") {
+      return failed(studioError("SERVER_UNAVAILABLE", `${RECOGNITION_SERVER} is ${acquired.availability.replace("_", " ")}.`));
+    }
+    if (tool === "cancel_recognition") {
+      const canceled = scope.cancel(job.id) ?? job;
+      if (canceled.state === "ended") {
+        if (scope.owes(job.id) && !(await this.#cancelJob(job.serverId, scope, job.id))) return failed(NOT_CANCELED_YET);
+        return { ok: true, state: "succeeded", data: endedStatus(canceled), references: [] };
+      }
+    } else if (job.state === "ended") {
+      return tool === "get_recognition_job" ? { ok: true, state: "succeeded", data: endedStatus(job), references: [] } : failed(JOB_DISCARDED);
+    }
+    const args = { ...plan.args, job_id: job.serverId };
+    if (tool === "get_source_preview") return this.#preview(plan, scope, job, acquired.connection, args, signal);
+
+    const result = await this.#call(acquired.connection, tool, args, signal);
+    // A job the host ended while the call ran: whatever omr-mcp answered is discarded.
+    const now = scope.job(job.id);
+    if (now === undefined || now.state === "ended") {
+      return tool === "get_recognition_job" && now !== undefined ? { ok: true, state: "succeeded", data: endedStatus(now), references: [] } : failed(JOB_DISCARDED);
+    }
+    const data = resultData(result);
+    const error = resultError(result, data);
+    if (error !== undefined) return failed(error);
+    if (tool === "get_recognized_score") {
+      const source = job.sources[0];
+      const product = { ...plan, args, artifacts: [], ...(source === undefined ? {} : { source }) };
+      const settled = this.#scoreProducts(product, data ?? {}, ["musicxml"], `${RECOGNITION_SERVER}/score/${job.id}`, signal);
+      return settled.ok ? { ...settled, data: { job_id: job.id } } : settled;
+    }
+    const status = pageStatus(job, data ?? {});
+    if (typeof data?.state === "string" && TERMINAL_STATES.has(data.state)) scope.finished(job.id);
+    return { ok: true, state: "succeeded", data: status, references: [] };
+  }
+
+  /**
+   * start_recognition runs to its end even when the page stops waiting, because omr-mcp starts
+   * the job either way; a job nobody waits for is canceled at once.
+   */
+  async #startRecognition(plan: CallPlan, scope: RecognitionScope, signal: AbortSignal | undefined): Promise<InvokeOutcome> {
+    const admission = scope.reserve();
+    if (!admission.ok) return admission.error.code === "CANCELED" ? CANCELED : failed(admission.error);
+    let serverId: string | undefined;
+    let state: unknown;
+    try {
+      const acquired = await this.#pool.acquire(RECOGNITION_SERVER);
+      if (acquired.availability !== "reachable") {
+        return failed(studioError("SERVER_UNAVAILABLE", `${RECOGNITION_SERVER} is ${acquired.availability.replace("_", " ")}.`));
+      }
+      const result = await this.#call(acquired.connection, STARTING_TOOL, plan.args);
+      const data = resultData(result);
+      const error = resultError(result, data);
+      if (error !== undefined) return failed(error);
+      if (typeof data?.job_id !== "string") return failed(studioError("PROCESSING_FAILED", "omr-mcp did not start a recognition job."));
+      serverId = data.job_id;
+      state = data.state;
+    } finally {
+      if (serverId === undefined) admission.release();
+    }
+    const job = scope.started(serverId, plan.inputs);
+    if (job === undefined) {
+      await this.#cancelJob(serverId);
+      return CANCELED;
+    }
+    if (isAborted(signal)) {
+      scope.cancel(job.id);
+      await this.#cancelJob(serverId, scope, job.id);
+      return CANCELED;
+    }
+    return { ok: true, state: "succeeded", data: { job_id: job.id, state: state === "running" ? "running" : "queued" }, references: [] };
+  }
+
+  /** A page preview of a recognition: the host reads it whole and hands the page an image reference. */
+  async #preview(
+    plan: CallPlan,
+    scope: RecognitionScope,
+    job: RecognitionJob,
+    connection: ServerConnection,
+    args: Record<string, unknown>,
+    signal: AbortSignal | undefined,
+  ): Promise<InvokeOutcome> {
+    const page = typeof args.page === "number" ? args.page : 1;
+    const data = { job_id: job.id, page };
+    const cacheKey = `${RECOGNITION_SERVER}/preview/${job.id}/${page}`;
+    const cached = this.#issuedProducts.get(cacheKey);
+    if (cached !== undefined) return { ok: true, state: "succeeded", data, references: [...cached] };
+    const copied = await copyArtifact({
+      readChunk: (chunk) => this.#call(connection, plan.tool.name, { job_id: job.serverId, page, offset: chunk.offset, length: chunk.length }, signal),
+      idKey: "job_id",
+      artifactId: job.serverId,
+      maxBytes: RECOGNITION_LIMITS.maxPreviewBytes,
+    });
+    if (isAborted(signal)) return CANCELED;
+    const now = scope.job(job.id);
+    if (now === undefined || now.state === "ended") return failed(JOB_DISCARDED);
+    if (!copied.ok) return failed(copied.error);
+    const mediaType = sourceMediaType(copied.bytes);
+    if (mediaType !== "image/jpeg" && mediaType !== "image/png") return failed(NOT_A_PREVIEW);
+    if (!this.#store.hasRoomFor(copied.bytes.length)) return failed(STORAGE_FULL);
+    const reference = this.#store.add({
+      kind: "source-image",
+      mediaType,
+      bytes: copied.bytes,
+      provenance: { origin: RECOGNITION_SERVER, tool: plan.tool.name },
+      ...(job.sources[0]?.label === undefined ? {} : { label: job.sources[0].label }),
+    });
+    this.#issuedProducts.set(cacheKey, [reference]);
+    return { ok: true, state: "succeeded", data, references: [reference] };
   }
 
   /**
@@ -332,7 +527,7 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
     const shown = { ...data };
     for (const { input, referenceId, serverId } of plan.artifacts) if (shown[input] === serverId) shown[input] = referenceId;
     if (!keepsScoreText(plan.server, plan.tool.name)) for (const field of fields) delete shown[field];
-    const cached = cacheKey === undefined ? undefined : this.#issuedScores.get(cacheKey);
+    const cached = cacheKey === undefined ? undefined : this.#issuedProducts.get(cacheKey);
     if (cached !== undefined) return { ok: true, state: "succeeded", data: shown, references: [...cached] };
     if (Object.keys(data).some((key) => key.endsWith("_path"))) return failed(NOT_A_SCORE);
     const texts: Buffer[] = [];
@@ -358,7 +553,7 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
         ...(plan.parent === undefined ? {} : { continues: plan.parent }),
       }),
     );
-    if (cacheKey !== undefined) this.#issuedScores.set(cacheKey, references);
+    if (cacheKey !== undefined) this.#issuedProducts.set(cacheKey, references);
     return { ok: true, state: "succeeded", data: shown, references };
   }
 
@@ -437,6 +632,18 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
   stop(): Promise<void> {
     return this.#pool.stop();
   }
+}
+
+/** omr-mcp's optional features whose health rows are ok, in a fixed order. */
+function omrFeatures(checks: readonly unknown[]): string[] {
+  const ok = new Set<string>();
+  for (const check of checks) {
+    if (typeof check === "object" && check !== null && (check as { status?: unknown }).status === "ok") {
+      const name = (check as { name?: unknown }).name;
+      if (typeof name === "string") ok.add(name);
+    }
+  }
+  return OMR_FEATURE_ROWS.filter(({ row }) => ok.has(row)).map(({ feature }) => feature);
 }
 
 export interface CreateStudioHostOptions {

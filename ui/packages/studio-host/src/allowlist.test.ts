@@ -28,6 +28,14 @@ describe("allowlist", () => {
     ]);
     expect([...HOST_TOOL_ALLOWLIST["musicxml-abc-mcp"]].sort()).toEqual(["apply_abc_edit", "health_check", "musicxml_to_abc", "validate_abc"]);
     expect([...HOST_TOOL_ALLOWLIST["comparer-mcp"]].sort()).toEqual(["compare_scores", "get_diff_scores", "health_check"]);
+    expect([...HOST_TOOL_ALLOWLIST["omr-mcp"]].sort()).toEqual([
+      "cancel_recognition",
+      "get_recognition_job",
+      "get_recognized_score",
+      "get_source_preview",
+      "health_check",
+      "start_recognition",
+    ]);
     for (const server of SERVER_IDS) {
       expect(isAllowedTool(server, "health_check")).toBe(true);
       expect(isAllowedTool(server, "__proto__")).toBe(false);
@@ -42,6 +50,10 @@ describe("allowlist", () => {
     expect(isAllowedTool("pitch-mcp", "analyze_recording")).toBe(false);
     // starting_pitches writes a WAV on the server and returns its path.
     expect(isAllowedTool("synth-mcp", "starting_pitches")).toBe(false);
+    // Phase 5: the tools that take paths or write files for recognition and comparison.
+    for (const tool of ["recognize_sheet", "recognize_sheets", "recognize_sheet_to_file"]) expect(isAllowedTool("omr-mcp", tool), tool).toBe(false);
+    for (const tool of ["export_diff_scores", "export_annotated_musicxml", "compare_musicxml_files"]) expect(isAllowedTool("comparer-mcp", tool), tool).toBe(false);
+    for (const tool of ["abc_to_musicxml", "get_abc", "describe_score"]) expect(isAllowedTool("musicxml-abc-mcp", tool), tool).toBe(false);
   });
 
   it("takes its tools from the Studio's action map, plus the few the Practice and Coach adapters call besides", () => {
@@ -55,6 +67,10 @@ describe("allowlist", () => {
       { action: "apply_edit" },
       { action: "open_report" },
       { action: "prepare_export", variant: "annotated" },
+      { action: "run_import", variant: "photo" },
+      { action: "run_import", variant: "pdf" },
+      { action: "rerun_recognition", variant: "oemer" },
+      { action: "rerun_recognition", variant: "audiveris" },
     ]);
     const fromMap = new Set<string>();
     for (const { action, variant } of HOST_WORKFLOWS) {
@@ -99,6 +115,8 @@ describe("allowlist", () => {
     expect(isPageCallable("synth-mcp", "read_audio_chunk")).toBe(false);
     expect(isPageCallable("render-mcp", "render_to_pdf")).toBe(false);
     expect(isPageCallable("evil-mcp", "health_check")).toBe(false);
+    // The host reads a recognition's page preview whole and answers an image reference.
+    expect(isPageCallable("omr-mcp", "get_source_preview")).toBe(true);
   });
 
   it("refuses any tool on an unknown server", () => {

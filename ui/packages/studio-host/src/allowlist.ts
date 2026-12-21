@@ -7,8 +7,11 @@
 // phase 3; Practice (synthesize, read through read_audio_chunk) and the Coach with the browser
 // microphone (start_monitoring, push_audio_chunk, stop_monitoring) from phase 4. ADAPTER_TOOLS adds
 // the few tools the Studio's Practice and Coach adapters call that the action map does not name.
+// Phase 5 adds Edit, Compare and Import through recognition (see HOST_WORKFLOWS).
 // Left out on purpose: start_practice (it opens the server microphone), get_current_position (it
-// only polls the server microphone) and starting_pitches (it writes a file and returns its path).
+// only polls the server microphone), starting_pitches, recognize_sheet_to_file and
+// export_diff_scores (they write a file and return its path), and the recognize_sheet tools that
+// take paths and answer large scores as files.
 
 import { outcomeOf, type ActionStep, type StudioActionId } from "@sheet-music-mcp/ui-kit/studio/capabilityMap";
 import { findTool, SERVER_IDS, type ServerId } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
@@ -34,6 +37,11 @@ export const HOST_WORKFLOWS: readonly HostWorkflow[] = Object.freeze([
   { action: "apply_edit" },
   { action: "open_report" },
   { action: "prepare_export", variant: "annotated" },
+  // Phase 5: Import of page images and PDFs through omr-mcp's recognition jobs, and its re-run.
+  { action: "run_import", variant: "photo" },
+  { action: "run_import", variant: "pdf" },
+  { action: "rerun_recognition", variant: "oemer" },
+  { action: "rerun_recognition", variant: "audiveris" },
 ]);
 
 /** A tool a Studio adapter calls that the action map does not name, and the page source that calls it. */
@@ -51,6 +59,8 @@ export const ADAPTER_TOOLS: readonly AdapterTool[] = Object.freeze([
   { server: "pitch-mcp", tool: "load_score", calledFrom: "rehearsal-studio/coach.ts" },
   { server: "pitch-mcp", tool: "list_sessions", calledFrom: "practice-coach/coach.ts" },
   { server: "pitch-mcp", tool: "get_score_for_session", calledFrom: "practice-coach/coach.ts" },
+  // The Studio cancels a recognition, and the one a new start or a re-run replaces.
+  { server: "omr-mcp", tool: "cancel_recognition", calledFrom: "rehearsal-studio/recognition.ts" },
 ]);
 
 function toolSteps(workflow: HostWorkflow): Array<{ server: ServerId; tool: string }> {
@@ -82,9 +92,16 @@ export function isAllowedTool(server: string, tool: string): boolean {
 }
 
 /**
+ * Chunk tools the page may name although the host reads them: for get_source_preview the host
+ * reads the whole preview itself and answers an image reference, never a chunk.
+ */
+const WHOLE_READS: ReadonlySet<string> = new Set(["omr-mcp/get_source_preview"]);
+
+/**
  * True when the page may name this tool in invoke: an allowed tool that is not a chunk read. The
  * host reads artifacts through their chunk tools itself, and the page reads them through read.
  */
 export function isPageCallable(server: string, tool: string): boolean {
-  return isAllowedTool(server, tool) && findTool(server as ServerId, tool)?.delivery.kind !== "chunk";
+  if (!isAllowedTool(server, tool)) return false;
+  return findTool(server as ServerId, tool)?.delivery.kind !== "chunk" || WHOLE_READS.has(`${server}/${tool}`);
 }
