@@ -3,6 +3,7 @@
     release-evidence head                          commit and dirty flag now, as JSON
     release-evidence suite-for PACKAGE             the suite a package's release needs, or nothing
     release-evidence check --suite S [REV]         the gate (exit 0 pass, 1 blocked, 2 error)
+    release-evidence core-bound PACKAGE            fail unless the package's core minimum is on PyPI
     release-evidence record --suite S --tests F    write a pytest run's record (pitch-mcp conftest)
     release-evidence host-checklist                walk the Claude Desktop checklist and record it
 
@@ -17,6 +18,7 @@ import tomllib
 from pathlib import Path
 from typing import Callable, Sequence
 
+from . import core_bound
 from .checklist import load_rows, setup_text, walk
 from .collect import build_evidence, parse_versions, results_from_pytest
 from .gitnotes import PUSH_COMMAND, GitError, SubprocessGit, is_dirty, read_note, resolve_commit, toplevel, write_note
@@ -35,6 +37,9 @@ def _parser() -> argparse.ArgumentParser:
 
     suite_for = commands.add_parser("suite-for", help="print the suite a package's release needs")
     suite_for.add_argument("package")
+
+    bound = commands.add_parser("core-bound", help="fail unless the package's sheet-music-mcp-core minimum is on PyPI")
+    bound.add_argument("package")
 
     check = commands.add_parser("check", help="judge a commit's evidence for a suite")
     check.add_argument("--suite", required=True, choices=sorted(SUITES))
@@ -73,6 +78,8 @@ def main(
             return 0
         if args.command == "check":
             return _check(git, args, say)
+        if args.command == "core-bound":
+            return _core_bound(git, args, say)
         if args.command == "record":
             return _record(git, args, say, now)
         return _host_checklist(git, args, ask, say, now)
@@ -91,6 +98,15 @@ def _check(git, args, say) -> int:
         for problem in verdict.problems:
             say(f"::error title=Release evidence ({problem.code})::{problem.message}")
     return 0 if not verdict.problems else 1
+
+
+def _core_bound(git, args, say) -> int:
+    problem = core_bound.check(args.package, Path(toplevel(git)))
+    if problem is None:
+        say(f"{args.package}: its core minimum is published.")
+        return 0
+    say(f"::error title=Core not published::{problem}" if os.environ.get("GITHUB_ACTIONS") == "true" else problem)
+    return 1
 
 
 def _record(git, args, say, now) -> int:

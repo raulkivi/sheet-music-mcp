@@ -11,6 +11,9 @@ that uses only the standard library. It is not published to PyPI.
 | `render-mcp/v*` | `claude-desktop-host` | the Claude Desktop host checklist, rows M0 to M7 ([data file](src/release_evidence/checklists/claude_desktop_host.json)) |
 | anything else | none | not gated |
 
+Separately, `release-evidence core-bound PACKAGE` (job `core-bound` in `publish.yml`) fails a server tag while the
+server's `sheet-music-mcp-core>=X` minimum is not on PyPI, so the core is always tagged first.
+
 ## How it works
 
 - A run writes a **schema-1 JSON record** with these fields: `schema`, `suite`, `commit` (full SHA of HEAD when the run started), `dirty`, `versions`, `environment` (`platform` and an input-device *type*), `tests` (`title`, `state`, `skipReason`), `ranAt` and `notes`.

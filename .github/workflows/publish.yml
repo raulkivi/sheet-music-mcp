@@ -32,7 +32,9 @@
 #   When a server starts importing a new shared-core API, first publish the next
 #   sheet-music-mcp-core patch/minor version, then require that exact minimum in
 #   every consuming server. Publish the core tag before any dependent server tag;
-#   a wheel must never permit a published core version lacking its imports.
+#   a wheel must never permit a published core version lacking its imports. The job
+#   `core-bound` enforces it: a server tag fails while its `sheet-music-mcp-core>=X`
+#   minimum is not on PyPI.
 
 name: Publish
 
@@ -85,9 +87,27 @@ jobs:
           fi
           evidence check --suite "$suite" HEAD
 
+  # Publish order (Q4): a server whose minimum sheet-music-mcp-core is not on PyPI yet would ship an
+  # uninstallable or too-old-core wheel. Tag the core first. Own job, no id-token, standard library only.
+  core-bound:
+    name: Core minimum is on PyPI for ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Check the core minimum is published
+        run: |
+          package="${GITHUB_REF_NAME%%/v*}"
+          uv run --project tools/release-evidence --frozen --no-dev release-evidence core-bound "$package"
+
   publish:
     name: Publish ${{ github.ref_name }}
-    needs: evidence
+    needs: [evidence, core-bound]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
