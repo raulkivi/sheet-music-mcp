@@ -497,6 +497,7 @@ code every server needs, so it is written and tested once.
 | `references` | Score input schema helpers, `client_roots()`, `load_score()`, `deliver_score()`, the shared `describe_score` tool | yes |
 | `wiring` | `make_handlers()`: input-schema validation and error results for `Server(...)`; pass the server's own `logger=`. Schema failures (`INVALID_PARAMETER`) and exceptions a tool did not handle (`PROCESSING_FAILED`, or a `ProcessingError`'s own code, hint and choices) come back as `isError` results in the `{error, error_code}` envelope. `make_resource_handlers()` serves a resource provider (a `UiRegistry`) as `on_list_resources` / `on_read_resource`; a failed read is logged and raised as an `MCPError` whose `data` is the envelope plus `uri` (`RESOURCE_NOT_FOUND` as `-32602`, anything else as `-32603`). `on_list_tools` hides app-only tools from clients that do not advertise MCP Apps (`client_supports_ui`); `tools/call` still validates and runs them | yes |
 | `ui` | MCP Apps UI resources: `UI_MIME`, `UI_EXTENSION`, `UiResource(uri, asset, name, description=None, permissions=None, csp=None)` (with `tool_meta(app_only=False)` and `resource_meta()`), `UiRegistry` (`meta_for(resource, app_only=False)`, `list_resources()`, `read()`), `is_app_only(tool)`, the `AssetSource` protocol with `PackageAssetSource` (built HTML under `<package>/ui/assets/`) and `InMemoryAssetSource` (tests), `UiAssetMissing`, `UiResourceNotFound`, `client_supports_ui()`. An app whose HTML is not packaged is hidden: `meta_for()` returns `None` and it is not listed. `app_only=True` adds `visibility: ["app"]` for tools only an app calls (proposal §6.5); without the HTML such a tool keeps the visibility but loses the link, so the model never sees it. `permissions` (`microphone`, `camera`, `geolocation`, `clipboardWrite`) and `csp` (`connectDomains`, `resourceDomains`, `frameDomains`, `baseUriDomains`) follow the ext-apps `McpUiResourceMeta`: pass the SDK's `mcp.server.apps.ResourcePermissions` / `ResourceCsp` or the same JSON as a mapping (unknown keys are a `ValueError`). The registry sends them as `_meta.ui` on both the `resources/list` entry and the `resources/read` contents; an app that declares neither gets no `_meta` | yes |
+| `testing` | Test support, not for runtime code: `score_digest(score, *, enharmonic=False, ignore_part_names=False, round_places=6)` (a music21 score or a path to a plain JSON-compatible digest), `diff_digests(expected, actual, *, limit=5)` (readable differences) and `assert_same_content(expected, actual, **options)` (raises `ScoreDigestMismatch`). See [Test Support](#test-support) | no |
 
 - Engines may import only the modules without `mcp` (`errors`, `parts`, `params`, `annotations`, `paths`, `scores`, `measures`, `artifacts`, `expiring`, `health`). This keeps `engine.py` free of MCP imports.
 - Servers depend on `sheet-music-mcp-core>=X.Y,<X.(Y+1)` while the core is 0.x. For development,
@@ -581,6 +582,18 @@ uv run pytest tests/ -v -m integration
 ```
 
 ---
+
+### Test Support
+
+Use `sheet_music_mcp_core.testing` in any test that converts, renders, edits or round-trips a score
+and must show that no note changed: a count of notes or a "file exists" check does not. Build the
+score in code with music21, convert it, then call `assert_same_content(before, after, ...)`, or
+compare `score_digest()` values yourself and read `diff_digests()` for the part, measure, event,
+expected and actual values. A digest covers per-part measure numbers, pitch spelling with accidental
+and octave, quarter-length durations, ties and voices. Options relax what a format legitimately
+loses: `enharmonic=True` ignores spelling (C-sharp equals D-flat), `ignore_part_names=True` ignores
+part names. The module needs music21 only in tests (it is in the core `dev` extra); servers must
+not import it at runtime.
 
 ## Separation of Concerns
 
