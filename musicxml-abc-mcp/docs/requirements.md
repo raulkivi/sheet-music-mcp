@@ -272,6 +272,9 @@ Output (path: "path", or "auto" above the limit):
 
 The annotation preset is `WRITES_FILE` (it writes in `auto` mode; plan decision W2-5).
 
+`abc` longer than `MAX_ABC_CHARS` (65536 characters, as for `apply_abc_edit`) MUST return
+`INVALID_PARAMETER` with a `hint` before it is parsed; `validate_abc` reports it as an error.
+
 ### IR-3a — Tool: `apply_abc_edit`
 
 Title "Apply ABC edit", preset `WRITES_FILE` (it writes in `path` mode, or `auto` above the limit).

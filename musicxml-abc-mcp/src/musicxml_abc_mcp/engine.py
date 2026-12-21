@@ -45,6 +45,10 @@ ABC_VERSION_LINE = "%abc-2.1"
 # music21 looks for a version line in the first 100 characters (ABCFile.readstr).
 _VERSION_WINDOW = 100
 _DECLARED_VERSION = re.compile(r"%abc-\d+\.\d+")
+# 64 KiB of ABC is about 20x a long hymn (a few KB) yet bounds memory and music21's ABC reader,
+# whose time grows faster than the text (minutes for 20 KB of one part).
+MAX_ABC_CHARS = 65536
+_ABC_TOO_LONG = f"The ABC is longer than {MAX_ABC_CHARS} characters."
 
 
 # ---------------------------------------------------------------------------
@@ -149,7 +153,8 @@ def abc_to_musicxml(abc_str: str) -> dict:
         {"musicxml": "<MusicXML string>", "warnings": []}
 
     Raises:
-        ProcessingError: on parse or conversion failure.
+        ProcessingError: INVALID_PARAMETER for more than MAX_ABC_CHARS characters, otherwise on
+            parse or conversion failure.
     """
     _require_music21()
 
@@ -158,6 +163,10 @@ def abc_to_musicxml(abc_str: str) -> dict:
 
     if not abc_str or not abc_str.strip():
         raise ProcessingError("ABC string is empty.", "INVALID_INPUT")
+    if len(abc_str) > MAX_ABC_CHARS:
+        raise ProcessingError(
+            _ABC_TOO_LONG, "INVALID_PARAMETER", hint="Convert the tune in shorter sections, or one part at a time."
+        )
 
     prepared = prepare_abc(abc_str)
     try:
@@ -211,6 +220,8 @@ def validate_abc(abc_str: str) -> dict:
 
     if not abc_str or not abc_str.strip():
         return {"valid": False, "errors": ["ABC string is empty."], "warnings": []}
+    if len(abc_str) > MAX_ABC_CHARS:
+        return {"valid": False, "errors": [_ABC_TOO_LONG], "warnings": []}
 
     # Checks music21 does not make: unknown keys and letters, overfull bars (with line numbers)
     errors, warnings = check_abc(abc_str)
