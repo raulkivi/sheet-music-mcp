@@ -8,7 +8,8 @@ Pipeline:
         → render_to_pdf()    → PDF file at output_path, returns (path, page_count)
         → render_to_image()  → image file at output_path, returns image metadata dict
 
-Both first cut the score to an optional ``measures=[start, end]`` with the core's
+Both first make sure Verovio can draw every part (``score_check``: timewise scores converted,
+unusable ones INVALID_INPUT), then cut the score to an optional ``measures=[start, end]`` with the core's
 ``select_measures`` and only then dispatch to MuseScore or Verovio, so the backends see the
 same cut score and know nothing of ranges. The backends write to a temporary file that the core's
 ``OutputCommitter`` then publishes at ``output_path``, failing instead of replacing a file or
@@ -32,6 +33,7 @@ from sheet_music_mcp_core.errors import ProcessingError  # re-exported for serve
 from sheet_music_mcp_core.measures import select_measures
 from sheet_music_mcp_core.output_commit import OutputCommitter
 
+from .score_check import renderable_score
 from .smufl_text import to_system_text
 
 logger = logging.getLogger(__name__)
@@ -154,11 +156,12 @@ def render_to_pdf(
         (output_path, page_count) tuple.
 
     Raises:
-        ProcessingError: if no backend is available, the measure range is invalid
+        ProcessingError: if the score cannot be drawn in full (INVALID_INPUT, see
+            ``score_check``), no backend is available, the measure range is invalid
             (INVALID_PARAMETER), output_path exists by the time the file is published
             (INVALID_PARAMETER) or rendering fails.
     """
-    musicxml_str = select_measures(musicxml_str, measures)
+    musicxml_str = select_measures(renderable_score(musicxml_str), measures)
     backend = detect_backend()
     if backend is None:
         raise ProcessingError(
@@ -234,7 +237,7 @@ def _render_pdf_verovio(musicxml_str: str, output_path: str) -> tuple[str, int]:
     # Render each page SVG → single-page PDF, then merge
     page_pdfs: list[bytes] = []
     for page_num in range(1, page_count + 1):
-        svg = tk.renderToSVG(page_num)
+        svg = _drawn_page(tk, page_num)
         pdf_page = cairo_output.svg_to_pdf(svg)
         page_pdfs.append(pdf_page)
 
@@ -250,6 +253,18 @@ def _render_pdf_verovio(musicxml_str: str, output_path: str) -> tuple[str, int]:
             writer.write(f)
 
     return output_path, page_count
+
+
+def _drawn_page(tk, page: int) -> str:
+    """Page ``page`` as SVG; a page without a single measure is a failure, not a blank result."""
+    svg = tk.renderToSVG(page)
+    if 'class="measure"' not in svg:
+        raise ProcessingError(
+            f"Verovio drew no measure on page {page}.",
+            "PROCESSING_FAILED",
+            hint="Check the score with describe_score; it may hold no music Verovio can read.",
+        )
+    return svg
 
 
 # ---------------------------------------------------------------------------
@@ -283,10 +298,11 @@ def render_to_image(
                         width_px, height_px (PNG only).
 
     Raises:
-        ProcessingError: on backend unavailability, invalid measure range or page, an
+        ProcessingError: on a score that cannot be drawn in full (INVALID_INPUT), backend
+            unavailability, invalid measure range or page, an
             output_path that exists by the time the file is published, or render failure.
     """
-    musicxml_str = select_measures(musicxml_str, measures)
+    musicxml_str = select_measures(renderable_score(musicxml_str), measures)
     backend = detect_backend()
     if backend is None:
         raise ProcessingError(
@@ -408,7 +424,7 @@ def _render_image_verovio(
             "INVALID_PARAMETER",
         )
 
-    svg = tk.renderToSVG(page)
+    svg = _drawn_page(tk, page)
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
 
     result_dict: dict = {
@@ -515,7 +531,8 @@ class SvgPageRenderer:
         notes as Unicode symbols, for hosts whose CSP blocks that font).
 
         Raises:
-            ProcessingError: INVALID_INPUT if Verovio cannot read the score, INVALID_PARAMETER
+            ProcessingError: INVALID_INPUT if Verovio cannot read or fully draw the score
+                (``score_check``), INVALID_PARAMETER
                 (hint: the page range) if ``page`` is past the last page of this layout or
                 ``text_font`` is not a known mode.
         """
@@ -548,7 +565,7 @@ class SvgPageRenderer:
             self._toolkit = self._score_hash = None
             toolkit = self._toolkit_factory()
             toolkit.setOptions(_viewer_options(layout))
-            if not toolkit.loadData(musicxml):
+            if not toolkit.loadData(renderable_score(musicxml)):
                 raise ProcessingError("Verovio failed to load MusicXML", "INVALID_INPUT")
             self._toolkit, self._score_hash, self._layout = toolkit, score_hash, layout
         elif layout != self._layout:
