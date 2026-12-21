@@ -34,6 +34,7 @@ from .paper import fit_to_paper
 from .part_filter import keep_parts
 from .score_check import renderable_score
 from .score_header import with_header_credits
+from .score_ids import with_safe_ids
 from .smufl_text import to_system_text
 
 logger = logging.getLogger(__name__)
@@ -157,12 +158,13 @@ def prepared_score(
     measures: Optional[Sequence[int]] = None,
     parts: Optional[Sequence[str]] = None,
 ) -> str:
-    """The score as the render tools draw it: checked, cut to ``parts``, then to ``measures``.
+    """The score as the render tools draw it: checked, cut to ``parts``, then to ``measures``, with
+    safe ids (``score_ids``; after the cut, so ``parts`` takes the score's own part ids).
 
     The Score Viewer fetches the same text by ``score_id`` (``get_score_xml``), so the page shows
     what the tool rendered.
     """
-    return select_measures(keep_parts(renderable_score(musicxml_str), parts), measures)
+    return with_safe_ids(select_measures(keep_parts(renderable_score(musicxml_str), parts), measures))
 
 
 # ---------------------------------------------------------------------------
@@ -483,7 +485,7 @@ class SvgPageRenderer:
             self._toolkit = self._score_hash = None
             toolkit = self._toolkit_factory()
             toolkit.setOptions(_viewer_options(layout))
-            if not toolkit.loadData(renderable_score(musicxml)):
+            if not toolkit.loadData(with_safe_ids(renderable_score(musicxml))):
                 raise ProcessingError("Verovio failed to load MusicXML", "INVALID_INPUT")
             self._toolkit, self._score_hash, self._layout = toolkit, score_hash, layout
         elif layout != self._layout:

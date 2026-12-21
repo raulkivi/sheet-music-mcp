@@ -185,8 +185,9 @@ Synthesis tests **skip automatically** when `SYNTH_SOUNDFONT_PATH` is unset.
   `audio/starting-pitches-*.wav` path is only created after rendering worked. Tests patch
   `synth_mcp.clip.synthesize_midi`.
 - **The starting-pitches clip is in the artifact store too.** `_store_clip` puts the finished clip
-  (default path or `output_path`) in `artifact_store`; a failing `put` is logged and leaves
-  `audio_id` and `byte_length` null without failing the call. `structuredContent` leaves them out
+  (default path or `output_path`) in `artifact_store`; a `put` that fails with the store's
+  `ArtifactError` or an `OSError` is logged and leaves `audio_id` and `byte_length` null without
+  failing the call. Any other exception is a bug and propagates (`PROCESSING_FAILED`). `structuredContent` leaves them out
   then (a host treats a present but null id as unreadable) and never carries `audio_path`.
 - **Reverb and chorus are set explicitly** (`engine.EFFECT_SETTINGS`, FluidSynth 2.3 defaults). 2.4 changed
   the defaults (room size 0.2 -> 0.5, ...) and the choir round trip lost its final note on Ubuntu 26.04.

@@ -35,6 +35,7 @@ render-mcp/
 │   ├── engine.py            # Verovio + cairosvg rendering — NO mcp imports
 │   ├── score_check.py       # pure: timewise -> partwise; INVALID_INPUT for scores Verovio draws blank
 │   ├── part_filter.py       # pure: keep the requested parts (`parts`), core resolver
+│   ├── score_ids.py         # pure: safe score ids before Verovio (`mx-` prefix; FR-3d)
 │   ├── score_header.py      # pure: <credit> for title, lyricist, composer, arranger
 │   ├── paper.py             # fit a Verovio page to the paper (A4, Letter)
 │   ├── smufl_outlines.py    # text-font glyphs -> outline paths from Verovio's Leipzig data
@@ -59,6 +60,7 @@ render-mcp/
 │   ├── test_score_xml.py    # score_id in render results, app-only get_score_xml
 │   ├── test_health_*.py     # health report mapping, health_check wiring, Setup Doctor link
 │   ├── test_score_check.py, test_part_filter.py, test_score_header.py, test_paper.py
+│   ├── test_score_ids.py    # safe ids: rewrite rules, hostile ids in real SVG, Verovio aborts in a child process
 │   ├── test_smufl_outlines.py, test_event_loop.py, test_output_retention.py, test_backend_choice.py
 │   ├── test_real_output.py  # integration: real PDF/PNG text, glyphs, paper size, header, background
 │   └── fixtures/
@@ -130,6 +132,11 @@ uv sync --frozen --extra dev                            # install dependencies
 - **Text font table.** `src/render_mcp/smufl-text-map.json` must stay byte-identical to `ui/packages/kit/src/score/smufl-text-map.json` (a test checks it); edit both.
 - **Layout parity.** `engine.page_layout()` mirrors `ui/packages/kit/src/score/paging.ts` `layoutFor()` (JS rounding). Both are checked against `ui/packages/kit/src/score/layout-cases.json`.
 - **Verovio reads almost anything.** Scores reach the engine only through the core: `load_score()` for `render_to_*`, `check_score_text()` (via `_checked_inline`, which also returns the text without a leading BOM or blank lines) for the app-only tools. Then `score_check.renderable_score()` rejects what Verovio would draw blank. Both apply `SHEET_MUSIC_MAX_SCORE_BYTES` and the defusedxml parser to inline text.
+- **Verovio copies score ids and aborts on quotes in them.** A note, measure, accidental or tie
+  end id lands in the SVG `id` (a tie end's also in `class`); a `'` in a part id or a `"` in a
+  tied id aborts the process (SIGABRT, not an exception). Every score reaches `loadData` through
+  `score_ids.with_safe_ids` (in `prepared_score` and `SvgPageRenderer`); keep it so for new
+  Verovio calls. Tests that could abort Verovio run it in a child process (`test_score_ids.py`).
 - **Verovio's resource path is per thread.** `render_page_svg` renders in a worker thread (the core's `run_blocking`, one at a time behind a lock). `engine._verovio_toolkit()` sets the resource path itself, or a toolkit made off the importing thread finds no fonts.
 - **Integration tests use the shared fixtures** in `../tests/fixtures/scores/` (committed; regenerate with `generate_scores.py` there).
 

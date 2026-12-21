@@ -34,7 +34,7 @@ export function serveLiveChannel(peer: WebSocketPeer, host: StudioHost, limits: 
   peer.onClose(() => {
     for (const controller of running.values()) controller.abort();
     running.clear();
-    // Stops the socket's Coach session; a failure leaves it to the server's idle reaper.
+    // Stops the socket's Coach session; the host retries a failed stop on its own.
     scope?.close().catch(() => {});
   });
 

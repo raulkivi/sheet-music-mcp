@@ -17,7 +17,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 from mcp import Client
-from sheet_music_mcp_core.artifacts import MAX_CHUNK_BYTES, FileArtifactStore, InMemoryArtifactStore
+from sheet_music_mcp_core.artifacts import MAX_CHUNK_BYTES, ArtifactError, FileArtifactStore, InMemoryArtifactStore
 
 import synth_mcp.clip as clip
 import synth_mcp.server as server
@@ -236,6 +236,104 @@ class TestWithoutAudio:
         assert data["audio_id"] is None and data["byte_length"] is None
         assert "audio_id" not in result.structured_content
         assert [b.type for b in result.content] == ["text", "audio", "resource_link"]
+
+
+class TestStoreErrors:
+    """Only the store's own errors and OSError degrade to a clip by path; anything else is a bug."""
+
+    async def test_an_artifact_error_keeps_the_clip(self, rendered, monkeypatch, caplog):
+        class Refusing(InMemoryArtifactStore):
+            def put(self, path, kind):
+                raise ArtifactError("Artifact path must not contain symlinks", "INVALID_PARAMETER")
+
+        use_store(monkeypatch, Refusing())
+        result = await _pitches()
+
+        data = _text(result)
+        assert Path(data["audio_path"]).is_file()
+        assert data["audio_id"] is None and data["byte_length"] is None
+        assert [b.type for b in result.content] == ["text", "audio", "resource_link"]
+        assert "not offered by id" in caplog.text
+
+    async def test_an_unrelated_error_is_not_hidden(self, rendered, monkeypatch):
+        class Broken(InMemoryArtifactStore):
+            def put(self, path, kind):
+                raise TypeError("a bug")
+
+        use_store(monkeypatch, Broken())
+
+        with pytest.raises(TypeError):
+            await call_tool_result("starting_pitches", {"musicxml": SATB})
+
+    def test_an_unrelated_error_is_processing_failed_over_the_protocol(self, rendered, monkeypatch):
+        class Broken(InMemoryArtifactStore):
+            def put(self, path, kind):
+                raise TypeError("a bug")
+
+        use_store(monkeypatch, Broken())
+
+        async def go():
+            async with Client(app) as client:
+                return await client.call_tool("starting_pitches", {"musicxml": SATB})
+
+        result = asyncio.run(go())
+
+        assert result.is_error
+        assert json.loads(result.content[0].text)["error_code"] == "PROCESSING_FAILED"
+
+
+class _Recording(InMemoryArtifactStore):
+    def __init__(self):
+        super().__init__()
+        self.stored: list[Path] = []
+
+    def put(self, path, kind):
+        self.stored.append(Path(path))
+        return super().put(path, kind)
+
+
+class TestOutputPathConfinement:
+    """A caller's output_path that leaves the output root is refused and never stored (security review)."""
+
+    async def test_a_path_outside_the_root_is_refused_and_not_stored(self, rendered, monkeypatch, tmp_path):
+        store = _Recording()
+        use_store(monkeypatch, store)
+
+        result = await call_tool_result(
+            "starting_pitches", {"musicxml": SATB, "output_path": str(tmp_path / "outside.wav")}
+        )
+
+        assert result.is_error and _code(result) == "INVALID_PARAMETER"
+        assert store.stored == []
+        assert not (tmp_path / "outside.wav").exists()
+
+    async def test_a_symlinked_file_is_refused_and_not_stored(self, rendered, monkeypatch, tmp_path, output_root):
+        store = _Recording()
+        use_store(monkeypatch, store)
+        victim = tmp_path / "victim.wav"
+        victim.write_bytes(b"precious")
+        (output_root / "start.wav").symlink_to(victim)
+
+        result = await call_tool_result("starting_pitches", {"musicxml": SATB, "output_path": "start.wav"})
+
+        assert result.is_error and _code(result) == "INVALID_PARAMETER"
+        assert store.stored == []
+        assert victim.read_bytes() == b"precious"
+
+    async def test_a_symlinked_folder_leading_out_is_refused_and_not_stored(
+        self, rendered, monkeypatch, tmp_path, output_root
+    ):
+        store = _Recording()
+        use_store(monkeypatch, store)
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (output_root / "out").symlink_to(outside, target_is_directory=True)
+
+        result = await call_tool_result("starting_pitches", {"musicxml": SATB, "output_path": "out/start.wav"})
+
+        assert result.is_error and _code(result) == "INVALID_PARAMETER"
+        assert store.stored == []
+        assert list(outside.iterdir()) == []
 
 
 class TestExistingBehavior:
