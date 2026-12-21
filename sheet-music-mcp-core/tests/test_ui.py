@@ -366,3 +366,55 @@ def test_microphone_permission_reaches_the_client():
     assert coach.meta["ui"]["permissions"]["microphone"] == {}
     assert read.contents[0].meta["ui"]["permissions"]["microphone"] == {}
     assert read.contents[0].meta["ui"]["csp"] == {"connectDomains": ["https://api.example.com"]}
+
+
+# --- pages that are not built (UIP-9) ---------------------------------------------------------
+
+
+class TestMissingPages:
+    def test_a_registry_names_the_apps_whose_html_is_not_packaged(self):
+        assert [r.uri for r in _registry().missing()] == ["ui://test/player"]
+        assert _registry(assets={"viewer.html": HTML, "player.html": HTML}).missing() == []
+
+    def test_the_health_check_row_names_them_and_says_how_to_build(self):
+        check = _registry().pages_check()
+
+        assert check.name == "UI pages"
+        assert check.status == "warn"
+        assert "Practice Player" in check.hint
+        assert "Score Viewer" not in check.hint
+        assert "text" in check.hint
+        assert check.fix_snippet == "cd ui && npm ci && npm run build && npm run copy-assets"
+
+    def test_there_is_no_row_when_every_page_is_packaged(self):
+        assert _registry(assets={"viewer.html": HTML, "player.html": HTML}).pages_check() is None
+
+    def test_a_report_gains_the_row_and_its_status_follows(self):
+        from sheet_music_mcp_core.health import HealthCheck, health_report
+
+        ready = health_report([HealthCheck("music21", "ok")])
+        report = _registry().add_pages_check(ready)
+
+        assert [c["name"] for c in report["checks"]] == ["music21", "UI pages"]
+        assert report["status"] == "degraded"
+        assert ready["checks"] == [{"name": "music21", "status": "ok"}]  # the input is not changed
+        full = _registry(assets={"viewer.html": HTML, "player.html": HTML})
+        assert full.add_pages_check(ready) == ready
+
+    def test_a_failing_report_stays_not_ready(self):
+        from sheet_music_mcp_core.health import HealthCheck, health_report
+
+        report = _registry().add_pages_check(health_report([HealthCheck("music21", "fail")]))
+
+        assert report["status"] == "not_ready"
+
+    def test_startup_logs_one_line_naming_the_missing_pages(self, caplog):
+        import logging
+
+        with caplog.at_level(logging.WARNING, logger="test.startup"):
+            _registry().log_missing(logging.getLogger("test.startup"))
+            _registry(assets={"viewer.html": HTML, "player.html": HTML}).log_missing(logging.getLogger("test.startup"))
+
+        assert len(caplog.records) == 1
+        assert "Practice Player" in caplog.records[0].getMessage()
+        assert "npm run build" in caplog.records[0].getMessage()

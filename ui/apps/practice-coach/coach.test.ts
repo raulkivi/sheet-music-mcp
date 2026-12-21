@@ -739,6 +739,49 @@ describe("visibility", () => {
   });
 });
 
+describe("the host closes or cancels the page", () => {
+  const stops = (h: Harness) => h.bridge.calls.filter((c) => (c.params as { name?: string }).name === "stop_monitoring");
+
+  it("teardown during listening stops the server session, so the microphone closes (UIP-5)", async () => {
+    const h = await open(practiceScript());
+    expect(h.ui.mode).toBe("listening");
+    await h.bridge.teardown();
+    expect(stops(h)).toHaveLength(1);
+    expect(stops(h)[0]!.params).toMatchObject({ arguments: { session_id: "s1" } });
+    expect(h.poller().running).toBe(false);
+  });
+
+  it("teardown also releases the browser microphone", async () => {
+    const capture = new FakeCapture();
+    const h = await open({ ...practiceScript(), capture });
+    const before = capture.stops;
+    await h.bridge.teardown();
+    expect(capture.stops).toBeGreaterThan(before);
+  });
+
+  it("teardown with no session calls nothing", async () => {
+    const h = await open({ toolInput: { arguments: {} }, toolResult: { content: [] } });
+    await h.bridge.teardown();
+    expect(stops(h)).toEqual([]);
+  });
+
+  it("a cancel before any session opened leaves the loading state with a notice and calls nothing", async () => {
+    const h = await open({ toolInput: { arguments: { part: "Alto" } } });
+    h.bridge.cancelTool("user action");
+    expect(h.ui.mode).toBe("empty");
+    expect(h.ui.notice).toBe(NOTICES.canceled);
+    expect(h.bridge.calls).toEqual([]);
+  });
+
+  it("a cancel after a session is listening changes nothing", async () => {
+    const h = await open(practiceScript());
+    const before = h.ui.modes.length;
+    h.bridge.cancelTool();
+    expect(h.ui.modes.length).toBe(before);
+    expect(h.ui.mode).toBe("listening");
+  });
+});
+
 describe("browser microphone backlog (APP-11)", () => {
   const pushes = (h: Harness) => h.bridge.calls.filter((call) => (call.params as { name?: string }).name === "push_audio_chunk");
 

@@ -1,0 +1,12 @@
+{
+  "content": [
+    {
+      "text": "{\n  \"report\": \"Overall similarity: 96% (minor differences)\\n\\nSoprano:\\n  - 1 pitch change in measure 1\",\n  \"similarity_score\": 0.95625\n}",
+      "type": "text"
+    }
+  ],
+  "structuredContent": {
+    "report": "Overall similarity: 96% (minor differences)\n\nSoprano:\n  - 1 pitch change in measure 1",
+    "similarity_score": 0.95625
+  }
+}

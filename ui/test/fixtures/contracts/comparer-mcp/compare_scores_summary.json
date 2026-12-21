@@ -1,0 +1,37 @@
+{
+  "content": [
+    {
+      "text": "{\n  \"detail\": \"summary\",\n  \"similarity_score\": 0.95625,\n  \"summary\": {\n    \"total_parts_reference\": 2,\n    \"total_parts_target\": 2,\n    \"parts_matched\": 2,\n    \"parts_missing\": [],\n    \"parts_extra\": [],\n    \"total_measures\": 2,\n    \"measures_missing\": 0,\n    \"measures_extra\": 0,\n    \"total_notes_compared\": 8,\n    \"notes_identical\": 7,\n    \"notes_pitch_changed\": 1,\n    \"notes_duration_changed\": 0,\n    \"notes_substituted\": 0,\n    \"notes_missing\": 0,\n    \"notes_extra\": 0,\n    \"key_signature_diffs\": 0,\n    \"time_signature_diffs\": 0,\n    \"notes_lyric_changed\": 0,\n    \"notes_tie_changed\": 0,\n    \"notes_articulation_changed\": 0,\n    \"notes_spelling_changed\": 0,\n    \"notes_rest_changed\": 0\n  },\n  \"diff_id\": \"<id-1>\"\n}",
+      "type": "text"
+    }
+  ],
+  "structuredContent": {
+    "detail": "summary",
+    "diff_id": "<id-1>",
+    "similarity_score": 0.95625,
+    "summary": {
+      "key_signature_diffs": 0,
+      "measures_extra": 0,
+      "measures_missing": 0,
+      "notes_articulation_changed": 0,
+      "notes_duration_changed": 0,
+      "notes_extra": 0,
+      "notes_identical": 7,
+      "notes_lyric_changed": 0,
+      "notes_missing": 0,
+      "notes_pitch_changed": 1,
+      "notes_rest_changed": 0,
+      "notes_spelling_changed": 0,
+      "notes_substituted": 0,
+      "notes_tie_changed": 0,
+      "parts_extra": [],
+      "parts_matched": 2,
+      "parts_missing": [],
+      "time_signature_diffs": 0,
+      "total_measures": 2,
+      "total_notes_compared": 8,
+      "total_parts_reference": 2,
+      "total_parts_target": 2
+    }
+  }
+}

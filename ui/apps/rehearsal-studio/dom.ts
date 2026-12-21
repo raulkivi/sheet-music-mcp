@@ -83,6 +83,7 @@ import {
   connectionStatus,
   type LastOperation,
 } from "./status.ts";
+import { setSvg } from "@sheet-music-mcp/ui-kit/score/sanitizeSvg";
 
 function required<T extends HTMLElement>(root: ParentNode, selector: string): T {
   const element = root.querySelector<T>(selector);
@@ -881,7 +882,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
   }
 
   showScorePage(svg: string, page: number, pageCount: number): void {
-    this.scorePage.innerHTML = svg;
+    setSvg(this.scorePage, svg);
     this.scorePage.hidden = false;
     this.scoreNotice.hidden = true;
     this.scorePageLabel.textContent = `Page ${page} / ${pageCount}`;

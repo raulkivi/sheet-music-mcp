@@ -1,0 +1,13 @@
+{
+  "comment": "Largest allowed size in bytes of each built page (dist/<name>.html), checked at the end of every build (scripts/check-size.mjs). Measured 2026-12-21; the pages with Verovio inline carry its WebAssembly. Raise a limit only with a reason in the commit.",
+  "limits": {
+    "abc-workbench": 280000,
+    "diff-viewer": 9200000,
+    "practice-coach": 9200000,
+    "practice-player": 9200000,
+    "recognition-review": 9200000,
+    "rehearsal-studio": 9500000,
+    "score-viewer": 9200000,
+    "setup-doctor": 260000
+  }
+}

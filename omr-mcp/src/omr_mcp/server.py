@@ -873,7 +873,7 @@ async def _health_check(arguments: dict, ctx) -> CallToolResult:
         lines.append(line)
     return CallToolResult(
         content=[TextContent(type="text", text="\n".join(lines))],
-        structured_content=build_health_report(result),
+        structured_content=ui_registry.add_pages_check(build_health_report(result)),
     )
 
 
@@ -981,6 +981,8 @@ app = Server(
 
 def main():
     """Main entry point for the OMR MCP server."""
+    # Pages are built from ui/ and packaged; a source or git install has none (UIP-9).
+    ui_registry.log_missing(logger)
     import asyncio
 
     # Startup banner — visible in the LLM client's server log

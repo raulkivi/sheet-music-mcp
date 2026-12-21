@@ -1,0 +1,21 @@
+{
+  "content": [
+    {
+      "text": "{\n  \"pdf_path\": \"<dir>/score-<stamp>.pdf\",\n  \"page_count\": 1,\n  \"backend\": \"verovio\"\n}",
+      "type": "text"
+    },
+    {
+      "mimeType": "application/pdf",
+      "name": "score-<stamp>.pdf",
+      "size": "<bytes>",
+      "type": "resource_link",
+      "uri": "<dir>/score-<stamp>.pdf"
+    }
+  ],
+  "structuredContent": {
+    "backend": "verovio",
+    "page_count": 1,
+    "pdf_path": "<dir>/score-<stamp>.pdf",
+    "score_id": "<score-id>"
+  }
+}

@@ -522,7 +522,7 @@ async def _get_score_xml(arguments: dict, ctx) -> CallToolResult:
     score_id = arguments.get("score_id")
     try:
         rendered = score_book.get(score_id)
-        musicxml = await asyncio.to_thread(prepared_score, rendered.musicxml, rendered.measures, rendered.parts)
+        musicxml = await run_blocking(prepared_score, rendered.musicxml, rendered.measures, rendered.parts)
     except ProcessingError as e:
         return _error(processing_error_content(e))
     content, structured = present_score_xml(score_id, musicxml)
@@ -588,7 +588,7 @@ async def _health_check(arguments: dict, ctx) -> CallToolResult:
             lines.append(f"  - {note}")
     return CallToolResult(
         content=[TextContent(type="text", text="\n".join(lines))],
-        structured_content=build_health_report(status),
+        structured_content=ui_registry.add_pages_check(build_health_report(status)),
     )
 
 
@@ -689,6 +689,8 @@ app = Server(
 
 def main():
     """Entry point for render-mcp."""
+    # Pages are built from ui/ and packaged; a source or git install has none (UIP-9).
+    ui_registry.log_missing(logger)
     logger.info("render-mcp starting…")
 
     backend = detect_backend()

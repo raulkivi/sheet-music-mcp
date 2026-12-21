@@ -2,6 +2,7 @@
 // (`g.measure`) and index.html; no host code.
 
 import type { StageUi } from "./scoreStage.ts";
+import { setSvg } from "@sheet-music-mcp/ui-kit/score/sanitizeSvg";
 
 /** Keep the cursor this far from the edge of the scrolled score. */
 const SCROLL_MARGIN = 40;
@@ -28,8 +29,7 @@ export class ScoreDom implements StageUi {
   }
 
   showPage(svg: string, page: number, pageCount: number): void {
-    // Verovio escapes score text, and markup assigned through innerHTML never runs scripts.
-    this.score.innerHTML = svg;
+    setSvg(this.score, svg);
     this.cursor.hidden = true;
     this.note.hidden = pageCount <= 1;
     this.note.textContent = `Page ${page} of ${pageCount}`;

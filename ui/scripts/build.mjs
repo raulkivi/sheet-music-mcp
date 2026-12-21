@@ -53,3 +53,4 @@ if (names.includes("rehearsal-studio")) {
   }
 }
 run([ui("scripts/check-html.mjs"), ...outputs]);
+run([ui("scripts/check-size.mjs"), ...outputs]);

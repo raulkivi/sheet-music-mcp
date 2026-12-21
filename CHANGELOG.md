@@ -6,9 +6,9 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 
 ## Unreleased
 
-Versions: `sheet-music-mcp-core` 0.3.7; `musicxml-abc-mcp` 0.5.0; `omr-mcp` 0.4.1;
-`render-mcp` 0.5.0; `comparer-mcp` 0.5.0; `synth-mcp` 0.4.1; `pitch-mcp` 0.5.2. Every server
-needs core 0.3.7 or later, so publish the core first.
+Versions: `sheet-music-mcp-core` 0.3.8; `musicxml-abc-mcp` 0.5.1; `omr-mcp` 0.4.2;
+`render-mcp` 0.5.1; `comparer-mcp` 0.5.1; `synth-mcp` 0.4.2; `pitch-mcp` 0.5.3. Every server
+requires core 0.3.8 or later, so publish the core first.
 
 ### Added
 
@@ -281,6 +281,26 @@ round trip; not checked with a human voice or a real microphone. Details per ite
   opens the page.
 - **Recognition Review.** After a re-run, Accept names the re-run's file. A multi-page job has a
   Page select for every page.
+
+### UI platform (UIP-1 to UIP-9); core 0.3.8 and server patch releases
+
+- **Missing pages are reported.** A server whose UI pages are not built now says so:
+  `health_check` reports `degraded` with the build command, and a line is logged at startup.
+  Published wheels contain the pages; a source checkout without `cd ui && npm run build`
+  now reports `degraded` where it used to report `ok`.
+- **Pages react to the host closing or canceling them.** The kit bridge passes both events on;
+  the Practice Coach stops its microphone and playback. Other pages do not use them yet.
+- **One sanitizing path for score SVG.** Every page puts notation into the document through one
+  kit function.
+- **Recorded tool results as page fixtures.** Page tests read results recorded from the real
+  servers, and a Python test in render, comparer, musicxml-abc and pitch fails when a tool's
+  result drifts from its recording.
+- **Test host matches the specification.** The mock host shows a page only its own server's
+  tools, and its strict content policy is exactly the specification default.
+- **Build checks.** Each page has a size budget in the build, the music-font glyph map comes
+  from one source, and the browser test run stops early with a clear message when no browser
+  is installed.
+- render-mcp: the app-only score fetch prepares the score on the shared blocking pool.
 
 ### Changed
 

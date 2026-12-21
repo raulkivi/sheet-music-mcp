@@ -53,8 +53,20 @@ test.describe("render, empty and error states", () => {
     ]);
   });
 
-  test("browser AudioWorklet capture pushes 16 kHz mono chunks and uses their positions", async ({ page }) => {
+  // The specification's default policy has no blob: in script-src, so the worklet module cannot
+  // load; the page must say so and use the server microphone instead of listening to nothing.
+  test("under the specification's default policy the AudioWorklet cannot load and the page falls back with a notice", async ({ page }) => {
     const coach = await CoachFrame.open(page, { scenario: "coach-loaded" });
+    await coach.ready();
+    await coach.browserMicrophone().check();
+    await coach.button("Start listening").click();
+    await expect(coach.notice()).toContainText("Using the server microphone");
+    await expect(coach.microphone()).toBeChecked();
+    expect(await coach.callCount("push_audio_chunk")).toBe(0);
+  });
+
+  test("browser AudioWorklet capture pushes 16 kHz mono chunks and uses their positions (a host that allows blob: scripts)", async ({ page }) => {
+    const coach = await CoachFrame.open(page, { scenario: "coach-loaded", csp: "spec-wasm-blob" });
     await coach.ready();
     await coach.browserMicrophone().check();
     await coach.button("Start listening").click();

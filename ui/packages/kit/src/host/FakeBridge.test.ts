@@ -85,4 +85,24 @@ describe("FakeBridge", () => {
     await expect(bridge.callTool("render_page_svg", { page: 3 })).resolves.toEqual({ structuredContent: { page: 3 } });
     expect(bridge.calls).toEqual([{ method: "tools/call", params: { name: "render_page_svg", arguments: { page: 3 } } }]);
   });
+
+  it("delivers a tool cancellation to listeners", () => {
+    const bridge = new FakeBridge({});
+    const seen: unknown[] = [];
+    bridge.onToolCancelled((event) => seen.push(event));
+    bridge.cancelTool("timeout");
+    expect(seen).toEqual([{ reason: "timeout" }]);
+  });
+
+  it("teardown waits for every cleanup, like the host does", async () => {
+    const bridge = new FakeBridge({});
+    const order: string[] = [];
+    bridge.onTeardown(async () => {
+      await Promise.resolve();
+      order.push("slow");
+    });
+    bridge.onTeardown(() => void order.push("fast"));
+    await bridge.teardown();
+    expect(order).toEqual(["fast", "slow"]);
+  });
 });

@@ -57,6 +57,15 @@ export class StandaloneBridge implements HostBridge {
     };
   }
 
+  // A page served by the local Studio host is never closed or canceled by a host.
+  onToolCancelled(): Unsubscribe {
+    return () => {};
+  }
+
+  onTeardown(): Unsubscribe {
+    return () => {};
+  }
+
   onToolInput(_listener: (input: ToolInput) => void): Unsubscribe {
     return () => {};
   }

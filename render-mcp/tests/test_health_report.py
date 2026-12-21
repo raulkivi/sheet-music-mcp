@@ -9,6 +9,9 @@ from sheet_music_mcp_core.ui import InMemoryAssetSource, UiRegistry
 
 import render_mcp.server as server
 
+# These check the engine report and its wiring; the built pages are the subject of test_health_pages.py.
+pytestmark = pytest.mark.usefixtures("packaged_ui")
+
 DOC = "https://github.com/raulkivi/sheet-music-mcp/blob/main/render-mcp/TROUBLESHOOTING.md"
 NO_BACKEND_HINT = "No rendering backend found; render_to_pdf and render_to_image fail."
 CAIRO_HINT = "PNG and PDF output via Verovio will fail; SVG still works."

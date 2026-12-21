@@ -657,7 +657,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
             # The text stays byte-identical to before the standard report existed.
             return CallToolResult(
                 content=[TextContent(type="text", text=json.dumps(raw, indent=2))],
-                structured_content=build_health_report(raw),
+                structured_content=ui_registry.add_pages_check(build_health_report(raw)),
             )
         except Exception as e:
             return _error(public_message(e, "Unexpected error", logger=logger), "PROCESSING_FAILED")
@@ -690,6 +690,8 @@ app = Server(
 
 def main():
     """Entry point for comparer-mcp."""
+    # Pages are built from ui/ and packaged; a source or git install has none (UIP-9).
+    ui_registry.log_missing(logger)
     logger.info("comparer-mcp starting…")
 
     try:

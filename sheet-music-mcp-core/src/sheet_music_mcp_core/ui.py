@@ -11,6 +11,7 @@ An app that needs the microphone, the clipboard or network origins declares them
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from importlib.resources import files
 from typing import Iterable, Mapping, Protocol, TypeVar
@@ -20,6 +21,7 @@ from mcp.types import ReadResourceResult, Resource, TextResourceContents, Tool
 from pydantic import BaseModel
 
 from .errors import ProcessingError
+from .health import HealthCheck
 
 UI_MIME = APP_MIME_TYPE
 UI_EXTENSION = EXTENSION_ID
@@ -28,6 +30,13 @@ UI_EXTENSION = EXTENSION_ID
 _APP_ONLY = ["app"]
 
 _BUILD_HINT = "Build the UI: run `npm run build` in ui/, then reinstall the server."
+
+# What a clone does to get the pages: build them, then copy them into the server packages.
+BUILD_PAGES_COMMAND = "cd ui && npm ci && npm run build && npm run copy-assets"
+
+
+def _names(resources: Iterable["UiResource"]) -> str:
+    return ", ".join(r.name for r in resources)
 
 
 class AssetSource(Protocol):
@@ -190,6 +199,50 @@ class UiRegistry:
         if self._packaged(resource):
             return resource.tool_meta(app_only=app_only)
         return {"ui": {"visibility": list(_APP_ONLY)}} if app_only else None
+
+    def missing(self) -> list[UiResource]:
+        """The registered apps whose HTML is not packaged (a source or git install, or a wheel
+        built without ``npm run copy-assets``): their tool links are dropped silently."""
+        return [r for r in self._resources.values() if not self._packaged(r)]
+
+    def pages_check(self) -> HealthCheck | None:
+        """A ``health_check`` row naming the missing apps and how to build them; None if none is."""
+        missing = self.missing()
+        if not missing:
+            return None
+        return HealthCheck(
+            "UI pages",
+            "warn",
+            hint=(
+                f"{_names(missing)} {'is' if len(missing) == 1 else 'are'} not built in this install, so hosts show "
+                "text results only. The released package includes the pages; from a clone, build them."
+            ),
+            fix_snippet=BUILD_PAGES_COMMAND,
+        )
+
+    def add_pages_check(self, report: dict) -> dict:
+        """``report`` (from ``health_report``) with the ``pages_check`` row added and the overall
+        status recomputed; ``report`` itself when every page is packaged."""
+        check = self.pages_check()
+        if check is None:
+            return report
+        checks = [*report["checks"], check.to_dict()]
+        names = {c["name"] for c in report["checks"]}
+        if check.name in names:
+            raise ValueError(f"Two health checks are named {check.name!r}")
+        statuses = {c["status"] for c in checks}
+        status = "not_ready" if "fail" in statuses else "degraded" if "warn" in statuses else "ready"
+        return {**report, "status": status, "checks": checks}
+
+    def log_missing(self, logger: logging.Logger) -> None:
+        """One warning at startup when apps are missing; nothing otherwise."""
+        missing = self.missing()
+        if missing:
+            logger.warning(
+                "UI pages not built: %s. Hosts will show text results only. Build them from a clone: %s",
+                _names(missing),
+                BUILD_PAGES_COMMAND,
+            )
 
     def list_resources(self) -> list[Resource]:
         """The apps whose HTML is packaged, with ``_meta.ui`` for those that declare it."""

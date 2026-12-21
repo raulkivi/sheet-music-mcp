@@ -1,0 +1,17 @@
+{
+  "content": [
+    {
+      "text": "ABC export fetched for the ABC Workbench.",
+      "type": "text"
+    }
+  ],
+  "structuredContent": {
+    "abc": "%abc-2.1\nX:1\nT:Test Score - Soprano\nM:4/4\nL:1/8\nQ:1/4=120\nK:C clef=treble\nC2 |]",
+    "abc_id": "<id-1>",
+    "applies_to_score": false,
+    "parts_included": [
+      "P1"
+    ],
+    "warnings": []
+  }
+}

@@ -106,6 +106,8 @@ Every `health_check` tool returns the core's standard report as `structuredConte
 Setup Doctor app ([proposal §5.7](research/mcp-apps-ux-proposal.md#57-all-servers-setup-doctor)).
 Its text `content` stays as it is.
 
+When a server's `ui://` pages are not packaged, `ui_registry.add_pages_check(report)` adds a `UI pages` row (`warn`, with the build command as `fix_snippet`) and `ui_registry.log_missing(logger)` logs one startup warning, so a source install does not silently lose its UI links (UIP-9).
+
 ```json
 {
   "status": "ready | degraded | not_ready",
@@ -569,7 +571,7 @@ code every server needs, so it is written and tested once.
 | `references` | Score input schema helpers, `client_roots()`, `load_score()` (reads and parses off the event loop), `deliver_score()`, the shared `describe_score` tool | yes |
 | `wiring` | `make_handlers()`: input-schema validation and error results for `Server(...)`; pass the server's own `logger=`. A tool name the server does not list (`INVALID_PARAMETER`, `Unknown tool: <name>`; the server's `call_tool` is not called), schema failures (`INVALID_PARAMETER`) and exceptions a tool did not handle (`PROCESSING_FAILED`, or a `ProcessingError`'s own code, hint and choices) come back as `isError` results in the `{error, error_code}` envelope. `make_resource_handlers()` serves a resource provider (a `UiRegistry`) as `on_list_resources` / `on_read_resource`; a failed read is logged and raised as an `MCPError` whose `data` is the envelope plus `uri` (`RESOURCE_NOT_FOUND` as `-32602`, anything else as `-32603`). `on_list_tools` hides app-only tools from clients that do not advertise MCP Apps (`client_supports_ui`); `tools/call` still validates and runs them | yes |
 | `ui` | MCP Apps UI resources: `UI_MIME`, `UI_EXTENSION`, `UiResource(uri, asset, name, description=None, permissions=None, csp=None)` (with `tool_meta(app_only=False)` and `resource_meta()`), `UiRegistry` (`meta_for(resource, app_only=False)`, `list_resources()`, `read()`), `is_app_only(tool)`, the `AssetSource` protocol with `PackageAssetSource` (built HTML under `<package>/ui/assets/`) and `InMemoryAssetSource` (tests), `UiAssetMissing`, `UiResourceNotFound`, `client_supports_ui()`. An app whose HTML is not packaged is hidden: `meta_for()` returns `None` and it is not listed. `app_only=True` adds `visibility: ["app"]` for tools only an app calls (proposal §6.5); without the HTML such a tool keeps the visibility but loses the link, so the model never sees it. `permissions` (`microphone`, `camera`, `geolocation`, `clipboardWrite`) and `csp` (`connectDomains`, `resourceDomains`, `frameDomains`, `baseUriDomains`) follow the ext-apps `McpUiResourceMeta`: pass the SDK's `mcp.server.apps.ResourcePermissions` / `ResourceCsp` or the same JSON as a mapping (unknown keys are a `ValueError`). The registry sends them as `_meta.ui` on both the `resources/list` entry and the `resources/read` contents; an app that declares neither gets no `_meta` | yes |
-| `testing` | Test support, not for runtime code: `score_digest(score, *, enharmonic=False, ignore_part_names=False, round_places=6)` (a music21 score or a path to a plain JSON-compatible digest), `diff_digests(expected, actual, *, limit=5)` (readable differences) and `assert_same_content(expected, actual, **options)` (raises `ScoreDigestMismatch`). See [Test Support](#test-support) | no |
+| `testing` | Test support, not for runtime code: `score_digest(score, *, enharmonic=False, ignore_part_names=False, round_places=6)` (a music21 score or a path to a plain JSON-compatible digest), `diff_digests(expected, actual, *, limit=5)` (readable differences) and `assert_same_content(expected, actual, **options)` (raises `ScoreDigestMismatch`), plus `check_ui_contract(path, result, *, normalize=volatile_ids)` and `volatile_ids(data, *patterns)` for UI contract fixtures (below). See [Test Support](#test-support) | no |
 
 - Engines may import only the modules without `mcp` (`errors`, `parts`, `params`, `annotations`, `blocking`, `paths`, `output_commit`, `scores`, `measures`, `measure_index`, `sounding`, `tempos`, `artifacts`, `expiring`, `health`). This keeps `engine.py` free of MCP imports.
 - Servers depend on `sheet-music-mcp-core>=X.Y,<X.(Y+1)` while the core is 0.x. For development,
@@ -685,6 +687,14 @@ and octave, quarter-length durations, ties and voices. Options relax what a form
 loses: `enharmonic=True` ignores spelling (C-sharp equals D-flat), `ignore_part_names=True` ignores
 part names. The module needs music21 only in tests (it is in the core `dev` extra); servers must
 not import it at runtime.
+
+**UI contract fixtures.** A tool that a `ui://` page is linked to has a test in its server that runs
+the real tool in-process and calls `check_ui_contract(ui/test/fixtures/contracts/<server>/<tool>.json,
+result, normalize=...)`. The helper compares the result (`content` and `structuredContent`) with the
+committed JSON; pass `normalize` to give random ids, dates and paths stable names. After an intended
+change run the test with `UPDATE_UI_CONTRACTS=1` and commit the fixture. `ui/test/ui-contracts.test.ts`
+reads the same files: the keys must match the Studio inventory and each page's reader must accept
+them. Python writes the fixtures and TypeScript reads them; neither imports the other.
 
 ## Separation of Concerns
 

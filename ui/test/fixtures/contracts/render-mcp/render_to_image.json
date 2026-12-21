@@ -1,0 +1,30 @@
+{
+  "content": [
+    {
+      "text": "{\n  \"image_path\": \"<dir>/score-<stamp>.png\",\n  \"format\": \"png\",\n  \"page\": 1,\n  \"total_pages\": 1,\n  \"backend\": \"verovio\",\n  \"width_px\": 1240,\n  \"height_px\": 1754\n}",
+      "type": "text"
+    },
+    {
+      "data": "<base64>",
+      "mimeType": "image/png",
+      "type": "image"
+    },
+    {
+      "mimeType": "image/png",
+      "name": "score-<stamp>.png",
+      "size": "<bytes>",
+      "type": "resource_link",
+      "uri": "<dir>/score-<stamp>.png"
+    }
+  ],
+  "structuredContent": {
+    "backend": "verovio",
+    "format": "png",
+    "height_px": 1754,
+    "image_path": "<dir>/score-<stamp>.png",
+    "page": 1,
+    "score_id": "<score-id>",
+    "total_pages": 1,
+    "width_px": 1240
+  }
+}

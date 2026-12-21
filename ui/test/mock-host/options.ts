@@ -13,7 +13,7 @@
 //             studio-seeded   opens Rehearsal Studio with its Playwright StudioHost bridge
 //             studio-no-pdf   the same, with omr-mcp lacking its optional pdf extra
 //   theme     light | dark                                 (default light)
-//   csp       spec | spec-wasm                             (default spec-wasm; see server.mjs)
+//   csp       spec | spec-wasm | spec-wasm-blob            (default spec-wasm; see csp.mjs)
 //   downloads 1 | 0   adds allow-downloads to the sandbox  (default 1)
 //   storage   1 | 0   adds allow-same-origin so the app can use localStorage (default 0)
 //   touch     1 | 0   sends hostContext.deviceCapabilities.touch (default 0)

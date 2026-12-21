@@ -2,7 +2,7 @@
 
 import { createExtAppsBridge } from "@sheet-music-mcp/ui-kit/host/ExtAppsBridge";
 import { ScoreView } from "@sheet-music-mcp/ui-kit/score/ScoreView";
-import { ServerScoreRenderer } from "@sheet-music-mcp/ui-kit/score/ServerScoreRenderer";
+import { serverRendererFactory } from "@sheet-music-mcp/ui-kit/score/serverRenderer";
 import { DomUi } from "./dom.ts";
 import { ScoreViewer } from "./viewer.ts";
 import "@sheet-music-mcp/ui-kit/tokens.css";
@@ -16,7 +16,7 @@ const bridge = createExtAppsBridge({
 });
 const ui = new DomUi(document);
 // Verovio WASM first; hosts whose CSP refuses WebAssembly get pages from render_page_svg.
-const viewer = new ScoreViewer(bridge, [() => ScoreView.create(), async () => new ServerScoreRenderer(bridge)], ui);
+const viewer = new ScoreViewer(bridge, [() => ScoreView.create(), serverRendererFactory(bridge, "render-mcp")], ui);
 ui.bind(viewer);
 
 viewer.start().catch((error: unknown) => {

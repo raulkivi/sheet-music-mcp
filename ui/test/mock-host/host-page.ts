@@ -19,6 +19,7 @@ import { isOmrScenario, omrTools } from "./omr-tools.ts";
 import { pitchTools } from "./pitch-backend.ts";
 import { createStudioTools } from "./studio-tools.ts";
 import { openingCall } from "./scenarios.ts";
+import { scopeToApp } from "./tool-scope.ts";
 import { composeTools, noTools, placeholderTools, relayedTools, type Relay, type ToolBackend } from "./tool-backends.ts";
 
 declare global {
@@ -67,7 +68,8 @@ const scoreXml =
   options.scenario.startsWith("coach") || studioSeeded
     ? await (await fetch("/fixtures/satb-4bars.musicxml")).text()
     : "";
-const tools = viewTools();
+// The page reaches only the tools of its own server, as in a real host (tool-scope.ts).
+const tools = scopeToApp(viewTools(), options.app);
 // The Practice Player scenarios have the host run synthesize, so they always get a backend.
 const runsOnBackend = options.tools === "real" || options.scenario.startsWith("practice");
 const opening = await openingCall(options.scenario, runsOnBackend ? tools : undefined);

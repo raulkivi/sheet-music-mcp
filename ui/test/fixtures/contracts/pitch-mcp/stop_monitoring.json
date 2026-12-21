@@ -1,0 +1,69 @@
+{
+  "content": [
+    {
+      "text": "{\n  \"session_id\": \"<id-1>\",\n  \"summary\": {\n    \"measures_covered\": 0,\n    \"avg_accuracy_cents\": null,\n    \"accuracy_histogram\": {\n      \"on_pitch\": 0,\n      \"sharp\": 0,\n      \"flat\": 0,\n      \"uncertain\": 0,\n      \"no_signal\": 6\n    },\n    \"highlights\": [],\n    \"notes\": [\n      {\n        \"measure\": 1,\n        \"beat\": 1.0,\n        \"expected\": \"C5\",\n        \"cents\": null,\n        \"status\": \"no_signal\"\n      },\n      {\n        \"measure\": 2,\n        \"beat\": 1.0,\n        \"expected\": \"D5\",\n        \"cents\": null,\n        \"status\": \"no_signal\"\n      },\n      {\n        \"measure\": 3,\n        \"beat\": 1.0,\n        \"expected\": \"E5\",\n        \"cents\": null,\n        \"status\": \"no_signal\"\n      },\n      {\n        \"measure\": 4,\n        \"beat\": 1.0,\n        \"expected\": \"F5\",\n        \"cents\": null,\n        \"status\": \"no_signal\"\n      },\n      {\n        \"measure\": 5,\n        \"beat\": 1.0,\n        \"expected\": \"G5\",\n        \"cents\": null,\n        \"status\": \"no_signal\"\n      },\n      {\n        \"measure\": 6,\n        \"beat\": 1.0,\n        \"expected\": \"A5\",\n        \"cents\": null,\n        \"status\": \"no_signal\"\n      }\n    ],\n    \"octave_shift\": 0\n  },\n  \"timed_out\": false\n}",
+      "type": "text"
+    }
+  ],
+  "structuredContent": {
+    "session_id": "<id-1>",
+    "summary": {
+      "accuracy_histogram": {
+        "flat": 0,
+        "no_signal": 6,
+        "on_pitch": 0,
+        "sharp": 0,
+        "uncertain": 0
+      },
+      "avg_accuracy_cents": null,
+      "highlights": [],
+      "measures_covered": 0,
+      "notes": [
+        {
+          "beat": 1.0,
+          "cents": null,
+          "expected": "C5",
+          "measure": 1,
+          "status": "no_signal"
+        },
+        {
+          "beat": 1.0,
+          "cents": null,
+          "expected": "D5",
+          "measure": 2,
+          "status": "no_signal"
+        },
+        {
+          "beat": 1.0,
+          "cents": null,
+          "expected": "E5",
+          "measure": 3,
+          "status": "no_signal"
+        },
+        {
+          "beat": 1.0,
+          "cents": null,
+          "expected": "F5",
+          "measure": 4,
+          "status": "no_signal"
+        },
+        {
+          "beat": 1.0,
+          "cents": null,
+          "expected": "G5",
+          "measure": 5,
+          "status": "no_signal"
+        },
+        {
+          "beat": 1.0,
+          "cents": null,
+          "expected": "A5",
+          "measure": 6,
+          "status": "no_signal"
+        }
+      ],
+      "octave_shift": 0
+    },
+    "timed_out": false
+  }
+}

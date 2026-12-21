@@ -614,7 +614,7 @@ async def _health_check(arguments: dict, ctx) -> CallToolResult:
     # The text stays the raw engine dict, byte for byte; the report is added as structured.
     return CallToolResult(
         content=[TextContent(type="text", text=json.dumps(raw, indent=2))],
-        structured_content=build_health_report(raw),
+        structured_content=ui_registry.add_pages_check(build_health_report(raw)),
     )
 
 
@@ -728,6 +728,8 @@ app = Server(
 
 def main():
     """Entry point for pitch-mcp."""
+    # Pages are built from ui/ and packaged; a source or git install has none (UIP-9).
+    ui_registry.log_missing(logger)
     logger.info("pitch-mcp starting up…")
 
     # Run health check at startup and log results

@@ -41,8 +41,10 @@ test("every control shows the 2 px ring in the ring token when focused (§9)", a
   expect(stops.length).toBeGreaterThanOrEqual(4);
   for (const stop of stops) expect(stop.ringVisible, `ring on ${stop.name}`).toBe(true);
 
+  // Reach the button with the keyboard: after Tab has left the view, a scripted focus() does not
+  // reliably count as keyboard focus, so it would not show the ring.
+  await view.tabTo("Zoom in");
   const ring = await view.content.locator("#zoom-in").evaluate((el) => {
-    (el as HTMLElement).focus();
     const style = getComputedStyle(el);
     return {
       width: style.outlineWidth,

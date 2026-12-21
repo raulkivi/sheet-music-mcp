@@ -264,6 +264,7 @@ class TestBuildHealthReport:
 
 
 class TestServerWiring:
+    @pytest.mark.usefixtures("packaged_ui")  # the pages row is test_health_pages.py's subject
     async def test_result_is_the_text_and_the_standard_report(self):
         p = probe()
 

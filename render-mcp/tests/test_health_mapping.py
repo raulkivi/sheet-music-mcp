@@ -102,6 +102,7 @@ class TestOverallStatus:
 
 
 class TestServerWiring:
+    @pytest.mark.usefixtures("packaged_ui")  # the pages row is test_health_pages.py's subject
     async def test_structured_content_is_the_standard_report(self, monkeypatch):
         status = _status(cairosvg=False)
         monkeypatch.setattr(server, "get_health_status", lambda: status)

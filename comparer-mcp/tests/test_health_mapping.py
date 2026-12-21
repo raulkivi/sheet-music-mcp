@@ -1,6 +1,7 @@
 """The health_check standard report: the raw engine dict mapped to HealthCheck rows
 (sheet_music_mcp_core.health), plus the Setup Doctor wiring in server.py."""
 
+import pytest
 import json
 
 import jsonschema
@@ -133,6 +134,7 @@ class TestServerWiring:
         assert registry.meta_for(server.DIFF_VIEWER) is None
         assert registry.meta_for(server.SETUP_DOCTOR) is None
 
+    @pytest.mark.usefixtures("packaged_ui")  # the pages row is test_health_pages.py's subject
     async def test_call_tool_result_keeps_the_text_and_adds_the_report(self, monkeypatch):
         raw = _raw({"music21": MUSIC21_OK, "self_compare": SELF_COMPARE_OK})
         monkeypatch.setattr(server, "health_check", lambda: raw)
@@ -144,6 +146,7 @@ class TestServerWiring:
         assert result.structured_content == build_health_report(raw)
         jsonschema.validate(result.structured_content, HEALTH_OUTPUT_SCHEMA)
 
+    @pytest.mark.usefixtures("packaged_ui")  # the pages row is test_health_pages.py's subject
     async def test_text_content_matches_the_real_engine(self):
         raw = server.health_check()
         result = await server.call_tool_result("health_check", {})

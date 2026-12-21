@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Proposed. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
+**Status:** Implemented 2026-12-21 (outcome below). Index: [docs/remediation/README.md](../../docs/remediation/README.md).
 
 ## Scope
 
@@ -59,3 +59,18 @@ from the 2026-12-20 audit. Page-specific items are in the
 - The default e2e run uses the strict profile and the scoped mock host.
 - Each linked tool has a contract fixture.
 - `ui/README.md` describes the test host rules, the browser requirement and the packaging check.
+
+## Outcome
+
+| ID | Outcome | Commit subject |
+|----|---------|----------------|
+| UIP-1 | Done. The mock host answers only the tools of the page's own server (inventory through `apps.config.mjs`; several servers = the tools all share; the Studio is unscoped). The Practice Coach's server-renderer call failed under it. | ui: scope the mock host to the page's server and make the server renderer a declared capability (UIP-1, UIP-7) |
+| UIP-2 | Done for the pitch, comparer, abc and render tools; the other linked tools are listed with the reason (OMR and synth need engines; artifact reads and file exports vary per run). Python writes fixtures through `check_ui_contract`, Vitest reads them. The analyze and deprecated comparison fixtures fail the pages as expected failures that name APP-5. After merging main the pitch fixtures failed on real new fields, as intended. | ui: record real tool results as fixtures that the page tests read (UIP-2); ui: refresh the pitch fixtures for the merged octave and per-note fields (UIP-2) |
+| UIP-3 | Done. The specification default was verified (no `blob:`, no worker rule); `spec` is now exact, `spec-wasm` adds only the WebAssembly keyword, `spec-wasm-blob` names the looser host. Under the exact default the worklet cannot load and the coach falls back with a notice. Every page's specs pass under `spec-wasm`. The coach-same-origin sandbox was left as it is: the specification requires `allow-same-origin` on the sandbox proxy, so it is not looser than a host. | ui: make the mock host's strict policy exactly the specification default (UIP-3) |
+| UIP-4 | Done. `npm run test:e2e` stops first with the install command and the variable to set. The README already named the variable. | ui: stop the e2e run early when no browser is installed (UIP-4) |
+| UIP-5 | Done in the kit (both events, both bridges) and the Practice Coach (stops its session on teardown, leaves loading on cancel). Other pages are not wired yet (Practice Player audio, loading states): page work for the MCP Apps plan. | ui: let pages react when the host closes or cancels them (UIP-5) |
+| UIP-6 | Done. One kit function (`setSvg`, `sanitizeSvg`) for all six sinks; no DOM needed. | ui: pass every score SVG through one sanitizing kit function (UIP-6) |
+| UIP-7 | Done with UIP-1: `serverRendererFactory(bridge, server)` refuses to start where the server has no `render_page_svg`. | (same commit as UIP-1) |
+| UIP-8 | Covered by the release plan's wheel check (Q5) that main gained meanwhile; an interim check written here was removed after the merge. | ui: check every wheel holds its UI pages before it is published (UIP-8); ui: drop the interim wheel page check; the release plan's wheel check covers it (UIP-8) |
+| UIP-9 | Done. The core registry names the missing pages; each of the six servers adds a `UI pages` warning to `health_check` (so the Setup Doctor shows it) and logs one warning at startup. Needs the next core release before servers raise their core minimum. | ui: report pages that are not built in health_check and at startup (UIP-9) |
+| P3 | Page size budget in the build (`size-budget.json`) and a sync script for the SMuFL map. The shared accessibility check already exists (`axe.ts`, `touch-targets.ts`, `focus.ts`); left as it is. | ui: budget each page's size in the build and sync the SMuFL map from one source (UIP P3) |

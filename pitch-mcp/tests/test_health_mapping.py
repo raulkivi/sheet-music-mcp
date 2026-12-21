@@ -161,6 +161,7 @@ class TestReport:
 
 
 class TestServerWiring:
+    @pytest.mark.usefixtures("packaged_ui")  # the pages row is test_health_pages.py's subject
     async def test_text_is_unchanged_and_structured_is_the_report(self, monkeypatch):
         data = raw(portaudio=False)
         monkeypatch.setattr(server, "health_check", lambda: data)

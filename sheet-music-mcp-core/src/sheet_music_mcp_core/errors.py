@@ -72,6 +72,9 @@ def public_message(error: BaseException, prefix: str | None = None, *, logger: l
     full detail, with the traceback, is logged to ``logger`` (default: this module's) at WARNING.
     An empty detail gives the prefix alone, or the exception type without one. Error codes are the
     caller's: this only builds the message.
+
+    Best effort, not a guarantee: an unquoted path that contains spaces, has no separator after
+    the first space and does not end in a known file extension keeps the words after that space.
     """
     (logger or _logger).warning("%s: %s", prefix or "Error", error, exc_info=error)
     detail = _BARE_PATH.sub("<path>", _QUOTED_PATH.sub("<path>", str(error))).strip()

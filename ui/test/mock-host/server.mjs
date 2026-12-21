@@ -10,28 +10,10 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { APPS } from "../../apps.config.mjs";
 import { distFile } from "../../scripts/lib/apps.mjs";
+import { cspFor } from "./csp.mjs";
 
 const root = new URL("../../", import.meta.url);
 const port = Number(process.argv[2] ?? process.env.MOCK_HOST_PORT ?? 4173);
-
-// The spec's restrictive default for a resource without `_meta.ui.csp` (apps.mdx, "Host Behavior").
-const SPEC_DEFAULT = [
-  "default-src 'none'",
-  "script-src 'self' 'unsafe-inline' blob:",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "media-src 'self' data:",
-  "connect-src 'none'",
-  "worker-src blob:",
-];
-
-export const CSP = {
-  spec: SPEC_DEFAULT.join("; "),
-  // Same, plus the one keyword WebAssembly compilation needs.
-  "spec-wasm": SPEC_DEFAULT.map((d) =>
-    d.startsWith("script-src") ? `${d} 'wasm-unsafe-eval'` : d,
-  ).join("; "),
-};
 
 const routes = {
   "/": { file: "test/mock-host/index.html", type: "text/html; charset=utf-8" },
@@ -69,7 +51,7 @@ const server = createServer(async (req, res) => {
   try {
     const body = await readFile(fileURLToPath(new URL(route.file, root)));
     const headers = { "content-type": route.type, "cache-control": "no-store" };
-    if (route.app) headers["content-security-policy"] = CSP[url.searchParams.get("csp") ?? "spec-wasm"] ?? CSP.spec;
+    if (route.app) headers["content-security-policy"] = cspFor(url.searchParams.get("csp"));
     res.writeHead(200, headers).end(body);
   } catch {
     res.writeHead(404).end(route.missing ? `${route.file} missing: ${route.missing}` : "not found");

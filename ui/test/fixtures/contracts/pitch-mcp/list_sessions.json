@@ -1,0 +1,9 @@
+{
+  "content": [
+    {
+      "text": "{\n  \"idle_timeout_minutes\": 10,\n  \"sessions\": [\n    {\n      \"session_id\": \"<id-1>\",\n      \"part_id\": \"P1\",\n      \"part_name\": \"Soprano\",\n      \"state\": \"loaded\",\n      \"idle_seconds\": 0.0\n    },\n    {\n      \"session_id\": \"<id-2>\",\n      \"part_id\": \"P1\",\n      \"part_name\": \"Soprano\",\n      \"state\": \"monitoring\",\n      \"idle_seconds\": 0.0\n    }\n  ]\n}",
+      "type": "text"
+    }
+  ],
+  "structuredContent": null
+}
