@@ -13,7 +13,7 @@
   ],
   "analyze_missing_audio": [
     {
-      "text": "{\"error\": \"Audio file not found: '<TMP>/nope.wav'\", \"error_code\": \"FILE_NOT_FOUND\"}",
+      "text": "{\"error\": \"audio_path: file not found\", \"error_code\": \"FILE_NOT_FOUND\"}",
       "type": "text"
     }
   ],

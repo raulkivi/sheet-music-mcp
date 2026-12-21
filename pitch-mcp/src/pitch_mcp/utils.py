@@ -24,32 +24,44 @@ logger = logging.getLogger(__name__)
 # Input validation
 # ---------------------------------------------------------------------------
 
+AUDIO_NOT_FOUND = "audio_path: file not found"
+AUDIO_UNREADABLE = "audio_path: the file could not be read"
+
+
 def validate_audio_path(path: str) -> tuple[bool, str]:
     """Return (True, '') if path is a readable 16-bit PCM WAV file, else (False, reason).
 
     The format is read from the file's header, not its extension: a renamed MP3
     or a 24-bit WAV is rejected here rather than failing or misreading later.
+    The reason names the parameter only, never the path or the operating system's text; that
+    detail is logged at warning level.
     """
     if not path or not path.strip():
         return False, "audio_path is empty."
     p = Path(path)
     if not p.is_file():
-        return False, f"Audio file not found: {path!r}"
-    problem = _wav_format_problem(p)
+        logger.warning("Audio file not found: %s", path)
+        return False, AUDIO_NOT_FOUND
+    try:
+        problem = _wav_format_problem(p)
+    except OSError as exc:
+        logger.warning("Audio file %s could not be read: %s", path, exc)
+        return False, AUDIO_UNREADABLE
     if problem:
         return False, f"Unsupported audio format: {problem}. Only WAV (16-bit PCM) is supported."
     return True, ""
 
 
 def _wav_format_problem(path: Path) -> str:
-    """Describe why the file is not 16-bit PCM WAV, or return '' when it is."""
+    """Describe why the file is not 16-bit PCM WAV, or return '' when it is.
+
+    Raises OSError when the file cannot be read at all.
+    """
     try:
         with wave.open(str(path), "rb") as wav:
             width = wav.getsampwidth()
     except (wave.Error, EOFError) as exc:
         return f"not a PCM WAV file ({exc})"
-    except OSError as exc:
-        return f"cannot read the file ({exc})"
     if width != 2:
         return f"{8 * width}-bit PCM"
     return ""

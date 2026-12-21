@@ -42,7 +42,7 @@ def detect_pitches(audio_path: str) -> list[tuple[float, float, float]]:
         FileNotFoundError: if audio_path does not exist.
     """
     if not Path(audio_path).exists():
-        raise FileNotFoundError(f"Audio file not found: {audio_path!r}")
+        raise FileNotFoundError("Audio file not found")
 
     backend = get_backend()
 
@@ -68,7 +68,7 @@ def _detect_librosa(audio_path: str) -> list[tuple[float, float, float]]:
     try:
         y, sr = librosa.load(audio_path, sr=None, mono=True)
     except Exception as e:
-        raise RuntimeError(f"Failed to load audio file {audio_path!r}: {e}")
+        raise RuntimeError(f"Failed to load the audio file: {e}")
 
     if len(y) == 0:
         return []

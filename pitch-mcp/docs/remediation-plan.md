@@ -99,7 +99,8 @@ means verified with a fake collaborator only.
 | P3 APP-5 | Open: `analyze_recording` returns no session reference | - |
 | P3 human voice | Open: needs a consent-cleared recording and the real-microphone evidence | - |
 | Follow-up: audio-path confinement (W2-3) | Done 2026-12-21: `analyze_recording` reads `audio_path` only inside the read roots through the core `paths.confine_input_path`, before the file is opened; outside is `INVALID_PARAMETER`, the same whether or not the file exists. Tested in `tests/test_audio_roots.py`. | pitch: read audio_path only inside the allowed folders |
-| Follow-up: inputs and bounds | Open: inside the read roots, `audio_path` errors still tell a missing file from an unreadable one; `analyze_recording` has no size or duration limit; two error messages echo the library's exception text; live sessions and repeat expansion have no upper bound. Found by the security review of the pitch pull request; all rated low. | - |
+| Follow-up: audio error messages | Done: `audio_path` errors name the parameter only ("audio_path: file not found", "audio_path: the file could not be read"), never the path or the operating system's text, which are logged at warning level; codes unchanged. Tested in `tests/test_audio_errors.py`. | pitch: audio_path errors name the parameter, never the path |
+| Follow-up: inputs and bounds | Open: inside the read roots, `audio_path` errors still tell a missing file (`FILE_NOT_FOUND`) from an unreadable one (`UNSUPPORTED_FORMAT`), kept for compatibility; `analyze_recording` has no size or duration limit; live sessions and repeat expansion have no upper bound. Found by the security review of the pitch pull request; all rated low. | - |
 
 Remaining risks: a loud mains hum (above the 50 Hz floor and the level gate) is graded; the live
 `auto` octave shift is fixed by the first 6 confirming frames; under 20% matching frames the

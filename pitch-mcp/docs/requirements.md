@@ -194,6 +194,11 @@ and `SHEET_MUSIC_INPUT_ROOTS`); the error is the same whether or not the file ex
 echoes the path. The resolved path then gets the existing checks (`FILE_NOT_FOUND`,
 `UNSUPPORTED_FORMAT`). Inline audio (`push_audio_chunk`) has no path and is not affected.
 
+Errors about the recording MUST name the parameter only, never a path or the operating system's
+error text: a missing file is "audio_path: file not found" (`FILE_NOT_FOUND`), a file that cannot
+be read is "audio_path: the file could not be read" (`UNSUPPORTED_FORMAT`). The detail (resolved
+path, reason) is logged at warning level on the server.
+
 The server MUST expose the shared `describe_score` tool (title, composer, key, time, tempo,
 parts with IDs, names, clefs and ranges, measures, lyrics, duration) so a client can learn the
 part IDs without loading the score into a session.

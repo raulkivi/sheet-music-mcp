@@ -67,12 +67,11 @@ def analyze_recording(
     """
     from .aligner import align, detect_octave_shift, summarize
     from .pitch_detector import detect_pitches
-    from .utils import extract_part_notes
+    from .utils import AUDIO_NOT_FOUND, extract_part_notes
 
     if not Path(audio_path).exists():
-        raise ProcessingError(
-            f"Audio file not found: {audio_path!r}", "FILE_NOT_FOUND"
-        )
+        logger.warning("Audio file not found: %s", audio_path)
+        raise ProcessingError(AUDIO_NOT_FOUND, "FILE_NOT_FOUND")
 
     musicxml_str = _select(musicxml_str, measures)
 
@@ -98,7 +97,8 @@ def analyze_recording(
     try:
         detected = detect_pitches(audio_path)
     except FileNotFoundError as e:
-        raise ProcessingError(str(e), "FILE_NOT_FOUND")
+        logger.warning("Audio file vanished before pitch detection: %s", e)
+        raise ProcessingError(AUDIO_NOT_FOUND, "FILE_NOT_FOUND") from None
     except Exception as e:
         raise ProcessingError(public_message(e, "Pitch detection failed", logger=logger), "PROCESSING_FAILED")
 
