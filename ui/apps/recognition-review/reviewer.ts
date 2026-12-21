@@ -5,9 +5,9 @@ import type { HostBridge, HostContext, ToolResult } from "@sheet-music-mcp/ui-ki
 import { errorEnvelope } from "@sheet-music-mcp/ui-kit/host/toolErrors";
 import { otherEngine, staffAdvice } from "./advice.ts";
 import { selectionSummary, toIssues, type Issue } from "./issues.ts";
-import { ACCEPT_MESSAGE, acceptContext, rerunStatus } from "./messages.ts";
+import { acceptContext, acceptMessage, rerunStatus, type Rerun } from "./messages.ts";
 import { loadPreview, PreviewError } from "./preview.ts";
-import { headline, pageNote, readReview, type Review } from "./review.ts";
+import { headline, pageNote, readDeliveredPath, readReview, type Review } from "./review.ts";
 
 export interface ReviewUi {
   showHeadline(text: string | undefined): void;
@@ -57,6 +57,8 @@ export class RecognitionReview {
   private input: Input | undefined;
   private review: Review | undefined;
   private issues: Issue[] = [];
+  /** Set when the shown result came from a re-run: the model never saw it (APP-2). */
+  private rerunResult: Rerun | undefined;
   private accepted = false;
   private generation = 0;
   private running: Promise<void> | undefined;
@@ -102,7 +104,7 @@ export class RecognitionReview {
     if (!this.review || this.accepted) return;
     this.accepted = true;
     try {
-      await this.bridge.sendMessage(ACCEPT_MESSAGE);
+      await this.bridge.sendMessage(acceptMessage(this.rerunResult));
     } catch {
       this.accepted = false;
       this.ui.showStatus(NOTICES.acceptFailed);
@@ -135,7 +137,8 @@ export class RecognitionReview {
     this.ui.showBusy(true);
     this.ui.showStatus(rerunStatus.running(engine));
     try {
-      const result = await this.bridge.callTool(tool, { ...this.input, engine });
+      // return "path": the model can then be handed the re-run's file on Accept (APP-2).
+      const result = await this.bridge.callTool(tool, { ...this.input, engine, return: "path" });
       const read = result.isError ? undefined : readReview(result.structuredContent);
       if (!read) {
         const code = errorEnvelope(result)?.code ?? "UNEXPECTED_RESULT";
@@ -143,6 +146,7 @@ export class RecognitionReview {
         return;
       }
       await this.display(read);
+      this.rerunResult = { engine: read.engine, path: readDeliveredPath(result) };
       this.ui.showStatus(rerunStatus.done(engine, read.parts, this.issues.length));
     } catch {
       this.ui.showStatus(rerunStatus.failed(engine, "UNKNOWN_ERROR"));
@@ -162,6 +166,7 @@ export class RecognitionReview {
       this.ui.showNotices([NOTICES.notARecognition]);
       return;
     }
+    this.rerunResult = undefined;
     await this.display(read);
   }
 

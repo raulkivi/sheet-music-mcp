@@ -216,7 +216,7 @@ describe("RecognitionReview engine switch", () => {
     expect(ui.engine).toEqual({ engine: "oemer", other: "audiveris" });
     await review.rerun();
     const call = bridge.calls.find((c) => (c.params as { name?: string }).name === "recognize_sheet");
-    expect(call?.params).toEqual({ name: "recognize_sheet", arguments: { image: "/scans/p1.png", engine: "audiveris" } });
+    expect(call?.params).toEqual({ name: "recognize_sheet", arguments: { image: "/scans/p1.png", engine: "audiveris", return: "path" } });
   });
 
   it("shows the new result, announces the run and clears the old selection", async () => {
@@ -294,6 +294,33 @@ describe("RecognitionReview accept", () => {
   it("is not offered before there is a result", async () => {
     const { ui } = await open({ toolResult: failure("X") });
     expect(ui.actions.accept).toBe(false);
+  });
+
+  it("APP-2: after a re-run the accept message names the second result's score file", async () => {
+    // omr-mcp's return="path" delivery: the path is in the JSON text, not in structuredContent.
+    const delivered: ToolResult = {
+      ...CLEAN,
+      content: [{ type: "text", text: JSON.stringify({ musicxml_path: "/out/scores/p1-audiveris.musicxml", score_summary: {} }) }],
+    };
+    const { review, bridge } = await open({ toolAnswers: { recognize_sheet: delivered } });
+    await review.rerun();
+    const call = bridge.calls.find((c) => (c.params as { name?: string }).name === "recognize_sheet");
+    expect((call?.params as { arguments: Record<string, unknown> }).arguments.return).toBe("path");
+    await review.accept();
+    const message = bridge.calls.find((c) => c.method === "ui/message");
+    const text = (message?.params as { text: string }).text;
+    expect(text).not.toBe(ACCEPT_MESSAGE);
+    expect(text).toContain("/out/scores/p1-audiveris.musicxml");
+    expect(text).toContain("Audiveris");
+  });
+
+  it("APP-2: after a re-run with no file to hand over, accept says the model's score is not the one shown", async () => {
+    const { review, bridge } = await open();
+    await review.rerun();
+    await review.accept();
+    const text = (bridge.calls.find((c) => c.method === "ui/message")?.params as { text: string }).text;
+    expect(text).not.toBe(ACCEPT_MESSAGE);
+    expect(text).toMatch(/engine.*audiveris/i);
   });
 
   it("a new result makes accept available again", async () => {

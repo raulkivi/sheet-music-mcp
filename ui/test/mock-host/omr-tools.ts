@@ -98,10 +98,15 @@ async function sourcePreview(args: Record<string, unknown>): Promise<CallToolRes
   return { content: [{ type: "text", text: "Source preview fetched for the Recognition Review." }], structuredContent: chunk };
 }
 
+/** Where `return: "path"` puts the re-run's score; omr-mcp sends it in the JSON text block. */
+export const RERUN_SCORE_PATH = "/home/user/sheet-music-output/scores/page1-audiveris.musicxml";
+
 /** `recognize_sheet` as the page calls it again: `engine` picks the result; no image is an input error. */
 function recognizeAgain(args: Record<string, unknown>): CallToolResult {
   if (typeof args.image !== "string") return toolError("image is required", "INVALID_INPUT");
-  return args.engine === "audiveris" ? AUDIVERIS_RESULT : OEMER_RESULT;
+  const result = args.engine === "audiveris" ? AUDIVERIS_RESULT : OEMER_RESULT;
+  if (args.return !== "path") return result;
+  return { ...result, content: [{ type: "text", text: JSON.stringify({ musicxml_path: RERUN_SCORE_PATH, score_summary: {} }) }] };
 }
 
 export const omrTools: ToolBackend = {

@@ -54,6 +54,26 @@ export function readReview(data: Record<string, unknown> | undefined): Review | 
   return review;
 }
 
+/**
+ * The score file of a recognition delivered with `return: "path"`: `musicxml_path` in the
+ * structured content or, as omr-mcp sends it today, in the JSON text block. Undefined otherwise.
+ */
+export function readDeliveredPath(result: { structuredContent?: Record<string, unknown>; content?: unknown[] }): string | undefined {
+  const fromStructured = result.structuredContent?.musicxml_path;
+  if (typeof fromStructured === "string" && fromStructured !== "") return fromStructured;
+  for (const block of result.content ?? []) {
+    const text = (block as { type?: unknown; text?: unknown }).text;
+    if ((block as { type?: unknown }).type !== "text" || typeof text !== "string" || !text.trimStart().startsWith("{")) continue;
+    try {
+      const path = (JSON.parse(text) as Record<string, unknown>).musicxml_path;
+      if (typeof path === "string" && path !== "") return path;
+    } catch {
+      // Not JSON: not a delivery block.
+    }
+  }
+  return undefined;
+}
+
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 export function headline(

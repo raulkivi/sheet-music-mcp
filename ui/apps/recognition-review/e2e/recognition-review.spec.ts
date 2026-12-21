@@ -129,7 +129,7 @@ test.describe("engine switch", () => {
     await expect(view.button("Recognize again with oemer")).toBeVisible();
     await expect.poll(async () => view.staves().count()).toBeGreaterThan(4);
     const run = (await calls(page)).filter((c) => c.name === "recognize_sheet");
-    expect(run.map((c) => c.arguments)).toEqual([{ image: "/home/user/scans/page1.png", engine: "audiveris" }]);
+    expect(run.map((c) => c.arguments)).toEqual([{ image: "/home/user/scans/page1.png", engine: "audiveris", return: "path" }]);
     expect(await calledTools(page)).toContain("get_recognized_score");
   });
 
@@ -164,5 +164,19 @@ test.describe("accept", () => {
     expect(context).toHaveLength(1);
     expect(JSON.stringify(context[0]!.params)).toContain("1 part, 4 bars, 3 open issues");
     expect(JSON.stringify([...sent, ...context])).not.toMatch(/score-partwise|\.png/);
+  });
+
+  test("APP-2: after a re-run the message hands over the re-run's score file", async ({ page }) => {
+    const view = await ReviewFrame.open(page);
+    await view.drawn();
+    await view.button("Recognize again with Audiveris").click();
+    await expect(view.status()).toHaveText(/Recognized again with Audiveris/);
+
+    await view.button("Accept score").click();
+    await expect(view.button("Accepted")).toBeVisible();
+    const sent = await messages(page, "ui/message");
+    expect(sent).toHaveLength(1);
+    expect(JSON.stringify(sent[0]!.params)).toContain("/home/user/sheet-music-output/scores/page1-audiveris.musicxml");
+    expect(JSON.stringify(sent[0]!.params)).toContain("not the first recognition");
   });
 });
