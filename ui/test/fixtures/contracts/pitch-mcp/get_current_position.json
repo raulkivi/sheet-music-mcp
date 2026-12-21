@@ -1,0 +1,17 @@
+{
+  "content": [
+    {
+      "text": "{\n  \"session_id\": \"<id-1>\",\n  \"measure\": 1,\n  \"beat\": 1.0,\n  \"expected_note\": \"C5\",\n  \"sung_pitch_hz\": null,\n  \"accuracy_cents\": null,\n  \"status\": \"no_signal\"\n}",
+      "type": "text"
+    }
+  ],
+  "structuredContent": {
+    "accuracy_cents": null,
+    "beat": 1.0,
+    "expected_note": "C5",
+    "measure": 1,
+    "session_id": "<id-1>",
+    "status": "no_signal",
+    "sung_pitch_hz": null
+  }
+}

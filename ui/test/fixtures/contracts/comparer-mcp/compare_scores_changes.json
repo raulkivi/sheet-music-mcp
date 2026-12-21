@@ -1,0 +1,76 @@
+{
+  "content": [
+    {
+      "text": "{\n  \"detail\": \"changes\",\n  \"similarity_score\": 0.95625,\n  \"summary\": {\n    \"total_parts_reference\": 2,\n    \"total_parts_target\": 2,\n    \"parts_matched\": 2,\n    \"parts_missing\": [],\n    \"parts_extra\": [],\n    \"total_measures\": 2,\n    \"measures_missing\": 0,\n    \"measures_extra\": 0,\n    \"total_notes_compared\": 8,\n    \"notes_identical\": 7,\n    \"notes_pitch_changed\": 1,\n    \"notes_duration_changed\": 0,\n    \"notes_substituted\": 0,\n    \"notes_missing\": 0,\n    \"notes_extra\": 0,\n    \"key_signature_diffs\": 0,\n    \"time_signature_diffs\": 0,\n    \"notes_lyric_changed\": 0,\n    \"notes_tie_changed\": 0,\n    \"notes_articulation_changed\": 0,\n    \"notes_spelling_changed\": 0,\n    \"notes_rest_changed\": 0\n  },\n  \"changes\": [\n    {\n      \"measure_number\": 1,\n      \"beat\": 2.0,\n      \"voice\": 1,\n      \"operation\": \"PITCH_CHANGE\",\n      \"reference\": {\n        \"pitch\": \"D4\",\n        \"midi\": 62,\n        \"duration\": 1.0,\n        \"duration_type\": \"quarter\",\n        \"is_rest\": false,\n        \"is_chord\": false,\n        \"tie\": null,\n        \"lyrics\": null,\n        \"articulations\": []\n      },\n      \"target\": {\n        \"pitch\": \"G4\",\n        \"midi\": 67,\n        \"duration\": 1.0,\n        \"duration_type\": \"quarter\",\n        \"is_rest\": false,\n        \"is_chord\": false,\n        \"tie\": null,\n        \"lyrics\": null,\n        \"articulations\": []\n      },\n      \"interval_error\": 5,\n      \"measure_label\": \"1\",\n      \"target_measure_number\": 1,\n      \"target_measure_label\": \"1\",\n      \"attribute_changes\": [],\n      \"part_name\": \"Soprano\"\n    }\n  ],\n  \"count\": 1,\n  \"total_changes\": 1,\n  \"truncated\": false,\n  \"diff_id\": \"<id-1>\"\n}",
+      "type": "text"
+    }
+  ],
+  "structuredContent": {
+    "changes": [
+      {
+        "attribute_changes": [],
+        "beat": 2.0,
+        "interval_error": 5,
+        "measure_label": "1",
+        "measure_number": 1,
+        "operation": "PITCH_CHANGE",
+        "part_name": "Soprano",
+        "reference": {
+          "articulations": [],
+          "duration": 1.0,
+          "duration_type": "quarter",
+          "is_chord": false,
+          "is_rest": false,
+          "lyrics": null,
+          "midi": 62,
+          "pitch": "D4",
+          "tie": null
+        },
+        "target": {
+          "articulations": [],
+          "duration": 1.0,
+          "duration_type": "quarter",
+          "is_chord": false,
+          "is_rest": false,
+          "lyrics": null,
+          "midi": 67,
+          "pitch": "G4",
+          "tie": null
+        },
+        "target_measure_label": "1",
+        "target_measure_number": 1,
+        "voice": 1
+      }
+    ],
+    "count": 1,
+    "detail": "changes",
+    "diff_id": "<id-1>",
+    "similarity_score": 0.95625,
+    "summary": {
+      "key_signature_diffs": 0,
+      "measures_extra": 0,
+      "measures_missing": 0,
+      "notes_articulation_changed": 0,
+      "notes_duration_changed": 0,
+      "notes_extra": 0,
+      "notes_identical": 7,
+      "notes_lyric_changed": 0,
+      "notes_missing": 0,
+      "notes_pitch_changed": 1,
+      "notes_rest_changed": 0,
+      "notes_spelling_changed": 0,
+      "notes_substituted": 0,
+      "notes_tie_changed": 0,
+      "parts_extra": [],
+      "parts_matched": 2,
+      "parts_missing": [],
+      "time_signature_diffs": 0,
+      "total_measures": 2,
+      "total_notes_compared": 8,
+      "total_parts_reference": 2,
+      "total_parts_target": 2
+    },
+    "total_changes": 1,
+    "truncated": false
+  }
+}

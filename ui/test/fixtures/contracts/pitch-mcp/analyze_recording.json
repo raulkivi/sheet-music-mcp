@@ -1,0 +1,78 @@
+{
+  "content": [
+    {
+      "text": "{\n  \"part_id\": \"P1\",\n  \"part_name\": \"Soprano\",\n  \"measures_covered\": 6,\n  \"avg_accuracy_cents\": 5,\n  \"note_accuracy\": [\n    {\n      \"measure\": 1,\n      \"beat\": 1.0,\n      \"expected\": \"C5\",\n      \"expected_hz\": 523.25,\n      \"sung_hz\": 523.25,\n      \"accuracy_cents\": 0,\n      \"status\": \"on_pitch\"\n    },\n    {\n      \"measure\": 2,\n      \"beat\": 1.0,\n      \"expected\": \"D5\",\n      \"expected_hz\": 587.33,\n      \"sung_hz\": 587.33,\n      \"accuracy_cents\": 0,\n      \"status\": \"on_pitch\"\n    },\n    {\n      \"measure\": 3,\n      \"beat\": 1.0,\n      \"expected\": \"E5\",\n      \"expected_hz\": 659.26,\n      \"sung_hz\": 670.78,\n      \"accuracy_cents\": 30,\n      \"status\": \"sharp\"\n    },\n    {\n      \"measure\": 4,\n      \"beat\": 1.0,\n      \"expected\": \"F5\",\n      \"expected_hz\": 698.46,\n      \"sung_hz\": 698.46,\n      \"accuracy_cents\": 0,\n      \"status\": \"on_pitch\"\n    },\n    {\n      \"measure\": 5,\n      \"beat\": 1.0,\n      \"expected\": \"G5\",\n      \"expected_hz\": 783.99,\n      \"sung_hz\": 783.99,\n      \"accuracy_cents\": 0,\n      \"status\": \"on_pitch\"\n    },\n    {\n      \"measure\": 6,\n      \"beat\": 1.0,\n      \"expected\": \"A5\",\n      \"expected_hz\": 880.0,\n      \"sung_hz\": 880.0,\n      \"accuracy_cents\": 0,\n      \"status\": \"on_pitch\"\n    }\n  ],\n  \"accuracy_histogram\": {\n    \"on_pitch\": 5,\n    \"sharp\": 1,\n    \"flat\": 0,\n    \"uncertain\": 0,\n    \"no_signal\": 0\n  },\n  \"highlights\": []\n}",
+      "type": "text"
+    }
+  ],
+  "structuredContent": {
+    "accuracy_histogram": {
+      "flat": 0,
+      "no_signal": 0,
+      "on_pitch": 5,
+      "sharp": 1,
+      "uncertain": 0
+    },
+    "avg_accuracy_cents": 5,
+    "highlights": [],
+    "measures_covered": 6,
+    "note_accuracy": [
+      {
+        "accuracy_cents": 0,
+        "beat": 1.0,
+        "expected": "C5",
+        "expected_hz": 523.25,
+        "measure": 1,
+        "status": "on_pitch",
+        "sung_hz": 523.25
+      },
+      {
+        "accuracy_cents": 0,
+        "beat": 1.0,
+        "expected": "D5",
+        "expected_hz": 587.33,
+        "measure": 2,
+        "status": "on_pitch",
+        "sung_hz": 587.33
+      },
+      {
+        "accuracy_cents": 30,
+        "beat": 1.0,
+        "expected": "E5",
+        "expected_hz": 659.26,
+        "measure": 3,
+        "status": "sharp",
+        "sung_hz": 670.78
+      },
+      {
+        "accuracy_cents": 0,
+        "beat": 1.0,
+        "expected": "F5",
+        "expected_hz": 698.46,
+        "measure": 4,
+        "status": "on_pitch",
+        "sung_hz": 698.46
+      },
+      {
+        "accuracy_cents": 0,
+        "beat": 1.0,
+        "expected": "G5",
+        "expected_hz": 783.99,
+        "measure": 5,
+        "status": "on_pitch",
+        "sung_hz": 783.99
+      },
+      {
+        "accuracy_cents": 0,
+        "beat": 1.0,
+        "expected": "A5",
+        "expected_hz": 880.0,
+        "measure": 6,
+        "status": "on_pitch",
+        "sung_hz": 880.0
+      }
+    ],
+    "part_id": "P1",
+    "part_name": "Soprano"
+  }
+}

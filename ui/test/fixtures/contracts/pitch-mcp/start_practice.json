@@ -1,0 +1,16 @@
+{
+  "content": [
+    {
+      "text": "{\n  \"session_id\": \"<id-1>\",\n  \"part_id\": \"P1\",\n  \"part_name\": \"Soprano\",\n  \"measure_count\": 6,\n  \"duration_seconds\": 16.0,\n  \"status\": \"started\"\n}",
+      "type": "text"
+    }
+  ],
+  "structuredContent": {
+    "duration_seconds": 16.0,
+    "measure_count": 6,
+    "part_id": "P1",
+    "part_name": "Soprano",
+    "session_id": "<id-1>",
+    "tempo_bpm": 100
+  }
+}

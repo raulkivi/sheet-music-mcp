@@ -11,7 +11,11 @@ imported only to load a path), no runtime dependency. Import it from tests, not 
 
 from __future__ import annotations
 
+import json
+import os
+import re
 from os import PathLike
+from pathlib import Path
 from typing import Any
 
 DEFAULT_DIFF_LIMIT = 5
@@ -202,3 +206,54 @@ def _measure_differences(label: str, expected: dict, actual: dict):
 
 def _show(value: Any) -> str:
     return ", ".join(value) if isinstance(value, list) else repr(value) if isinstance(value, str) else str(value)
+
+
+# --- UI contract fixtures ---------------------------------------------------------------------
+# A server test runs a UI-linked tool, normalizes what varies per run and compares the result with
+# a JSON fixture under ui/test/fixtures/contracts/<server>/. The UI's Vitest suite reads the same
+# files, so a result the page cannot read fails there, and a changed result fails here.
+
+UPDATE_ENV = "UPDATE_UI_CONTRACTS"
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+class UiContractDrift(AssertionError):
+    """A tool's result no longer matches the fixture the UI reads."""
+
+
+def volatile_ids(data: Any, *patterns: str) -> Any:
+    """``data`` with every UUID, and every match of the regular expressions in ``patterns``,
+    replaced by ``<id-n>`` in order of first appearance (one name per distinct value)."""
+    seen: dict[str, str] = {}
+    pattern = re.compile("|".join([_UUID.pattern, *patterns]))
+
+    def name(match: re.Match) -> str:
+        return seen.setdefault(match.group(0), f"<id-{len(seen) + 1}>")
+
+    return json.loads(pattern.sub(name, json.dumps(data)))
+
+
+def check_ui_contract(path: str | PathLike, result: Any, *, normalize=volatile_ids) -> None:
+    """Compare a ``CallToolResult`` (duck-typed) with the fixture at ``path``.
+
+    With ``UPDATE_UI_CONTRACTS=1`` in the environment the fixture is written instead. Only a
+    successful result is a contract; an error envelope is not.
+    """
+    if getattr(result, "is_error", False):
+        raise UiContractDrift("the tool returned an error result; a contract fixture needs a success")
+    payload = normalize(
+        {
+            "content": [block.model_dump(mode="json", by_alias=True, exclude_none=True) for block in result.content],
+            "structuredContent": result.structured_content,
+        }
+    )
+    fixture = Path(path)
+    text = json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
+    if os.environ.get(UPDATE_ENV) == "1":
+        fixture.parent.mkdir(parents=True, exist_ok=True)
+        fixture.write_text(text, encoding="utf-8")
+        return
+    if not fixture.exists():
+        raise UiContractDrift(f"fixture missing: {fixture}; run the test with {UPDATE_ENV}=1 to create it")
+    if json.loads(fixture.read_text(encoding="utf-8")) != json.loads(text):
+        raise UiContractDrift(f"result differs from {fixture}; if the change is intended run with {UPDATE_ENV}=1 and commit the fixture")

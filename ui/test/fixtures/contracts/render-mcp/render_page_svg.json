@@ -1,0 +1,13 @@
+{
+  "content": [
+    {
+      "text": "Page 1 of 1 rendered as SVG (5 kB) for the Score Viewer.",
+      "type": "text"
+    }
+  ],
+  "structuredContent": {
+    "page": 1,
+    "page_count": 1,
+    "svg": "<svg>...</svg>"
+  }
+}
