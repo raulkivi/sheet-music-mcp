@@ -1,16 +1,22 @@
 """
 Score alignment for pitch-mcp.
 
-Maps a sequence of detected pitches to a reference note sequence using
-Dynamic Time Warping (DTW). Returns per-note pitch accuracy data.
+Maps a sequence of detected pitches to a reference note sequence and returns per-note pitch
+accuracy data.
 
 Algorithm:
-    1. Convert both sequences to MIDI note numbers (continuous float for detected,
-       integer for reference), placed on a pitch helix (one turn per octave).
-    2. Run DTW (windowed) to find the best temporal alignment; re-split runs of
-       same-pitch notes by time.
-    3. For each reference note, take the aligned frames inside its own time
-       and compute the median frequency deviation in cents.
+    1. Convert both sequences to MIDI note numbers (continuous float for detected, integer for
+       reference).
+    2. Assign every frame to a note, left to right (``monotonic_assignment``): a dynamic
+       program in which a frame costs its pitch distance to the note, capped at one semitone,
+       and skipping a note costs extra. Every frame within ``MATCH_CENTS`` of its note's pitch
+       anchors a map from recording time to score time (``time_warp``): a lead-in, a breath or
+       a tempo drift is learned, not assumed away.
+    3. Frames that do not match their note (a wrong note, an octave slip, a scoop) go to the note
+       whose time they fall in on that warped clock; runs of same-pitch notes are re-split by
+       warped time.
+    4. For each reference note, take its frames inside its own warped time and compute the
+       median frequency deviation of their stable middle in cents.
 """
 
 import logging
@@ -20,20 +26,24 @@ from typing import Optional
 
 import numpy as np
 
+from .warping import assign_frames, matching_frames
+
 logger = logging.getLogger(__name__)
 
 
 def align(
     detected: list[tuple[float, float, float]],
     note_sequence: list[dict],
-    window: int = 50,
+    octave_shift: int = 0,
 ) -> list[dict]:
-    """Align detected pitches to a reference note sequence using DTW.
+    """Align detected pitches to a reference note sequence.
 
     Args:
         detected: List of (time_sec, freq_hz, confidence) from pitch_detector.
         note_sequence: List of note dicts from utils.extract_note_sequence.
-        window: DTW warping window in frames. Larger = more flexible alignment.
+        octave_shift: Whole octaves the singer sings away from the part (-1: an octave down);
+            notes are aligned and graded against their pitch moved by it (PIT-9). ``expected``,
+            ``expected_hz`` and ``sung_hz`` stay as written and as sung.
 
     Returns:
         List of per-note accuracy dicts:
@@ -55,7 +65,7 @@ def align(
         # No audio — every note is "no_signal"
         return [_no_signal_result(n) for n in note_sequence]
 
-    # --- Step 1: Build query and reference sequences on the pitch helix ---
+    # --- Step 1: Build query and reference sequences in MIDI numbers ---
     query_times = np.array([t for t, f, c in detected], dtype=np.float64)
     query_hz = np.array([f for t, f, c in detected], dtype=np.float64)
     query_confidence = np.array([c for t, f, c in detected], dtype=np.float64)
@@ -63,32 +73,23 @@ def align(
 
     ref_midis = np.array([n["midi"] for n in note_sequence], dtype=np.float64)
 
-    # --- Step 2: DTW alignment ---
-    # dtaidistance finds the pitch-optimal monotonic mapping between the
-    # reference note sequence and every detected frame, banded by `window`
-    # frames. Unlike a fixed per-note time window, this lets a frame near a
-    # note boundary go to whichever neighbor it actually matches in pitch,
-    # so real tempo drift (rubato, hesitation) no longer misattributes
-    # frames to the wrong note.
-    from dtaidistance import dtw_ndim
-
-    path = dtw_ndim.warping_path(_pitch_helix(ref_midis), _pitch_helix(query_midi), window=window)
-
-    frame_indices_by_note: list[list[int]] = [[] for _ in note_sequence]
-    for ref_idx, query_idx in path:
-        frame_indices_by_note[ref_idx].append(query_idx)
-    frame_indices_by_note = _share_repeated_pitches(frame_indices_by_note, note_sequence, query_times)
+    # --- Step 2: Monotonic assignment, then placement in warped time ---
+    # The assignment is trusted only for frames that match their note's pitch; from those it
+    # learns how the recording's time maps onto the score's (a lead-in, a breath, a slower or
+    # faster tempo). Every other frame (a wrong note, an octave slip, a scoop) goes to the note
+    # whose time it falls in on that warped clock, so a wrong note is graded against its own
+    # note, never silently dropped (PIT-1).
+    targets = shift_notes(note_sequence, octave_shift)
+    frame_indices_by_note, warped = assign_frames(query_times, query_midi, targets)
 
     # --- Step 3: Per-note accuracy, gated by temporal plausibility ---
-    # DTW always assigns every reference note at least one frame (it's a
-    # full-coverage alignment), even when the singer never actually
-    # attempted that note, and it gives every frame before the score's start
-    # or after its end to the first or last note. Only frames inside a
-    # note's own time (with a margin) count; a note with none is not a real
-    # signal — report it as such rather than a spurious pitch reading.
+    # The assignment gives every frame before the score's start or after its end to the first or
+    # last note. Only frames inside a note's own time on the warped clock (with a margin) count;
+    # a note with none is not a real signal: report it as such rather than a spurious pitch
+    # reading.
     results: list[dict] = []
-    for note, frame_idxs in zip(note_sequence, frame_indices_by_note):
-        frame_idxs = _frames_in_time(frame_idxs, query_times, note)
+    for note, target, frame_idxs in zip(note_sequence, targets, frame_indices_by_note):
+        frame_idxs = _frames_in_time(frame_idxs, warped, target)
         if not frame_idxs:
             results.append(_no_signal_result(note))
             continue
@@ -97,7 +98,7 @@ def align(
         # averages across vibrato and stays robust to outliers.
         frame_idxs = stable_middle(sorted(frame_idxs, key=lambda f: query_times[f]))
         sung_hz = float(np.median(query_hz[frame_idxs]))
-        accuracy_cents = _hz_to_cents_deviation(sung_hz, note["freq_hz"])
+        accuracy_cents = _hz_to_cents_deviation(sung_hz, target["freq_hz"])
         status = _note_status(accuracy_cents, float(np.median(query_confidence[frame_idxs])))
 
         results.append(
@@ -116,10 +117,34 @@ def align(
     return results
 
 
-# One helix turn per octave: an octave slip lies nearer its own note than any neighbour, while
-# a small deviation still costs about one unit per semitone, as on the plain MIDI line.
-HELIX_RADIUS = 12 / (2 * math.pi)
-HELIX_RISE = 0.1  # per semitone; keeps octaves apart (an octave costs about one semitone)
+OCTAVE_SHIFTS = (-1, 0, 1)
+# Auto octave shift: another octave wins only with this many times the frames matching at none,
+# and at least this share of all frames matching.
+SHIFT_MARGIN = 1.5
+SHIFT_MIN_SHARE = 0.3
+
+
+def shift_notes(note_sequence: list[dict], octave_shift: int) -> list[dict]:
+    """The notes with pitch moved by whole octaves (unchanged for 0)."""
+    if not octave_shift:
+        return note_sequence
+    factor = 2.0**octave_shift
+    return [{**n, "midi": n["midi"] + 12 * octave_shift, "freq_hz": n["freq_hz"] * factor} for n in note_sequence]
+
+
+def detect_octave_shift(detected: list[tuple[float, float, float]], note_sequence: list[dict]) -> int:
+    """The whole-octave offset (-1, 0 or +1) the take is sung at, or 0 when no offset is
+    clearly consistent: for each shift, the frames that match their note after a pitch-only
+    assignment are counted, and 0 is kept unless another shift matches clearly more."""
+    if not detected or not note_sequence:
+        return 0
+    query_midi = _hz_to_midi_continuous(np.array([f for _, f, _ in detected], dtype=np.float64))
+    ref_midis = np.array([n["midi"] for n in note_sequence], dtype=np.float64)
+    counts = {k: matching_frames(query_midi, ref_midis + 12 * k) for k in OCTAVE_SHIFTS}
+    best = max(OCTAVE_SHIFTS, key=lambda k: (counts[k], k == 0))
+    if best != 0 and counts[best] >= max(SHIFT_MARGIN * counts[0], SHIFT_MIN_SHARE * len(detected)):
+        return best
+    return 0
 
 
 # A note's onset (a scoop into the pitch) is this share of its readings, skipped before the median.
@@ -139,50 +164,12 @@ def stable_median(cents: list[float]) -> Optional[float]:
     return statistics.median(middle) if middle else None
 
 
-def _pitch_helix(midi: np.ndarray) -> np.ndarray:
-    """(n, 3) points: pitch class on a circle, register as a small height."""
-    midi = np.asarray(midi, dtype=np.float64)
-    angle = 2 * math.pi * midi / 12
-    return np.column_stack([HELIX_RADIUS * np.cos(angle), HELIX_RADIUS * np.sin(angle), HELIX_RISE * midi])
-
-
-def _share_repeated_pitches(
-    frames_by_note: list[list[int]], note_sequence: list[dict], query_times: np.ndarray
-) -> list[list[int]]:
-    """Frames of each run of consecutive same-pitch notes, re-split by time.
-
-    DTW has no pitch evidence to split such a run and may give one note a single frame. Each
-    frame goes to the note whose time contains it; frames before or after the run go to its
-    first or last note.
-    """
-    shared = [list(frames) for frames in frames_by_note]
-    run_start = 0
-    for i in range(1, len(note_sequence) + 1):
-        if i < len(note_sequence) and note_sequence[i]["midi"] == note_sequence[run_start]["midi"]:
-            continue
-        if i - run_start > 1:
-            run = range(run_start, i)
-            pooled = sorted(f for n in run for f in frames_by_note[n])
-            for n in run:
-                shared[n] = []
-            for frame in pooled:
-                shared[_note_at(query_times[frame], note_sequence, run)].append(frame)
-        run_start = i
-    return shared
-
-
-def _note_at(time: float, note_sequence: list[dict], run: range) -> int:
-    for n in run:
-        if time < note_sequence[n]["end_sec"]:
-            return n
-    return run[-1]
-
-
-def _frames_in_time(frame_idxs: list[int], query_times: np.ndarray, note: dict) -> list[int]:
-    """The frames within the note's time, widened by max(0.15 s, 75% of its length)."""
+def _frames_in_time(frame_idxs: list[int], warped: np.ndarray, note: dict) -> list[int]:
+    """The frames whose warped time is within the note's time, widened by max(0.15 s, 75% of
+    its length)."""
     start, end = note["start_sec"], note["end_sec"]
     margin = max(0.15, (end - start) * 0.75)
-    return [f for f in frame_idxs if start - margin <= query_times[f] <= end + margin]
+    return [f for f in frame_idxs if start - margin <= warped[f] <= end + margin]
 
 
 def _note_status(cents: int, confidence: float) -> str:
@@ -229,6 +216,7 @@ def _classify(cents: int, threshold: int = 25) -> str:
 
 # Every grading state. Add new states here (and to the histogram) so schemas follow.
 STATUSES = ("on_pitch", "sharp", "flat", "uncertain", "no_signal")
+GRADED_STATUSES = ("on_pitch", "sharp", "flat")
 
 VOICING_CONFIDENCE = 0.3  # below this a frame is unvoiced: no_signal
 GRADING_CONFIDENCE = 0.6  # voiced but below this the YIN dip is too shallow to grade
@@ -262,28 +250,27 @@ def summarize(note_results: list[dict]) -> dict:
             "notes": [...],  # one per note, see note_summaries()
         }
     """
+    # Counts are per note: a live history has one entry per frame, merged here (P3).
+    notes = note_summaries(note_results)
     histogram = {status: 0 for status in STATUSES}
-    cents_values: list[int] = []
-
-    measures_seen: set[int] = set()
-
-    for note in note_results:
-        status = note.get("status", "no_signal")
-        histogram[status] = histogram.get(status, 0) + 1
-        # Only graded observations count toward accuracy.
-        if status in ("on_pitch", "sharp", "flat") and note.get("accuracy_cents") is not None:
-            cents_values.append(abs(note["accuracy_cents"]))
-        if note.get("measure") is not None:
-            measures_seen.add(note["measure"])
-
+    for note in notes:
+        histogram[note["status"]] = histogram.get(note["status"], 0) + 1
+    # Only graded notes count toward accuracy.
+    cents_values = [abs(note["cents"]) for note in notes if note["cents"] is not None]
     avg_cents = round(sum(cents_values) / len(cents_values)) if cents_values else None
+    # A measure is covered when the take was heard in it: unsung notes are listed, not covered.
+    measures_seen = {
+        entry["measure"]
+        for entry in note_results
+        if entry.get("measure") is not None and entry.get("status", "no_signal") != "no_signal"
+    }
 
     return {
         "measures_covered": len(measures_seen),
         "avg_accuracy_cents": avg_cents,
         "accuracy_histogram": histogram,
         "highlights": highlights(note_results),
-        "notes": note_summaries(note_results),
+        "notes": notes,
     }
 
 
@@ -340,23 +327,31 @@ def _notes(note_results: list[dict]) -> list[tuple[int, str, Optional[float]]]:
 
 
 def _note_groups(note_results: list[dict]) -> list[tuple[tuple, list[dict]]]:
-    """Consecutive entries of one note (same measure, beat and expected pitch), grouped."""
+    """Consecutive entries of one note (same measure, beat and expected pitch), grouped.
+
+    Entries that carry a ``note_index`` (the live history) are grouped by it as well, so a bar
+    sung twice through a repeat stays two notes even where both share measure, beat and pitch.
+    Per-note results (``expected``) are never merged.
+    """
     groups: list[tuple[tuple, list[dict]]] = []
-    for entry in note_results:
+    for position, entry in enumerate(note_results):
         pitch = entry.get("expected", entry.get("expected_note"))
         key = (entry.get("measure"), entry.get("beat"), pitch)
-        if groups and groups[-1][0] == key:
+        # analyze_recording's results (``expected``) are one entry per note already: never merged,
+        # so a one-note bar sung twice through a repeat stays two notes.
+        identity = (position,) if "expected" in entry else (entry.get("note_index"), key)
+        if groups and groups[-1][2] == identity:
             groups[-1][1].append(entry)
         else:
-            groups.append((key, [entry]))
-    return groups
+            groups.append((key, [entry], identity))
+    return [(key, entries) for key, entries, _ in groups]
 
 
 def _graded_cents(entries: list[dict]) -> list[int]:
     return [
         entry["accuracy_cents"]
         for entry in entries
-        if entry.get("status") != "uncertain" and entry.get("accuracy_cents") is not None
+        if entry.get("status") in GRADED_STATUSES and entry.get("accuracy_cents") is not None
     ]
 
 

@@ -38,6 +38,7 @@ POSITION_OUTPUT_SCHEMA = {
         "sung_pitch_hz": {"type": ["number", "null"]},
         "accuracy_cents": {"type": ["integer", "null"], "description": "Positive = sharp"},
         "status": {"type": "string", "enum": STATUSES},
+        "octave_shift": {"type": "integer", "description": "Octaves the take is graded at (-1: sung an octave down)"},
     },
     "required": ["session_id", "measure", "beat", "expected_note", "sung_pitch_hz", "accuracy_cents", "status"],
 }
@@ -70,6 +71,7 @@ ANALYSIS_OUTPUT_SCHEMA = {
             "required": STATUSES,
         },
         "highlights": {"type": "array", "items": {"type": "object"}},
+        "octave_shift": {"type": "integer", "description": "Octaves the take was graded at (-1: sung an octave down)"},
     },
     "required": ["part_id", "part_name", "measures_covered", "avg_accuracy_cents",
                  "note_accuracy", "accuracy_histogram", "highlights"],
@@ -105,6 +107,7 @@ STOP_OUTPUT_SCHEMA = {
                 "highlights": {"type": "array", "items": {"type": "object"}},
                 # One per note sung (FR-15); additive, so not required of older summaries.
                 "notes": {"type": "array", "items": {"type": "object"}},
+                "octave_shift": {"type": "integer"},
             },
             "required": [
                 "measures_covered",

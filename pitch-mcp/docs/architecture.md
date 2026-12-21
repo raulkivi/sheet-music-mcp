@@ -1,6 +1,6 @@
 # pitch-mcp — Technical Architecture
 
-**Last changed:** 2026-12-20 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 > The Practice Coach page lives in `ui/apps/practice-coach/` (not in this package): `coach.ts`
 > (behavior over ports), `audioCapture.ts` (AudioWorklet PCM capture), `polling.ts` (adaptive
@@ -30,8 +30,12 @@ flowchart TD
   server["<b>server.py</b><br/>list_tools() → 12 tool definitions<br/>call_tool() → dispatches to engine<br/>_active_backend() → reads PITCH_BACKEND env var<br/>_check_microphone() → queries sounddevice devices"]
   engine["<b>engine.py</b><br/><i>Phase A (offline)</i><br/>analyze_recording()<br/><i>Phase B (real-time)</i><br/>AudioSource: SoundDeviceSource (server mic),<br/>PushedChunkSource (browser mic)<br/>PitchFrames (rolling YIN, one frame per hop)<br/>ScoreSession: start(source) / get_position() / stop()<br/>load_score() / start_monitoring(source)<br/>push_audio_chunk() (app-only, pushed mode)<br/>start_practice() (both, no orphan on error)<br/>get_position() / stop_monitoring()<br/>list_sessions()<br/>_registry: SessionRegistry (+ Reaper thread)"]
   detector["<b>pitch_detector</b><br/>detect_pitches<br/>_detect_librosa<br/>_detect_crepe"]
-  utils["<b>utils.py</b><br/>extract_note_sequence()<br/>_build_metronome_map()<br/>_offset_to_seconds()<br/>hz_to_note()<br/>note_name_to_hz()<br/>classify_accuracy()<br/>validate_audio_path()<br/>validate_musicxml()"]
-  aligner["<b>aligner.py</b><br/>align()<br/>summarize()<br/>highlights()<br/>_hz_to_cents_dev()<br/>_classify()"]
+  utils["<b>utils.py</b><br/>extract_part_notes()<br/>_build_metronome_map()<br/>_offset_to_seconds()<br/>hz_to_note()<br/>note_name_to_hz()<br/>validate_audio_path()<br/>validate_musicxml()"]
+  aligner["<b>aligner.py</b><br/>align()<br/>detect_octave_shift()<br/>summarize()<br/>highlights()"]
+  warping["<b>warping.py</b><br/>assign_frames()<br/>time_warp()<br/>note_in_time()"]
+  follower["<b>follower.py</b><br/>NoteFollower"]
+  take["<b>take.py</b><br/>TakeHistory"]
+  core["<b>sheet_music_mcp_core</b><br/>tempos.tempo_map<br/>sounding.sounding_pitches<br/>measures.select_measures"]
   subgraph libs["Python libraries"]
     librosa["librosa (pYIN)"]
     sounddevice["sounddevice"]
@@ -42,7 +46,11 @@ flowchart TD
   server --> engine
   engine --> detector
   engine --> utils
-  detector --> aligner
+  engine --> aligner
+  engine --> follower
+  engine --> take
+  aligner --> warping
+  utils --> core
 ```
 
 ---
@@ -87,7 +95,8 @@ Session management and offline analysis orchestration.
 
 | Function | Description |
 |----------|-------------|
-| `analyze_recording(audio_path, musicxml_str, part_id, measures=None)` | Full offline pipeline: validate → cut to `measures` → extract notes → detect pitches → align → summarize (with highlights) |
+| `analyze_recording(audio_path, musicxml_str, part_id, measures=None, octave_shift=None)` | Full offline pipeline: validate -> cut to `measures` -> extract notes -> detect pitches -> detect the octave shift (`None`) -> align -> summarize (with highlights); reports `octave_shift` |
+| `check_tempo_bpm(tempo_bpm)`, `parse_octave_shift(value)` | Input checks: tempo 20..400 quarter notes per minute; octave shift `"auto"`, -1, 0, 1 (`INVALID_PARAMETER` otherwise) |
 | `_select(musicxml_str, measures)` | `select_measures(text, measures)`; unchanged text for `None`, `INVALID_PARAMETER` + hint for a bad range |
 
 **Phase B:**
@@ -95,19 +104,18 @@ Session management and offline analysis orchestration.
 | Class / Function | Description |
 |-----------------|-------------|
 | `AudioSource` (protocol) | Where a session's audio comes from: `start(sink)` delivers mono float32 chunks at 22 050 Hz to `sink`, `stop()`, `close()` (both idempotent). Raises `ProcessingError` if it cannot open |
-| `SoundDeviceSource` | Server microphone (option A): `sd.InputStream(22050 Hz, mono, float32, blocksize 512)`; the callback only queues blocks, a daemon worker hands them to the sink. A stream that opened but failed to start is closed before the error |
+| `SoundDeviceSource(max_queued_blocks=128)` | Server microphone (option A): `sd.InputStream(22050 Hz, mono, float32, blocksize 512)`; if the device refuses 22 050 Hz it opens at the device's default rate and resamples (`_LinearResampler`, PIT-14). The callback only queues blocks (bounded; full queue drops and counts the block); a daemon worker hands them to the sink and records a sink error in `error` instead of dying silently. A stream that opened but failed to start is closed before the error |
 | `PushedChunkSource(clock, max_pushes_per_second)` | Browser microphone (option B): `push(pcm_b64, sample_rate)` checks the limits, decodes 16-bit LE PCM, resamples (`_LinearResampler`, streaming, continuous across chunks) and calls the sink on the caller's thread |
 | `server_mic_source`, `pushed_source` | Module-level factories (dependency inversion); tests replace them |
-| `PitchFrames` | The analysis every source feeds: a 2048-sample rolling window, one `(freq, confidence, elapsed_sec)` per 512-sample hop, elapsed = hops × 512 / 22 050 (audio time) |
-| `_yin_pitch(buf, sr)` | YIN: difference function, CMND, first dip below 0.15, walk down to its minimum, parabolic interpolation |
-| `ScoreSession(musicxml, part_id, measures=None)` | One active monitoring session (UUID, note sequence, audio source). Cuts the score to `measures` first; `measure_count` = last note's measure − first practised bar (`measures[0]`, else 1) + 1 |
-| `ScoreSession.start(tempo_bpm, source=None)` | Fresh `PitchFrames`; `source.start(self._feed)` (default `server_mic_source()`); the session keeps the source only once it started |
-| `ScoreSession._feed(chunk)` | The sink: `PitchFrames.feed` → `_process_pitch_frame` per frame |
+| `PitchFrames(min_rms=MIN_RMS)` | The analysis every source feeds: a 2048-sample rolling window, one `(freq, confidence, elapsed_sec)` per 512-sample hop, elapsed = hops x 512 / 22 050 (audio time). A window below `MIN_RMS` (0.003, about -50 dBFS) is unvoiced |
+| `_yin_pitch(buf, sr)` | Vectorized (FFT) YIN: difference function, CMND, first dip below 0.15, else the first dip within 0.05 of the deepest (noisy audio, lower confidence); the raw difference minimum inside the dip, parabolic interpolation |
+| `ScoreSession(musicxml, part_id, measures=None, octave_shift=None)` | One active monitoring session (UUID, note sequence, audio source). Cuts the score to `measures` first; `measure_count` = last note's measure - first practiced bar (`measures[0]`, else 1) + 1. `state` is `loaded`, `monitoring` or `failed`; `on_singing` is called for each voiced chunk (the registry marks activity) |
+| `ScoreSession.start(tempo_bpm, source=None)` | Releases a previous source first, then a fresh `NoteFollower`, `TakeHistory` and `PitchFrames` (PIT-6); `source.start(self._feed)` (default `server_mic_source()`); the session keeps the source only once it started |
+| `ScoreSession._feed(chunk)` | The sink: `PitchFrames.feed` -> `_process_pitch_frame` per frame; an exception marks the session failed (`get_position` then raises `PROCESSING_FAILED`) |
 | `ScoreSession.audio_source`, `is_monitoring` | The started source (None when loaded); monitoring = a source is set |
 | `ScoreSession.get_position()` | Thread-safe read of current position dict; before any pitch, the first note's measure, beat and name |
-| `ScoreSession.stop()` | Take the source under the lock; `stop()` then `close()` (each attempted); drop the analysis window; return summary |
-| `ScoreSession._process_pitch_frame(freq, confidence, elapsed_sec)` | Per-frame update: tempo-scale elapsed time, pick the current note via `_find_best_note_index`, update `_current_position` and append to `_history` |
-| `ScoreSession._find_best_note_index(score_time, freq_hz)` | Audio-driven note selection: best pitch match among plausible upcoming notes, with a timeline fallback |
+| `ScoreSession.stop()` | Take the source under the lock; `stop()` then `close()` (each attempted); drop the analysis window; summarize the take, every note of the selection listed |
+| `ScoreSession._process_pitch_frame(freq, confidence, elapsed_sec)` | Per-frame update: `NoteFollower.voiced` / `unvoiced` picks the note; the frame is stored in `TakeHistory` under it (with any frames the follower hands to the new note) and graded for `_current_position` |
 | `SessionRegistry` | Open sessions, their last-activity times and the timed-out summaries; `add`, `get`, `touch`, `remove`, `list`, `reap(now)`, `expired_minutes`, `pop_expired`. Injected `clock` (default `time.monotonic`) |
 | `Reaper` | Daemon thread: `registry.reap(clock())` every 30 s; injected `sleep` and `stop_event` |
 | `idle_minutes_from_env()` | Parse `PITCH_SESSION_IDLE_MINUTES` (default 10, `0` = off, invalid → warning + 10) |
@@ -136,13 +144,42 @@ Maps detected pitch sequence against the reference note sequence.
 
 | Function | Description |
 |----------|-------------|
-| `align(detected, note_sequence)` | DTW (dtaidistance) pitch-space alignment, gated by per-note temporal plausibility; per-note accuracy |
-| `summarize(results)` | Aggregate: measures covered, average cents, histogram, `highlights(results)`, `notes` (`note_summaries(results)`) |
+| `align(detected, note_sequence, octave_shift=0)` | Frames assigned to notes in order (`warping.assign_frames`), placed in warped time, gated per note; per-note accuracy |
+| `detect_octave_shift(detected, note_sequence)` | -1, 0 or +1: the shift whose assignment matches clearly more frames (1.5 times and at least 30% of frames) than no shift |
+| `summarize(results)` | Aggregate per note (`note_summaries`): measures where the take was heard, average cents, histogram, `highlights(results)`, `notes` |
 | `stable_middle(readings)` / `stable_median(cents)` | A note's time-ordered readings without the onset (first quarter, kept whole below four readings); their median is the note's deviation (FR-15) |
-| `note_summaries(results)` | One `{measure, beat, expected, cents, status}` per note, consecutive entries of one note merged with the stable median |
+| `note_summaries(results)` | One `{measure, beat, expected, cents, status}` per note; consecutive live entries of one note (same `note_index`, measure, beat, pitch) merged with the stable median; per-note offline results never merged |
 | `highlights(results, *, threshold=25, min_run=2, limit=3)` | Merge consecutive entries of one note (same measure, beat and `expected` / `expected_note`) into its stable-middle median cents; runs of ≥ `min_run` notes all flat or all sharp (no_signal or on-pitch ends a run); top `limit` by notes × \|avg cents\| as `{direction, measures, notes, avg_cents, text}` |
 | `_hz_to_cents_deviation(sung, expected)` | `1200 * log2(sung / expected)` |
 | `_classify(cents, threshold=25)` | `"on_pitch"` / `"sharp"` / `"flat"` |
+
+### `warping.py`
+
+Offline frame-to-note assignment and time warp (PIT-1). No MCP imports.
+
+| Function | Description |
+|----------|-------------|
+| `monotonic_assignment(query_midi, ref_midis, skip_cost, extra_cost)` | Left-to-right dynamic program: each frame goes to a note at or after the previous frame's note; pitch cost capped at 1 semitone, skipping a note costs 3 |
+| `assign_frames(...)` | Two passes: a strict pass anchors the warp, a second pass adds a time cost against it |
+| `time_warp(...)` / `piecewise_linear` | From frames matching their note within 50 cents, one anchor per run of equal pitches (median frame time to the run's middle), slopes 0.5..2; identity when under 20% of frames match |
+| `place_frames`, `note_in_time` | Frames that do not match are placed by warped time; a note's frames count only inside its window widened by max(0.15 s, 75% of its length) |
+
+### `follower.py`
+
+`NoteFollower(notes, tempo_ratio, octave_shift)` follows a live take by pitch (PIT-2..PIT-4, PIT-9):
+`voiced(elapsed, hz)` returns a `FollowStep(index, reassign, skipped)`; `unvoiced(elapsed)` marks
+breaths and re-onsets. Its clock starts at the first matching frame and re-anchors on each move.
+A move ahead needs 2 confirming frames within 75 cents (lookahead 4 notes, a cost per skipped
+note); repeated pitches move by the clock or a re-onset; after 8 mismatching frames it falls back
+to the clock; it goes back (lookback 2, 8 frames) only to a note without frames. With
+`octave_shift=None` it picks -1, 0 or +1 from the first 6 confirming frames and keeps it.
+
+### `take.py`
+
+`TakeHistory` keeps a live take's voiced frames as `(freq, confidence)` per note (PIT-13), at most
+4096 per note (every other one dropped past that). `move_last` hands frames to another note,
+`skip` marks a note passed over, and `entries(grade, unsung, notes)` grades the frames when the
+summary is built and lists every note without frames as unsung.
 
 ### `utils.py`
 
@@ -150,15 +187,15 @@ Score parsing, time conversion, and validation.
 
 | Function | Description |
 |----------|-------------|
-| `extract_part_notes(musicxml, part)` | Parse score; resolve the part (ID, name or voice) by position against stable MusicXML IDs; return `(PartInfo, notes)` |
+| `extract_part_notes(musicxml, part, voice=None)` | Parse score; resolve the part (ID, name or voice) by position against stable MusicXML IDs; expand repeats (written order and a logged warning if that fails), keep one voice (the first by default), merge ties, skip grace notes, take each note's sounding pitch (`sheet_music_mcp_core.sounding`); return `(PartInfo, notes)` |
 | `extract_note_sequence(musicxml, part)` | Notes only (`extract_part_notes(...)[1]`) |
-| `_build_metronome_map(score)` | List of `(offset_ql, sec_per_ql)` from MetronomeMarks: `number`, else `numberSounding` (a bare `<sound tempo>`, which is how `select_measures` carries the tempo into a cut score), else 120 |
+| `_build_metronome_map(score)` | List of `(offset_ql, sec_per_ql)` from the core `tempos.tempo_map` (quarter notes per minute, so a dotted-quarter beat in 6/8 is converted; `<sound tempo>` included), else 120 |
 | `_offset_to_seconds(offset_ql, map)` | Convert score offset (quarter notes) to wall-clock seconds |
 | `_offset_to_measure_beat(element, part)` | Extract `(measure_number, beat)` from element context |
 | `hz_to_note(hz)` | Convert Hz to `(note_name, cents_deviation)` |
 | `note_name_to_hz(name)` | Convert `"A4"` → 440.0 Hz |
 | `classify_accuracy(cents, threshold)` | `"on_pitch"` / `"sharp"` / `"flat"` |
-| `validate_audio_path(path)` | Exists; `.wav` extension |
+| `validate_audio_path(path)` | Exists; the header says 16-bit PCM WAV (the `wave` module), whatever the extension |
 | `validate_musicxml(xml)` | Non-empty; contains score element |
 | `validate_session_id(sid)` | Non-empty string |
 
@@ -166,70 +203,22 @@ Score parsing, time conversion, and validation.
 
 ## Phase A: Offline Analysis Data Flow
 
+```mermaid
+flowchart TD
+  start["analyze_recording(audio_path, musicxml, part, measures, octave_shift)"]
+  check["validate_audio_path: exists, 16-bit PCM WAV header"]
+  select["_select: core select_measures (bars start..end)"]
+  extract["utils.extract_part_notes: repeats expanded, one voice,<br/>ties merged, sounding pitch, core tempo map"]
+  detect["pitch_detector.detect_pitches: librosa pYIN C2..C7, hop 512"]
+  shift["aligner.detect_octave_shift (octave_shift auto)"]
+  assign["warping.assign_frames: ordered DP, then time warp from matching frames"]
+  grade["per note: frames inside the warped window,<br/>stable-middle median, cents, status"]
+  summary["aligner.summarize: per-note histogram, measures heard,<br/>average cents, highlights, notes"]
+  start --> check --> select --> extract --> detect --> shift --> assign --> grade --> summary
 ```
-analyze_recording(audio_path, musicxml_str, part_id, measures=None)
-  │
-  ├─ validate audio file exists + is .wav
-  │
-  ├─ _select(musicxml_str, measures)       ← core select_measures: only bars start..end,
-  │                                           with the key/time/clef/tempo in force at start
-  │
-  ├─ utils.extract_part_notes(musicxml_str, part_id)
-  │     ├─ music21.converter.parseData(musicxml)
-  │     ├─ resolve_part(part_id, music21_part_infos(score.parts))  never music21's part.id
-  │     │     └─ PartSelectionError (INVALID_PARAMETER + choices) if unknown or ambiguous
-  │     ├─ _build_metronome_map(score)
-  │     │     └─ extract all MetronomeMarks, sort by offset
-  │     └─ for each Note in part (skip Rests, take highest pitch of Chord):
-  │           offset_ql  = note.offset
-  │           start_sec  = _offset_to_seconds(offset_ql, map)
-  │           end_sec    = _offset_to_seconds(offset_ql + note.duration.quarterLength, map)
-  │           measure, beat = _offset_to_measure_beat(note, part)
-  │           emit: {note_name, freq_hz, start_sec, end_sec, measure, beat, midi}
-  │
-  ├─ pitch_detector.detect_pitches(audio_path)
-  │     └─ librosa.load(audio_path, sr=None, mono=True)
-  │     └─ librosa.pyin(y,
-  │             fmin=librosa.note_to_hz("C2"),   ← 65 Hz
-  │             fmax=librosa.note_to_hz("C7"),   ← 2093 Hz
-  │             sr=sr,
-  │             hop_length=512
-  │        )
-  │     → (f0_array, voiced_flag_array, voiced_prob_array)
-  │     → filter: voiced=True, freq>0, not NaN
-  │     → return [(time_sec, freq_hz, confidence), ...]
-  │
-  ├─ aligner.align(detected_pitches, note_sequence)
-  │     ├─ ref_midis  = [note.midi for note in note_sequence]
-  │     ├─ query_midi = hz_to_midi_continuous(detected freqs)
-  │     ├─ path = dtaidistance.dtw.warping_path(ref_midis, query_midi, window=50)
-  │     │      ← pitch-optimal monotonic mapping; a frame near a note
-  │     │        boundary goes to whichever neighbor it matches in pitch,
-  │     │        not whichever neighbor's fixed time window it falls in.
-  │     │        This is what makes alignment tolerant of real tempo
-  │     │        drift/rubato (a fixed ±10% window silently assumed the
-  │     │        singer never strayed from the score's nominal tempo).
-  │     └─ for each ref_note, frames := query frames DTW assigned to it:
-  │           margin = max(0.15, 0.75 * (end_sec - start_sec))
-  │           if median(frame.time for frame in frames) not in
-  │              [start_sec - margin, end_sec + margin]:
-  │               status = "no_signal"   ← DTW always assigns every note at
-  │                                         least one frame; this gate catches
-  │                                         notes the singer never attempted
-  │           else:
-  │               sung_hz = median(frame.freq for frame in stable_middle(frames))
-  │               cents   = _hz_to_cents_deviation(sung_hz, ref_note.freq_hz)
-  │               status  = _classify(cents, threshold=25)
-  │           emit: {measure, beat, expected, sung_hz, accuracy_cents, status}
-  │
-  ├─ aligner.summarize(results)
-  │     ├─ measures_covered = len({r.measure for r in results})
-  │     ├─ avg_accuracy_cents = mean(abs(r.accuracy_cents) for r if status != "no_signal")
-  │     ├─ histogram: count on_pitch, sharp, flat, no_signal
-  │     └─ highlights(results): worst ≤ 3 runs of ≥ 2 flat or sharp notes, in plain words
-  │
-  └─ return {measures_covered, avg_accuracy_cents, note_accuracy: [...], accuracy_histogram, highlights}
-```
+
+A note whose frames fall outside its window (max(0.15 s, 75% of its length) either side, in warped
+time) is `no_signal`; a note with weak detections that slipped an octave is `uncertain`.
 
 ---
 
@@ -287,7 +276,7 @@ stop_monitoring(session_id)
        ├─ take _stream (the source) under session._lock (safe if the reaper races us)
        ├─ source.stop(); source.close()   ← SoundDeviceSource: stop event, stream stop/close, join worker
        ├─ _frames = PitchFrames()          ← no audio outlives the take
-       └─ summarize(history): counts plus highlights (history has one entry per frame)
+       └─ summarize(take entries): per-note counts plus highlights; unsung notes are no_signal
   → return {session_id, summary, timed_out: false}
   (not open but timed out < 1 h ago → return the stored summary with timed_out: true, once)
 ```
@@ -312,8 +301,8 @@ SessionRegistry.reap(now)
     _expired[sid].result = result    ← the session object itself is dropped
 ```
 
-- **Activity** is creation, `start_monitoring` and `get_current_position` (`touch`). Loaded but
-  never started sessions expire too.
+- **Activity** is creation, `start_monitoring`, `get_current_position` (`touch`) and voiced audio
+  reaching the session (`on_singing`, PIT-11). Loaded but never started sessions expire too.
 - **After a reap**, `get_current_position` and `start_monitoring` raise `SESSION_NOT_FOUND` with a
   `hint` ("timed out after N minutes idle; call stop_monitoring for the summary …").
   `stop_monitoring` pops the stored summary and adds `timed_out: true`. If it arrives while the
@@ -336,73 +325,29 @@ The proposal sketched the pushed source as a queue for the existing worker; feed
 was chosen instead for the two reasons in the table. Analysis costs about 5 ms per hop, so a
 100 ms push (about 4 hops) takes about 20 ms.
 
-```
-PitchFrames.feed(chunk):            ← window 2048, hop 512, sample_rate 22050
-  samples = pending + chunk
-  for each whole hop of 512 samples:
-    buffer = np.roll(buffer, -512); buffer[-512:] = hop
-
-    ── YIN autocorrelation (_yin_pitch) ─────────────────
-    half = len(buffer) // 2
-    d = [sum((buf[:half] - buf[tau:tau+half])**2)
-         for tau in range(1, half)]       ← difference function
-    cmnd = d[tau] * tau / sum(d[1:tau+1]) ← cumulative mean normalized
-    tau = first tau where cmnd[tau] < 0.15
-    walk tau down to the dip's local minimum
-    ── parabolic interpolation for sub-sample accuracy ──
-    freq = sample_rate / tau_est
-
-    yield (freq, confidence, hops * 512 / 22050)
-  pending = the samples short of a hop
-
-ScoreSession._feed(chunk):
-  for each frame: _process_pitch_frame(freq, confidence, elapsed_sec)
+```mermaid
+flowchart TD
+  chunk["chunk (float32, 22 050 Hz)"]
+  frames["PitchFrames.feed: window 2048, hop 512"]
+  gate{"RMS below -50 dBFS?"}
+  yin["_yin_pitch: FFT difference, CMND,<br/>dip below 0.15 or the noisy-dip fallback"]
+  follow["NoteFollower.voiced / unvoiced"]
+  take["TakeHistory.add under the note"]
+  position["_current_position (graded frame)"]
+  chunk --> frames --> gate
+  gate -- yes --> follow
+  gate -- no --> yin --> follow --> take --> position
 ```
 
 Interpolating from the dip's first sample below the threshold rather than its minimum read every
-note 30–50 cents flat (fixed with the AudioSource refactor; sine tones E2–A5 now read within
-3 cents).
+note 30-50 cents flat; the minimum of the raw difference inside the whole dip is used instead.
+When no dip falls below 0.15 (noise), the first dip within 0.05 of the deepest is taken, with
+confidence `1 - cmnd`, so noisy frames grade `uncertain` instead of reporting a subharmonic.
 
-`_process_pitch_frame` is what makes position tracking audio-driven rather than
-a wall-clock pointer:
-
-```
-_process_pitch_frame(freq_hz, confidence, elapsed_sec):
-  if freq_hz invalid/unvoiced:
-    current_position.status = "no_signal"; return
-
-  score_time = elapsed_sec
-  if tempo_bpm override set:
-    score_time *= tempo_bpm / nominal_bpm   ← IR-4: singer-chosen tempo,
-                                                not the score's written one
-
-  note_idx = _find_best_note_index(score_time, freq_hz)
-    ├─ scan note_sequence[_note_idx : _note_idx + 1 + lookahead(4)]
-    ├─ stop scanning once a candidate's start_sec is implausibly far
-    │  ahead of score_time (> score_time + 1.0s)
-    ├─ pick whichever candidate's expected pitch is closest to freq_hz
-    │  ← this is the audio-driven part: the sung pitch decides which
-    │    note is current, not just elapsed time
-    └─ if even the best match is a poor one (>150 cents off), fall back
-       to whatever note the timeline says we should be on, so a missed
-       note doesn't stall position forever
-  _note_idx = note_idx   ← never moves backward
-
-  ref_note = note_sequence[note_idx]
-  cents = hz_to_cents_deviation(freq_hz, ref_note.freq_hz)
-  status = classify_accuracy(cents)
-
-  with _lock:
-    _current_position = {
-      measure: ref_note.measure,
-      beat: ref_note.beat,
-      expected_note: ref_note.note_name,
-      sung_pitch_hz: freq_hz,
-      accuracy_cents: cents,
-      status: status
-    }
-    _history.append(_current_position)   ← consumed by stop()'s summary
-```
+The follower, not the clock, decides the note (`follower.py` above). The score's tempo map gives
+the expected note lengths; a `tempo_bpm` override scales them by `tempo_bpm / nominal_bpm`. A
+frame is graded against the chosen note moved by the octave shift in use. Frames above 2100 Hz or
+below 50 Hz, or with confidence under 0.3, are unvoiced.
 
 **The audio callback is minimal** — it only puts chunks into `SoundDeviceSource`'s queue and returns immediately. All computation happens in the worker thread, keeping the PortAudio callback deadline-safe.
 
@@ -470,25 +415,10 @@ Accuracy classification threshold: ±25 cents = `"on_pitch"`.
 
 ## Metronome Map and Time Conversion
 
-To align score positions (in quarter-note offsets) with wall-clock seconds, a metronome map is built from all `MetronomeMark` objects in the score:
-
-```
-metronome_map = [
-  (offset=0.0,  sec_per_ql=0.50),   ← 120 BPM
-  (offset=32.0, sec_per_ql=0.40),   ← 150 BPM (tempo change)
-  ...
-]
-
-def _offset_to_seconds(offset_ql, map):
-  t = 0.0
-  for i, (seg_start, sec_per_ql) in enumerate(map):
-    seg_end = map[i+1].offset if i+1 < len(map) else inf
-    if offset_ql <= seg_end:
-      t += (offset_ql - seg_start) * sec_per_ql
-      return t
-    else:
-      t += (seg_end - seg_start) * sec_per_ql
-```
+`_build_metronome_map` reads the core `tempos.tempo_map(score)`: one `(offset_ql, quarter_bpm)`
+per tempo change, in quarter notes per minute, so a 6/8 mark of 60 dotted quarters is 90 quarter
+notes per minute (PIT-5). Each becomes `(offset_ql, 60 / quarter_bpm)` seconds per quarter note;
+a score without a mark uses 120. `_offset_to_seconds` sums the segments up to an offset.
 
 ---
 
@@ -508,11 +438,12 @@ ScoreSession:
   _stream: AudioSource | None      (the started source; SoundDeviceSource owns stream, queue, worker)
   _frames: PitchFrames             (rolling YIN window; replaced at start and stop)
   _current_position: dict          (latest position, mutated by the sink)
-  _lock: threading.Lock            (guards _current_position/_history)
-  _history: list[dict]             (every processed frame's position; feeds stop()'s summary)
-  _note_idx: int                   (causal position pointer; never moves backward)
+  _lock: threading.Lock            (guards _current_position/_take)
+  _follower: NoteFollower          (which note the take is on; replaced at start)
+  _take: TakeHistory               (voiced frames per note, bounded; feeds stop()'s summary)
+  _failure: Exception | None       (set when the sink failed; state "failed")
   _nominal_bpm: float              (score's own tempo, from its first MetronomeMark)
-  _tempo_bpm: int | None           (start()'s override; scales elapsed time into score-time)
+  _tempo_bpm: int | None           (start()'s override, 20..400 quarter notes per minute)
 ```
 
 `_current_position` is written only by the sink (the server-mic worker, or the push handler under the source's lock) and read by `get_position()` (called from the MCP handler). Access is guarded by `_lock` to prevent torn reads.
@@ -531,7 +462,9 @@ queues chunks. The reaper takes the registry lock briefly and stops sessions out
 | Scenario | Code |
 |----------|------|
 | Audio file not found | `FILE_NOT_FOUND` |
-| Non-WAV audio format | `UNSUPPORTED_FORMAT` |
+| Audio that is not 16-bit PCM WAV (by header) | `UNSUPPORTED_FORMAT` |
+| `tempo_bpm` outside 20..400, bad `octave_shift` | `INVALID_PARAMETER` |
+| Audio processing failed in a live session | `PROCESSING_FAILED` |
 | MusicXML parse failure | `INVALID_INPUT` |
 | Part name not found | `INVALID_PARAMETER` |
 | Unknown session ID | `SESSION_NOT_FOUND` |
@@ -548,7 +481,6 @@ queues chunks. The reaper takes the registry lock briefly and stops sessions out
 | `librosa` ≥0.10 | pYIN offline pitch detection |
 | `sounddevice` ≥0.4 | Real-time microphone input (requires `libportaudio2`) |
 | `music21` ≥9.0 | MusicXML parsing, note sequence extraction |
-| `dtaidistance` | Windowed DTW for `aligner.align()` |
 | `numpy` ≥1.24 | Audio buffers, DSP arithmetic |
 | `scipy` ≥1.10 | WAV file reading (crepe backend) |
 | `mcp` | MCP protocol SDK |
@@ -572,7 +504,10 @@ pitch-mcp/
 │       ├── ui/assets/         ← practice-coach.html, setup-doctor.html; built by ui/ (gitignored, packaged)
 │       ├── engine.py          ← Session management, offline analysis orchestration
 │       ├── pitch_detector.py  ← librosa / crepe pitch detection
-│       ├── aligner.py         ← Time-domain alignment, accuracy classification
+│       ├── aligner.py         <- Per-note grading, octave shift, summaries
+│       ├── warping.py         <- Offline frame assignment and time warp
+│       ├── follower.py        <- Live note follower
+│       ├── take.py            <- Live take history per note
 │       └── utils.py           ← Note sequence extraction, Hz↔note, metronome map
 └── tests/
     ├── conftest.py         ← skips @integration/@manual unless requested via -m

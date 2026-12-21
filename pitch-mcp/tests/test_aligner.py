@@ -349,3 +349,21 @@ class TestSummarizeUncertain:
 
     def test_histogram_always_has_uncertain_key(self):
         assert summarize([])["accuracy_histogram"]["uncertain"] == 0
+
+
+class TestSummarizeCountsNotes:
+    """P3: counts are per note; a one-note bar sung twice through a repeat stays two notes."""
+
+    @staticmethod
+    def _note(measure, status, cents):
+        return {"measure": measure, "beat": 1.0, "expected": "A4", "expected_hz": 440.0,
+                "sung_hz": 440.0, "accuracy_cents": cents, "status": status}
+
+    def test_equal_offline_results_in_a_row_are_separate_notes(self):
+        s = summarize([self._note(1, "on_pitch", 5), self._note(1, "flat", -40)])
+        assert s["accuracy_histogram"]["on_pitch"] == 1 and s["accuracy_histogram"]["flat"] == 1
+        assert len(s["notes"]) == 2
+
+    def test_a_measure_with_only_unsung_notes_is_not_covered(self):
+        s = summarize([self._note(1, "on_pitch", 5), self._note(2, "no_signal", None)])
+        assert s["measures_covered"] == 1

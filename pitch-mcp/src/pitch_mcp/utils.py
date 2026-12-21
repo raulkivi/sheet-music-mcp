@@ -4,12 +4,19 @@ Input validation and music theory helpers for pitch-mcp.
 No MCP SDK imports and no business logic here.
 """
 
+import copy
+import logging
 import math
 import os
+import wave
 from pathlib import Path
 from typing import Optional
 
 from sheet_music_mcp_core.parts import PartInfo, music21_part_infos, resolve_part
+from sheet_music_mcp_core.sounding import sounding_pitches
+from sheet_music_mcp_core.tempos import tempo_map
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -17,18 +24,34 @@ from sheet_music_mcp_core.parts import PartInfo, music21_part_infos, resolve_par
 # ---------------------------------------------------------------------------
 
 def validate_audio_path(path: str) -> tuple[bool, str]:
-    """Return (True, '') if path is a readable WAV file, else (False, reason)."""
+    """Return (True, '') if path is a readable 16-bit PCM WAV file, else (False, reason).
+
+    The format is read from the file's header, not its extension: a renamed MP3
+    or a 24-bit WAV is rejected here rather than failing or misreading later.
+    """
     if not path or not path.strip():
         return False, "audio_path is empty."
     p = Path(path)
-    if not p.exists():
+    if not p.is_file():
         return False, f"Audio file not found: {path!r}"
-    if p.suffix.lower() not in (".wav",):
-        return False, (
-            f"Unsupported audio format: {p.suffix!r}. "
-            "Only WAV (16-bit PCM) is supported."
-        )
+    problem = _wav_format_problem(p)
+    if problem:
+        return False, f"Unsupported audio format: {problem}. Only WAV (16-bit PCM) is supported."
     return True, ""
+
+
+def _wav_format_problem(path: Path) -> str:
+    """Describe why the file is not 16-bit PCM WAV, or return '' when it is."""
+    try:
+        with wave.open(str(path), "rb") as wav:
+            width = wav.getsampwidth()
+    except (wave.Error, EOFError) as exc:
+        return f"not a PCM WAV file ({exc})"
+    except OSError as exc:
+        return f"cannot read the file ({exc})"
+    if width != 2:
+        return f"{8 * width}-bit PCM"
+    return ""
 
 
 def validate_musicxml(musicxml: str) -> tuple[bool, str]:
@@ -103,13 +126,23 @@ def extract_note_sequence(musicxml_str: str, part_id: str) -> list[dict]:
     return extract_part_notes(musicxml_str, part_id)[1]
 
 
-def extract_part_notes(musicxml_str: str, part_id: str) -> tuple[PartInfo, list[dict]]:
-    """Resolve one part and extract its notes as a time-stamped sequence.
+def extract_part_notes(
+    musicxml_str: str, part_id: str, voice: Optional[str] = None
+) -> tuple[PartInfo, list[dict]]:
+    """Resolve one part and extract the notes a singer sings, as a time-stamped sequence.
+
+    The sequence follows the performance (PIT-8): repeats and endings are expanded (measures keep
+    their printed numbers, so a repeated bar appears twice), only one voice of a part written in
+    several voices is kept, grace notes are left out (they take no time), tied notes are one note,
+    and pitches are sounding pitches (a tenor in treble clef with an octave ``<transpose>``
+    sounds an octave lower; core ``sounding``). A chord gives its highest pitch.
 
     Args:
         musicxml_str: MusicXML document as a string.
         part_id: The part to extract: ID, name or voice (e.g. 'P1', 'Soprano', 'S'). Parts are
             selected by position against stable MusicXML part IDs, never music21's part.id.
+        voice: The MusicXML voice to keep where a measure has several, e.g. "2"; default the
+            first voice of each such measure (usually the upper line).
 
     Returns:
         (PartInfo of the resolved part, list of dicts):
@@ -146,23 +179,23 @@ def extract_part_notes(musicxml_str: str, part_id: str) -> tuple[PartInfo, list[
 
     infos = music21_part_infos(all_parts)
     chosen = resolve_part(part_id, infos)
-    part, info = next((p, i) for p, i in zip(all_parts, infos) if i.id == chosen)
+    position, info = next((i, inf) for i, inf in enumerate(infos) if inf.id == chosen)
+
+    score = _expand_repeats(score)
+    part = _one_voice(score.parts[position], voice)
 
     # Build a MetronomeMap so we can convert offsets to seconds
     metronome_map = _build_metronome_map(score)
 
     result: list[dict] = []
-    for elem in part.flatten().notesAndRests:
-        if isinstance(elem, music21.note.Rest):
+    # A tied note is one sung note: stripTies merges each chain into its first note (PIT-2).
+    for elem in part.stripTies().flatten().notes:
+        if elem.duration.isGrace:
             continue
-
-        # Handle chords: take the highest pitch (melody note)
-        if hasattr(elem, "pitches"):
-            pitch = elem.pitches[-1]  # highest pitch in chord
-        elif hasattr(elem, "pitch"):
-            pitch = elem.pitch
-        else:
+        pitches = sounding_pitches(elem)
+        if not pitches:
             continue
+        pitch = max(pitches, key=lambda p: p.ps)  # a chord: its highest (melody) pitch
 
         offset_ql = float(elem.offset)  # offset in quarter lengths from score start
         dur_ql = float(elem.quarterLength)
@@ -190,6 +223,42 @@ def extract_part_notes(musicxml_str: str, part_id: str) -> tuple[PartInfo, list[
         )
 
     return info, result
+
+
+def _expand_repeats(score):
+    """The score with its repeats and endings written out, or unchanged when it has none.
+
+    music21 refuses repeats it cannot resolve (a backward repeat without its pair across parts,
+    for instance); the score is then used as written and a warning is logged, so the take is
+    graded against the bars as printed rather than failing.
+    """
+    has_repeats = any(True for _ in score.recurse().getElementsByClass("Repeat")) or any(
+        True for _ in score.recurse().getElementsByClass("RepeatBracket")
+    )
+    if not has_repeats:
+        return score
+    try:
+        return score.expandRepeats()
+    except Exception as e:  # music21 raises its own ExpanderException and others
+        logger.warning("Could not expand the repeats (%s); using the score as written.", e)
+        return score
+
+
+def _one_voice(part, voice: Optional[str]):
+    """``part`` with one voice per measure: ``voice`` where a measure has it, else the first."""
+    measures = list(part.getElementsByClass("Measure"))
+    if not any(len(m.voices) > 1 for m in measures):
+        return part
+    part = copy.deepcopy(part)
+    for measure in part.getElementsByClass("Measure"):
+        voices = list(measure.voices)
+        if len(voices) <= 1:
+            continue
+        keep = next((v for v in voices if str(v.id) == str(voice)), voices[0]) if voice else voices[0]
+        for v in voices:
+            if v is not keep:
+                measure.remove(v)
+    return part
 
 
 # ---------------------------------------------------------------------------
@@ -232,7 +301,7 @@ def _note_name_to_midi(note_name: str) -> int:
 
 
 def extract_nominal_tempo_bpm(musicxml_str: str) -> float:
-    """Return the score's tempo (BPM) at the start of the piece.
+    """Return the score's tempo at the start of the piece, in quarter notes per minute.
 
     Falls back to 120 BPM if no metronome mark is present, matching
     `_build_metronome_map`'s own default.
@@ -249,32 +318,14 @@ def extract_nominal_tempo_bpm(musicxml_str: str) -> float:
 
 
 def _build_metronome_map(score) -> list[tuple[float, float]]:
-    """Build a list of (offset_ql, seconds_per_ql) pairs for tempo changes.
+    """A list of (offset_ql, seconds_per_ql) pairs for the tempo changes, sorted by offset.
 
-    Returns entries sorted by offset so we can binary-search for any offset.
+    The tempo comes from the core tempo map in quarter notes per minute (PIT-5): a mark counts
+    its beat unit (dotted quarter = 60 is 90 quarters per minute), a bare ``<sound tempo>`` (also
+    what select_measures carries into a cut score) is already in quarters, and a score without a
+    usable mark runs at 120.
     """
-    import music21.tempo
-
-    marks = list(score.flatten().getElementsByClass(music21.tempo.MetronomeMark))
-    if not marks:
-        # Default 120 BPM: 0.5 seconds per quarter note
-        return [(0.0, 0.5)]
-
-    # Sort by offset
-    marks.sort(key=lambda m: float(m.offset))
-
-    result: list[tuple[float, float]] = []
-    for mark in marks:
-        # A bare <sound tempo> (also what select_measures carries into a cut score) parses as
-        # a mark with number None and numberSounding set, in quarter notes per minute.
-        bpm = mark.number or mark.numberSounding or 120.0
-        sec_per_ql = 60.0 / bpm  # seconds per quarter note
-        result.append((float(mark.offset), sec_per_ql))
-
-    if not result or result[0][0] > 0:
-        result.insert(0, (0.0, 60.0 / 120.0))  # assume 120 BPM from start
-
-    return result
+    return [(offset, 60.0 / bpm) for offset, bpm in tempo_map(score)]
 
 
 def _offset_to_seconds(offset_ql: float, metronome_map: list[tuple[float, float]]) -> float:
