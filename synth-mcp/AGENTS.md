@@ -66,7 +66,7 @@ synth-mcp/
     └── architecture.md      # component diagram and data-flow
 ```
 
-MXL test fixtures: `../omr-mcp/test_samples/pdmx_satb_samples/mxl/` (10 SATB files).
+MXL test fixtures: `../tests/fixtures/scores/` (12 SATB files, original, generated).
 
 ---
 
@@ -95,7 +95,7 @@ roots, `SHEET_MUSIC_INPUT_ROOTS`); never open a score path yourself.
 - **System soundfonts:** `/usr/share/sounds/sf2/TimGM6mb.sf2` and `default-GM.sf2`
 - **libfluidsynth:** `/usr/lib/x86_64-linux-gnu/libfluidsynth.so.3` (installed)
 - **Backend:** music21 (MusicXML → MIDI) + pyfluidsynth with `audio.driver=file` (no subprocess)
-- **MXL fixtures:** `../omr-mcp/test_samples/pdmx_satb_samples/mxl/` (10 SATB files)
+- **MXL fixtures:** `../tests/fixtures/scores/` (12 SATB files, original, generated)
 - **Python 3.11+**; `asyncio_mode = "auto"` in pytest config
 
 ---

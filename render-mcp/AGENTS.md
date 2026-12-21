@@ -56,7 +56,7 @@ render-mcp/
     └── architecture.md
 ```
 
-MXL fixtures: `../omr-mcp/test_samples/pdmx_satb_samples/mxl/` (10 SATB files).
+MXL fixtures: `../tests/fixtures/scores/` (12 SATB files, original, generated).
 
 ---
 
@@ -114,7 +114,7 @@ uv sync                                                 # install dependencies
 - **Layout parity.** `engine.page_layout()` mirrors `ui/packages/kit/src/score/paging.ts` `layoutFor()` (JS rounding). Both are checked against `ui/packages/kit/src/score/layout-cases.json`.
 - **Verovio reads almost anything.** Validate with `validate_musicxml()` before the engine.
 - **Verovio's resource path is per thread.** `render_page_svg` renders in a worker thread (`asyncio.to_thread`, one at a time behind a lock). `engine._verovio_toolkit()` sets the resource path itself, or a toolkit made off the importing thread finds no fonts.
-- **Integration tests need the omr-mcp samples** in `../omr-mcp/test_samples/pdmx_satb_samples/mxl/`. Without that folder they fail with "Fixture dir not found".
+- **Integration tests use the shared fixtures** in `../tests/fixtures/scores/` (committed; regenerate with `generate_scores.py` there).
 
 ---
 

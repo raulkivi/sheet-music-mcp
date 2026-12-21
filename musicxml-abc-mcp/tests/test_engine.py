@@ -311,7 +311,7 @@ class TestValidateAbc:
 
 def _load_mxl_fixture() -> str:
     """Load the first available SATB MXL fixture as a MusicXML string."""
-    mxl_dir = Path("../omr-mcp/test_samples/pdmx_satb_samples/mxl")
+    mxl_dir = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "scores"
     mxl_files = sorted(mxl_dir.glob("*.mxl"))
     if not mxl_files:
         pytest.skip("No MXL fixtures available")

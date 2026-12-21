@@ -1,7 +1,7 @@
 # Test Fixtures
 
 Real-world MXL fixtures are referenced from:
-  `../../omr-mcp/test_samples/pdmx_satb_samples/mxl/`
+  `../../tests/fixtures/scores/`
 
 Do not duplicate them here.
 

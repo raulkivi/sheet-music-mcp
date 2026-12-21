@@ -54,7 +54,7 @@ musicxml-abc-mcp/
     └── architecture.md
 ```
 
-- MXL fixtures: `../omr-mcp/test_samples/pdmx_satb_samples/mxl/` (10 SATB files).
+- MXL fixtures: `../tests/fixtures/scores/` (12 SATB files, original, generated).
 
 ---
 

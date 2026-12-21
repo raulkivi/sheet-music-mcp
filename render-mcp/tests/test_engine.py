@@ -205,13 +205,7 @@ class TestGetImageDimensions:
 # Integration tests — require real fixtures and backends
 # ---------------------------------------------------------------------------
 
-FIXTURE_DIR = (
-    Path(__file__).parent.parent.parent
-    / "omr-mcp"
-    / "test_samples"
-    / "pdmx_satb_samples"
-    / "mxl"
-)
+FIXTURE_DIR = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "scores"
 
 
 def _read_mxl(path: Path) -> str:
