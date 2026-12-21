@@ -18,7 +18,7 @@ import copy
 from typing import Optional, Sequence
 
 from sheet_music_mcp_core.errors import ProcessingError
-from sheet_music_mcp_core.parts import PartInfo, resolve_part, resolve_parts
+from sheet_music_mcp_core.parts import PartInfo, resolve_one_part, resolve_parts
 from sheet_music_mcp_core.tempos import DEFAULT_QUARTER_BPM
 
 PRESETS = ("learning", "karaoke", "equal")
@@ -111,8 +111,8 @@ def resolve_gains(
     gains = {part.id: 1.0 for part in parts}
     if preset is not None:
         focus_gain, other_gain = _PRESET_GAINS[preset]
-        focus = _focus_id(parts, preset, focus_part)
-        gains = {part.id: focus_gain if part.id == focus else other_gain for part in parts}
+        focus = _focus_ids(parts, preset, focus_part)
+        gains = {part.id: focus_gain if part.id in focus else other_gain for part in parts}
     for request, gain in (part_gains or {}).items():
         _check_gain(request, gain)
         for part_id in resolve_parts([request], parts):
@@ -120,16 +120,17 @@ def resolve_gains(
     return [gains[part.id] for part in parts]
 
 
-def _focus_id(parts: Sequence[PartInfo], preset: str, focus_part: Optional[str]) -> Optional[str]:
+def _focus_ids(parts: Sequence[PartInfo], preset: str, focus_part: Optional[str]) -> set[str]:
+    """IDs of the focus part: every staff of a multi-staff part (a piano), else one ID."""
     if focus_part is None:
         if preset in _FOCUS_PRESETS:
             raise _invalid(
-                f"preset '{preset}' needs focus_part: the part to practise.",
+                f"preset '{preset}' needs focus_part: the part to practice.",
                 hint="Pass focus_part as one of the listed part names or IDs.",
                 choices=[f"{p.name} ({p.id})" if p.name else p.id for p in parts],
             )
-        return None
-    return resolve_part(focus_part, parts)
+        return set()
+    return set(resolve_one_part(focus_part, parts))
 
 
 def _check_gain(request, gain) -> None:
