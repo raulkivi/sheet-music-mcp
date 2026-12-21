@@ -134,3 +134,45 @@ class TestPageLayout:
         out = tmp_path / "page.png"
         result = render_to_image(fixture("satb01_c_major_44.musicxml"), 1, "png", 72, str(out))
         assert (result["width_px"], result["height_px"]) == (595, 842)
+
+
+def many_parts(count: int, measures: int = 4) -> str:
+    """A score of ``count`` one-staff parts: one system taller than any paper at full size."""
+    note = "<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>"
+    attributes = (
+        "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>"
+        "<clef><sign>G</sign><line>2</line></clef></attributes>"
+    )
+    part_list = "".join(f'<score-part id="P{i}"><part-name>V{i}</part-name></score-part>' for i in range(1, count + 1))
+    parts = "".join(
+        f'<part id="P{i}">'
+        + "".join(f'<measure number="{m}">{attributes if m == 1 else ""}{note}</measure>' for m in range(1, measures + 1))
+        + "</part>"
+        for i in range(1, count + 1)
+    )
+    return f'<score-partwise version="3.1"><part-list>{part_list}</part-list>{parts}</score-partwise>'
+
+
+def ink_rows(path: Path) -> list[int]:
+    with Image.open(path) as image:
+        gray = image.convert("L")
+        width, height = gray.size
+        pixels = gray.load()
+        return [y for y in range(height) if any(pixels[x, y] < 128 for x in range(0, width, 2))]
+
+
+class TestTallSystem:
+    """A system taller than the paper is scaled to fit, not cut off at the page edge."""
+
+    def test_forty_staves_fit_on_one_a4_page(self, tmp_path):
+        out = tmp_path / "tall.png"
+        result = render_to_image(many_parts(40), 1, "png", 72, str(out))
+        assert (result["width_px"], result["height_px"]) == (595, 842)
+        rows = ink_rows(out)
+        assert rows and max(rows) < 842 - 5  # the last staff ends above the bottom edge
+
+    def test_every_pdf_page_keeps_the_paper_size(self, tmp_path):
+        out = tmp_path / "tall.pdf"
+        render_to_pdf(many_parts(40), str(out))
+        for page in pypdf.PdfReader(out).pages:
+            assert (round(float(page.mediabox.width)), round(float(page.mediabox.height))) == (595, 842)

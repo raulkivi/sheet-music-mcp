@@ -33,6 +33,7 @@ from sheet_music_mcp_core.errors import ProcessingError  # re-exported for serve
 from sheet_music_mcp_core.measures import select_measures
 from sheet_music_mcp_core.output_commit import OutputCommitter
 
+from .paper import fit_to_paper
 from .score_check import renderable_score
 from .score_header import with_header_credits
 from .smufl_text import to_system_text
@@ -145,7 +146,11 @@ DEFAULT_PAGE_SIZE = "A4"
 
 
 def print_options(page_size: str = DEFAULT_PAGE_SIZE) -> dict:
-    """Verovio options for printed pages: fixed paper size, title and creators in the header."""
+    """Verovio options for printed pages: breaks at the paper size, title and creators in the header.
+
+    Pages are trimmed to their content (``adjustPageHeight``) and then put on the paper by
+    ``paper.fit_to_paper``, which also shrinks a system taller than the paper instead of cutting it.
+    """
     if page_size not in PAGE_SIZES:
         raise ProcessingError(
             f"Unknown page_size {page_size!r}.",
@@ -156,7 +161,7 @@ def print_options(page_size: str = DEFAULT_PAGE_SIZE) -> dict:
     return {
         "pageWidth": width,
         "pageHeight": height,
-        "adjustPageHeight": False,
+        "adjustPageHeight": True,
         "adjustPageWidth": False,
         "header": "auto",
         "footer": "none",
@@ -267,7 +272,7 @@ def _render_pdf_verovio(musicxml_str: str, output_path: str, page_size: str = DE
     # Render each page SVG → single-page PDF, then merge
     page_pdfs: list[bytes] = []
     for page_num in range(1, page_count + 1):
-        svg = _drawn_page(tk, page_num)
+        svg = _drawn_page(tk, page_num, page_size)
         pdf_page = cairo_output.svg_to_pdf(svg, units_per_inch=VEROVIO_UNITS_PER_INCH)
         page_pdfs.append(pdf_page)
 
@@ -285,8 +290,8 @@ def _render_pdf_verovio(musicxml_str: str, output_path: str, page_size: str = DE
     return output_path, page_count
 
 
-def _drawn_page(tk, page: int) -> str:
-    """Page ``page`` as SVG; a page without a single measure is a failure, not a blank result."""
+def _drawn_page(tk, page: int, page_size: str) -> str:
+    """Page ``page`` as SVG on its paper; a page without a single measure is a failure, not a blank result."""
     svg = tk.renderToSVG(page)
     if 'class="measure"' not in svg:
         raise ProcessingError(
@@ -294,7 +299,7 @@ def _drawn_page(tk, page: int) -> str:
             "PROCESSING_FAILED",
             hint="Check the score with describe_score; it may hold no music Verovio can read.",
         )
-    return svg
+    return fit_to_paper(svg, *PAGE_SIZES[page_size])
 
 
 # ---------------------------------------------------------------------------
@@ -457,7 +462,7 @@ def _render_image_verovio(
             "INVALID_PARAMETER",
         )
 
-    svg = _drawn_page(tk, page)
+    svg = _drawn_page(tk, page, page_size)
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
 
     result_dict: dict = {
