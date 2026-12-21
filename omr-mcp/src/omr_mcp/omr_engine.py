@@ -4,6 +4,7 @@ import threading
 import time
 import re
 import subprocess
+import tempfile
 import urllib.request
 import zipfile
 import xml.etree.ElementTree as ET
@@ -12,6 +13,7 @@ from pathlib import Path
 import hashlib
 import logging
 from collections.abc import Callable
+from contextlib import contextmanager
 from typing import Any, Optional
 
 from sheet_music_mcp_core.errors import ProcessingError, error_payload
@@ -59,6 +61,27 @@ def _check_canceled() -> None:
     event = _current_cancel_event()
     if event is not None and event.is_set():
         raise RecognitionCanceled("Recognition canceled.")
+
+
+_workspace_context: threading.local = threading.local()
+
+
+@contextmanager
+def _engine_workspace():
+    """A temporary folder that holds every engine output folder of one recognition and is removed
+    with everything in it once the result has been read (OMR-12)."""
+    with tempfile.TemporaryDirectory(prefix="omr-engine-", ignore_cleanup_errors=True) as folder:
+        previous = getattr(_workspace_context, "folder", None)
+        _workspace_context.folder = folder
+        try:
+            yield folder
+        finally:
+            _workspace_context.folder = previous
+
+
+def _engine_output_dir(prefix: str) -> str:
+    """A new output folder for an engine run, inside the current workspace when there is one."""
+    return tempfile.mkdtemp(prefix=prefix, dir=getattr(_workspace_context, "folder", None))
 
 
 def _oemer_checkpoint_path() -> Optional[Path]:
@@ -218,7 +241,6 @@ def _run_oemer(image_path: str) -> str:
 
 def _run_oemer_serialized(image_path: str) -> str:
     """Run oemer on an image and return the output path."""
-    import tempfile
     from argparse import Namespace
     from oemer.ete import clear_data, extract  # type: ignore[import-untyped]
 
@@ -230,7 +252,7 @@ def _run_oemer_serialized(image_path: str) -> str:
     if checkpoint_path is not None:
         fix_negative_convtranspose_pads(checkpoint_path)
 
-    output_dir = tempfile.mkdtemp(prefix="oemer_")
+    output_dir = _engine_output_dir("oemer_")
     args = Namespace(
         img_path=image_path,
         output_path=output_dir,
@@ -310,10 +332,8 @@ def _run_audiveris(image_path: str) -> str:
     staff lines) rather than silently degrading, so a low-resolution input surfaces
     as a clear failure here instead of a garbled result.
     """
-    import tempfile
-
     binary = _ensure_audiveris_installed()
-    output_dir = tempfile.mkdtemp(prefix="audiveris_")
+    output_dir = _engine_output_dir("audiveris_")
 
     cancel = _current_cancel_event()
     command = [str(binary), "-batch", "-export", "-output", output_dir, image_path]
@@ -461,17 +481,18 @@ def recognize_image(
     try:
         _check_canceled()
         logger.info(f"Starting OMR processing for: {path} (engine={engine})")
-        result_path = run_fn(str(path))
-        _check_canceled()
+        with _engine_workspace():
+            result_path = run_fn(str(path))
+            _check_canceled()
 
-        if not Path(result_path).exists():
-            return {
-                "error": f"OMR processing completed but output file not found: {result_path}",
-                "error_code": "PROCESSING_FAILED",
-            }
+            if not Path(result_path).exists():
+                return {
+                    "error": "OMR processing completed but produced no output file",
+                    "error_code": "PROCESSING_FAILED",
+                }
 
-        with open(result_path, "r", encoding="utf-8") as f:
-            musicxml_content = f.read()
+            with open(result_path, "r", encoding="utf-8") as f:
+                musicxml_content = f.read()
 
         processing_time_ms = int((time.time() - start_time) * 1000)
         xml_metadata = _extract_musicxml_metadata(musicxml_content)
@@ -748,15 +769,16 @@ def recognize_image_to_file(
 
     try:
         logger.info(f"Starting OMR processing for: {path} (engine={engine})")
-        result_path = run_fn(str(path))
+        with _engine_workspace():
+            result_path = run_fn(str(path))
 
-        if not Path(result_path).exists():
-            return {
-                "error": f"OMR processing completed but output file not found: {result_path}",
-                "error_code": "PROCESSING_FAILED",
-            }
+            if not Path(result_path).exists():
+                return {
+                    "error": "OMR processing completed but produced no output file",
+                    "error_code": "PROCESSING_FAILED",
+                }
 
-        musicxml_bytes = Path(result_path).read_bytes()
+            musicxml_bytes = Path(result_path).read_bytes()
         # Decode first: output that is not UTF-8 must fail before a file is published.
         musicxml_content = musicxml_bytes.decode("utf-8")
         (committer or _COMMITTER).commit_bytes(target, encode_score(target, musicxml_bytes))
