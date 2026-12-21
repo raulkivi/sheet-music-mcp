@@ -22,7 +22,7 @@ from sheet_music_mcp_core.errors import ProcessingError  # re-exported for serve
 from sheet_music_mcp_core.measure_index import MeasureIndex, MeasureRef
 from sheet_music_mcp_core.measures import parse_range
 from sheet_music_mcp_core.params import aliased
-from sheet_music_mcp_core.parts import music21_part_infos, resolve_parts
+from sheet_music_mcp_core.parts import PartSelectionError, music21_part_infos, resolve_parts
 
 from comparer_mcp.measure_comparator import (
     compare_key_signatures,
@@ -124,25 +124,25 @@ def _validate_part_filter(part_filter) -> None:
 
 
 def _select_parts(requested, reference_parts, reference_infos, target_parts, target_infos):
-    """Resolve options.parts against the reference score (IDs, names or voices) and pick the
-    target parts with the same names, or the same IDs when the selected parts are unnamed."""
+    """Resolve options.parts against the reference score (IDs, names or voices), then find each
+    selected part in the target through the same shared resolver: by its name (so "Soprano" finds
+    "S" or "Sop."), or by its ID when it has no name. A selected part the target lacks is reported
+    missing."""
     wanted = set(resolve_parts(requested, reference_infos))
     selected = [(p, i) for p, i in zip(reference_parts, reference_infos) if i.id in wanted]
-    names = [i.name for _, i in selected]
-    if all(names):
-        targets = _filter_parts_by_name(target_parts, names)
-    else:
-        targets = [p for p, i in zip(target_parts, target_infos) if i.id in wanted]
+    target_ids: list[str] = []
+    for _, info in selected:
+        try:
+            found = resolve_parts([info.name or info.id], target_infos)
+        except PartSelectionError:
+            continue
+        target_ids.extend(part_id for part_id in found if part_id not in target_ids)
+    targets = [p for p, i in zip(target_parts, target_infos) if i.id in target_ids]
     return [p for p, _ in selected], targets
 
 
 def _part_label(info) -> str:
     return info.name or info.id
-
-
-def _filter_parts_by_name(parts: list, part_filter: list) -> list:
-    wanted = {name.strip().lower() for name in part_filter}
-    return [p for p in parts if (p.partName or "").strip().lower() in wanted]
 
 
 def _expand_repeats(score, label: str):

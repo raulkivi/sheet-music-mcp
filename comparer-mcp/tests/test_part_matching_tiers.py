@@ -69,3 +69,24 @@ class TestPosition:
 
         assert _pairs(result) == [("P1", "P1")]
         assert result.warnings == []
+
+
+class TestPartsFilterOnTheTarget:
+    def test_a_selected_part_is_found_in_the_target_under_its_abbreviation(self):
+        reference = _doc(("Soprano", HIGH), ("Alto", MIDDLE))
+        target = _doc(("S", HIGH), ("A", MIDDLE))
+
+        result = compare(reference, target, {"parts": ["Soprano"]})
+
+        assert _pairs(result) == [("P1", "P1")]
+        assert result.summary.parts_missing == []
+        assert result.similarity_score == pytest.approx(1.0)
+
+    def test_a_selected_part_absent_from_the_target_is_missing(self):
+        reference = _doc(("Soprano", HIGH), ("Alto", MIDDLE))
+        target = _doc(("Alto", MIDDLE))
+
+        result = compare(reference, target, {"parts": ["Soprano"]})
+
+        assert result.summary.parts_missing == ["Soprano"]
+        assert result.part_diffs == []
