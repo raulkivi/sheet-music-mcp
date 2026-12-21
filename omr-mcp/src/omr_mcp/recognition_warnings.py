@@ -32,17 +32,20 @@ def build_warnings(
     parts: int,
     staves_per_system: int | None,
     engine_notes: Iterable[str] = (),
+    structured: Iterable[dict] = (),
 ) -> list[dict]:
     """Warning items for one recognition.
 
     ``parts`` is the recognized part count (metadata ``staves_detected``); ``staves_per_system``
     the image's staff count per system (``staff_estimate.estimate_staves``), None when unknown.
     ``engine_notes`` are the engine's plain-text low-resolution notes, kept as LOW_RESOLUTION items
-    so the array has one shape.
+    so the array has one shape. ``structured`` are items the engine already built (the page
+    merge's MEASURE_COUNT_MISMATCH), kept as they are after the engine notes.
     """
     items = [
         {"code": "LOW_RESOLUTION", "severity": "warning", "message": note} for note in engine_notes
     ]
+    items.extend(dict(item) for item in structured)
     if staves_per_system and parts < staves_per_system:
         # info, not warning: the image count is a heuristic, and a piano or short score has more
         # staves than parts without anything being merged (owner decision 2026-11-11).

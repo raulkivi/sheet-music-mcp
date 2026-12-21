@@ -18,6 +18,7 @@ from sheet_music_mcp_core.errors import ProcessingError, error_payload
 from sheet_music_mcp_core.output_commit import OutputCommitter
 
 from .onnx_compat import fix_negative_convtranspose_pads
+from .page_merge import MergedScore, PageMerger
 from .score_output import output_target
 from .utils import RESOLUTION_HINT, ResolutionCheck, check_resolution
 
@@ -172,18 +173,22 @@ def _extract_musicxml_metadata(musicxml_content: str) -> dict[str, Any]:
     staves_matches = re.findall(r'<part\s+id=', musicxml_content)
     metadata["staves_detected"] = len(staves_matches) if staves_matches else 0
 
-    # Count measures (in first part to avoid duplicates)
-    measure_matches = re.findall(r'<measure\s+number="(\d+)"', musicxml_content)
-    if measure_matches:
-        # Count of distinct measure numbers — not max(), since not every engine numbers
-        # measures 1-indexed with no gaps (Audiveris starts at 0, which would undercount
-        # by one under max()).
-        unique_measures = set(int(m) for m in measure_matches)
-        metadata["measures"] = len(unique_measures)
-    else:
-        metadata["measures"] = 0
-
+    metadata["measures"] = _count_measures(musicxml_content)
     return metadata
+
+
+def _count_measures(musicxml_content: str) -> int:
+    """Measures of the longest part, counted by position: labels such as "X1", a pickup numbered 0
+    or a number repeated on a later page never change the count (OMR-2)."""
+    try:
+        root = _fromstring(musicxml_content)
+    except Exception:
+        # Unparseable text: count the distinct numeric labels as before.
+        return len(set(re.findall(r'<measure\s[^>]*?number="(\d+)"', musicxml_content)))
+    parts = list(root.iter("part"))
+    if not parts:
+        return len(root.findall("measure"))
+    return max(len(part.findall("measure")) for part in parts)
 
 
 def _ensure_oemer_checkpoints() -> None:
@@ -508,34 +513,14 @@ def recognize_image(
             _cancel_context.event = previous_cancel
 
 
+def _merge_pages(musicxml_pages: list[str]) -> MergedScore:
+    """Merge per-page MusicXML into one score with the warnings the merge raised (page_merge)."""
+    return PageMerger().merge(musicxml_pages)
+
+
 def _merge_musicxml_pages(musicxml_pages: list[str]) -> str:
-    """Merge per-page MusicXML documents into a single score.
-
-    Appends the measures from each successive page into the matching parts of
-    the first page's document (matched by index). Measure numbers are
-    renumbered to continue sequentially across pages.
-    """
-    if len(musicxml_pages) == 1:
-        return musicxml_pages[0]
-
-    trees = [_fromstring(page) for page in musicxml_pages]
-    base = trees[0]
-    base_parts = list(base.findall("part"))
-
-    for page_tree in trees[1:]:
-        page_parts = list(page_tree.findall("part"))
-        for i, page_part in enumerate(page_parts):
-            if i >= len(base_parts):
-                break  # extra parts on this page — skip
-            base_part = base_parts[i]
-            existing = base_part.findall("measure")
-            last_num = max((int(m.get("number", 0)) for m in existing), default=0)
-            for measure in page_part.findall("measure"):
-                old_num = int(measure.get("number", 0))
-                measure.set("number", str(last_num + old_num))
-                base_part.append(measure)
-
-    return ET.tostring(base, encoding="unicode")
+    """Merge per-page MusicXML documents into a single score (text only; see ``_merge_pages``)."""
+    return _merge_pages(musicxml_pages).musicxml
 
 
 def recognize_images(
@@ -586,6 +571,9 @@ def recognize_images(
             )
         except RecognitionCanceled:
             raise
+        if "error" not in result and total > 1 and result["metadata"].get("staves_detected", 0) < 1:
+            # A page with no parts would add no measures to the merged score and vanish from it.
+            result = {"error": "No parts recognized", "error_code": "PROCESSING_FAILED"}
         if "error" in result:
             logger.warning(
                 "Recognition failed for page %s (%s, %s): %s",
@@ -659,7 +647,8 @@ def recognize_images(
             )
         return _with_warnings(result, warnings)
 
-    merged_xml = _merge_musicxml_pages([result["musicxml"] for _, result in page_results])
+    merged = _merge_pages([result["musicxml"] for _, result in page_results])
+    merged_xml = merged.musicxml
     xml_meta = _extract_musicxml_metadata(merged_xml)
     total_time = sum(result["metadata"]["processing_time_ms"] for _, result in page_results)
 
@@ -678,6 +667,9 @@ def recognize_images(
         # Internal: the server moves this into structuredContent and drops it from the text.
         "_pages": pages,
     }
+    if merged.warnings:
+        # Internal, already structured (MEASURE_COUNT_MISMATCH): the server adds them to warnings[].
+        completed["_merge_warnings"] = [dict(item) for item in merged.warnings]
     if errors:
         completed["_page_errors"] = errors
         warnings.extend(f"Page {error['index']}: {error['error']}" for error in errors)

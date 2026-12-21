@@ -29,7 +29,23 @@ _WARNING_MESSAGES = {
     ),
     "EMPTY_MEASURE": "A measure has no notes or rests.",
     "PAGE_RECOGNITION_FAILED": "A recognition page could not be recognized.",
+    "MEASURE_COUNT_MISMATCH": "Parts differed in measure count; rests were added to align them.",
 }
+
+# The page merge's own sentences (page_merge.py): numbers and fixed words only. Anything else is
+# replaced by the generic message, so no engine or caller text crosses this boundary.
+_MERGE_MESSAGES = tuple(
+    re.compile(pattern)
+    for pattern in (
+        r"Page \d+ has no music for part \d+; \d+ measures? of rests were added\.",
+        r"Part \d+ first appears on page \d+; \d+ measures? of rests were added before it\.",
+        r"Page \d+: part \d+ has \d+ measures? where the page has \d+; \d+ measures? of rests "
+        r"were added at the end\.",
+        r"Page \d+ has \d+ parts? where earlier pages have \d+; parts were matched by order, "
+        r"check that each voice sits in its part\.",
+    )
+)
+_PART_ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,31}")
 
 
 def public_recognition_metadata(value: object) -> dict[str, Any]:
@@ -129,8 +145,14 @@ def public_recognition_warnings(value: object) -> list[dict[str, Any]]:
                 )
         elif code == "EMPTY_MEASURE" and _nonnegative_integer(measure) and measure > 0:
             message = f"Measure {measure} has no notes or rests."
+        elif code == "MEASURE_COUNT_MISMATCH" and isinstance(raw_message, str):
+            if any(pattern.fullmatch(raw_message) for pattern in _MERGE_MESSAGES):
+                message = raw_message
 
         item = {"code": code, "severity": severity, "message": message}
+        part = warning.get("part") if isinstance(warning, Mapping) else None
+        if code == "MEASURE_COUNT_MISMATCH" and isinstance(part, str) and _PART_ID.fullmatch(part):
+            item["part"] = part
         if code == "EMPTY_MEASURE" and _nonnegative_integer(measure) and measure > 0:
             item["measure"] = measure
         warnings.append(item)

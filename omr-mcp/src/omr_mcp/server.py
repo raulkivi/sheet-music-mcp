@@ -564,9 +564,10 @@ async def _present_recognition(
         parts=result["metadata"].get("staves_detected", 0),
         staves_per_system=max(counted) if counted else None,
         engine_notes=result.get("warnings", []),
+        structured=result.get("_merge_warnings", []),
     )
-    # The per-page detail is for structuredContent only; content stays what it was plus warnings.
-    text_result = {key: value for key, value in result.items() if key != "_pages"}
+    # Internal keys (per-page detail, merge warnings) stay out of the text; warnings[] carries them.
+    text_result = {key: value for key, value in result.items() if not key.startswith("_")}
     text_result["warnings"] = warnings
     if page_sources:
         text_result["page_sources"] = page_sources
@@ -708,6 +709,7 @@ def _publish_recognition_job(job_id: str, result: dict) -> dict:
         parts=result["metadata"].get("staves_detected", 0),
         staves_per_system=max(counted) if counted else None,
         engine_notes=result.get("warnings", []),
+        structured=result.get("_merge_warnings", []),
     )
     warnings.extend(
         {
