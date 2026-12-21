@@ -22,7 +22,6 @@ def _status(backend="verovio", verovio=True, cairosvg=True, notes=()):
         "server": "render-mcp",
         "status": "ok" if backend is not None else "degraded",
         "backend": backend,
-        "musescore_available": backend == "musescore",
         "verovio_available": verovio,
         "cairosvg_available": cairosvg,
         "notes": list(notes),
@@ -34,7 +33,6 @@ def _expected_text(status: dict) -> str:
     lines = [
         f"render-mcp status: {status['status'].upper()}",
         f"  Backend:   {status['backend'] or 'none'}",
-        f"  MuseScore: {'\u2713' if status['musescore_available'] else '\u2717'}",
         f"  Verovio:   {'\u2713' if status['verovio_available'] else '\u2717'}",
         f"  cairosvg:  {'\u2713' if status['cairosvg_available'] else '\u2717'}",
     ]
@@ -65,10 +63,6 @@ class TestBackendRow:
         backend = _by_name(health_checks(_status()))["Rendering backend"]
         assert backend.version is None
 
-    def test_musescore_has_no_version(self):
-        [backend] = health_checks(_status(backend="musescore", verovio=False))
-        assert (backend.name, backend.status, backend.version) == ("Rendering backend", "ok", None)
-
     def test_no_backend_is_a_fail_row(self):
         [backend] = health_checks(_status(backend=None, verovio=False))
         assert (backend.name, backend.status) == ("Rendering backend", "fail")
@@ -85,10 +79,6 @@ class TestCairosvgRow:
         check = _by_name(health_checks(_status()))["cairosvg"]
         assert check.status == "ok"
         assert check.hint is None and check.fix_snippet is None and check.doc_url is None
-
-    def test_musescore_backend_still_gets_the_row(self):
-        checks = health_checks(_status(backend="musescore", verovio=True, cairosvg=False))
-        assert [c.name for c in checks] == ["Rendering backend", "cairosvg"]
 
     def test_warn_row(self):
         check = _by_name(health_checks(_status(cairosvg=False)))["cairosvg"]

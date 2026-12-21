@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Proposed. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
+**Status:** Done 2026-12-21 (see [Outcome](#outcome)). Index: [docs/remediation/README.md](../../docs/remediation/README.md).
 
 ## Scope
 
@@ -64,3 +64,25 @@ Verovio 6.4.1, without MuseScore. Priorities and working rules are defined in th
   glyphs, background, page size and title.
 - `docs/requirements.md`, `docs/architecture.md` and `AGENTS.md` state the output folder, naming,
   page size and the MuseScore decision.
+
+## Outcome
+
+| Item | Outcome | Commit subject |
+|------|---------|----------------|
+| REN-1 | Fixed. Text-font glyphs are drawn as outlines from Verovio's Leipzig data before cairosvg; proven on real PDF (no private-use character, glyph path drawn) and PNG. | render: draw text-font glyphs as outlines in PDF and PNG (REN-1) |
+| REN-2 | Not reproduced: already fixed by core C2 (`new_output_path`, `OutputCommitter`). Pin tests added on real renders. | render: pin unique default names inside the output root on real renders (REN-2, REN-7) |
+| REN-3 | Fixed. Timewise scores are converted; the other three inputs are `INVALID_INPUT` with a hint in all render tools; a page with no measure is `PROCESSING_FAILED`. | render: reject scores Verovio would draw blank or partial (REN-3) |
+| REN-4 | Fixed. Both render tools run in `asyncio.to_thread` behind one lock. | render: render PDF and images off the event loop (REN-4) |
+| REN-5 | Fixed. PNG pages are opaque white; new `background` parameter (`white`, `transparent`). | render: draw PNG pages on white, with a transparent option (REN-5) |
+| REN-6 | Fixed. A4 (default) or Letter via `page_size`, header with title, lyricist, composer and arranger; a system taller than the paper is scaled down. | render: print on A4 or Letter pages with the title and creators (REN-6); render: shrink a system taller than the paper instead of cutting it off (REN-6) |
+| REN-7 | Not reproduced: already fixed by core C2. Pinned with REN-2. | (shared with REN-2) |
+| REN-8 | Done before this pass. | - |
+| REN-9 | Fixed differently from the plan: `get_pdf` reuses the id and file for the same score, and default render outputs join the core retention sweep. "An expired entry leaves none" is not done: the core rule is that handle expiry never deletes a file; the sweep deletes it after the retention period. | render: reuse a score's PDF and sweep default outputs (REN-9) |
+| REN-10 | Reproduced on the base (`CAIRO_STATUS_INVALID_SIZE`); fixed by REN-6's fixed paper size, so 600 DPI on a 40-staff page now succeeds on one A4 page instead of returning an error. Pin test added. | render: pin 600 dpi on a 40-staff page to the paper size (REN-10) |
+| REN-11 | Fixed in the core (inline text is normalized as file text is) and pinned in render. | core: drop a leading BOM and blank lines from inline scores as from files; render: accept a leading BOM or blank lines inline as by path (REN-11) |
+| REN-12 | Fixed. The MuseScore branch is removed; Verovio is the only backend. | render: remove the MuseScore branch; Verovio is the only backend (REN-12) |
+| REN-13 | Fixed. Breve and 16th to 128th tempo units map to Unicode symbols, server and kit tables. | render: map breve and 16th to 128th tempo notes to Unicode symbols (REN-13) |
+| P3 parts | Done: `parts` on `render_to_pdf` and `render_to_image`. Highlight for text-only clients deferred (it is a viewer interaction). | render: draw only the requested parts with a parts parameter (P3) |
+| P3 capabilities | Done: every tool, the app-only ones, render parameters and paper sizes. | render: list every tool and render parameter in list_capabilities (P3) |
+| P3 `os.getuid` | Not reproduced: no longer called (removed with core C2). | - |
+| P3 deferred | `measures` for `get_pdf` (the viewer cuts the score itself), orientation, staff size and margin parameters, all-pages PNG, and APP-1 (MCP Apps plan). | - |

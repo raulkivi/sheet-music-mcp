@@ -49,7 +49,10 @@ def fake_pdf(monkeypatch):
 def fresh_store(monkeypatch):
     from sheet_music_mcp_core.artifacts import FileArtifactStore
 
+    from render_mcp.pdf_reuse import ReusedPdfs
+
     monkeypatch.setattr(server, "pdf_store", FileArtifactStore())
+    monkeypatch.setattr(server, "reused_pdfs", ReusedPdfs())
 
 
 def _with_client(call, **client_kwargs):
@@ -147,8 +150,10 @@ class TestGetPdf:
 
         assert [p.read_bytes() for p in output_root.rglob("*.pdf")] == [FAKE_PDF]
 
-    async def test_each_call_gets_its_own_id(self, fake_pdf):
-        assert await _pdf_id(fake_pdf) != await _pdf_id(fake_pdf)
+    async def test_the_same_score_reuses_its_pdf_and_id(self, fake_pdf):
+        # REN-9: one file per score while its id is live (tests/test_output_retention.py).
+        assert await _pdf_id(fake_pdf) == await _pdf_id(fake_pdf)
+        assert len(fake_pdf) == 1
 
     async def test_invalid_musicxml_is_invalid_input(self, fake_pdf):
         result = await call_tool_result("get_pdf", {"musicxml": "<nope/>"})

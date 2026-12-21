@@ -89,13 +89,28 @@ class TestListCapabilities:
         assert "render_to_pdf" in data["tools"]
         assert "render_to_image" in data["tools"]
         assert "list_capabilities" in data["tools"]
-        assert "musescore_available" in data
+        assert "musescore_available" not in data  # REN-12: Verovio is the only backend
         assert "verovio_available" in data
 
     async def test_verovio_shown_as_available(self):
         result = await call_tool("list_capabilities", {})
         data = json.loads(result[0].text)
         assert data["verovio_available"] is True
+
+    async def test_every_registered_tool_is_listed(self):
+        # P3: health_check and the app-only tools were missing from the advertised list.
+        result = await call_tool("list_capabilities", {})
+        data = json.loads(result[0].text)
+        registered = {t.name for t in await list_tools()}
+        assert set(data["tools"]) == registered
+        assert set(data["app_only_tools"]) == {"render_page_svg", "get_pdf", "read_pdf_chunk"}
+
+    async def test_every_render_parameter_is_listed(self):
+        result = await call_tool("list_capabilities", {})
+        data = json.loads(result[0].text)
+        for name in ("measures", "parts", "page_size", "background"):
+            assert name in data["input_parameters"]
+        assert data["page_sizes"] == ["A4", "Letter"]
 
     async def test_backend_field_present(self):
         result = await call_tool("list_capabilities", {})
@@ -121,7 +136,6 @@ class TestRenderToPdfValidation:
 
     async def test_no_backend_returns_processing_failed(self):
         with (
-            patch("render_mcp.engine._MUSESCORE_CMD", None),
             patch("render_mcp.engine._VEROVIO_AVAILABLE", False),
         ):
             result = await call_tool("render_to_pdf", {"musicxml": VALID_MUSICXML})
@@ -188,7 +202,6 @@ class TestRenderToImageValidation:
 
     async def test_no_backend_returns_processing_failed(self):
         with (
-            patch("render_mcp.engine._MUSESCORE_CMD", None),
             patch("render_mcp.engine._VEROVIO_AVAILABLE", False),
         ):
             result = await call_tool("render_to_image", {"musicxml": VALID_MUSICXML})
@@ -222,7 +235,6 @@ class TestHealthCheck:
 
     async def test_health_check_degraded_when_no_backend(self):
         with (
-            patch("render_mcp.engine._MUSESCORE_CMD", None),
             patch("render_mcp.engine._VEROVIO_AVAILABLE", False),
         ):
             result = await call_tool("health_check", {})
@@ -244,3 +256,20 @@ class TestMisc:
     async def test_unknown_tool_raises(self):
         with pytest.raises(ValueError, match="Unknown tool"):
             await call_tool("nonexistent_tool", {})
+
+
+class TestBackgroundParameter:
+    async def test_unknown_background_is_invalid_parameter(self):
+        result = await call_tool("render_to_image", {"musicxml": VALID_MUSICXML, "background": "pink"})
+        data = json.loads(result[0].text)
+        assert data["error_code"] == "INVALID_PARAMETER"
+        assert "transparent" in data["error"]
+
+
+class TestPageSizeParameter:
+    @pytest.mark.parametrize("tool", ["render_to_pdf", "render_to_image"])
+    async def test_unknown_page_size_is_invalid_parameter(self, tool):
+        result = await call_tool(tool, {"musicxml": VALID_MUSICXML, "page_size": "A3"})
+        data = json.loads(result[0].text)
+        assert data["error_code"] == "INVALID_PARAMETER"
+        assert "Letter" in data["error"]
