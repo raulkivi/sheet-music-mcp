@@ -99,3 +99,16 @@ def test_inline_meter_and_tempo_fields_are_dropped():
     bars = split_bars("X:1\nM:4/4\nL:1/8\nK:C\nC8 | [M:3/4] [Q:1/4=60] [K:D] D6 | E6 |]")
     assert bars[1] == "X:1\nM:64/4\nL:1/8\nK:C\n[K:D] D6"
     assert bars[2].splitlines()[3] == "K:D"
+
+
+def test_tuplet_ratio_colons_are_not_bar_lines():
+    # ABC-13: (p:q:r is one tuplet specifier.
+    bars = split_bars("X:1\nM:4/4\nL:1/8\nK:C\n(3:2:3CDE F2 G4 | C8 |")
+    assert len(bars) == 2
+    assert bars[0].endswith("\n(3:2:3CDE F2 G4")
+
+
+def test_short_tuplet_specifiers_are_kept():
+    bars = split_bars("X:1\nM:4/4\nL:1/8\nK:C\n(3::2CDE (3:2CDE F2 | C8 |")
+    assert len(bars) == 2
+    assert "(3::2CDE (3:2CDE" in bars[0]

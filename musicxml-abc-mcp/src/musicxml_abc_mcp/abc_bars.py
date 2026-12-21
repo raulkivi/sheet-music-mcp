@@ -23,6 +23,8 @@ FREE_METER = "64/4"
 _FIELD = re.compile(r"^([A-Za-z+]):(.*)$")
 _INLINE_FIELD = re.compile(r"\[([A-Za-z]):([^\]]*)\]")
 _VOLTA = re.compile(r"\[?[0-9][0-9,\-]*")
+# A tuplet specifier (p, (p:q or (p:q:r, any number omitted after a colon: its colons are no bar.
+_TUPLET = re.compile(r"\(\d+(?::\d*){0,2}")
 _BAR_CHARS = "|:]"
 # Inline fields the score's own bar decides (meter and tempo stay the score's): dropped, so
 # music21 never re-bars a bar tune by them.
@@ -118,6 +120,9 @@ class _Scanner:
                 end = len(line) - 1 if end < 0 else end
                 self._add(line[index : end + 1])
                 index = end + 1
+            elif char == "(" and (tuplet := _TUPLET.match(line, index)):
+                self._add(tuplet.group())
+                index = tuplet.end()
             elif char == "[":
                 index = self._bracket(line, index)
             elif char in _BAR_CHARS:
