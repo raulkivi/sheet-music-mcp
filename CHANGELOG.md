@@ -7,7 +7,7 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 ## Unreleased
 
 Versions: `sheet-music-mcp-core` 0.3.9; `musicxml-abc-mcp` 0.5.1; `omr-mcp` 0.5.0;
-`render-mcp` 0.5.1; `comparer-mcp` 0.5.1; `synth-mcp` 0.5.0; `pitch-mcp` 0.6.0. Every server
+`render-mcp` 0.5.2; `comparer-mcp` 0.5.1; `synth-mcp` 0.5.1; `pitch-mcp` 0.6.0. Every server
 requires core 0.3.8 or later, and `omr-mcp` and `pitch-mcp` require core 0.3.9, so publish the
 core first.
 
@@ -395,6 +395,20 @@ round trip; not checked with a human voice or a real microphone. Details per ite
   `rehearsal_studio_resource` for servers already published.
 
 ### Fixed
+
+- **render-mcp 0.5.2: a score could stop the server (security fix).** A quote character in a
+  part id or a tie id made the rendering library abort the whole render-mcp process, for PDF,
+  PNG and SVG alike. Ids from the score are now rewritten to a safe form (`mx-` plus letters,
+  digits, `_` and `-`, bounded and unique) before rendering; part and instrument ids that are
+  already safe are kept, so `parts=["P1"]` works as before. Text from a score's ids no longer
+  reaches `id` or `class` in the rendered SVG, where it could add classes the pages count on.
+  The drawing is unchanged.
+- synth-mcp 0.5.1: `starting_pitches` falls back to offering its clip by path only on store or
+  file-system errors; any other error is reported as `PROCESSING_FAILED` instead of being hidden.
+- Rehearsal Studio host (not released): a Coach session whose stop failed after its page closed
+  is retried (five times over about half a minute) and keeps its place in the session limit
+  until then. The library removes its own leftover temporary and unindexed files when it opens,
+  and a failed cleanup no longer hides the original error.
 
 - core 0.3.6: a measure cut carries the score-wide tempo, so a tempo change written in a lower
   part is kept (SYN-4). The part resolver matches a multi-staff instrument by its ID or name
