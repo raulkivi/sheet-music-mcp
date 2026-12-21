@@ -9,7 +9,9 @@ behaviour, see docs/HANDOVER.md).
 from music21 import key as key_mod
 from music21 import meter as meter_mod
 
+from comparer_mcp.measure_aligner import MeasureContent
 from comparer_mcp.models import SignatureDiff
+from comparer_mcp.utils import note_signature
 
 
 def _key_repr(ks) -> str:
@@ -128,3 +130,12 @@ def match_voices(ref_voices: dict, tgt_voices: dict) -> list[tuple]:
         pairs.append((tgt_vid, [], tgt_voices[tgt_vid]))
 
     return pairs
+
+
+def measure_content(measure) -> MeasureContent:
+    """The notes of ``measure`` as ``(voice, onset, note signature)`` items, for measure alignment."""
+    items = []
+    for voice, notes in measure_voices(measure).items():
+        for element in notes:
+            items.append((str(voice), round(float(element.offset), 6), note_signature(element)))
+    return MeasureContent(tuple(sorted(items, key=repr)))

@@ -28,9 +28,10 @@ from comparer_mcp.measure_comparator import (
     compare_key_signatures,
     compare_time_signatures,
     match_voices,
+    measure_content,
     measure_voices,
 )
-from comparer_mcp.measure_aligner import pair_by_position
+from comparer_mcp.measure_aligner import MeasurePair, align_parts
 from comparer_mcp.measure_selection import MeasureRange
 from comparer_mcp.models import (
     ComparisonResult,
@@ -240,12 +241,13 @@ def _compare_part(
     tgt_part,
     ref_info,
     tgt_info,
+    pairs: list[MeasurePair],
     measures: Optional[tuple[int, int]] = None,
     ignore_articulations: bool = False,
     aligned_collector: Optional[list] = None,
 ) -> PartDiff:
-    ref_measures = list(ref_part.getElementsByClass("Measure"))
-    tgt_measures = list(tgt_part.getElementsByClass("Measure"))
+    ref_measures = _measures_of(ref_part)
+    tgt_measures = _measures_of(tgt_part)
     ref_index = MeasureIndex.from_music21(ref_part)
     tgt_index = MeasureIndex.from_music21(tgt_part)
     measure_range = MeasureRange(measures)
@@ -256,7 +258,7 @@ def _compare_part(
     missing: list[MeasureRef] = []
     extra: list[MeasureRef] = []
 
-    for pair in pair_by_position(len(ref_measures), len(tgt_measures)):
+    for pair in pairs:
         ref_id = ref_index[pair.reference] if pair.reference is not None else None
         tgt_id = tgt_index[pair.target] if pair.target is not None else None
         if not measure_range.contains(ref_id, tgt_id):
@@ -305,6 +307,20 @@ def _compare_part(
         measures_extra=[ref.bar for ref in extra],
         measures_missing_labels=[ref.label for ref in missing],
         measures_extra_labels=[ref.label for ref in extra],
+    )
+
+
+def _measures_of(part) -> list:
+    return list(part.getElementsByClass("Measure"))
+
+
+def _measure_alignments(matched_pairs) -> list[list[MeasurePair]]:
+    """For each matched part pair, which reference measure is compared with which target one."""
+    return align_parts(
+        [
+            ([measure_content(m) for m in _measures_of(ref)], [measure_content(m) for m in _measures_of(tgt)])
+            for ref, tgt in matched_pairs
+        ]
     )
 
 
@@ -386,12 +402,13 @@ def _compare_scores(reference, target, options: Optional[dict] = None, aligned_c
         )
 
     match_result = match_parts(reference_parts, target_parts)
+    alignments = _measure_alignments(match_result.matched)
     part_diffs = [
         _compare_part(
-            ref, tgt, info_of[id(ref)], info_of[id(tgt)], measures, ignore_articulations,
+            ref, tgt, info_of[id(ref)], info_of[id(tgt)], pairs, measures, ignore_articulations,
             aligned_collector,
         )
-        for ref, tgt in match_result.matched
+        for (ref, tgt), pairs in zip(match_result.matched, alignments)
     ]
 
     result = ComparisonResult(

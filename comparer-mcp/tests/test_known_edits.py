@@ -137,3 +137,64 @@ class TestOneDurationChanged:
 
         assert changes(result) == [("Bass", "4", "DURATION_CHANGE"), ("Bass", "4", "DURATION_CHANGE")]
         assert structural(result) == NO_STRUCTURAL_CHANGE
+
+
+def _delete_measure(root, number: str):
+    for part in root.findall("part"):
+        part.remove(part.find(f"measure[@number='{number}']"))
+
+
+def _insert_copy_after(root, number: str, source: str):
+    """Insert, after measure ``number`` of every part, a copy of measure ``source`` (numbered 99)."""
+    for part in root.findall("part"):
+        measures = part.findall("measure")
+        after = next(i for i, m in enumerate(measures) if m.get("number") == number)
+        copied = copy.deepcopy(part.find(f"measure[@number='{source}']"))
+        copied.set("number", "99")
+        for attributes in copied.findall("attributes"):
+            copied.remove(attributes)
+        part.insert(list(part).index(measures[after]) + 1, copied)
+
+
+class TestMeasureDeleted:
+    def test_reports_one_missing_measure_per_part_and_nothing_else(self):
+        root = _root(SIMPLE)
+        _delete_measure(root, "6")
+
+        result = compare(_text(SIMPLE), _xml(root))
+
+        assert changes(result) == []
+        assert [pd.measures_missing_labels for pd in result.part_diffs] == [["6"]] * 4
+        assert structural(result) == {**NO_STRUCTURAL_CHANGE, "measures_missing": 4}
+
+    def test_reverse_reports_one_added_measure_per_part(self):
+        root = _root(SIMPLE)
+        _delete_measure(root, "6")
+
+        result = compare(_xml(root), _text(SIMPLE))
+
+        assert changes(result) == []
+        assert [pd.measures_extra_labels for pd in result.part_diffs] == [["6"]] * 4
+        assert structural(result) == {**NO_STRUCTURAL_CHANGE, "measures_extra": 4}
+
+
+class TestMeasureInserted:
+    def test_reports_one_added_measure_in_the_middle_and_nothing_else(self):
+        root = _root(SIMPLE)
+        _insert_copy_after(root, "6", "2")
+
+        result = compare(_text(SIMPLE), _xml(root))
+
+        assert changes(result) == []
+        assert [pd.measures_extra_labels for pd in result.part_diffs] == [["99"]] * 4
+        assert structural(result) == {**NO_STRUCTURAL_CHANGE, "measures_extra": 4}
+
+    def test_later_measures_keep_their_labels_on_both_sides(self):
+        root = _root(SIMPLE)
+        _insert_copy_after(root, "6", "2")
+
+        result = compare(_text(SIMPLE), _xml(root))
+
+        soprano = result.part_diffs[0]
+        assert all(md.measure_label == md.target_measure_label for md in soprano.measure_diffs)
+        assert len(soprano.measure_diffs) == 12
