@@ -42,6 +42,7 @@ from .engine import (
     render_to_pdf,
     verovio_available,
 )
+from .pdf_reuse import ReusedPdfs
 from .presenter import (
     IMAGE_OUTPUT_SCHEMA,
     PAGE_SVG_OUTPUT_SCHEMA,
@@ -112,6 +113,13 @@ async def _run_render(function, *args, **kwargs):
 
 # PDFs the Score Viewer downloads: written inside the output root, read back by id in chunks.
 pdf_store = FileArtifactStore()
+# The id of each score's PDF, handed out again while it is live, so one score is written once
+# (REN-9); checks and renders take turns so two calls for one score render once.
+reused_pdfs = ReusedPdfs()
+_get_pdf_lock = asyncio.Lock()
+# Default-named outputs of render_to_pdf / render_to_image join the core's retention sweep through
+# it (REN-9); its ids are never handed out. Caller-chosen paths are never swept.
+output_store = FileArtifactStore()
 
 
 def _score_properties() -> dict:
@@ -378,6 +386,8 @@ async def _render_pdf(arguments: dict, ctx) -> CallToolResult:
         logger.error("render_to_pdf unexpected error: %s", e)
         return _error(error_content(f"Rendering failed: {e}", "PROCESSING_FAILED"))
 
+    if output_path is None:
+        _retain(pdf_path, "application/pdf")
     content, structured = present_pdf(pdf_path, page_count, detect_backend())
     return CallToolResult(content=content, structured_content=structured)
 
@@ -421,6 +431,8 @@ async def _render_image(arguments: dict, ctx) -> CallToolResult:
         logger.error("render_to_image unexpected error: %s", e)
         return _error(error_content(f"Rendering failed: {e}", "PROCESSING_FAILED"))
 
+    if output_path is None:
+        _retain(result["image_path"], "image/png" if fmt == "png" else "image/svg+xml")
     content, structured = present_image(result)
     return CallToolResult(content=content, structured_content=structured)
 
@@ -458,15 +470,29 @@ def _inline_score_error(musicxml: str) -> CallToolResult | None:
     return None
 
 
+def _retain(path: str, kind: str) -> None:
+    """List a default-named output for the retention sweep; a failure only means it is kept."""
+    try:
+        output_store.put(Path(path), kind)
+    except Exception as e:
+        logger.warning("Could not list %s for the retention sweep: %s", path, e)
+
+
 async def _get_pdf(arguments: dict, ctx) -> CallToolResult:
     musicxml = arguments["musicxml"]
     failure = _inline_score_error(musicxml)
     if failure:
         return failure
     try:
-        path = new_output_path("score", ".pdf", subdir="pdf")
-        pdf_path, page_count = await _run_render(render_to_pdf, musicxml, str(path))
-        pdf_id = pdf_store.put(Path(pdf_path), "application/pdf")
+        async with _get_pdf_lock:
+            reused = reused_pdfs.lookup(pdf_store, musicxml)
+            if reused is None:
+                path = new_output_path("score", ".pdf", subdir="pdf")
+                pdf_path, page_count = await _run_render(render_to_pdf, musicxml, str(path))
+                pdf_id = pdf_store.put(Path(pdf_path), "application/pdf")
+                reused_pdfs.remember(musicxml, pdf_id, page_count)
+            else:
+                pdf_id, page_count = reused.pdf_id, reused.page_count
         byte_length = pdf_store.info(pdf_id).byte_length
     except ProcessingError as e:
         return _error(processing_error_content(e))
