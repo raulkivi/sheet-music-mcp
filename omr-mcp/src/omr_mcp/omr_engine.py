@@ -439,10 +439,7 @@ def recognize_image(
 
     run_fn = _ENGINE_RUNNERS.get(engine)
     if run_fn is None:
-        return {
-            "error": f"Unknown engine: {engine!r}. Supported engines: {sorted(_ENGINE_RUNNERS)}",
-            "error_code": "INVALID_PARAMETER",
-        }
+        return _unknown_engine_error(engine)
 
     warnings: list[str] = []
     check = _audiveris_precheck(str(path), engine)
@@ -513,6 +510,26 @@ def recognize_image(
             _cancel_context.event = previous_cancel
 
 
+# Path-free reason per page error code, for multi-page error messages and logs (OMR-7).
+_PAGE_FAILURE_REASONS = {
+    "FILE_NOT_FOUND": "file not found",
+    "UNSUPPORTED_FORMAT": "unsupported format (PNG or JPEG expected)",
+    "FILE_TOO_LARGE": "file too large",
+    "INVALID_INPUT": "image could not be read",
+    "INVALID_PARAMETER": "invalid parameter",
+    "PROCESSING_FAILED": "could not be recognized",
+}
+
+
+def _unknown_engine_error(engine: object) -> dict[str, Any]:
+    return error_payload(
+        f"Unknown engine: {engine!r}",
+        "INVALID_PARAMETER",
+        hint="Pass one of the listed engines.",
+        choices=sorted(_ENGINE_RUNNERS),
+    )
+
+
 def _merge_pages(musicxml_pages: list[str]) -> MergedScore:
     """Merge per-page MusicXML into one score with the warnings the merge raised (page_merge)."""
     return PageMerger().merge(musicxml_pages)
@@ -542,6 +559,9 @@ def recognize_images(
     """
     if not image_paths:
         return {"error": "No images provided", "error_code": "INVALID_PARAMETER"}
+    if engine not in _ENGINE_RUNNERS:
+        # Once, before any page: every page would fail the same way (OMR-7).
+        return _unknown_engine_error(engine)
 
     # Fail fast: refuse the whole batch before any page runs if one page is too
     # small for Audiveris, rather than spending minutes on the pages before it.
@@ -582,10 +602,11 @@ def recognize_images(
                 path,
                 result["error"],
             )
+            code = result.get("error_code", "PROCESSING_FAILED")
             errors.append({
                 "index": i + 1,
-                "error": "Page could not be recognized.",
-                "error_code": result.get("error_code", "PROCESSING_FAILED"),
+                "error": _PAGE_FAILURE_REASONS.get(code, _PAGE_FAILURE_REASONS["PROCESSING_FAILED"]),
+                "error_code": code,
             })
         else:
             warnings.extend(f"Page {i + 1}: {w}" for w in result.pop("warnings", []))
@@ -598,14 +619,15 @@ def recognize_images(
             f"Page {error['index']}: {error['error']}"
             for error in errors
         )
+        # The first failing page's own code; the message names every page's reason, no path.
         return {
             "error": f"Failed to process {len(errors)} page(s): {details}",
-            "error_code": "PROCESSING_FAILED",
+            "error_code": errors[0]["error_code"],
         }
     if not page_results:
         return {
             "error": "No page produced a recognized score",
-            "error_code": "PROCESSING_FAILED",
+            "error_code": errors[0]["error_code"] if errors else "PROCESSING_FAILED",
         }
 
     pages = [
@@ -709,10 +731,7 @@ def recognize_image_to_file(
 
     run_fn = _ENGINE_RUNNERS.get(engine)
     if run_fn is None:
-        return {
-            "error": f"Unknown engine: {engine!r}. Supported engines: {sorted(_ENGINE_RUNNERS)}",
-            "error_code": "INVALID_PARAMETER",
-        }
+        return _unknown_engine_error(engine)
 
     warnings: list[str] = []
     check = _audiveris_precheck(str(path), engine)
