@@ -18,6 +18,8 @@ def repo(tmp_path):
     repo = make_repo(tmp_path / "repo")
     (repo / "render-mcp").mkdir()
     (repo / "render-mcp" / "pyproject.toml").write_text('[project]\nname = "render-mcp"\nversion = "0.5.0"\n')
+    (repo / "ui" / "packages" / "studio-host").mkdir(parents=True)
+    (repo / "ui" / "packages" / "studio-host" / "package.json").write_text('{"name": "@sheet-music-mcp/studio-host", "version": "0.1.0"}\n')
     git(repo, "add", ".")
     git(repo, "commit", "-q", "-m", "render")
     return repo
@@ -189,3 +191,29 @@ class TestChecklist:
         _, out = _run(repo, "suite-for", "synth-mcp")
         assert out == "synth-by-ear"
         assert _run(repo, "suite-for", "sheet-music-mcp-core")[1] == ""
+
+
+class TestStudioHost:
+    """The Studio host's release gate: blocked until the owner records one complete workflow."""
+
+    def test_check_is_blocked_while_no_run_is_recorded(self, repo):
+        code, out = _run(repo, "check", "--suite", "studio-host", "HEAD")
+        assert code == 1
+        assert "[missing-note]" in out and "release-evidence checklist studio-host" in out
+
+    def test_suite_for_names_the_studio_host_suite(self, repo):
+        assert _run(repo, "suite-for", "studio-host") == (0, "studio-host")
+
+    def test_a_recorded_walk_passes_and_names_the_host_browser_and_node(self, repo):
+        rows = 8
+        answers = ["Chromium 140", "v24.11.0", "TimGM6mb", *["p", ""] * rows, ""]
+        code, out = _run(repo, "checklist", "studio-host", answers=answers)
+        assert code == 0 and "PASS" in out
+        record = find_record(read_note(SubprocessGit(repo), _head(repo)), "studio-host")
+        assert [t.title.split()[0] for t in record.tests] == [f"SH{n}" for n in range(1, rows + 1)]
+        assert record.versions == {"studio-host": "0.1.0", "browser": "Chromium 140", "node": "v24.11.0", "soundfont": "TimGM6mb"}
+        assert _run(repo, "check", "--suite", "studio-host", "HEAD")[0] == 0
+
+    def test_a_recorded_studio_host_run_does_not_satisfy_a_server_suite(self, repo):
+        _run(repo, "checklist", "studio-host", answers=["c", "n", "s", *["p", ""] * 8, ""])
+        assert _run(repo, "check", "--suite", "claude-desktop-host", "HEAD")[0] == 1

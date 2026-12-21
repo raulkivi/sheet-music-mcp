@@ -14,6 +14,7 @@ that uses only the standard library. It is not published to PyPI.
 | `comparer-mcp/v*` | `apps-host-comparer` | the Diff Viewer and Setup Doctor in a real MCP Apps host, rows H1 to H3 |
 | `musicxml-abc-mcp/v*` | `apps-host-abc` | the ABC Workbench and Setup Doctor in a real MCP Apps host, rows H1 to H3 |
 | `sheet-music-mcp-core/v*` | none | not gated |
+| Rehearsal Studio host (no tag yet; see below) | `studio-host` | one complete workflow in the real Studio host with the six real servers, rows SH1 to SH8 ([data file](src/release_evidence/checklists/studio_host.json)) |
 
 A package may need several suites (`release-evidence suite-for PACKAGE` lists them, one per line); `publish.yml`
 checks each. Walk any checklist suite with `release-evidence checklist SUITE` (it asks the engine or host versions,
@@ -65,12 +66,35 @@ uv run --project tools/release-evidence release-evidence host-checklist
 
 For each row, answer `p`, `f` or `s` and add an optional note, such as the render time for M6.
 
+### Rehearsal Studio host: one complete workflow
+
+The Studio host (`ui/packages/studio-host`) has no release tag and no publishing workflow yet: its
+first release runs from a checkout (decision 7 in
+[`ui/docs/rehearsal-studio-host-design.md`](../../ui/docs/rehearsal-studio-host-design.md)). Its gate
+is the `studio-host` suite: `release-evidence check --suite studio-host <commit>` stays blocked
+(`missing-note`) until the owner records a run on that commit. A later workflow that publishes the
+host must ask `release-evidence suite-for studio-host` and check each suite, as `publish.yml` does
+for the servers. No server release needs this suite.
+
+```bash
+cd ui && npm ci && npm run build && cd ..
+for s in omr-mcp render-mcp synth-mcp musicxml-abc-mcp pitch-mcp comparer-mcp; do (cd "$s" && uv sync --frozen); done
+# In one terminal, from ui/ (the setup line of the checklist says the same):
+SYNTH_SOUNDFONT_PATH=/path/to/TimGM6mb.sf2 npm run studio-host
+# In another, from the repository root, while walking the page in the browser:
+uv run --project tools/release-evidence release-evidence checklist studio-host
+```
+
+It asks the browser, Node and soundfont names, then rows SH1 to SH8; SH8 is the stop, so answer it
+after Ctrl+C in the first terminal.
+
 ## Checking and pushing
 
 ```bash
 # The verdict the release workflow will give (exit 0 pass, 1 blocked):
 uv run --project tools/release-evidence release-evidence check --suite pitch-mic HEAD
 uv run --project tools/release-evidence release-evidence check --suite claude-desktop-host HEAD
+uv run --project tools/release-evidence release-evidence check --suite studio-host HEAD
 
 # Publish the notes, then push the tag on the same commit:
 git push origin refs/notes/release-evidence

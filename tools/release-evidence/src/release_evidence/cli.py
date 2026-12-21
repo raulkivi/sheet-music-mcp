@@ -164,7 +164,7 @@ def _checklist(git, suite_name, given, ask, say, now) -> int:
     say(f"{suite.name} checklist on {commit}{' (working tree has changes: the gate will refuse it)' if dirty_at_start else ''}.")
     if setup_text(name=suite.checklist):
         say(f"Setup: {setup_text(name=suite.checklist)}")
-    versions = {suite.package: _package_version(toplevel(git), suite.package)}
+    versions = {suite.package: _package_version(Path(toplevel(git)), suite.version_file or f"{suite.package}/pyproject.toml")}
     answered = parse_versions(given)
     for key, question in suite.asks:
         versions[key] = answered.get(key) or ask(question).strip() or "unknown"
@@ -183,12 +183,17 @@ def _checklist(git, suite_name, given, ask, say, now) -> int:
     return 0
 
 
-def _package_version(root: Path, package: str) -> str:
+def _package_version(root: Path, version_file: str) -> str:
+    """The version in a pyproject.toml ([project] version) or a package.json (version)."""
     try:
-        with open(root / package / "pyproject.toml", "rb") as f:
-            return tomllib.load(f)["project"]["version"]
-    except (OSError, KeyError, tomllib.TOMLDecodeError):
+        if version_file.endswith(".json"):
+            version = json.loads((root / version_file).read_text("utf-8"))["version"]
+        else:
+            with open(root / version_file, "rb") as f:
+                version = tomllib.load(f)["project"]["version"]
+    except (OSError, KeyError, TypeError, ValueError, tomllib.TOMLDecodeError):
         return "unknown"
+    return version if isinstance(version, str) else "unknown"
 
 
 def _store(git, evidence: Evidence, say) -> None:
