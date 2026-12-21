@@ -215,9 +215,11 @@ The per-tool table of titles and presets is `tests/test_tool_metadata.py`. The s
 
 ### MCP Apps: Diff Viewer
 
-`ui://comparer/diff-viewer` (proposal 5.4). `compare_scores` (`structuredContent` = the same view as `content`, schema `COMPARE_SCORES_OUTPUT_SCHEMA`), `compare_musicxml`, `compare_musicxml_files` and
-`generate_comparison_report` link it through `_meta.ui.resourceUri` when the HTML is packaged;
-without a UI build the resource is unlisted and the tools carry no `_meta.ui`. Those tools also
+`ui://comparer/diff-viewer` (proposal 5.4). `compare_scores` (`structuredContent` = the same view as `content`, schema `COMPARE_SCORES_OUTPUT_SCHEMA`) links it through `_meta.ui.resourceUri` when the HTML is packaged;
+without a UI build the resource is unlisted and the tool carries no `_meta.ui`. The deprecated
+`compare_musicxml`, `compare_musicxml_files` and `generate_comparison_report` are not linked: their
+results have no summary, change list or `diff_id`, so the viewer could not show them (MCP Apps
+plan, APP-5). They also
 return `structuredContent` and declare an `output_schema`: the full `ComparisonResult` (schema
 generated from `models.py`, AC-C1) or `{report, similarity_score}`. `content` is unchanged text
 (golden test). Failures stay `{error, error_code}` with `isError: true` and no `structuredContent`.

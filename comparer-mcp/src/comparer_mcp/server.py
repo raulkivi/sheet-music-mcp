@@ -182,7 +182,7 @@ async def list_tools():
             ),
             input_schema=pair_schema({"options": _OPTIONS_SCHEMA}),
             output_schema=COMPARISON_OUTPUT_SCHEMA,
-            meta=ui_registry.meta_for(DIFF_VIEWER),
+            # Not linked to the Diff Viewer: no summary, changes or diff_id (APP-5).
         ),
         Tool(
             name="compare_musicxml_files",
@@ -211,7 +211,7 @@ async def list_tools():
                 "required": ["reference_path", "target_path"],
             },
             output_schema=COMPARISON_OUTPUT_SCHEMA,
-            meta=ui_registry.meta_for(DIFF_VIEWER),
+            # Not linked to the Diff Viewer: no summary, changes or diff_id (APP-5).
         ),
         Tool(
             name="quick_similarity",
@@ -265,7 +265,7 @@ async def list_tools():
             ),
             input_schema=pair_schema({"options": _OPTIONS_SCHEMA}),
             output_schema=REPORT_OUTPUT_SCHEMA,
-            meta=ui_registry.meta_for(DIFF_VIEWER),
+            # Not linked to the Diff Viewer: no summary, changes or diff_id (APP-5).
         ),
         Tool(
             name="export_annotated_musicxml",

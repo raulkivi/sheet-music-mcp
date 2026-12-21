@@ -27,7 +27,10 @@ from .test_server import REFERENCE_XML, TARGET_XML
 
 VIEWER_URI = "ui://comparer/diff-viewer"
 REHEARSAL_STUDIO_URI = "ui://comparer/rehearsal-studio"
-LINKED = ("compare_scores", "compare_musicxml", "compare_musicxml_files", "generate_comparison_report")
+LINKED = ("compare_scores",)
+# Deprecated aliases: their results have no summary, change list or diff_id, so the viewer could not
+# show them (APP-5); they are not linked.
+UNLINKED_ALIASES = ("compare_musicxml", "compare_musicxml_files", "generate_comparison_report")
 PAIR = {"reference_xml": REFERENCE_XML, "target_xml": TARGET_XML}
 
 
@@ -50,6 +53,10 @@ class TestToolLinking:
 
     @pytest.mark.parametrize("name", LINKED)
     async def test_no_link_without_a_ui_build(self, name):
+        assert (await _tools())[name].meta is None
+
+    @pytest.mark.parametrize("name", UNLINKED_ALIASES)
+    async def test_deprecated_aliases_do_not_open_the_viewer(self, packaged_ui, name):
         assert (await _tools())[name].meta is None
 
     async def test_other_tools_are_not_linked(self, packaged_ui):

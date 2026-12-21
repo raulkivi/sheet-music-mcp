@@ -135,10 +135,11 @@ comparer-mcp/
 | `health_check` | Server status and music21 version |
 | `list_capabilities` | Server metadata per conventions |
 
-MCP Apps Diff Viewer (`ui://comparer/diff-viewer`, `server.DIFF_VIEWER`): `compare_scores`, `compare_musicxml`,
-`compare_musicxml_files` and `generate_comparison_report` link it (`_meta.ui.resourceUri`) only when
-`comparer_mcp/ui/assets/diff-viewer.html` is packaged (hatch `artifacts`; gitignored build output).
-They return `structuredContent` (the full `ComparisonResult`, or `{report, similarity_score}`) and
+MCP Apps Diff Viewer (`ui://comparer/diff-viewer`, `server.DIFF_VIEWER`): only `compare_scores` links
+it (`_meta.ui.resourceUri`), and only when `comparer_mcp/ui/assets/diff-viewer.html` is packaged
+(hatch `artifacts`; gitignored build output). The deprecated `compare_musicxml`,
+`compare_musicxml_files` and `generate_comparison_report` are not linked (APP-5: no summary, change
+list or `diff_id` for the viewer). The four tools return `structuredContent` (the full `ComparisonResult`, or `{report, similarity_score}`) and
 declare an `output_schema`; `content` stays byte-identical (`tests/test_content_golden.py`).
 Errors set `isError` and carry no `structuredContent`. When the HTML is packaged `compare_scores`
 adds a `diff_id` (the pair is kept in `DiffBook`); the app-only `get_diff_scores` and
