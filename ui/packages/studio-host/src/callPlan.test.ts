@@ -123,3 +123,28 @@ describe("planCall: server artifacts (phase 4)", () => {
     expect(code({ server: "synth-mcp", tool: "get_score_xml", args: { audio_id: 7 } })).toBe("INVALID_PARAMETER");
   });
 });
+
+describe("planCall: Edit and Compare (phase 5)", () => {
+  it("takes both of compare_scores' scores as references, and no reference for an input that takes none", () => {
+    const other = store.add({ kind: "score", mediaType: SCORE_TYPE, bytes: Buffer.from(`${SCORE} `), provenance: { origin: "host" } });
+    const plan = planCall({ server: "comparer-mcp", tool: "compare_scores", args: { detail: "full" }, refs: { reference_xml: score, target_xml: other } }, store);
+    expect(plan).toMatchObject({ ok: true, args: { detail: "full", reference_xml: SCORE, target_xml: `${SCORE} ` }, inputs: [score, other] });
+    expect(code({ server: "comparer-mcp", tool: "compare_scores", refs: { reference_xml: score, target_xml: other, detail: score } })).toBe("INVALID_PARAMETER");
+    expect(code({ server: "comparer-mcp", tool: "compare_scores", refs: { reference_xml: [score], target_xml: other } })).toBe("RESOURCE_NOT_FOUND");
+    expect(code({ server: "comparer-mcp", tool: "compare_scores", args: { reference_path: "a.musicxml" }, refs: { target_xml: other } })).toBe("PATH_REJECTED");
+    expect(code({ server: "comparer-mcp", tool: "compare_scores", refs: { reference_path: score, target_xml: other } })).toBe("PATH_REJECTED");
+  });
+
+  it("sends apply_abc_edit's score inline, refuses another return mode and the server's abc_id", () => {
+    const edit = { part: "P1", measures: [1, 2], abc: "X:1\nK:C\nC|]" };
+    expect(planCall({ server: "musicxml-abc-mcp", tool: "apply_abc_edit", args: edit, refs: { musicxml: score } }, store)).toMatchObject({ ok: true, args: { ...edit, return: "inline", musicxml: SCORE } });
+    expect(code({ server: "musicxml-abc-mcp", tool: "apply_abc_edit", args: { ...edit, return: "path" }, refs: { musicxml: score } })).toBe("INVALID_PARAMETER");
+    expect(code({ server: "musicxml-abc-mcp", tool: "apply_abc_edit", args: { ...edit, abc_id: "abc-1" }, refs: { musicxml: score } })).toBe("INVALID_PARAMETER");
+  });
+
+  it("takes a diff_id only as a comparison reference this host issued for comparer-mcp", () => {
+    const comparison = store.add({ kind: "comparison", mediaType: "application/json", bytes: Buffer.from("{}"), provenance: { origin: "comparer-mcp" }, artifact: { server: "comparer-mcp", id: "server-diff-1" } });
+    expect(planCall({ server: "comparer-mcp", tool: "get_diff_scores", args: { diff_id: comparison.id } }, store)).toMatchObject({ ok: true, args: { diff_id: "server-diff-1" } });
+    for (const diff_id of ["server-diff-1", score.id]) expect(code({ server: "comparer-mcp", tool: "get_diff_scores", args: { diff_id } }), diff_id).toBe("RESOURCE_NOT_FOUND");
+  });
+});

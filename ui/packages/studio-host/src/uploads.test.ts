@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkUpload, uploadLabel, UPLOAD_KINDS } from "./uploads.ts";
+import { checkUpload, dataUrl, sourceMediaType, uploadLabel, UPLOAD_KINDS } from "./uploads.ts";
 
 const SCORE = '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n<score-partwise version="4.0"><part-list/></score-partwise>';
 
@@ -22,10 +22,11 @@ describe("uploadLabel", () => {
 });
 
 describe("checkUpload", () => {
-  it("accepts scores only in this phase", () => {
-    expect(UPLOAD_KINDS).toEqual(["score"]);
-    expect(checkUpload("source-image", Buffer.from("\u0089PNG"))).toMatchObject({ code: "UNSUPPORTED_FORMAT" });
-    expect(checkUpload("pdf", Buffer.from("%PDF-1.7"))).toMatchObject({ code: "UNSUPPORTED_FORMAT" });
+  it("accepts scores, page images and PDFs (phase 5), and nothing else", () => {
+    expect(UPLOAD_KINDS).toEqual(["score", "source-image", "pdf"]);
+    for (const kind of ["audio", "svg", "comparison", "html", "__proto__"]) {
+      expect(checkUpload(kind, PNG), kind).toMatchObject({ code: "UNSUPPORTED_FORMAT" });
+    }
   });
 
   it("accepts partwise and timewise MusicXML text, with or without a byte order mark", () => {
@@ -82,5 +83,55 @@ describe("checkUpload", () => {
       expect(error!.error, name).not.toMatch(/\//);
     }
     expect(checkUpload("score", Buffer.from([0x50, 0x4b, 0x03, 0x04]))!.error).toMatch(/compressed/i);
+  });
+});
+
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 1)]);
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(32, 2)]);
+const PDF = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n", "latin1");
+
+describe("checkUpload: page images and PDFs (phase 5)", () => {
+  it("takes a page image only when its bytes are PNG or JPEG, and a PDF only when they are a PDF", () => {
+    expect(checkUpload("source-image", PNG)).toBeUndefined();
+    expect(checkUpload("source-image", JPEG)).toBeUndefined();
+    expect(checkUpload("pdf", PDF)).toBeUndefined();
+    expect(checkUpload("source-image", PDF)).toMatchObject({ code: "UNSUPPORTED_FORMAT" });
+    expect(checkUpload("pdf", PNG)).toMatchObject({ code: "UNSUPPORTED_FORMAT" });
+  });
+
+  it("refuses SVG, HTML, other images and anything else, whatever the name or the kind asked for", () => {
+    const refused: Array<[string, Buffer]> = [
+      ["empty", Buffer.alloc(0)],
+      ["svg", Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')],
+      ["svg with declaration", Buffer.from('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>')],
+      ["html", Buffer.from("<!doctype html><html><script>alert(1)</script></html>")],
+      ["gif", Buffer.from("GIF89a\u0001\u0000")],
+      ["webp", Buffer.from("RIFF\u0000\u0000\u0000\u0000WEBPVP8 ")],
+      ["tiff", Buffer.from([0x49, 0x49, 0x2a, 0x00])],
+      ["zip", Buffer.from([0x50, 0x4b, 0x03, 0x04])],
+      ["truncated png", PNG.subarray(0, 4)],
+      ["truncated jpeg", JPEG.subarray(0, 2)],
+      ["pdf later in the file", Buffer.concat([Buffer.from(" "), PDF])],
+      ["score", Buffer.from('<score-partwise version="4.0"/>')],
+    ];
+    for (const [name, bytes] of refused) {
+      expect(checkUpload("source-image", bytes), name).toMatchObject({ code: "UNSUPPORTED_FORMAT", recoverable: false });
+      expect(checkUpload("pdf", bytes), name).toMatchObject({ code: "UNSUPPORTED_FORMAT", recoverable: false });
+    }
+  });
+
+  it("names the media type by content, and builds the data URL omr-mcp takes", () => {
+    expect(sourceMediaType(PNG)).toBe("image/png");
+    expect(sourceMediaType(JPEG)).toBe("image/jpeg");
+    expect(sourceMediaType(PDF)).toBe("application/pdf");
+    expect(sourceMediaType(Buffer.from("<svg/>"))).toBeUndefined();
+    expect(dataUrl(PNG)).toBe(`data:image/png;base64,${PNG.toString("base64")}`);
+    expect(dataUrl(PDF)).toBe(`data:application/pdf;base64,${PDF.toString("base64")}`);
+    expect(dataUrl(Buffer.from("<html>"))).toBeUndefined();
+  });
+
+  it("keeps a page's file name, extension included, as its label", () => {
+    expect(uploadLabel("Page 1.png")).toBe("Page 1.png");
+    expect(uploadLabel("/home/singer/handout.pdf")).toBe("handout.pdf");
   });
 });

@@ -13,6 +13,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 /** The result's structured content, or the first text block that parses as a JSON object. */
 export function resultData(result: ToolCallResult): Record<string, unknown> | undefined {
   if (isRecord(result.structuredContent)) return result.structuredContent;
+  return textData(result);
+}
+
+/** The first text block that parses as a JSON object, whatever the structured content holds. */
+export function textData(result: ToolCallResult): Record<string, unknown> | undefined {
   for (const block of result.content ?? []) {
     if (isRecord(block) && block.type === "text" && typeof block.text === "string") {
       try {

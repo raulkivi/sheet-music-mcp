@@ -51,6 +51,7 @@ export class ReferenceStore {
   readonly #issued = new Map<string, StudioReference>();
   readonly #latest = new Map<string, number>();
   readonly #artifacts = new Map<string, ServerArtifact>();
+  readonly #sizes = new Map<string, number>();
   readonly #maxTotalBytes: number;
   #totalBytes = 0;
 
@@ -92,6 +93,7 @@ export class ReferenceStore {
     // "wx": never through a file or link that is already there.
     writeFileSync(join(this.folder, id), item.bytes, { mode: 0o600, flag: "wx" });
     this.#totalBytes += item.bytes.length;
+    this.#sizes.set(id, item.bytes.length);
     this.#issued.set(id, reference);
     if (item.artifact !== undefined) this.#artifacts.set(id, { ...item.artifact });
     this.#latest.set(lineage, Math.max(reference.version, this.#latest.get(lineage) ?? 0));
@@ -117,6 +119,12 @@ export class ReferenceStore {
   /** True when a newer version of the reference's lineage exists. */
   isStale(reference: StudioReference): boolean {
     return reference.version < (this.#latest.get(reference.lineage) ?? 0);
+  }
+
+  /** The size in bytes of an issued reference's content (0 for one it did not issue). */
+  size(reference: StudioReference): number {
+    const issued = this.find(reference);
+    return issued === undefined ? 0 : (this.#sizes.get(issued.id) ?? 0);
   }
 
   /** The content of an issued reference. */
