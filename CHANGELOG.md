@@ -107,11 +107,17 @@ in `render-mcp/docs/remediation-plan.md`.
 - **Known limits.** A score with its own partial credits (a title only) gets no added composer.
   A shrunk system is not reported. `get_pdf` is always A4 and takes no `parts` or `measures`.
 
-### comparer-mcp 0.4.0 (CMP-1, CMP-3 to CMP-14)
+### comparer-mcp 0.4.0 (CMP-1 to CMP-14)
 
-Checked with real comparisons of fixture scores against known edits. CMP-2 (what
-`similarity_score` counts) is not included; it waits for an owner decision. Details per item are
-in `comparer-mcp/docs/remediation-plan.md`.
+Checked with real comparisons of fixture scores against known edits. Details per item are in
+`comparer-mcp/docs/remediation-plan.md`.
+
+- **`similarity_score` counts missing material (CMP-2). This changes the meaning of the score.**
+  Notes and rests in missing or extra parts and measures now count against it, where they used
+  to be ignored. Against one SATB fixture: a missing bass part scores 0.750 (was 0.925), soprano
+  only 0.250 (was 0.775), one deleted measure 0.949 (was 0.975); identical scores stay 1.000.
+  When nothing is in the requested `measures` range the score is 0.0 with a "Nothing was
+  compared" warning (was 1.000 with no warning). Stored thresholds on the old score need review.
 
 - **Measure alignment.** Measures are aligned by content, not by number: one inserted or deleted
   bar is reported as one added or missing measure, where every later bar used to be "different".
@@ -138,8 +144,7 @@ in `comparer-mcp/docs/remediation-plan.md`.
 - **`voice`** is always a whole number. `quick_similarity` and `list_changes` honor `options`.
 - **Speed.** Comparisons run off the event loop; a 300-bar SATB pair went from about 13 s to
   about 2 s.
-- **Known limits.** `similarity_score` still ignores notes in missing parts and measures (CMP-2).
-  Unrelated scores with the same rhythm score about 0.65. With a `measures` filter the reference
+- **Known limits.** Unrelated scores with the same rhythm score about 0.65. With a `measures` filter the reference
   bar decides whether a pair is in range. The UI labels do not yet know the new operations.
 
 ### Changed
