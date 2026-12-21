@@ -1,6 +1,6 @@
 # ui/ — MCP Apps pages
 
-**Last changed:** 2026-12-04 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 TypeScript workspace for the [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) UIs that the
 servers serve as `ui://` resources. Each app builds to one self-contained HTML file (JS, CSS and the
@@ -51,9 +51,10 @@ sequence, capability map and acceptance criteria are in
 | `npm ci` | Installs the locked dependencies |
 | `npm test` | Vitest unit tests (kit, app logic, AC-R1 checker; Verovio runs in Node) |
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm run build` | Builds `dist/<name>.html` for every registered app, then fails if one references anything off-origin (AC-R1). `npm run build -- score-viewer` builds only the named app(s) and keeps the other pages in `dist/` |
+| `npm run build` | Builds `dist/<name>.html` for every registered app, then fails if one references anything off-origin (AC-R1) or is larger than its limit in `size-budget.json` (`scripts/check-size.mjs`; every registered page needs a limit). `npm run build -- score-viewer` builds only the named app(s) and keeps the other pages in `dist/` |
 | `npm run test:e2e` | Checks that a Chromium exists (`scripts/check-browser.mjs`; if not it stops with the install command and the `PLAYWRIGHT_CHROMIUM_EXECUTABLE` hint, instead of every spec timing out), builds the mock host's script, then runs Playwright against the built page in the mock host (run `build` first). No retries |
 | `npm run build:host` | Builds `test/mock-host/dist/host.js` and the test-only `dist/rehearsal-studio-test.html`; the latter injects the Playwright Studio host without changing the production Studio entry |
+| `npm run sync:smufl` | Copies the kit's `smufl-text-map.json` (the one source) over render-mcp's copy; `node scripts/sync-smufl.mjs --check` fails when they differ (a unit test checks it too) |
 | `npm run copy-assets` | Copies each built page to every server registered for it, `<server>/src/<pkg>/ui/assets/<name>.html` |
 | `npm run measure` | Page size, time to first rendered page (desktop; phone viewport with 4x CPU throttle) and peak JS heap |
 | `npm run perf` | `measure`, then checks the numbers against `perf-budget.json`; exits 1 on a breach (run `build` first) |
@@ -91,6 +92,16 @@ host and the release workflow all read the registry. `test/apps-registry.test.ts
 not a safe file name, a target repeats, an entry has no targets without an `unshipped` reason, or
 an entry has no `apps/<name>/index.html` or points at a server package that does not exist.
 
+### Wheel check
+
+`node scripts/check-wheel.mjs <server> <wheel>...` reads a built wheel's file list and fails when a
+page `apps.config.mjs` gives that server is missing or empty, or when the wheel holds a page the
+registry does not give it (`scripts/lib/wheel.mjs`, unit-tested in `test/wheel-pages.test.ts`). The
+publish workflow runs it between `uv build` and the upload, for every package, so a wheel built
+without `copy-assets` cannot be published. A source or git install has no pages at all: each server
+then adds a `UI pages` row (`warn`) to `health_check`, which the Setup Doctor shows, and logs one
+warning at startup that names the missing pages and the build command.
+
 ## Two render paths
 
 The MCP Apps default CSP has no `'wasm-unsafe-eval'`, and a resource cannot ask for it, so a host
@@ -122,11 +133,41 @@ venv over stdio for the test (`mcp-relay.ts`, with `SHEET_MUSIC_OUTPUT_ROOT` set
 folder), the host plays the model and runs `render_to_pdf` there, and the view's own calls (such as
 `render_page_svg`) are forwarded and recorded in `renderMcp.calls`.
 
+### Rules of the test host
+
+- **A page reaches only the tools of its own server.** `tool-scope.ts` takes the tool list from the
+  server inventory (`packages/kit/src/studio/serverInventory.ts`, which `test/studio-contracts.test.ts`
+  ties to the Python sources) through `apps.config.mjs`. A page on several servers gets the tools all of
+  them have; the Rehearsal Studio, which no server serves, is not scoped. A call to any other tool is a
+  JSON-RPC "no such tool" error, so the Practice Coach calling `render_page_svg` fails here as it would
+  against pitch-mcp. The server renderer is a capability the page declares:
+  `serverRendererFactory(bridge, "<server>")` (kit, `score/serverRenderer.ts`) refuses to start for a
+  server that has no `render_page_svg`, so `openScore` moves on and no failed call is made.
+- **`csp=spec` is exactly the specification's default** (`test/mock-host/csp.mjs`, compared word for
+  word with the text of `apps.mdx` by `csp.test.ts`): no `blob:` in `script-src`, no `worker-src`.
+  `spec-wasm` (the default) adds only `'wasm-unsafe-eval'`. `spec-wasm-blob` stands for a host that
+  also allows `blob:` scripts and workers; only a spec that tests such a host may use it. Under the
+  default policy an AudioWorklet module cannot load from a Blob URL, so the Practice Coach falls back to
+  the server microphone with a notice.
+- **Real results, not hand-written ones.** Each server records the results of its UI-linked tools as
+  JSON under `test/fixtures/contracts/<server>/<tool>.json` (its tests call
+  `check_ui_contract` from `sheet_music_mcp_core.testing`; `UPDATE_UI_CONTRACTS=1` rewrites them).
+  `test/ui-contracts.test.ts` reads the same files: the keys must match the inventory, and the Practice
+  Coach, Diff Viewer and ABC Workbench readers must accept them. A linked tool without a fixture is
+  listed there with the reason; the list may only shrink. A known gap is an expected failure
+  (`it.fails`) that names its plan item.
+- **Score SVG goes through `setSvg` / `sanitizeSvg`** (kit, `score/sanitizeSvg.ts`): scripts, foreign
+  objects, event attributes and links other than internal references and inline images are removed
+  before `innerHTML` sees it.
+- **Closing and canceling.** `HostBridge.onTeardown` and `onToolCancelled` are the host's
+  `ui/resource-teardown` and `ui/notifications/tool-cancelled`; `FakeBridge.teardown()` and
+  `cancelTool()` drive them in unit tests.
+
 ### Options
 
 Query parameters:
 `scenario` (`inline-long`, `inline-satb`, `path-only` open with `render_to_pdf`; `health-mixed`, `health-ready`, `health-empty`, `health-error` open with `health_check`, for the Setup Doctor; `practice`, `practice-empty`, `practice-unknown-audio` open with `synthesize`, run by the host on the placeholder synth server, for the Practice Player; `coach`, `coach-loaded`, `coach-empty`, `coach-error` open with `start_practice` for the Practice Coach (answered by `pitch-backend.ts`; `take=steady|closed|lost` scripts the singing, `latency=` delays the pitch tools); `diff`, `diff-identical`, `diff-error` open with `compare_scores`, for the Diff Viewer: a recorded result with changes, with none, or an error), `abc-edit`, `abc-edit-file`, `abc-export`, `abc-no-original`, `abc-error` open the ABC Workbench (answered by `abc-tools.ts`, which stands in for musicxml-abc-mcp), `review` (an oemer result that flattened four staves into one part, with warnings), `review-clean` (Audiveris, four parts, no warnings), `review-error` open the Recognition Review (answered by `omr-tools.ts`, which stands in for omr-mcp; fixtures `test/fixtures/recognition-*`); `studio-seeded` opens the separately built test-only Rehearsal Studio with current and stale opaque score fixtures through its Playwright StudioHost bridge), `theme` (`light`, `dark`), `touch` (`1`: the host sends `deviceCapabilities.touch`, so controls take the 40 px target; default `0`), `csp` (`spec` =
-the spec's default policy, `spec-wasm` = the same plus `'wasm-unsafe-eval'`), `host` (`default` = a partial set of variables; `claude` = the recorded Claude Desktop variables, with `theme` picking the `light-dark()` branch; `test/mock-host/host-styles.ts`), `clipboard` (`1` default, `0`: delegate `clipboard-write` to the frame or not, as a host honoring the resource's `clipboardWrite` permission does), `storage` (`1` adds `allow-same-origin` for the supported-persistence browser case; `0` is the
+the spec's default policy exactly, `spec-wasm` = the same plus `'wasm-unsafe-eval'` (the default), `spec-wasm-blob` = also `blob:` scripts and workers; see Rules of the test host), `host` (`default` = a partial set of variables; `claude` = the recorded Claude Desktop variables, with `theme` picking the `light-dark()` branch; `test/mock-host/host-styles.ts`), `clipboard` (`1` default, `0`: delegate `clipboard-write` to the frame or not, as a host honoring the resource's `clipboardWrite` permission does), `storage` (`1` adds `allow-same-origin` for the supported-persistence browser case; `0` is the
 opaque-origin default), `downloads` (`1`/`0`:
 `allow-downloads` in the iframe sandbox), `modes` (display modes offered, e.g. `inline,fullscreen`),
 `app` (registered app name, default `score-viewer`; a spec opens another page with `openHost(page, { app: "practice-coach", scenario: "coach" })`; 404 if that page is not built), `width` (container width in CSS pixels; in fullscreen the view fills the window) and `server`: `1` (default) answers `render_page_svg` with five
