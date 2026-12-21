@@ -16,7 +16,7 @@ version/arrangement comparison, OMR quality evaluation, round-trip fidelity test
 - `compare_scores` (C24) consolidates the five compare tools (`detail`: summary, changes, report, full); the old names are deprecated aliases for one minor release.
 - MCP Apps Diff Viewer done (`ui://comparer/diff-viewer`, `structuredContent`, output schemas, `diff_id`, two app-only tools; page in `ui/apps/diff-viewer/`); the Rehearsal Studio page is not served here (STU-1).
 - Remediation CMP-1 and CMP-3 to CMP-14 and the P3 improvements done (`docs/remediation-plan.md`, Outcome).
-- 545 unit tests (+7 integration, which need the omr-mcp `.mxl` samples). `server.py` exposes all 12 tools (two app-only).
+- The default run excludes the integration tests (`-m integration`). `server.py` exposes all 12 tools (two app-only).
 - `engine.py`, `models.py`, `part_matcher.py`, `measure_aligner.py`, `measure_selection.py`, `measure_comparator.py`, `events.py`, `pitches.py`, `beats.py`, `note_aligner.py`, `note_attributes.py`, `report.py`, `annotator.py` and `utils.py` are implemented and independently usable.
 
 ---

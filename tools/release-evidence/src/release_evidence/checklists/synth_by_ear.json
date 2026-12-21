@@ -1,0 +1,11 @@
+{
+  "source": "docs/remediation/release-and-quality-plan.md Q7; synth-mcp/AGENTS.md. Ids are stable: never renumber a row; retire it and add a new id.",
+  "setup": "Install FluidSynth (libfluidsynth) and a General MIDI soundfont, set SYNTH_SOUNDFONT_PATH, and render tests/fixtures/scores/satb01_c_major_44.musicxml and satb12_c_minor_44_all_features.musicxml (repo root) with synth-mcp. Listen with headphones.",
+  "rows": [
+    {"id": "S1", "text": "All four parts of satb01 sound at the written pitches and in time; no part is missing, doubled or an octave off", "required": true},
+    {"id": "S2", "text": "satb12 plays its repeat and endings as written, the tied notes sound as one note and the transposing tenor is at the right pitch", "required": true},
+    {"id": "S3", "text": "A practice track with a focus part makes that part clearly louder, and a muted part is silent", "required": true},
+    {"id": "S4", "text": "Count-in bars and metronome clicks are audible, on the beat and do not drift from the music", "required": true},
+    {"id": "S5", "text": "No clicks, clipping or cut-off tail at the start or end of a render (put the soundfont name in the row note)", "required": true}
+  ]
+}

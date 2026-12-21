@@ -1,4 +1,4 @@
-"""The Claude Desktop host checklist: rows from one data file, and the walk through them.
+"""The manual checklists (Claude Desktop host, real engines, by ear): rows from one data file each, and the walk through them.
 
 The walk takes ``ask`` and ``say`` callables, so it is tested with scripted answers; the CLI
 passes ``input`` and ``print``.
@@ -29,21 +29,21 @@ class ChecklistRow:
         return titled(self.id, self.text)
 
 
-def _data(path: Path | None) -> dict:
+def _data(path: Path | None, name: str = "claude_desktop_host") -> dict:
     if path is None:
-        text = resources.files("release_evidence").joinpath("checklists/claude_desktop_host.json").read_text("utf-8")
+        text = resources.files("release_evidence").joinpath(f"checklists/{name}.json").read_text("utf-8")
     else:
         text = Path(path).read_text("utf-8")
     return json.loads(text)
 
 
-def setup_text(path: Path | None = None) -> str:
-    return _data(path).get("setup", "")
+def setup_text(path: Path | None = None, name: str = "claude_desktop_host") -> str:
+    return _data(path, name).get("setup", "")
 
 
-def load_rows(path: Path | None = None) -> list[ChecklistRow]:
+def load_rows(path: Path | None = None, name: str = "claude_desktop_host") -> list[ChecklistRow]:
     rows, seen = [], set()
-    for raw in _data(path)["rows"]:
+    for raw in _data(path, name)["rows"]:
         if not isinstance(raw, dict) or not set(raw) <= _ROW_KEYS:
             raise ValueError(f"Checklist row {raw!r} has unknown fields.")
         row_id, text = raw.get("id"), raw.get("text")

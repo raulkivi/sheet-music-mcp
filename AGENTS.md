@@ -57,6 +57,7 @@ Server `AGENTS.md` files hold component-specific facts only. Put broadly applica
 - Do not use reserved words (`call`, `end`) as Mermaid node ids; `tools/check-fast` renders changed
   diagrams.
 - Use plain visible characters only; the Unicode smuggling guard rejects hidden Unicode.
+- Do not write test counts in docs; a number that changes with every pull request goes stale. Say what the suite covers and how to run it.
 
 ## Validation
 

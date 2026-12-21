@@ -300,8 +300,9 @@ call_tool("get_parts", {musicxml | musicxml_path})
   ├─ engine: parse_parts(musicxml)
   │     ├─ music21.converter.parseData(musicxml)
   │     └─ for each part:
-  │           id = part.id          (music21 9.x: part.id is the part name, e.g. "Soprano")
-  │           name = part.partName
+  │           id = <score-part id> via core music21_part_infos ("P1"; music21's part.id is the
+  │                part name, so it is never used)
+  │           name = the part name
   │           measure_count = len(part.getElementsByClass("Measure"))
   └─ return {parts: [{id, name, measure_count}, ...]}
 ```
