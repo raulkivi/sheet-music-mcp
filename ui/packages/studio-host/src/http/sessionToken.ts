@@ -5,11 +5,6 @@
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
-/** The header that carries the token on API requests. */
-export const TOKEN_HEADER = "x-studio-token";
-/** The WebSocket subprotocol prefix that carries the token on the upgrade request. */
-export const TOKEN_PROTOCOL_PREFIX = "token.";
-
 export function createSessionToken(): string {
   return randomBytes(32).toString("base64url");
 }

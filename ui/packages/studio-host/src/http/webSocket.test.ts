@@ -42,7 +42,7 @@ function frame(opcode: number, payload: Buffer, options: { mask?: boolean; fin?:
 async function rawClient(port: number): Promise<{ socket: Socket; received: () => Buffer; ended: Promise<void> }> {
   const socket = connect(port, "127.0.0.1");
   let data = Buffer.alloc(0);
-  socket.on("data", (chunk) => (data = Buffer.concat([data, chunk])));
+  socket.on("data", (chunk: Buffer) => (data = Buffer.concat([data, chunk])));
   const ended = new Promise<void>((resolve) => socket.on("close", () => resolve()));
   await new Promise<void>((resolve) => socket.once("connect", () => resolve()));
   socket.write(

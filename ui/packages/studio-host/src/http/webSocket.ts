@@ -114,7 +114,7 @@ class Peer implements WebSocketPeer {
   readonly #messageListeners: Array<(text: string) => void> = [];
   readonly #closeListeners: Array<() => void> = [];
   readonly #decoder = new TextDecoder("utf-8", { fatal: true });
-  #buffer = Buffer.alloc(0);
+  #buffer: Buffer = Buffer.alloc(0);
   #fragments: Buffer[] = [];
   #fragmentBytes = 0;
   #fragmented = false;

@@ -3,8 +3,9 @@
 // element. The inline scripts' hashes go into the page's Content-Security-Policy.
 
 import { createHash } from "node:crypto";
+import { STUDIO_WIRE } from "@sheet-music-mcp/ui-kit/studio/HttpStudioHost";
 
-export const SESSION_META_NAME = "sheet-music-studio-session";
+export const SESSION_META_NAME = STUDIO_WIRE.sessionMeta;
 
 const HEAD = /<head(\s[^>]*)?>/i;
 const INLINE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
