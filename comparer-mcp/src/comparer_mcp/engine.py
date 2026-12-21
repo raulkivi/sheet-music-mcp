@@ -75,10 +75,23 @@ _NOTE_WEIGHT = 0.7
 _SUPPORTED_FILE_EXTENSIONS = {".musicxml", ".xml", ".mxl"}
 
 
+_TIMEWISE_HINT = (
+    "Convert the score to score-partwise MusicXML first (re-export it from the notation program, "
+    "or apply the MusicXML timewise-to-partwise stylesheet)."
+)
+
+
 def _parse_score_from_string(xml_str: str):
     ok, reason = validate_musicxml(xml_str)
     if not ok:
         raise ProcessingError(reason, "INVALID_INPUT")
+    if "<score-partwise" not in xml_str:
+        # music21 reads only score-partwise; say so before its parser does, in words.
+        raise ProcessingError(
+            "score-timewise MusicXML is not supported; only score-partwise can be compared.",
+            "UNSUPPORTED_FORMAT",
+            hint=_TIMEWISE_HINT,
+        )
     try:
         return converter.parseData(xml_str, format="musicxml")
     except Exception as e:
