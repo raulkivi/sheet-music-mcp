@@ -52,7 +52,7 @@ sequence, capability map and acceptance criteria are in
 | `npm test` | Vitest unit tests (kit, app logic, AC-R1 checker; Verovio runs in Node) |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run build` | Builds `dist/<name>.html` for every registered app, then fails if one references anything off-origin (AC-R1). `npm run build -- score-viewer` builds only the named app(s) and keeps the other pages in `dist/` |
-| `npm run test:e2e` | Builds the mock host's script, then runs Playwright against the built page in the mock host (run `build` first). No retries |
+| `npm run test:e2e` | Checks that a Chromium exists (`scripts/check-browser.mjs`; if not it stops with the install command and the `PLAYWRIGHT_CHROMIUM_EXECUTABLE` hint, instead of every spec timing out), builds the mock host's script, then runs Playwright against the built page in the mock host (run `build` first). No retries |
 | `npm run build:host` | Builds `test/mock-host/dist/host.js` and the test-only `dist/rehearsal-studio-test.html`; the latter injects the Playwright Studio host without changing the production Studio entry |
 | `npm run copy-assets` | Copies each built page to every server registered for it, `<server>/src/<pkg>/ui/assets/<name>.html` |
 | `npm run measure` | Page size, time to first rendered page (desktop; phone viewport with 4x CPU throttle) and peak JS heap |
