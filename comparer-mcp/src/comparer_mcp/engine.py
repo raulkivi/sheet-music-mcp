@@ -32,6 +32,7 @@ from comparer_mcp.measure_comparator import (
     measure_events,
     voice_ordinals,
 )
+from comparer_mcp.beats import BeatClock, time_signatures_in_force
 from comparer_mcp.measure_aligner import MeasurePair, align_parts
 from comparer_mcp.measure_selection import MeasureRange
 from comparer_mcp.models import (
@@ -199,6 +200,8 @@ def _compare_measure(
     tgt_id: MeasureRef,
     ref_measure,
     tgt_measure,
+    ref_clock: BeatClock,
+    tgt_clock: BeatClock,
     ignore_articulations: bool = False,
     aligned_collector: Optional[list] = None,
 ) -> MeasureDiff:
@@ -217,7 +220,10 @@ def _compare_measure(
             tgt_info = (
                 note_to_info(op.target, ignore_articulations) if op.target is not None else None
             )
-            beat = op.reference.beat if op.reference is not None else op.target.beat
+            if op.reference is not None:
+                beat = ref_clock.beat(as_event(op.reference).offset)
+            else:
+                beat = tgt_clock.beat(as_event(op.target).offset)
             operation, attributes = op.operation, []
             if operation == "MATCH":
                 attributes = attribute_changes(ref_info, tgt_info)
@@ -291,6 +297,8 @@ def _compare_part(
 ) -> PartDiff:
     ref_measures = _measures_of(ref_part)
     tgt_measures = _measures_of(tgt_part)
+    ref_meters = time_signatures_in_force(ref_measures)
+    tgt_meters = time_signatures_in_force(tgt_measures)
     ref_index = MeasureIndex.from_music21(ref_part)
     tgt_index = MeasureIndex.from_music21(tgt_part)
     measure_range = MeasureRange(measures)
@@ -317,6 +325,8 @@ def _compare_part(
                     tgt_id,
                     ref_measures[pair.reference],
                     tgt_measures[pair.target],
+                    BeatClock(ref_measures[pair.reference], ref_meters[pair.reference]),
+                    BeatClock(tgt_measures[pair.target], tgt_meters[pair.target]),
                     ignore_articulations,
                     aligned_collector,
                 )

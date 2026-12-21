@@ -19,6 +19,11 @@ from dataclasses import dataclass, field
 from typing import Callable, Hashable, NamedTuple, Optional, Sequence
 
 INDEL_COST = 1.0
+# Pairs are looked for this many measures beyond the length difference of the two sequences, so
+# a long score aligns in time proportional to its length. More than this many measures deleted in
+# one place and inserted in another are reported as changed measures rather than moved ones.
+DEFAULT_BAND = 24
+_INFINITY = float("inf")
 # Two different measures never cost less than this to pair, so equal content always wins.
 _MIN_CHANGE_COST = 0.1
 _EPSILON = 1e-9
@@ -53,21 +58,35 @@ class MeasureContent:
 CostFn = Callable[[int, int], float]
 
 
-def align_sequence(reference_count: int, target_count: int, cost: CostFn) -> list[MeasurePair]:
+def align_sequence(
+    reference_count: int, target_count: int, cost: CostFn, band: Optional[int] = DEFAULT_BAND
+) -> list[MeasurePair]:
     """Minimum-cost alignment: pairing i with j costs ``cost(i, j)``; leaving one unpaired costs 1.
 
-    Ties prefer pairing, then a missing reference measure, so equal-length sequences with no
-    better option pair position by position.
+    Only cells within ``band`` of the diagonal band between the two lengths are considered (None:
+    all). Ties prefer pairing, then a missing reference measure, so equal-length sequences with
+    no better option pair position by position.
     """
     n, m = reference_count, target_count
-    dp = [[0.0] * (m + 1) for _ in range(n + 1)]
+    if band is None:
+        low_shift, high_shift = -n, m
+    else:
+        low_shift, high_shift = min(0, m - n) - band, max(0, m - n) + band
+
+    def inside(i: int, j: int) -> bool:
+        return low_shift <= j - i <= high_shift
+
+    dp = [[_INFINITY] * (m + 1) for _ in range(n + 1)]
+    dp[0][0] = 0.0
     for i in range(1, n + 1):
-        dp[i][0] = i * INDEL_COST
+        if inside(i, 0):
+            dp[i][0] = i * INDEL_COST
     for j in range(1, m + 1):
-        dp[0][j] = j * INDEL_COST
+        if inside(0, j):
+            dp[0][j] = j * INDEL_COST
     for i in range(1, n + 1):
         row, previous = dp[i], dp[i - 1]
-        for j in range(1, m + 1):
+        for j in range(max(1, i + low_shift), min(m, i + high_shift) + 1):
             row[j] = min(previous[j - 1] + cost(i - 1, j - 1), previous[j] + INDEL_COST, row[j - 1] + INDEL_COST)
 
     pairs: list[MeasurePair] = []
@@ -84,6 +103,17 @@ def align_sequence(reference_count: int, target_count: int, cost: CostFn) -> lis
             j -= 1
     pairs.reverse()
     return pairs
+
+
+def _diagonal(costs: Sequence["_PartCosts"], parts) -> Optional[list[MeasurePair]]:
+    """Position-by-position pairs when every part has equal lengths and equal content throughout."""
+    lengths = {(len(reference), len(target)) for reference, target in parts}
+    if len(lengths) != 1:
+        return None
+    ((n, m),) = lengths
+    if n != m or any(c(i, i) for c in costs for i in range(n)):
+        return None
+    return [MeasurePair(i, i) for i in range(n)]
 
 
 def pair_by_position(reference_count: int, target_count: int) -> list[MeasurePair]:
@@ -136,9 +166,19 @@ def align_parts(
     if not parts:
         return []
     costs = [_PartCosts(reference, target) for reference, target in parts]
+    diagonal = _diagonal(costs, parts)
+    if diagonal is not None:
+        return [list(diagonal) for _ in parts]
     joint_n = max(len(reference) for reference, _ in parts)
     joint_m = max(len(target) for _, target in parts)
-    joint = align_sequence(joint_n, joint_m, lambda i, j: sum(c(i, j) for c in costs) / len(costs))
+    joint_cache: dict[tuple[int, int], float] = {}
+
+    def joint_cost(i: int, j: int) -> float:
+        if (i, j) not in joint_cache:
+            joint_cache[(i, j)] = sum(c(i, j) for c in costs) / len(costs)
+        return joint_cache[(i, j)]
+
+    joint = align_sequence(joint_n, joint_m, joint_cost)
 
     alignments = []
     for (reference, target), part_costs in zip(parts, costs):

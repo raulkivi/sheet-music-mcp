@@ -130,3 +130,46 @@ class TestAlignSequence:
 
     def test_align_parts_with_no_parts(self):
         assert align_parts([]) == []
+
+
+class TestBand:
+    def test_a_long_sequence_with_inserted_bars_aligns_as_without_a_band(self):
+        reference = list(range(200))
+        target = reference[:50] + [-1, -2, -3] + reference[50:]
+
+        def cost(i, j):
+            return 0.0 if reference[i] == target[j] else 1.0
+
+        banded = align_sequence(len(reference), len(target), cost)
+        assert banded == align_sequence(len(reference), len(target), cost, band=None)
+        assert [pair for pair in banded if pair.reference is None] == [
+            MeasurePair(None, 50), MeasurePair(None, 51), MeasurePair(None, 52)
+        ]
+
+
+class TestBeats:
+    def test_beats_match_music21_on_every_fixture(self):
+        from pathlib import Path
+
+        from music21 import converter
+
+        from comparer_mcp.beats import BeatClock, time_signatures_in_force
+        from comparer_mcp.measure_comparator import measure_events
+
+        fixtures = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "scores"
+        checked = 0
+        for path in sorted(fixtures.glob("satb*.musicxml")):
+            for part_stream in converter.parse(str(path)).parts:
+                measures = list(part_stream.getElementsByClass("Measure"))
+                for measure_stream, meter in zip(measures, time_signatures_in_force(measures)):
+                    clock = BeatClock(measure_stream, meter)
+                    for events in measure_events(measure_stream).values():
+                        for event in events:
+                            assert clock.beat(event.offset) == pytest.approx(float(event.first.beat))
+                            checked += 1
+        assert checked > 1000
+
+    def test_no_time_signature_counts_quarter_beats(self):
+        from comparer_mcp.beats import beat_at
+
+        assert beat_at(None, 1.5) == 2.5

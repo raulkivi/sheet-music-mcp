@@ -42,10 +42,6 @@ class NoteEvent:
         return bool(self.first.isRest)
 
     @property
-    def beat(self) -> float:
-        return float(self.first.beat)
-
-    @property
     def tie(self) -> Optional[str]:
         """The tie leaving or entering the chain from outside it, as for a single note."""
         incoming = _tie_type(self.first) in _INCOMING
