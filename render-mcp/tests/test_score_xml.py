@@ -109,3 +109,20 @@ class TestGetScoreXml:
         with pytest.raises(server.ProcessingError):
             book.get(ids[0])
         assert book.get(ids[2]).musicxml.startswith("<score-partwise>2")
+
+
+class TestBlockingWork:
+    async def test_the_score_is_prepared_through_the_shared_blocking_pool(self, output_root, monkeypatch):
+        """Work off the event loop goes through core's run_blocking, as every other tool does."""
+        rendered = await call_tool_result("render_to_pdf", {"musicxml_path": _score_file(output_root)})
+        seen = []
+        real = server.run_blocking
+
+        async def spy(function, /, *args, **kwargs):
+            seen.append(function)
+            return await real(function, *args, **kwargs)
+
+        monkeypatch.setattr(server, "run_blocking", spy)
+        result = await _fetch(rendered.structured_content["score_id"])
+        assert not result.is_error
+        assert server.prepared_score in seen

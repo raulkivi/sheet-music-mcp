@@ -522,7 +522,7 @@ async def _get_score_xml(arguments: dict, ctx) -> CallToolResult:
     score_id = arguments.get("score_id")
     try:
         rendered = score_book.get(score_id)
-        musicxml = await asyncio.to_thread(prepared_score, rendered.musicxml, rendered.measures, rendered.parts)
+        musicxml = await run_blocking(prepared_score, rendered.musicxml, rendered.measures, rendered.parts)
     except ProcessingError as e:
         return _error(processing_error_content(e))
     content, structured = present_score_xml(score_id, musicxml)
