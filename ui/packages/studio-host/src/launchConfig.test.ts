@@ -122,4 +122,13 @@ describe("launchSpec", () => {
     const checkout = launchSpec("synth-mcp", { kind: "checkout", directory: "/repo/synth-mcp" }, { outputRoot: "/out", env: proxies });
     expect(checkout.env).toEqual({ PATH: "/usr/bin", SHEET_MUSIC_OUTPUT_ROOT: "/out/synth-mcp" });
   });
+
+  it("passes synth-mcp its soundfont setting, and no other server (phase 4: Practice)", () => {
+    const withSoundfont = { PATH: "/usr/bin", SYNTH_SOUNDFONT_PATH: "/usr/share/sounds/sf2/TimGM6mb.sf2" };
+    const synth = launchSpec("synth-mcp", { kind: "checkout", directory: "/repo/synth-mcp" }, { outputRoot: "/out", env: withSoundfont });
+    expect(synth.env).toEqual({ ...withSoundfont, SHEET_MUSIC_OUTPUT_ROOT: "/out/synth-mcp" });
+    for (const server of ["render-mcp", "pitch-mcp"] as const) {
+      expect(launchSpec(server, { kind: "uvx" }, { outputRoot: "/out", env: withSoundfont }).env, server).not.toHaveProperty("SYNTH_SOUNDFONT_PATH");
+    }
+  });
 });
