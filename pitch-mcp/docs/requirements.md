@@ -529,7 +529,7 @@ Output:
 | `PITCH_SESSION_IDLE_MINUTES` | `10` | Close sessions idle this many minutes (whole number); `0` disables the timeout. An invalid value logs a warning and uses 10. |
 
 Score paths follow the shared variables ([conventions: Score References](../../docs/conventions.md#score-references)):
-`SHEET_MUSIC_OUTPUT_ROOT` (default: the working directory), `SHEET_MUSIC_INPUT_ROOTS` (extra read
+`SHEET_MUSIC_OUTPUT_ROOT` (default: a per-user data folder such as `~/.local/share/sheet-music-mcp`), `SHEET_MUSIC_INPUT_ROOTS` (extra read
 folders, `os.pathsep`-separated) and `SHEET_MUSIC_MAX_SCORE_BYTES` (default 16 MiB).
 
 `crepe` requires a manual TensorFlow install and is not tested in CI.

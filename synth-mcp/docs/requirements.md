@@ -48,7 +48,7 @@ The server MUST accept a `tempo_factor` parameter and scale the score tempo acco
 
 The server MUST write the WAV file to the specified output path. If no path is provided, the server MUST auto-generate a new, unused path `audio/output-<timestamp>.wav` inside the output root (the artifact store only accepts files there).
 
-**Behaviour change (MCP Apps):** the default output moved from `/tmp/synth-mcp-<uid>/output_*.wav` to `<output root>/audio/output-<timestamp>.wav`, where the output root is `SHEET_MUSIC_OUTPUT_ROOT` (default: the working directory). Callers that read the default location must use the `audio_path` in the result. Each render is written to a temporary file beside the target and renamed onto it, so a path always gets a new inode and an `audio_id` of an earlier WAV there can never read the new bytes.
+**Behavior change (MCP Apps):** the default output moved from `/tmp/synth-mcp-<uid>/output_*.wav` to `<output root>/audio/output-<timestamp>.wav`, where the output root is `SHEET_MUSIC_OUTPUT_ROOT` (default: a per-user data folder such as `~/.local/share/sheet-music-mcp`). Callers that read the default location must use the `audio_path` in the result. Each render is written to a temporary file beside the target and renamed onto it, so a path always gets a new inode and an `audio_id` of an earlier WAV there can never read the new bytes.
 
 The response MUST include the final output path.
 
@@ -356,7 +356,7 @@ Output:
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `SYNTH_SOUNDFONT_PATH` | Yes | Absolute path to an SF2 soundfont file |
-| `SHEET_MUSIC_OUTPUT_ROOT` | No | Folder `output_path` must be inside, and the first read root for `musicxml_path` (default: working directory) |
+| `SHEET_MUSIC_OUTPUT_ROOT` | No | Folder `output_path` must be inside, and the first read root for `musicxml_path` (default: a per-user data folder such as `~/.local/share/sheet-music-mcp`) |
 | `SHEET_MUSIC_INPUT_ROOTS` | No | Extra folders `musicxml_path` may read from (`:`-separated; `;` on Windows) |
 | `SHEET_MUSIC_MAX_SCORE_BYTES` | No | Largest score file read, including an `.mxl` member uncompressed (default 16 MiB) |
 

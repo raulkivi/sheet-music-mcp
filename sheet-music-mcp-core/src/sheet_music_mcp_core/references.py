@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import warnings
 from pathlib import Path
@@ -22,6 +23,8 @@ from .content import file_link
 from .errors import ProcessingError
 from .paths import SCORE_SUFFIXES, confine_read_path, max_score_bytes, new_output_path, read_roots
 from .scores import ScoreFormatError, check_score_text, describe_score, parse_score, read_score_file, score_summary
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "SCORE_MIME_TYPE",
@@ -198,7 +201,10 @@ def deliver_score(
       ``content[0]`` the field is replaced, in place, by ``<field>_path``, and ``score_summary`` is
       added (null if the score does not parse); a ``ResourceLink`` follows for each file.
     - ``auto`` (also None): ``inline`` if every score is at most ``SHEET_MUSIC_INLINE_MAX_BYTES``
-      UTF-8 bytes (default 8192), else ``path``.
+      UTF-8 bytes (default 8192), else ``path``. If writing fails (an unwritable output root, a
+      full disk), the files already written are removed and the scores are returned ``inline``.
+
+    In ``path`` mode a failed write raises ProcessingError (PROCESSING_FAILED, with a hint).
 
     ``field`` may be a tuple of fields, with ``musicxml`` then a tuple of the same length, for
     tools returning several scores (comparer's annotated pair). In ``auto`` mode they are written
@@ -219,6 +225,7 @@ def deliver_score(
     else:
         texts = tuple(musicxml) if several else (musicxml,)
 
+    requested_auto = mode == "auto"
     if any(not isinstance(text, str) for text in texts):
         mode = "inline"
     elif mode == "auto":
@@ -227,9 +234,21 @@ def deliver_score(
     if mode == "inline":
         return [_json_block(payload)]
 
-    written = {
-        name: _write_score(text, f"{stem}-{name}" if several else stem) for name, text in zip(fields, texts)
-    }
+    try:
+        written = _write_scores(fields, texts, stem, several)
+    except OSError as error:
+        if requested_auto:
+            # The score is computed; a full disk or read-only folder must not lose it.
+            logger.warning("Could not write the score file (%s); returning it inline", error)
+            return [_json_block(payload)]
+        raise ProcessingError(
+            "Could not write the score file to the output folder",
+            "PROCESSING_FAILED",
+            hint=(
+                "Set SHEET_MUSIC_OUTPUT_ROOT to a writable folder in the server configuration, "
+                "or call again with return='inline'."
+            ),
+        ) from None
     result = {}
     for key, value in payload.items():
         if key in written:
@@ -243,6 +262,19 @@ def deliver_score(
     return [_json_block(result), *(file_link(str(path), SCORE_MIME_TYPE) for path in written.values())]
 
 
+def _write_scores(fields: tuple, texts: tuple, stem: str, several: bool) -> dict[str, Path]:
+    """Write every score, or none: on an OSError the files already written are removed."""
+    written: dict[str, Path] = {}
+    try:
+        for name, text in zip(fields, texts):
+            written[name] = _write_score(text, f"{stem}-{name}" if several else stem)
+    except OSError:
+        for path in written.values():
+            path.unlink(missing_ok=True)
+        raise
+    return written
+
+
 def _write_score(text: str, stem: str) -> Path:
     """Write ``text`` to a new file readable only by this user (0600, like the 0700 folder),
     never replacing one that appeared in the meantime."""
@@ -252,8 +284,12 @@ def _write_score(text: str, stem: str) -> Path:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         except FileExistsError:
             continue
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as file:
-            file.write(text)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as file:
+                file.write(text)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
         return path
 
 

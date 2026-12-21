@@ -55,7 +55,7 @@ uv run musicxml-abc-mcp
 ```
 
 No environment variables required. Optional: `SHEET_MUSIC_OUTPUT_ROOT` (where large scores are
-written and paths are read; default the working directory), `SHEET_MUSIC_INPUT_ROOTS` (extra
+written and paths are read; default a per-user data folder such as `~/.local/share/sheet-music-mcp`), `SHEET_MUSIC_INPUT_ROOTS` (extra
 folders to read scores from) and `SHEET_MUSIC_INLINE_MAX_BYTES` (default 8192). See
 [Score References](../docs/conventions.md#score-references).
 

@@ -99,7 +99,7 @@ No environment variables required.
 ```
 
 Large results come back as `{"musicxml_path": ..., "score_summary": {...}, "metadata": ...}`, with
-the file under `<SHEET_MUSIC_OUTPUT_ROOT>/scores/` (default: the server's working directory). Pass
+the file under `<SHEET_MUSIC_OUTPUT_ROOT>/scores/` (default: a per-user data folder such as `~/.local/share/sheet-music-mcp`). Pass
 that path to the other servers' tools as `musicxml_path` instead of copying the score.
 
 ## Testing

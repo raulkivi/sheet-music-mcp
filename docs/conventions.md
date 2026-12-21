@@ -398,7 +398,12 @@ MusicXML document between tools ([wave 2 plan](research/ux-wave2-plan.md)).
 A path is read only if, after resolving `~`, relative paths (against the output root) and symlinks,
 it lies inside one of the **read roots**:
 
-1. the output root, `SHEET_MUSIC_OUTPUT_ROOT` (default: the server's working directory);
+1. the output root, `SHEET_MUSIC_OUTPUT_ROOT`; when unset, a per-user data folder
+   (`paths.default_output_root()`): `$XDG_DATA_HOME/sheet-music-mcp` or
+   `~/.local/share/sheet-music-mcp` on Linux, `~/Library/Application Support/sheet-music-mcp` on
+   macOS, `%LOCALAPPDATA%\sheet-music-mcp` on Windows. Never the working directory: a server
+   started in `/` would otherwise read every score on the disk. To read scores from another
+   folder, add it to `SHEET_MUSIC_INPUT_ROOTS` or set `SHEET_MUSIC_OUTPUT_ROOT`;
 2. the client's MCP roots (`roots/list`, when the client declares the capability);
 3. the folders in `SHEET_MUSIC_INPUT_ROOTS` (separated by `:` on Linux and macOS, `;` on Windows).
 
@@ -423,7 +428,11 @@ Tools that produce a score take `return: "auto" | "path" | "inline"` (default `a
   `content[0]` the text field (e.g. `musicxml`) is replaced by `<field>_path` plus a
   `score_summary`, and a `ResourceLink` to the file is appended.
 - `auto`: `inline` up to `SHEET_MUSIC_INLINE_MAX_BYTES` (default 8192 bytes of UTF-8), otherwise
-  `path`.
+  `path`. If the file cannot be written (read-only output root, full disk), the score is returned
+  `inline` instead, so the computed result is not lost.
+
+In `path` mode a failed write is `PROCESSING_FAILED`, with a `hint` to set a writable
+`SHEET_MUSIC_OUTPUT_ROOT` or call again with `return: "inline"`.
 
 Use `references.deliver_score()`. Because these tools may write a file, they use the
 `WRITES_FILE` or `WRITES_FILE_DOWNLOADS` annotation preset.
@@ -502,7 +511,7 @@ code every server needs, so it is written and tested once.
 | `params` | `aliased()` for deprecated parameter names | no |
 | `annotations` | Annotation presets | no |
 | `content` | `error_content()`, `processing_error_content()`, `file_link()`, `png_block()`, `audio_block()` | yes |
-| `paths` | Read roots, `confine_read_path()`, `confine_output_path()`, `new_output_path()`, `PathPolicyError` (see [Score References](#score-references)) | no |
+| `paths` | Output root (`default_output_root()`: the per-user data folder), read roots, `confine_read_path()`, `confine_output_path()`, `new_output_path()`, `PathPolicyError` (see [Score References](#score-references)) | no |
 | `scores` | `read_score_file()` (`.musicxml`, `.xml`, `.mxl`), `check_score_text()` (inline text), `parse_score()`, `describe_score()`, `score_summary()`, `first_pitches()`, `ScoreFormatError`; parses with `defusedxml`, not music21 | no |
 | `sounding` | `sounding_pitches(element) -> list[Pitch]`: new music21 pitches a note (one), chord (each) or rest (none) sounds, after the `<transpose>` in force at it (music21 keeps one `Instrument.transposition` per change, found through the element's context); nothing is applied when the enclosing part is already `atSoundingPitch`, and the input is never changed. `transposition_at(element)` returns that written-to-sounding interval or `None`. An octave clef alone needs no shift: MusicXML writes those notes at sounding octave. music21 objects are duck-typed, not imported | no |
 | `tempos` | `tempo_map(score_or_part) -> [(offset_ql, quarter_bpm), ...]`: tempo changes in offset order, starting at 0.0 with `DEFAULT_QUARTER_BPM` (120) until the first mark; marks repeated across parts count once and a mark that does not change the tempo adds no entry. `quarter_bpm(mark)` converts one `MetronomeMark`: `numberSounding` as is, else `number` times the referent's quarter length (dotted quarter = 60 is 90); a number music21 implies from text only ("Allegro") is ignored, so the tempo in force continues. music21 objects are duck-typed, not imported | no |

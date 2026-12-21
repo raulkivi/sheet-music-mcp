@@ -375,8 +375,8 @@ Engine errors are raised as `ProcessingError(message, error_code)`. The server l
 
 ## Output Files
 
-Auto-generated WAV paths use a timestamp, inside the output root (`SHEET_MUSIC_OUTPUT_ROOT`, default the
-working directory), because the artifact store only accepts files there:
+Auto-generated WAV paths use a timestamp, inside the output root (`SHEET_MUSIC_OUTPUT_ROOT`, default
+a per-user data folder such as `~/.local/share/sheet-music-mcp`), because the artifact store only accepts files there:
 
 ```
 <output root>/audio/output-YYYYmmdd-HHMMSS-ffffff.wav

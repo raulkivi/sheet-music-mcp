@@ -511,6 +511,58 @@ class TestDeliverScore:
         assert result["score_summary"] is None
 
 
+class TestDeliverScoreUnwritableRoot:
+    """A write that fails must not lose the computed score (remediation plan C1)."""
+
+    @pytest.fixture
+    def blocked(self, root):
+        # Root may write anywhere, so block the folder with a file instead of a mode.
+        (root / "scores").write_text("not a folder")
+        return root
+
+    def _payload(self):
+        return {"status": "ok", "musicxml": SATB}
+
+    def test_auto_falls_back_to_inline(self, blocked, monkeypatch):
+        monkeypatch.setenv("SHEET_MUSIC_INLINE_MAX_BYTES", "10")
+        payload = self._payload()
+
+        content = deliver_score(payload, field="musicxml", musicxml=SATB, mode="auto", stem="x")
+
+        assert len(content) == 1
+        assert content[0].text == json.dumps(payload, indent=2)
+
+    def test_explicit_path_mode_is_a_processing_error_with_a_hint(self, blocked):
+        with pytest.raises(ProcessingError) as info:
+            deliver_score(self._payload(), field="musicxml", musicxml=SATB, mode="path", stem="x")
+
+        error = info.value
+        assert not isinstance(error, OSError)
+        assert error.error_code == "PROCESSING_FAILED"
+        assert "SHEET_MUSIC_OUTPUT_ROOT" in error.hint
+        assert "inline" in error.hint
+        assert SATB not in str(error)
+
+    def test_auto_with_two_fields_removes_the_files_it_wrote(self, root, monkeypatch):
+        monkeypatch.setenv("SHEET_MUSIC_INLINE_MAX_BYTES", "10")
+        real_write = references._write_score
+        calls = []
+
+        def second_fails(text, stem):
+            calls.append(stem)
+            if len(calls) == 2:
+                raise PermissionError("read-only")
+            return real_write(text, stem)
+
+        monkeypatch.setattr(references, "_write_score", second_fails)
+        payload = {"a": SATB, "b": UNNAMED}
+
+        content = deliver_score(payload, field=("a", "b"), mode="auto", stem="s")
+
+        assert content[0].text == json.dumps(payload, indent=2)
+        assert list((root / "scores").iterdir()) == []
+
+
 class TestDescribeScoreTool:
     def test_tool_definition(self):
         tool = DESCRIBE_SCORE_TOOL
