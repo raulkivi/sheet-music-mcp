@@ -292,7 +292,8 @@ resource is not listed. After the WAV is written, `synthesize` stores it (`artif
 remembers the score the audio was made from (the `measures` cut, if any) in `ScoreBook`.
 
 **`read_audio_chunk`** (app-only, `_meta.ui.visibility: ["app"]`, listed only to clients that support
-MCP Apps; `tools/call` still finds it). Input `{audio_id, offset >= 0, length 1..1 MiB}` and nothing
+MCP Apps; `tools/call` still finds it). It reads a `synthesize` track or a `starting_pitches` clip
+(IR-3b). Input `{audio_id, offset >= 0, length 1..1 MiB}` and nothing
 else (`additionalProperties: false`, no paths). Output `chunk_payload(...)`:
 `{artifact_id, offset, length, byte_length, eof, data_b64}`; chunks over `[0, byte_length)` reassemble
 to the WAV (AC-S3). `content` is one short line, never the base64. Unknown or expired id, or a WAV that
@@ -354,11 +355,25 @@ Output (content[0]):
   parts              list[{id, name, label, pitch}]   pitch null for a part without notes
   audio_path         string | null
   duration_seconds   number | null
+  audio_id           string | null  opaque id of the clip for read_audio_chunk; null without one
+  byte_length        integer | null size of the WAV clip; null without one
   audio_unavailable  string         only when there is no audio: the reason
+
+structuredContent (output schema STARTING_PITCHES_OUTPUT_SCHEMA): text, parts,
+  duration_seconds; audio_id and byte_length only when there is a clip; audio_unavailable
+  only when there is none. Never audio_path.
 ```
 
 Then, with audio: an `audio` block (`audio/wav`) when the WAV is at most 200 KB (a 4-part clip
 is 6.25 s, about 200,000 bytes; 5 or more parts are only linked), and a `resource_link` to the WAV. Without audio: no other blocks, not an error.
+
+The finished clip, at the default path or a caller's `output_path`, is also stored in the same
+artifact store as `synthesize` tracks (`artifact_store.put`, kind `audio/wav`), so a host or app
+that passes no paths reads it with `read_audio_chunk` by `audio_id`: the same 1 MiB chunk limit,
+the same errors and the same expiry (one hour from `put`; an expired id never deletes the file).
+If the store refuses the clip, `audio_id` and `byte_length` are null and the rest of the result is
+unchanged. Errors (bad score, unknown part, `output_path` outside the root) are `isError` results
+with the `{error, error_code}` envelope.
 
 ### IR-3a — Tool: `describe_score`
 
@@ -463,7 +478,9 @@ Unit tests MUST cover:
   `tests/test_practice_server.py`): gains and presets (CC7), measures, repeat, count-in and
   metronome clicks, timbre, defaults byte-identical
 - `starting_pitches` (`tests/test_starting_pitches.py`): text, clip MIDI, downmix, inline audio vs
-  link, no-soundfont result
+  link, no-soundfont result; the clip by id (`tests/test_starting_pitches_audio.py`): `audio_id` and
+  `byte_length`, chunks reassembling to the file, unknown, expired and out-of-range reads, the chunk
+  limit, unchanged content; its UI contract fixture (`tests/test_ui_contract_fixtures.py`)
 - Remediation SYN-1 to SYN-13: sounding pitch (`test_transposition.py`), measure cuts
   (`test_measure_cuts.py`), tempo marks (`test_tempo_marks.py`), empty and multi-staff selection
   (`test_part_selection.py`, `test_multi_staff.py`), event loop and length limit

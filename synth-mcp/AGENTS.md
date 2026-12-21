@@ -58,6 +58,8 @@ synth-mcp/
 │   ├── test_practice_server.py   # practice options through synthesize, schema
 │   ├── test_practice_timing.py   # count-in and click timing in seconds
 │   ├── test_starting_pitches.py  # starting_pitches tool, clip MIDI, downmix
+│   ├── test_starting_pitches_audio.py  # the clip by audio_id through read_audio_chunk
+│   ├── test_ui_contract_fixtures.py    # records ui/test/fixtures/contracts/synth-mcp/ (UPDATE_UI_CONTRACTS=1)
 │   ├── test_transposition.py, test_measure_cuts.py, test_tempo_marks.py, test_multi_staff.py,
 │   │   test_blocking_and_limits.py, test_part_repeats.py, test_chord_symbols.py,
 │   │   test_output_retention.py  # remediation SYN-1 to SYN-13 (MIDI level)
@@ -83,9 +85,9 @@ MXL test fixtures: `../tests/fixtures/scores/` (12 SATB files, original, generat
 |------|-------------|
 | `get_parts` | Parse MusicXML and return list of parts with IDs and measure counts |
 | `synthesize` | Render selected parts to WAV with optional tempo scaling and practice options: `measures`, `repeat`, `count_in_bars`, `metronome`, `timbre`, `part_gains` / `preset` / `focus_part`; links `ui://synth/practice-player`, returns `audio_id` and `count_in_seconds` in `structuredContent` |
-| `starting_pitches` | Each part's first note as text (`"S: D5, A: A4, …"`) plus a short piano WAV (inline when ≤ 200 KB); text only, not an error, without a soundfont |
+| `starting_pitches` | Each part's first note as text (`"S: D5, A: A4, …"`) plus a short piano WAV (inline when ≤ 200 KB, and by `audio_id` + `byte_length` for `read_audio_chunk`); `structuredContent` without the path; text only, not an error, without a soundfont |
 | `describe_score` | Shared core tool: title, key, time, tempo, parts (ID, clef, range), measures, duration — no music21 |
-| `read_audio_chunk` | App-only: a base64 slice of a synthesized WAV by `audio_id` (`offset`, `length` ≤ 1 MiB; no paths) |
+| `read_audio_chunk` | App-only: a base64 slice of a synthesized WAV or a starting-pitches clip by `audio_id` (`offset`, `length` ≤ 1 MiB; no paths) |
 | `get_score_xml` | App-only: the MusicXML an `audio_id` was made from (no paths) |
 | `list_capabilities` | Server metadata, backend, soundfont status |
 | `health_check` | Soundfont, FluidSynth and music21 readiness; `structuredContent` health report, linked to `ui://synth/setup-doctor` |
@@ -182,6 +184,10 @@ Synthesis tests **skip automatically** when `SYNTH_SOUNDFONT_PATH` is unset.
   (no soundfont, no FluidSynth, render failure) becomes `"audio_unavailable"`; the
   `audio/starting-pitches-*.wav` path is only created after rendering worked. Tests patch
   `synth_mcp.clip.synthesize_midi`.
+- **The starting-pitches clip is in the artifact store too.** `_store_clip` puts the finished clip
+  (default path or `output_path`) in `artifact_store`; a failing `put` is logged and leaves
+  `audio_id` and `byte_length` null without failing the call. `structuredContent` leaves them out
+  then (a host treats a present but null id as unreadable) and never carries `audio_path`.
 - **Reverb and chorus are set explicitly** (`engine.EFFECT_SETTINGS`, FluidSynth 2.3 defaults). 2.4 changed
   the defaults (room size 0.2 -> 0.5, ...) and the choir round trip lost its final note on Ubuntu 26.04.
   Floats for num settings, ints for int settings, or FluidSynth silently ignores the value

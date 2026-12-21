@@ -170,7 +170,7 @@ the same opaque audio artifact from `synthesize` for `StudioHost.deliver`.
 (`ui://synth/setup-doctor`, core `setup_doctor_resource("synth")`) in a `UiRegistry` over
 `PackageAssetSource("synth_mcp")`; `meta_for()` drops the link while the HTML is not packaged.
 `synthesize` links the Practice Player, `health_check` the Setup Doctor.
-`call_tool_result()` returns `CallToolResult` for the five structured tools (`_RESULT_TOOLS`: `get_parts`, `synthesize`, `read_audio_chunk`, `get_score_xml`, `health_check`);
+`call_tool_result()` returns `CallToolResult` for the six structured tools (`_RESULT_TOOLS`: `get_parts`, `synthesize`, `starting_pitches`, `read_audio_chunk`, `get_score_xml`, `health_check`);
 `call_tool()` keeps returning the content blocks. `engine.describe_mix()` resolves part selection and
 gains with the same functions as `extract_midi`, so the mixer shows what was rendered.
 
@@ -258,13 +258,19 @@ call_tool("starting_pitches", {musicxml | musicxml_path, parts, output_path})
   │
   ├─ references.load_score; confine_output_path(output_path, .wav)
   ├─ clip.starting_pitches(musicxml, parts) → first_pitches entries (score order)
-  ├─ payload = {text, parts, audio_path: null, duration_seconds: null}
+  ├─ payload = {text, parts, audio_path: null, duration_seconds: null, audio_id: null, byte_length: null}
   ├─ no pitched part → payload.audio_unavailable, return [json]
-  ├─ clip.render_clip(clip.clip_midi(midis), output_path, seconds=clip.clip_seconds(len(midis)))
+  ├─ run_blocking(clip.render_clip(clip.clip_midi(midis), output_path, seconds=clip.clip_seconds(len(midis))))
   │     └─ ProcessingError (no soundfont / FluidSynth / render failure)
   │           → payload.audio_unavailable = reason, return [json]   (not an error, W3-6)
+  ├─ _store_clip(path): artifact_store.put(path, "audio/wav") → audio_id, byte_length
+  │     (null on failure, logged; the clip is still returned)
   └─ return [json, audio_block(path) if ≤ 200 KB, file_link(path, "audio/wav")]
+       + structuredContent from presenter.present_starting_pitches (no audio_path)
 ```
+
+The clip is read back with `read_audio_chunk`, the same handler and core `chunk_payload` as a
+`synthesize` track; nothing in the core changed.
 
 ---
 
