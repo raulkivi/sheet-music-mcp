@@ -229,6 +229,7 @@ const ANSWERS: readonly Answer[] = [
       audio_id: "audio-artifact-1",
       byte_length: 52,
       channels: 1,
+      count_in_seconds: 0,
       duration_seconds: 92.5,
       parts: [
         { id: "P1", name: "Soprano", included: true, gain: 1 },
