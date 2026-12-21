@@ -30,7 +30,8 @@ from sheet_music_mcp_core.wiring import make_handlers, make_resource_handlers
 
 from . import __version__
 from .clip import clip_midi, clip_seconds, pitches_text, render_clip, starting_pitches
-from .health import build_health_report, health_text, probe
+from . import health
+from .health import build_health_report, fluidsynth_version, health_text, probe
 from .engine import (
     ProcessingError,
     check_length,
@@ -572,26 +573,13 @@ async def _plain_tool(name: str, arguments: dict, ctx):
         soundfont_path = os.environ.get("SYNTH_SOUNDFONT_PATH", "")
         soundfont_loaded = bool(soundfont_path) and os.path.exists(soundfont_path)
 
-        fluidsynth_available = True
+        # The version comes from the loaded library, never a subprocess (SYN-12).
         try:
-            import fluidsynth  # noqa: F401
+            backend_version = fluidsynth_version(health.load_fluidsynth())
+            fluidsynth_available = True
         except (ImportError, OSError):
+            backend_version = "unknown"
             fluidsynth_available = False
-
-        backend_version = "unknown"
-        try:
-            import subprocess
-            r = subprocess.run(
-                ["fluidsynth", "--version"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            # FluidSynth prints e.g. "FluidSynth version 2.3.4\n..."
-            first_line = (r.stdout + r.stderr).strip().split("\n")[0]
-            backend_version = first_line.replace("FluidSynth version ", "").strip() or "unknown"
-        except Exception:
-            pass
 
         result = {
             "server": "synth-mcp",
