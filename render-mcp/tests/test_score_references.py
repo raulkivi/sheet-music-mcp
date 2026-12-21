@@ -295,6 +295,33 @@ class TestInlineChecksEqualPath:
         assert renders == []
 
 
+class TestLeadingBomAndWhitespace:
+    """REN-11: a byte-order mark or blank lines before the score are accepted inline as by path."""
+
+    PREFIXES = {"bom": "\ufeff", "newline": "\n", "bom and blank lines": "\ufeff\r\n  \n"}
+
+    @pytest.mark.parametrize("prefix", PREFIXES.values(), ids=PREFIXES.keys())
+    @pytest.mark.parametrize("tool", RENDER_TOOLS)
+    async def test_inline_and_path_give_the_same_result(self, tool, prefix, root, renders):
+        text = prefix + VALID_MUSICXML
+        (root / "score.musicxml").write_text(text, encoding="utf-8")
+
+        by_path = await _call_and_clear(tool, {"musicxml_path": "score.musicxml", **_output_args(tool, root)})
+        inline = await _call_and_clear(tool, {"musicxml": text, **_output_args(tool, root)})
+
+        assert "error" not in json.loads(inline[0].text), inline[0].text
+        assert _blocks(inline) == _blocks(by_path)
+        assert renders == [VALID_MUSICXML, VALID_MUSICXML]
+
+    @pytest.mark.parametrize("prefix", PREFIXES.values(), ids=PREFIXES.keys())
+    async def test_viewer_page_accepts_them(self, prefix, root, monkeypatch):
+        monkeypatch.setattr(server, "page_renderer", server.SvgPageRenderer())
+        result = await server.call_tool_result(
+            "render_page_svg", {"musicxml": prefix + VALID_MUSICXML, "page": 1, "width_px": 800, "zoom": 1}
+        )
+        assert not result.is_error, result.content
+
+
 class TestThroughProtocol:
     @pytest.mark.parametrize("tool", [*RENDER_TOOLS, "describe_score"])
     def test_both_is_invalid_parameter(self, tool, root, score_file):

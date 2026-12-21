@@ -438,10 +438,10 @@ async def _render_image(arguments: dict, ctx) -> CallToolResult:
 
 
 async def _render_page_svg(arguments: dict, ctx) -> CallToolResult:
-    musicxml = arguments["musicxml"]
-    failure = _inline_score_error(musicxml)
-    if failure:
-        return failure
+    try:
+        musicxml = _checked_inline(arguments["musicxml"])
+    except ProcessingError as e:
+        return _error(processing_error_content(e))
     try:
         page = await _run_render(
             page_renderer.render,
@@ -457,17 +457,14 @@ async def _render_page_svg(arguments: dict, ctx) -> CallToolResult:
     return CallToolResult(content=content, structured_content=structured)
 
 
-def _inline_score_error(musicxml: str) -> CallToolResult | None:
-    """The error for an inline score an app-only tool must not process, else ``None``.
+def _checked_inline(musicxml: str) -> str:
+    """The inline score of an app-only tool as a score file would be read (REN-8, REN-11).
 
     App-only tools are still callable by any client, so the score gets the checks a score file
-    gets: the size limit (FILE_TOO_LARGE) and the core's safe parser (INVALID_INPUT).
+    gets: the size limit (FILE_TOO_LARGE) and the core's safe parser (INVALID_INPUT). The text
+    comes back without a leading BOM or blank lines, which Verovio cannot read.
     """
-    try:
-        check_score_text(musicxml, max_bytes=max_score_bytes())
-    except ProcessingError as e:
-        return _error(processing_error_content(e))
-    return None
+    return check_score_text(musicxml, max_bytes=max_score_bytes())
 
 
 def _retain(path: str, kind: str) -> None:
@@ -479,10 +476,10 @@ def _retain(path: str, kind: str) -> None:
 
 
 async def _get_pdf(arguments: dict, ctx) -> CallToolResult:
-    musicxml = arguments["musicxml"]
-    failure = _inline_score_error(musicxml)
-    if failure:
-        return failure
+    try:
+        musicxml = _checked_inline(arguments["musicxml"])
+    except ProcessingError as e:
+        return _error(processing_error_content(e))
     try:
         async with _get_pdf_lock:
             reused = reused_pdfs.lookup(pdf_store, musicxml)
