@@ -20,6 +20,8 @@ export interface DiffUi {
   showHeadline(text: string): void;
   showReport(text: string | undefined): void;
   showNotice(text: string | undefined): void;
+  /** The server's warnings about the comparison; an empty list hides them. */
+  showWarnings(texts: string[]): void;
   /** The (filtered) list, the kinds that can be filtered on and the selected ones. */
   showList(changes: Change[], kinds: KindOption[], selected: ReadonlySet<string>): void;
   /** `index` is the position in the shown list, undefined when nothing is selected. */
@@ -162,7 +164,8 @@ export class DiffViewer {
     this.current = undefined;
     this.ui.showExported(undefined);
     this.ui.allowExport(diff.diffId !== undefined);
-    this.ui.showHeadline(summaryLine(diff.similarity, diff.changes?.length));
+    this.ui.showHeadline(summaryLine(diff.similarity, diff.changes?.length, diff.totalChanges));
+    this.ui.showWarnings(diff.warnings);
     this.ui.showReport(diff.report);
     if (diff.changes) this.refreshList();
     this.ui.showNotice(changesFailure ?? this.noticeFor(diff));
@@ -181,6 +184,7 @@ export class DiffViewer {
     this.ui.allowExport(false);
     this.ui.showHeadline("");
     this.ui.showReport(undefined);
+    this.ui.showWarnings([]);
     this.refreshList();
     this.panes.clear();
   }
@@ -194,6 +198,9 @@ export class DiffViewer {
       const read = readDiff(result.structuredContent);
       if (!read.ok || !read.diff.changes) return NOTICES.changesFailed("UNEXPECTED_RESULT");
       diff.changes = read.diff.changes;
+      if (read.diff.totalChanges !== undefined) diff.totalChanges = read.diff.totalChanges;
+      if (read.diff.truncated !== undefined) diff.truncated = read.diff.truncated;
+      diff.warnings = [...new Set([...diff.warnings, ...read.diff.warnings])];
       return undefined;
     } catch {
       return NOTICES.changesFailed("UNKNOWN_ERROR");

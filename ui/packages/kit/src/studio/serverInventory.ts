@@ -585,7 +585,7 @@ export const SERVER_INVENTORY: Readonly<Record<ServerId, ServerContract>> = {
         visibility: "public",
         required: [],
         optional: ["reference_xml", "reference_path", "target_xml", "target_path", "detail", "parts", "measures", "options"],
-        results: ["changes", "count", "detail", "diff_id", "part_diffs", "report", "similarity_score", "summary"],
+        results: ["changes", "count", "detail", "diff_id", "part_diffs", "report", "similarity_score", "summary", "total_changes", "truncated", "warnings"],
         delivery: STRUCTURED,
         enums: { detail: ["summary", "changes", "report", "full"] },
         ui: "ui://comparer/diff-viewer",

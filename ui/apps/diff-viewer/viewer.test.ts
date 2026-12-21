@@ -74,6 +74,10 @@ class FakeUi implements DiffUi {
   showNotice(text: string | undefined) {
     this.notice = text;
   }
+  warnings: string[] | undefined;
+  showWarnings(texts: string[]) {
+    this.warnings = texts;
+  }
   showList(changes: Change[], kinds: KindOption[], selected: ReadonlySet<string>) {
     this.list = { changes, kinds, selected: new Set(selected) };
   }
@@ -373,5 +377,18 @@ describe("DiffViewer: a second result that fails (APP-14)", () => {
     const { panes, later } = await openWithLater(compared());
     await later(compared({ diff_id: undefined }));
     expect(panes.loaded).toBeUndefined();
+  });
+});
+
+describe("DiffViewer: the comparer's warnings", () => {
+  it("shows the server's warnings and a cut list as cut", async () => {
+    const { ui } = await open(compared({ total_changes: 900, truncated: true, warnings: ["Showing the first 3 of 900 changes."] }));
+    expect(ui.warnings).toEqual(["Showing the first 3 of 900 changes."]);
+    expect(ui.headline).toBe("98.4% similar, 3 of 900 changes shown");
+  });
+
+  it("clears the warnings for a result without any", async () => {
+    const { ui } = await open(compared());
+    expect(ui.warnings).toEqual([]);
   });
 });
