@@ -26,11 +26,13 @@ Studio host, starts the six sheet-music servers and serves the page to your brow
 cd ui
 npm ci
 npm run build
+npm run copy-assets
 cd ..
 for s in omr-mcp render-mcp synth-mcp musicxml-abc-mcp pitch-mcp comparer-mcp; do (cd "$s" && uv sync --frozen); done
 ```
 
-The last line is optional: a server without its environment installs it on its first start, which
+`npm run copy-assets` lets Compare show both scores with the differences marked; without it,
+Compare lists the differences only. The last line is optional: a server without its environment installs it on its first start, which
 can take minutes. The start command names each server that has none.
 
 ## Start and stop
@@ -63,6 +65,14 @@ Other options (`npm run studio-host -- --help` lists them all):
 - **Practice** renders a part with the soundfont and plays it in the browser.
 - **Coach** listens through the browser's microphone (allow it when the browser asks), follows the
   part you sing and grades your pitch.
+- **Import** takes a photo or scan of a page (PNG or JPEG) or a PDF, at most 16 MiB each, and
+  recognizes it with omr-mcp. Recognition can take minutes a page; the page shows its progress
+  and you can cancel it. Review the result, re-run it with the other engine if you like, then
+  accept it as a score for View, Practice and the Coach. PDFs need omr-mcp's `pdf` extra (the page says
+  when it is missing); the Audiveris engine downloads itself (about 80 MB) the first time you use
+  it.
+- **Edit** changes bars of a part as ABC text and saves them as a new version of the score.
+- **Compare** shows the differences between two versions of a score.
 
 ## What does not work yet
 
@@ -71,8 +81,8 @@ Other options (`npm run studio-host -- --help` lists them all):
   what you want to keep.
 - The Coach with this computer's microphone through the server: only the browser microphone is used.
 - Starting pitches.
-- Importing a photo or a PDF of a score (recognition).
-- Editing a score and comparing two versions.
+- Keeping a recognition running across a page reload: reloading the page cancels it. At most two
+  recognitions run at once on one Studio.
 - The assistant (Kratt).
 
 ## Security notes
@@ -83,6 +93,9 @@ Other options (`npm run studio-host -- --help` lists them all):
 - **Other accounts on this computer can reach the port** while the Studio runs, and through it the
   page and your scores. Do not run it on a computer you share with people you do not trust.
 - Microphone audio passes through memory only; it is not saved anywhere.
+- Page images and PDFs you import are checked by their content (other files, such as SVG or HTML,
+  are refused) and kept in the run folder like scores. Recognition receives their content, never a
+  file location.
 - Each run keeps its files in a new temporary folder (`sheet-music-studio-*`) that is removed when
   you stop it. Nothing is sent over the internet except what uv downloads to install the servers.
 
