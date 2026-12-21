@@ -51,34 +51,6 @@ def _first_elements(spanners: Iterable) -> Iterable:
             yield first
 
 
-def _repeats(part) -> Iterable:
-    yield from part.recurse().getElementsByClass(("Repeat", "RepeatExpression"))
-    yield from _first_elements(_spanners("RepeatBracket")(part))
-
-
-def _changes(class_name: str) -> Callable[[object], Iterable]:
-    """Every occurrence of ``class_name`` after the first one that differs from the one before."""
-
-    def find(part) -> Iterable:
-        previous = None
-        for element in part.recurse().getElementsByClass(class_name):
-            signature = _signature(element)
-            if previous is not None and signature != previous:
-                yield element
-            previous = signature
-
-    return find
-
-
-def _signature(element) -> str:
-    for name in ("ratioString", "sharps"):
-        if hasattr(element, name):
-            return f"{getattr(element, name)}{getattr(element, 'mode', '')}"
-    number = getattr(element, "numberSounding", None) or getattr(element, "number", None)
-    referent = getattr(getattr(element, "referent", None), "quarterLength", 1.0)
-    return f"{number}@{referent}"
-
-
 DETECTORS: tuple[Detector, ...] = (
     Detector(
         "dynamics",
@@ -106,24 +78,9 @@ DETECTORS: tuple[Detector, ...] = (
         _articulated,
     ),
     Detector(
-        "repeats",
-        "Repeats, endings, segno and coda marks were dropped (first in measure {measure}).",
-        _repeats,
-    ),
-    Detector(
-        "meter_changes",
-        "Time signature changes after the first were dropped (first in measure {measure}).",
-        _changes("TimeSignature"),
-    ),
-    Detector(
-        "key_changes",
-        "Key signature changes after the first were dropped (first in measure {measure}).",
-        _changes("KeySignature"),
-    ),
-    Detector(
-        "tempo_changes",
-        "Tempo changes after the first tempo were dropped (first in measure {measure}).",
-        _changes("MetronomeMark"),
+        "jumps",
+        "Segno, coda and D.C./D.S. marks were dropped (first in measure {measure}).",
+        _classes("RepeatExpression"),
     ),
     Detector(
         "text",

@@ -11,6 +11,11 @@ music21 drops an invisible rest ``x`` without advancing time, so the notes after
 Each ``x`` is written as a rest ``z`` and its position among the rests of its tune or overlay is
 returned (``spacers``); the engine hides those rests after parsing, leaving the gap.
 
+music21 keeps no meter, key or tempo change of the tune body (``K:`` lines and inline ``[K:D]``
+fields; it ignores inline keys and tempos even for reading the notes). Inline fields are moved to
+field lines of their own, and every body ``K:``, ``M:`` and ``Q:`` is returned with the bar it
+starts (``fields``), so the engine can put the change into that bar.
+
 music21 reads a tie after a single note but not on a chord (``[CE]4-`` or ``[C-E]4``). The
 position of each tied chord among the chords of its tune or overlay is returned (``chord_ties``)
 with the indexes of its tied notes, and the engine ties them after parsing.
@@ -36,6 +41,9 @@ _BAR_CHARS = "|:]"
 _NOTE_CHARS = set("ABCDEFGabcdefgzxZ")
 _CHORD_NOTE = re.compile(r"[=^_]*[A-Ga-g][,']*[0-9/]*(-?)")
 _CHORD_TAIL = re.compile(r"[0-9/]*(-?)")
+_CHANGES = ("K", "M", "Q")
+_NEEDS_PREPARING = re.compile(r"[&x\[]|^[KMQ]:", re.MULTILINE)
+_FIELD_BREAK = "\x00"  # marks where an inline field becomes a line of its own
 
 
 @dataclass
@@ -44,11 +52,12 @@ class Marks:
 
     spacers: list[int] = field(default_factory=list)  # rests (in order) that were ``x``
     chord_ties: dict[int, tuple[int, ...]] = field(default_factory=dict)  # chord -> tied notes
+    fields: list[tuple[int, str, str]] = field(default_factory=list)  # (bar, "K"|"M"|"Q", value)
     rests: int = 0
     chords: int = 0
 
     def __bool__(self) -> bool:
-        return bool(self.spacers or self.chord_ties)
+        return bool(self.spacers or self.chord_ties or self.fields)
 
 
 @dataclass(frozen=True)
@@ -87,7 +96,7 @@ def prepare_abc(abc: str) -> Prepared:
     """``abc`` without its overlays and with ``x`` written as ``z``, the overlays as standalone
     tunes, and the spacer rests and chord ties of each. Text without ``&``, ``x`` and chords
     comes back unchanged."""
-    if "&" not in abc and "x" not in abc and "[" not in abc:
+    if not _NEEDS_PREPARING.search(abc):
         return Prepared(abc, [], {})
     scanner = _Scanner()
     lines = [scanner.line(line) for line in abc.split("\n")]
@@ -122,7 +131,11 @@ class _Scanner:
             return line
         if self.in_header or not stripped:
             return line
-        return self._music(code) + comment
+        music = self._music(code)
+        if _FIELD_BREAK not in music:
+            return music + comment
+        pieces = [piece for piece in music.split(_FIELD_BREAK) if piece.strip()]
+        return "\n".join(pieces) + comment
 
     def _field(self, name: str, value: str) -> None:
         if name == "X":
@@ -132,6 +145,8 @@ class _Scanner:
             self.in_header = True
             self.bar = 0
             return
+        if name in _CHANGES and not self.in_header:
+            self.marks.setdefault(max(self.tune, 0), Marks()).fields.append((self.bar, name, value))
         if name in ("L", "K", "M"):
             self.state[name] = value
         if name == "K":
@@ -153,8 +168,13 @@ class _Scanner:
                 end = len(code) - 1 if end < 0 else end
                 token = code[index : end + 1]
                 if inline := _INLINE_FIELD.fullmatch(token):
-                    if inline.group(1) in ("L", "K", "M"):
-                        self.state[inline.group(1)] = inline.group(2).strip()
+                    name, value = inline.group(1), inline.group(2).strip()
+                    if not self.layers and name in _CHANGES + ("L",):
+                        # music21 reads key and tempo only from field lines
+                        self._field(name, value)
+                        token = f"{_FIELD_BREAK}{name}:{value}{_FIELD_BREAK}"
+                    elif name in ("L", "K", "M"):
+                        self.state[name] = value
                 else:
                     self._mark_music()
                     self._chord(token, code, end + 1)

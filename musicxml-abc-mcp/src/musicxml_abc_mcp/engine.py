@@ -265,6 +265,37 @@ def _apply_marks(stream, marks) -> None:
     """Restore what music21 lost while parsing: gaps for ``x`` and ties on chords."""
     _hide_spacers(stream, marks.spacers)
     _tie_chords(stream, marks.chord_ties)
+    _apply_fields(stream, marks.fields)
+
+
+def _apply_fields(stream, fields: list) -> None:
+    """Put each meter, key and tempo change of the tune body into the bar it starts."""
+    if not fields:
+        return
+    from music21 import abcFormat
+
+    parts = list(stream.parts) if hasattr(stream, "parts") and stream.parts else [stream]
+    measures = _measures(parts[0])
+    for bar, name, value in fields:
+        if bar >= len(measures):
+            continue
+        metadata = abcFormat.ABCMetadata(f"{name}:{value}")
+        metadata.preParse()
+        try:
+            change = {
+                "K": metadata.getKeySignatureObject,
+                "M": metadata.getTimeSignatureObject,
+                "Q": metadata.getMetronomeMarkObject,
+            }[name]()
+        except Exception:  # an unreadable field changes nothing, as in music21
+            continue
+        if change is None:
+            continue
+        measure = measures[bar]
+        for found in list(measure.getElementsByClass(change.classes[0])):
+            if measure.elementOffset(found) == 0:
+                measure.remove(found)
+        measure.insert(0, change)
 
 
 def _tie_chords(stream, chord_ties: dict) -> None:
@@ -420,6 +451,10 @@ class _Accidentals:
         self.letter: dict[str, int] = {}
         self.octave: dict[tuple[str, int], int] = {}
         self.earlier: list[tuple[dict, dict]] = []  # other voices of the bar
+
+    def set_key(self, key_sig) -> None:
+        """A key change: later bars are read against the new signature."""
+        self.key = {p.step: (p.alter or 0) for p in key_sig.alteredPitches}
 
     def new_bar(self) -> None:
         self.letter = {}
@@ -626,23 +661,22 @@ def _part_to_abc_tune(part, tune_num: int, score, part_name: str) -> tuple[str, 
             lines.append("z4 |]")  # empty part
     else:
         bar_lines: list[str] = []
-        for measure in measures:
+        changes = _Changes(time_sig, key_sig, bpm)
+        for index, measure in enumerate(measures):
             accidentals.new_bar()
+            fields = changes.fields(measure, accidentals) if index else []
             layers = [_layer_tokens(layer, accidentals, warnings, measure.number) for layer in _layers(measure)]
             layers = [layers[0]] + [layer for layer in layers[1:] if layer]
             if layers[0] or len(layers) > 1:
-                bar_lines.append(" & ".join(" ".join(layer) or "x" for layer in layers))
+                music = " & ".join(" ".join(layer) or "x" for layer in layers)
             else:
-                # Empty measure — fill with a whole-measure rest
-                if time_sig:
-                    rest_dur = _duration_to_abc(time_sig.numerator * 4 / time_sig.denominator)
-                else:
-                    rest_dur = "8"
-                bar_lines.append(f"z{rest_dur}")
+                # Empty measure: a whole-measure rest of the meter in force
+                music = f"z{_duration_to_abc(changes.bar_quarters)}"
+            bar_lines.append(" ".join(fields + [music]))
 
-        # Join with bar lines, wrap at 80 chars, end with final barline
-        body = _wrap_bars(bar_lines)
-        lines.append(body)
+        # Join with bar lines (repeats and endings included), wrap at 78 chars
+        lead, separators = _bar_lines(measures, part)
+        lines.append(_wrap_bars(bar_lines, separators, lead))
 
     return "\n".join(lines), warnings
 
@@ -713,20 +747,87 @@ def _grace_group(graces: list, accidentals: "_Accidentals") -> str:
     return "{" + slash + "".join(tokens) + "}"
 
 
-def _wrap_bars(bars: list[str], line_width: int = 78) -> str:
-    """Join measure tokens with | bar lines, wrapping long lines."""
+class _Changes:
+    """Meter, key and tempo in force while a part is written; ``fields`` gives the inline fields
+    (``[M:3/4]``, ``[K:D]``, ``[Q:1/4=60]``) for what a measure changes."""
+
+    def __init__(self, time_sig, key_sig, bpm):
+        self.meter = time_sig.ratioString if time_sig is not None else "4/4"
+        self.bar_quarters = time_sig.barDuration.quarterLength if time_sig is not None else 4.0
+        self.key = _key_to_abc(key_sig) if key_sig is not None else "C"
+        self.bpm = bpm or 120
+
+    def fields(self, measure, accidentals: "_Accidentals") -> list[str]:
+        found = []
+        time_sig = measure.timeSignature
+        if time_sig is not None and time_sig.ratioString != self.meter:
+            self.meter = time_sig.ratioString
+            self.bar_quarters = time_sig.barDuration.quarterLength
+            found.append(f"[M:{self.meter}]")
+        key_sig = measure.keySignature
+        if key_sig is not None and _key_to_abc(key_sig) != self.key:
+            self.key = _key_to_abc(key_sig)
+            accidentals.set_key(key_sig)
+            found.append(f"[K:{self.key}]")
+        for mark in measure.recurse().getElementsByClass("MetronomeMark"):
+            bpm = _tempo_number(mark)
+            if bpm and bpm != self.bpm:
+                self.bpm = bpm
+                found.append(f"[Q:1/4={int(bpm)}]")
+        return found
+
+
+def _bar_lines(measures: list, part) -> tuple[str, list[str]]:
+    """The bar line before the first bar ("" or "|:") and after each bar: ``|``, ``|:``, ``:|``,
+    ``::``, ``||`` or ``|]``, followed by the ending number where an ending (volta) starts."""
+    endings = {}
+    for bracket in part.spannerBundle.getByClass("RepeatBracket"):
+        first = bracket.getFirst()
+        if first is not None:
+            endings[id(first)] = str(bracket.number).replace(" ", "")
+
+    def starts_repeat(measure) -> bool:
+        return getattr(measure.leftBarline, "direction", None) == "start"
+
+    def ends_repeat(measure) -> bool:
+        return getattr(measure.rightBarline, "direction", None) == "end"
+
+    lead = "|:" if measures and starts_repeat(measures[0]) else ""
+    separators = []
+    for index, measure in enumerate(measures):
+        following = measures[index + 1] if index + 1 < len(measures) else None
+        end, start = ends_repeat(measure), following is not None and starts_repeat(following)
+        if end and start:
+            line = "::"
+        elif end:
+            line = ":|"
+        elif start:
+            line = "|:"
+        elif following is None:
+            line = "|]"
+        elif getattr(measure.rightBarline, "type", None) in ("light-light", "double"):
+            line = "||"
+        else:
+            line = "|"
+        if following is not None and id(following) in endings:
+            line += endings[id(following)]
+        separators.append(line)
+    return lead, separators
+
+
+def _wrap_bars(bars: list[str], separators: Optional[list[str]] = None, lead: str = "", line_width: int = 78) -> str:
+    """Join measure tokens with their bar lines, wrapping long lines."""
     if not bars:
         return "|]"
+    if separators is None:
+        separators = ["|"] * (len(bars) - 1) + ["|]"]
 
     result_lines: list[str] = []
-    current = ""
+    current = lead + " " if lead else ""
 
-    for i, bar in enumerate(bars):
-        segment = bar + " |"
-        if i == len(bars) - 1:
-            segment = bar + " |]"
-
-        if current and len(current) + len(segment) + 1 > line_width:
+    for bar, separator in zip(bars, separators):
+        segment = f"{bar} {separator}"
+        if current.strip() and len(current) + len(segment) + 1 > line_width:
             result_lines.append(current.rstrip())
             current = segment + " "
         else:

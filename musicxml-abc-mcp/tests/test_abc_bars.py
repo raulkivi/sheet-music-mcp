@@ -91,3 +91,11 @@ class TestErrors:
 
     def test_no_bars(self):
         assert self._error(HEADER + "|]").error_code == "INVALID_INPUT"
+
+
+def test_inline_meter_and_tempo_fields_are_dropped():
+    # musicxml_to_abc writes mid-score changes as inline fields (ABC-10); the edited bar keeps the
+    # score's own meter and tempo, and music21 must not re-bar the bar tune by them.
+    bars = split_bars("X:1\nM:4/4\nL:1/8\nK:C\nC8 | [M:3/4] [Q:1/4=60] [K:D] D6 | E6 |]")
+    assert bars[1] == "X:1\nM:64/4\nL:1/8\nK:C\n[K:D] D6"
+    assert bars[2].splitlines()[3] == "K:D"

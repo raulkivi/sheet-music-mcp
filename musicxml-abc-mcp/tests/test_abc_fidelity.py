@@ -6,6 +6,8 @@ and music21's ABC reader agree.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import music21
 import pytest
 from sheet_music_mcp_core.testing import assert_same_content
@@ -366,10 +368,10 @@ class TestLossWarnings:
         warnings = musicxml_to_abc(_bars_xml(accent))["warnings"]
         assert any(w.startswith("Articulations") for w in warnings)
 
-    def test_tempo_change_is_named(self):
-        tempo = '<direction><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>{}</per-minute></metronome></direction-type><sound tempo="{}"/></direction>'
-        xml = _bars_xml(tempo.format(80, 80) + _n("C", 5, 4, "whole"), tempo.format(60, 60) + _n("C", 5, 4, "whole"))
-        assert any(w.startswith("Tempo changes") for w in musicxml_to_abc(xml)["warnings"])
+    def test_segno_is_named(self):
+        segno = '<direction><direction-type><segno/></direction-type></direction>'
+        xml = _bars_xml(segno + _n("C", 5, 4, "whole"))
+        assert any(w.startswith("Segno") for w in musicxml_to_abc(xml)["warnings"])
 
     def test_text_directions_are_named(self):
         words = '<direction><direction-type><words>dolce</words></direction-type></direction>'
@@ -440,4 +442,93 @@ class TestTies:
 
     def test_ties_are_no_longer_reported_as_dropped(self):
         xml = _bars_xml(_n("C", 4, 4, "whole", _TIE_START), _n("C", 4, 4, "whole", _TIE_STOP))
+        assert musicxml_to_abc(xml)["warnings"] == []
+
+
+CORPUS = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "scores"
+
+
+def _attributes(*, beats: int | None = None, fifths: int | None = None) -> str:
+    key = "" if fifths is None else f"<key><fifths>{fifths}</fifths></key>"
+    time = "" if beats is None else f"<time><beats>{beats}</beats><beat-type>4</beat-type></time>"
+    return f"<attributes>{key}{time}</attributes>"
+
+
+def _metronome(bpm: int, unit: str = "quarter", dotted: bool = False) -> str:
+    dot = "<beat-unit-dot/>" if dotted else ""
+    return (
+        f"<direction placement=\"above\"><direction-type><metronome><beat-unit>{unit}</beat-unit>{dot}"
+        f"<per-minute>{bpm}</per-minute></metronome></direction-type></direction>"
+    )
+
+
+def _measures(musicxml: str, part: int = 0) -> list:
+    return list(_score(musicxml).parts[part].getElementsByClass("Measure"))
+
+
+def _repeats(musicxml: str) -> tuple[list, list]:
+    part = _score(musicxml).parts[0]
+    bars = [
+        (m.number, getattr(m.leftBarline, "direction", None), getattr(m.rightBarline, "direction", None))
+        for m in part.getElementsByClass("Measure")
+        if getattr(m.leftBarline, "direction", None) or getattr(m.rightBarline, "direction", None)
+    ]
+    brackets = sorted(
+        (str(b.number), [m.number for m in b.getSpannedElements()])
+        for b in part.spannerBundle.getByClass("RepeatBracket")
+    )
+    return bars, brackets
+
+
+class TestChangesAndRepeats:
+    """ABC-10: mid-score meter, key and tempo changes, repeats and voltas were not written."""
+
+    def test_meter_change_round_trips_with_its_bar_lengths(self):
+        xml = _bars_xml(
+            _n("C", 4, 4, "whole"),
+            _attributes(beats=3) + _n("D", 4, 3, "half", "", pre="").replace("</type>", "</type><dot/>"),
+            _n("E", 4, 3, "half").replace("</type>", "</type><dot/>"),
+        )
+        abc = musicxml_to_abc(xml)["abc"]
+        assert "[M:3/4]" in abc
+        back = abc_to_musicxml(abc)["musicxml"]
+        measures = _measures(back)
+        assert [m.duration.quarterLength for m in measures] == [4.0, 3.0, 3.0]
+        assert [str(m.timeSignature) for m in measures if m.timeSignature] == [
+            "<music21.meter.TimeSignature 4/4>", "<music21.meter.TimeSignature 3/4>"
+        ]
+        assert_same_content(_score(xml), _score(back), ignore_part_names=True)
+
+    def test_key_change_round_trips(self):
+        xml = _bars_xml(_n("F", 4, 4, "whole"), _attributes(fifths=2) + _n("F", 4, 4, "whole", alter=1), _n("C", 5, 4, "whole", alter=1))
+        abc = musicxml_to_abc(xml)["abc"]
+        assert "[K:D]" in abc
+        back = abc_to_musicxml(abc)["musicxml"]
+        assert _names(back) == ["F4", "F#4", "C#5"]
+        assert [m.keySignature.sharps for m in _measures(back) if m.keySignature] == [0, 2]
+
+    def test_tempo_change_round_trips(self):
+        xml = _bars_xml(_metronome(80) + _n("C", 4, 4, "whole"), _metronome(60) + _n("D", 4, 4, "whole"), _n("E", 4, 4, "whole"))
+        abc = musicxml_to_abc(xml)["abc"]
+        assert "[Q:1/4=60]" in abc
+        marks = _score(abc_to_musicxml(abc)["musicxml"]).parts[0].recurse().getElementsByClass("MetronomeMark")
+        assert [(m.measureNumber, m.number) for m in marks] == [(1, 80), (2, 60)]
+
+    def test_repeat_with_two_endings_round_trips(self):
+        original = (CORPUS / "satb06_eb_major_44_repeat_endings.musicxml").read_text(encoding="utf-8")
+        result = musicxml_to_abc(original, "Soprano")
+        back = abc_to_musicxml(result["abc"])["musicxml"]
+        assert _repeats(back) == _repeats(original) == ([(1, "start", None), (4, None, "end")], [("1", [4]), ("2", [5])])
+        assert not any(w.startswith("Repeats") for w in result["warnings"])
+
+    def test_repeat_after_a_pickup_round_trips(self):
+        original = (CORPUS / "satb11_e_minor_68_pickup_repeat.musicxml").read_text(encoding="utf-8")
+        back = abc_to_musicxml(musicxml_to_abc(original, "Soprano")["abc"])["musicxml"]
+        assert _repeats(back) == _repeats(original)
+
+    def test_changes_are_no_longer_reported_as_dropped(self):
+        xml = _bars_xml(
+            _metronome(80) + _n("C", 4, 4, "whole"),
+            _attributes(beats=3, fifths=2) + _metronome(60) + _n("D", 4, 3, "half").replace("</type>", "</type><dot/>"),
+        )
         assert musicxml_to_abc(xml)["warnings"] == []

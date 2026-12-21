@@ -24,6 +24,9 @@ _FIELD = re.compile(r"^([A-Za-z+]):(.*)$")
 _INLINE_FIELD = re.compile(r"\[([A-Za-z]):([^\]]*)\]")
 _VOLTA = re.compile(r"\[?[0-9][0-9,\-]*")
 _BAR_CHARS = "|:]"
+# Inline fields the score's own bar decides (meter and tempo stay the score's): dropped, so
+# music21 never re-bars a bar tune by them.
+_SCORE_FIELDS = ("M", "Q")
 _HINT = "Pass one tune for one part: X:, M:, L: and K: header lines, then the bars separated by '|'."
 
 
@@ -136,8 +139,10 @@ class _Scanner:
             return _VOLTA.match(line, index).end()
         end = line.find("]", index)
         end = len(line) - 1 if end < 0 else end
-        self._add(line[index : end + 1])
-        if inline := _INLINE_FIELD.fullmatch(line[index : end + 1]):
+        inline = _INLINE_FIELD.fullmatch(line[index : end + 1])
+        if inline is None or inline.group(1) not in _SCORE_FIELDS:
+            self._add(line[index : end + 1])
+        if inline:
             self.field(inline.group(1), inline.group(2).strip())
         return end + 1
 
