@@ -106,8 +106,8 @@ Install dependencies: `uv sync --extra dev` (`--extra dev`, not `--group dev`).
   ABC equivalent. Surface these in the `warnings` field.
 - **Score references (Wave 2).** Read scores with `sheet_music_mcp_core.references.load_score`,
   never open a path yourself; return `abc_to_musicxml` through `deliver_score` so inline output
-  stays byte-identical. Paths are confined to `SHEET_MUSIC_OUTPUT_ROOT` (default: working
-  directory), the client's roots and `SHEET_MUSIC_INPUT_ROOTS`; files are written under
+  stays byte-identical. Paths are confined to `SHEET_MUSIC_OUTPUT_ROOT` (default: a per-user
+  data folder), the client's roots and `SHEET_MUSIC_INPUT_ROOTS`; files are written under
   `<output root>/scores/`. Tests must set `SHEET_MUSIC_OUTPUT_ROOT` to `tmp_path` before a call
   that may write (any ABC giving over 8 KB of MusicXML in `auto` mode).
 - **Measure ranges (Wave 3).** `musicxml_to_abc(measures=[start, end])` cuts the MusicXML text

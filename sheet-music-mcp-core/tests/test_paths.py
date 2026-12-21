@@ -2,6 +2,7 @@
 
 import os
 import re
+import threading
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from sheet_music_mcp_core.paths import (
     PathPolicyError,
     confine_output_path,
     confine_read_path,
+    default_output_root,
     input_roots,
     max_score_bytes,
     new_output_path,
@@ -74,9 +76,35 @@ class TestSettings:
 
         assert max_score_bytes() == 16 * 1024 * 1024
 
-    def test_output_root_defaults_to_working_directory(self, tmp_path, monkeypatch):
+    def test_output_root_defaults_to_the_per_user_data_folder(self, tmp_path, monkeypatch):
         monkeypatch.delenv("SHEET_MUSIC_OUTPUT_ROOT", raising=False)
+        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
         monkeypatch.chdir(tmp_path)
+
+        assert output_root() == (tmp_path / "data" / "sheet-music-mcp").resolve()
+
+    def test_empty_output_root_setting_means_the_default(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("SHEET_MUSIC_OUTPUT_ROOT", "")
+        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+
+        assert output_root() == (tmp_path / "data" / "sheet-music-mcp").resolve()
+
+    def test_working_directory_slash_is_not_a_default_read_root(self, tmp_path, monkeypatch):
+        # A server started in / must not be able to read every score on the disk.
+        for name in ("SHEET_MUSIC_OUTPUT_ROOT", "SHEET_MUSIC_INPUT_ROOTS", "XDG_DATA_HOME"):
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+        monkeypatch.chdir("/")
+
+        roots = read_roots()
+
+        assert Path("/") not in roots
+        assert Path.cwd() not in roots
+        assert roots == [(tmp_path / "home" / ".local" / "share" / "sheet-music-mcp").resolve()]
+
+    def test_explicit_working_directory_setting_still_works(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("SHEET_MUSIC_OUTPUT_ROOT", str(tmp_path))
 
         assert output_root() == tmp_path.resolve()
 
@@ -104,6 +132,57 @@ class TestSettings:
 
     def test_read_roots_defaults_to_output_root(self, root):
         assert read_roots() == [root]
+
+
+class TestDefaultOutputRoot:
+    """A per-user data folder, never the working directory (remediation plan C1)."""
+
+    def test_linux_uses_xdg_data_home(self, tmp_path):
+        environ = {"XDG_DATA_HOME": str(tmp_path / "xdg")}
+
+        assert default_output_root(platform="linux", environ=environ, home=lambda: tmp_path) == (
+            tmp_path / "xdg" / "sheet-music-mcp"
+        )
+
+    def test_linux_without_xdg_uses_local_share(self, tmp_path):
+        assert default_output_root(platform="linux", environ={}, home=lambda: tmp_path) == (
+            tmp_path / ".local" / "share" / "sheet-music-mcp"
+        )
+
+    def test_relative_xdg_data_home_is_ignored(self, tmp_path):
+        # The XDG Base Directory specification: relative paths are invalid and ignored.
+        environ = {"XDG_DATA_HOME": "relative/data"}
+
+        assert default_output_root(platform="linux", environ=environ, home=lambda: tmp_path) == (
+            tmp_path / ".local" / "share" / "sheet-music-mcp"
+        )
+
+    def test_macos_uses_application_support(self, tmp_path):
+        assert default_output_root(platform="darwin", environ={}, home=lambda: tmp_path) == (
+            tmp_path / "Library" / "Application Support" / "sheet-music-mcp"
+        )
+
+    def test_windows_uses_local_app_data(self, tmp_path):
+        environ = {"LOCALAPPDATA": str(tmp_path / "Local")}
+
+        assert default_output_root(platform="win32", environ=environ, home=lambda: tmp_path) == (
+            tmp_path / "Local" / "sheet-music-mcp"
+        )
+
+    def test_windows_without_local_app_data(self, tmp_path):
+        assert default_output_root(platform="win32", environ={}, home=lambda: tmp_path) == (
+            tmp_path / "AppData" / "Local" / "sheet-music-mcp"
+        )
+
+    def test_no_home_folder_is_a_processing_error_with_a_hint(self):
+        def no_home():
+            raise RuntimeError("Could not determine home directory.")
+
+        with pytest.raises(ProcessingError) as info:
+            default_output_root(platform="linux", environ={}, home=no_home)
+
+        assert info.value.error_code == "PROCESSING_FAILED"
+        assert "SHEET_MUSIC_OUTPUT_ROOT" in info.value.hint
 
 
 class TestConfineReadPath:
@@ -333,6 +412,31 @@ class TestNewOutputPath:
         assert first.name == "score-20261027-120000-000001.musicxml"
         assert second.name == "score-20261027-120000-000001-1.musicxml"
         assert third.name == "score-20261027-120000-000001-2.musicxml"
+
+    def test_two_names_in_the_same_instant_differ_before_either_file_exists(self, root, monkeypatch):
+        # Callers create the file later (OutputCommitter), so the name alone must be unique.
+        monkeypatch.setattr(paths, "_timestamp", lambda: "20261027-120000-000001")
+
+        first = new_output_path("score", ".pdf", subdir="render")
+        second = new_output_path("score", ".pdf", subdir="render")
+
+        assert first != second
+        assert not first.exists() and not second.exists()
+
+    def test_two_names_from_concurrent_threads_differ(self, root, monkeypatch):
+        monkeypatch.setattr(paths, "_timestamp", lambda: "20261027-120000-000001")
+        names = []
+
+        def request():
+            names.append(new_output_path("score", ".wav", subdir="audio"))
+
+        threads = [threading.Thread(target=request) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        assert len(set(names)) == 8
 
     def test_stem_cannot_leave_the_folder(self, root):
         path = new_output_path("../../evil name/x", ".musicxml")

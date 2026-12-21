@@ -91,25 +91,32 @@ class TestRenderToPdfNoBackend:
 class TestRenderToPdfMuseScore:
     def test_calls_musescore_subprocess(self, tmp_path):
         out_pdf = tmp_path / "out.pdf"
-        # Pre-create the file so the existence check passes
-        out_pdf.write_bytes(b"%PDF-1.4 fake")
 
         mock_result = MagicMock()
         mock_result.returncode = 0
 
+        def fake_musescore(args, **kwargs):
+            # MuseScore writes the -o path: the committer's temporary file beside the target.
+            Path(args[args.index("-o") + 1]).write_bytes(b"%PDF-1.4 fake")
+            return mock_result
+
         with (
             patch("render_mcp.engine._MUSESCORE_CMD", "mscore4"),
             patch("render_mcp.engine._VEROVIO_AVAILABLE", False),
-            patch("render_mcp.engine.subprocess.run", return_value=mock_result) as mock_run,
+            patch("render_mcp.engine.subprocess.run", side_effect=fake_musescore) as mock_run,
             patch("render_mcp.engine._get_pdf_page_count", return_value=3),
         ):
             path, pages = render_to_pdf(SIMPLE_MUSICXML, str(out_pdf))
 
         assert path == str(out_pdf)
         assert pages == 3
+        assert out_pdf.read_bytes() == b"%PDF-1.4 fake"
         args = mock_run.call_args[0][0]
         assert "mscore4" in args
-        assert str(out_pdf) in args
+        written = Path(args[args.index("-o") + 1])
+        assert written.parent == tmp_path
+        assert written.suffix == ".pdf"
+        assert [p.name for p in tmp_path.iterdir()] == ["out.pdf"]
 
     def test_raises_on_nonzero_returncode(self, tmp_path):
         out_pdf = tmp_path / "out.pdf"

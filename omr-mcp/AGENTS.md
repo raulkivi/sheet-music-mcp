@@ -11,7 +11,7 @@ Converts sheet music images (PNG/JPEG) to MusicXML. Two selectable OMR backends:
 
 Entry point of the choir pipeline: all other servers consume the MusicXML produced here.
 
-**Status:** Phases 1–4 code complete, including the Audiveris backend option (shipped 2026-08-16). UX Wave 2 (score references) and the Rehearsal Studio recognition job workflow are done. The package serves the shared Rehearsal Studio as `ui://omr/rehearsal-studio`. 419 unit tests pass (+151 integration/manual skipped; the default suite mocks real oemer/Audiveris invocation).
+**Status:** Phases 1–4 code complete, including the Audiveris backend option (shipped 2026-08-16). UX Wave 2 (score references) and the Rehearsal Studio recognition job workflow are done. The package serves the shared Rehearsal Studio as `ui://omr/rehearsal-studio`. 446 unit tests pass (+152 skipped: integration/manual, and one check that needs a non-root user; the default suite mocks real oemer/Audiveris invocation).
 
 - MCP Apps Recognition Review server side done: `structuredContent`, app-only `get_recognized_score` and `get_source_preview`, `staff_systems_estimate` (staves per system, checked on 60 real sample pages). The page is built (`ui/apps/recognition-review/`).
 - Rehearsal Studio Task 4 is implemented: `start_recognition`, `get_recognition_job` and
@@ -74,7 +74,7 @@ omr-mcp/
 | Tool | Input | Output |
 |------|-------|--------|
 | `recognize_sheet` | Image path or base64; optional `engine` ("oemer"\|"audiveris"), `return` ("auto"\|"path"\|"inline") | MusicXML string + metadata; large results (`auto`) as `musicxml_path` + `score_summary` |
-| `recognize_sheet_to_file` | Image path; optional `engine` | MusicXML file path + metadata + `score_summary` |
+| `recognize_sheet_to_file` | Image path; optional `output_path`, `engine` | MusicXML file path + metadata + `score_summary`; default file `<output root>/scores/<input stem>-<timestamp>.musicxml` |
 | `recognize_sheets` | List of image paths/base64 (or PDF paths with the `pdf` extra; result adds `page_sources`); optional `engine`, `return` | Single merged MusicXML (multi-page); large results as `musicxml_path` + `score_summary` |
 | `start_recognition` | Ordered image paths/base64; optional `engine` | Durable opaque `job_id`, initially queued |
 | `get_recognition_job` | `job_id` | Progress and terminal metadata/pages/warnings |
@@ -113,6 +113,7 @@ Install dependencies: `uv sync`. For PDF handouts and their tests add the extra:
 - **Audiveris needs genuinely 300+ DPI input**; oemer normalizes every input to a fixed pixel budget and is DPI-insensitive. Audiveris rejects lower-resolution sheets instead of degrading. `utils.check_resolution()` pre-checks pixel size (not DPI metadata) for `engine="audiveris"` only: < 1500 px long side fails with `INVALID_INPUT` before Audiveris starts; 1500–2499 px runs with a top-level `warnings` entry. Test images are generated with Pillow in `tests/test_resolution_check.py`.
 - **Audiveris can exit 0 while producing no output** (e.g. it rejected every sheet for low resolution). `_run_audiveris()` detects failure by the expected `.mxl` file's existence, not the exit code.
 - **Large recognition results come back as a file (UX Wave 2).** `recognize_sheet` and `recognize_sheets` default to `return="auto"`: above `SHEET_MUSIC_INLINE_MAX_BYTES` (8192 bytes) the score is written to `<SHEET_MUSIC_OUTPUT_ROOT>/scores/recognized-<timestamp>.musicxml` and the JSON holds `musicxml_path` + `score_summary` instead of `musicxml`. Tests that need the text pass `return="inline"` or keep the mocked score small; set `SHEET_MUSIC_OUTPUT_ROOT` to `tmp_path` so nothing lands in the working directory. Both tools are therefore `WRITES_FILE_DOWNLOADS`. Delivery uses `sheet_music_mcp_core.references.deliver_score`; `confine_output_path` in `utils.py` re-exports the core one.
+- **`recognize_sheet_to_file` never writes next to the input (OMR-6).** `score_output.output_target()` picks and checks the target before recognition (default `<output root>/scores/<input stem>-<timestamp>.musicxml`); the engine publishes through the core `OutputCommitter`, as `write_source_preview()` does. `tests/conftest.py` points `SHEET_MUSIC_OUTPUT_ROOT` at `tmp_path` for every test.
 - **MCP Apps Recognition Review.** `recognize_sheet` / `recognize_sheets` link `ui://omr/recognition-review` only when `omr_mcp/ui/assets/recognition-review.html` is packaged (gitignored, shipped via hatch `artifacts`); tests use the `packaged_ui` and in-memory artifact store fixtures in `conftest.py`.
   - `content` is pinned by `tests/golden/omr_content.json` (`OMR_GOLDEN_UPDATE=1` re-records it).
   - `structuredContent` never holds the MusicXML; the app calls `get_recognized_score`.

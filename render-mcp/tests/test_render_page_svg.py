@@ -164,8 +164,20 @@ class TestCall:
 
         assert result.is_error
         payload = json.loads(result.content[0].text)
-        assert payload["error_code"] == "INVALID_PARAMETER"
+        assert payload["error_code"] == "FILE_TOO_LARGE"
         assert "SHEET_MUSIC_MAX_SCORE_BYTES" in payload["hint"]
+
+    async def test_entity_declarations_are_refused(self, monkeypatch):
+        monkeypatch.setattr(server, "page_renderer", None)
+        entities = (
+            '<!DOCTYPE score-partwise [<!ENTITY a "aaaa">]>'
+            "<score-partwise><work><work-title>&a;</work-title></work></score-partwise>"
+        )
+
+        result = await call_tool_result("render_page_svg", {**ARGS, "musicxml": entities})
+
+        assert result.is_error
+        assert json.loads(result.content[0].text)["error_code"] == "INVALID_INPUT"
 
     async def test_verovio_runs_off_the_event_loop(self, monkeypatch):
         import threading

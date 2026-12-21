@@ -279,16 +279,26 @@ Path results are followed by a `ResourceLink` to the written file.
 ```
 Input:
   input_path   string  required  path to input PNG/JPEG
-  output_path  string  optional  path to write MusicXML (auto-generated if omitted)
+  output_path  string  optional  new MusicXML file inside the output root (see below)
   engine       string  optional  "oemer" (default) or "audiveris" — see FR-6
 
 Output:
-  output_path    string  path of written file
+  output_path    string  path of the file actually written
   metadata       object  same structure as recognize_sheet
   warnings       list[object]  as recognize_sheet
   score_summary  object  summary of the written file, as recognize_sheet; null if it cannot be
                          read or parsed
 ```
+
+Without `output_path` the score goes to a new file
+`<SHEET_MUSIC_OUTPUT_ROOT>/scores/<input stem>-<timestamp>.musicxml`, never next to the input image.
+An explicit `output_path` (relative paths are taken against the output root) MUST be checked before
+recognition starts: a path outside the output root, without a `.musicxml`, `.xml` or `.mxl` suffix,
+that already exists (also as a symlink), or whose folder is missing or not writable fails with
+`INVALID_PARAMETER` and a `hint`, without running the engine. The file is created exclusively
+([conventions: Output files](../../docs/conventions.md#output-files)): an existing file is never
+replaced and a symlink at the target is never followed; a target taken during recognition is
+`INVALID_PARAMETER`.
 
 On success the JSON text block is followed by a `ResourceLink` to the written file (`file://` URI,
 MIME type `application/vnd.recordare.musicxml+xml`), so clients can offer to open it

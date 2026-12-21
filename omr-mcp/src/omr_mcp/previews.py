@@ -17,6 +17,7 @@ from PIL import Image, ImageOps
 from sheet_music_mcp_core.artifacts import DEFAULT_TTL_SECONDS, ArtifactStore
 from sheet_music_mcp_core.errors import ProcessingError
 from sheet_music_mcp_core.expiring import EntryNotFound, ExpiringTable
+from sheet_music_mcp_core.output_commit import OutputCommitter
 from sheet_music_mcp_core.paths import new_output_path
 
 logger = logging.getLogger(__name__)
@@ -31,22 +32,31 @@ _UNKNOWN_JOB_HINT = (
 )
 
 
-def write_source_preview(image_path: str | Path) -> Path:
+_COMMITTER = OutputCommitter()
+
+
+def write_source_preview(image_path: str | Path, *, committer: OutputCommitter | None = None) -> Path:
     """Write a JPEG of ``image_path``, at most ``MAX_PREVIEW_SIDE`` px on its long side, into the output root.
 
     A fresh file inside the output root, rather than the input itself, because the artifact store
-    only serves files there and the input may live anywhere. Raises ProcessingError if the image
-    cannot be read.
+    only serves files there and the input may live anywhere. The file is created through the core
+    ``OutputCommitter``, so it never replaces a file nor follows a symlink at its name. Raises
+    ProcessingError: INVALID_INPUT if the image cannot be read, the committer's errors otherwise.
     """
     try:
         with Image.open(image_path) as source:
             image = ImageOps.exif_transpose(source)
             image = _on_white(image)
             image.thumbnail((MAX_PREVIEW_SIDE, MAX_PREVIEW_SIDE))
-            target = new_output_path("source-preview", ".jpg", subdir="previews")
-            image.save(target, "JPEG", quality=_JPEG_QUALITY)
     except (OSError, ValueError, Image.DecompressionBombError) as e:
         raise ProcessingError(f"Cannot make a preview of the image: {e}", "INVALID_INPUT") from e
+    target = new_output_path("source-preview", ".jpg", subdir="previews")
+    try:
+        (committer or _COMMITTER).commit(
+            target, lambda temporary: image.save(temporary, "JPEG", quality=_JPEG_QUALITY)
+        )
+    except OSError as e:  # The JPEG encoder; the committer raises ProcessingError itself.
+        raise ProcessingError(f"Cannot write the preview: {e}", "PROCESSING_FAILED") from e
     return target
 
 

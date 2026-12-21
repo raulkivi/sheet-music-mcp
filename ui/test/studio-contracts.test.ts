@@ -72,7 +72,7 @@ describe("server inventory against the Python sources", () => {
     expect(read("sheet-music-mcp-core/src/sheet_music_mcp_core/references.py")).toContain(`SCORE_MIME_TYPE = "${REFERENCE_MEDIA_TYPES.score}"`);
     expect(read("synth-mcp/src/synth_mcp/server.py")).toContain(`"${REFERENCE_MEDIA_TYPES.audio}"`);
     expect(REFERENCE_MEDIA_TYPES["source-image"]).toBe("image/jpeg");
-    expect(read("omr-mcp/src/omr_mcp/previews.py")).toContain('image.save(target, "JPEG"');
+    expect(read("omr-mcp/src/omr_mcp/previews.py")).toContain('image.save(temporary, "JPEG"');
   });
 });
 

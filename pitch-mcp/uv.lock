@@ -1194,7 +1194,7 @@ wheels = [
 
 [[package]]
 name = "pitch-mcp"
-version = "0.4.0"
+version = "0.4.1"
 source = { editable = "." }
 dependencies = [
     { name = "dtaidistance" },
@@ -1697,7 +1697,7 @@ wheels = [
 
 [[package]]
 name = "sheet-music-mcp-core"
-version = "0.3.2"
+version = "0.3.3"
 source = { editable = "../sheet-music-mcp-core" }
 dependencies = [
     { name = "defusedxml" },
@@ -1710,8 +1710,9 @@ requires-dist = [
     { name = "defusedxml", specifier = ">=0.7.1" },
     { name = "jsonschema", specifier = ">=4.20.0" },
     { name = "mcp", specifier = ">=2.3.0,<3.0.0" },
+    { name = "music21", marker = "extra == 'dev'", specifier = ">=9.1.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.4.0" },
-    { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.23.0" },
+    { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=1.5.0" },
 ]
 provides-extras = ["dev"]
 

@@ -62,6 +62,32 @@ class TestWriteSourcePreview:
             write_source_preview(path)
 
 
+class TestPreviewIsCommittedExclusively:
+    """Previews go through the core OutputCommitter (remediation OMR-6)."""
+
+    def test_a_symlink_at_the_new_name_is_not_followed(self, tmp_path, output_root, monkeypatch):
+        import omr_mcp.previews as previews_module
+
+        output_root.mkdir(parents=True, exist_ok=True)
+        victim = tmp_path / "victim.jpg"
+        victim.write_bytes(b"victim")
+        planted = output_root / "planted.jpg"
+        planted.symlink_to(victim)
+        monkeypatch.setattr(previews_module, "new_output_path", lambda *args, **kwargs: planted)
+
+        with pytest.raises(ProcessingError) as excinfo:
+            write_source_preview(_image(tmp_path, (10, 10)))
+
+        assert excinfo.value.error_code == "INVALID_PARAMETER"
+        assert victim.read_bytes() == b"victim"
+        assert [p.name for p in output_root.iterdir()] == ["planted.jpg"]
+
+    def test_no_temporary_file_is_left(self, tmp_path, output_root):
+        preview = write_source_preview(_image(tmp_path, (10, 10)))
+
+        assert [p.name for p in preview.parent.iterdir()] == [preview.name]
+
+
 class TestReviewJobs:
     def test_a_job_maps_each_page_to_its_artifact(self, tmp_path):
         previews, store = ReviewJobs(), InMemoryArtifactStore()

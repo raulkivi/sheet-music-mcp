@@ -7,7 +7,7 @@
   ],
   "get_parts_bad_xml": [
     {
-      "text": "{\"error\": \"Not a MusicXML score: root element is <nope>, expected <score-partwise> or <score-timewise>\", \"error_code\": \"INVALID_INPUT\"}",
+      "text": "{\"error\": \"musicxml: Not a MusicXML score: the root element must be score-partwise or score-timewise\", \"error_code\": \"INVALID_INPUT\"}",
       "type": "text"
     }
   ],
@@ -56,7 +56,7 @@
   ],
   "synthesize_bad_xml": [
     {
-      "text": "{\"error\": \"Not a MusicXML score: root element is <nope>, expected <score-partwise> or <score-timewise>\", \"error_code\": \"INVALID_INPUT\"}",
+      "text": "{\"error\": \"musicxml: Not a MusicXML score: the root element must be score-partwise or score-timewise\", \"error_code\": \"INVALID_INPUT\"}",
       "type": "text"
     }
   ],

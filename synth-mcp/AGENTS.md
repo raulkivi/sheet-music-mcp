@@ -44,7 +44,7 @@ synth-mcp/
 │   ├── scorebook.py         # MusicXML per audio_id, kept in step with the artifact store — NO mcp imports
 │   ├── health.py            # probes mapped to the shared health report (core `health`)
 │   ├── ui/assets/           # practice-player.html, setup-doctor.html (built by ui/ via `npm run copy-assets`, gitignored)
-│   └── utils.py             # MusicXML validation, tempo validation, path helpers
+│   └── utils.py             # tempo validation, path helpers
 ├── tests/
 │   ├── test_server.py       # protocol tests
 │   ├── test_engine.py       # unit + integration tests
@@ -167,7 +167,7 @@ Synthesis tests **skip automatically** when `SYNTH_SOUNDFONT_PATH` is unset.
   before each test, so reading the variable inside a test gets nothing.
 - **Practice Player (MCP Apps).** `synthesize` stores the finished WAV in the module-level
   `artifact_store` (`FileArtifactStore`, kind `audio/wav`) and returns `audio_id` in
-  `structuredContent`; a stored file must not be rewritten (`_render_to_new_file` renders to a temp file and `os.replace`s it, giving a new inode). The store only takes files inside the
+  `structuredContent`; a stored file must not be rewritten (`_render_to_new_file` renders to a temp file and publishes it with the core's `OutputCommitter`, which never replaces a file: a name taken in the meantime is `INVALID_PARAMETER`; the starting-pitches clip goes through it too). The store only takes files inside the
   output root, so the default output is now `<output root>/audio/output-<timestamp>.wav`
   (was `/tmp/synth-mcp-<uid>/`). `ScoreBook` (`score_book`) holds the MusicXML per id and asks the
   store on every `get`, so it expires with the WAV; tests swap both with `tests/conftest.py:use_store`.

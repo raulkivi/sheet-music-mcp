@@ -1,6 +1,7 @@
 """Score files and descriptions (docs/conventions.md, Score References: describe_score)."""
 
 import struct
+import time
 import zipfile
 
 import pytest
@@ -101,6 +102,77 @@ class TestReadScoreFile:
 
         with pytest.raises(ScoreFormatError):
             read_score_file(path, max_bytes=LIMIT)
+
+    @pytest.mark.parametrize("encoding", ["punycode", "idna", "utf-7", "unicode_escape", "undefined", "rot13"])
+    def test_declared_encoding_outside_the_allow_list_is_rejected_fast(self, tmp_path, encoding):
+        # punycode decoding grows quadratically: 600 KB took about 20 s before the allow-list.
+        body = "<score-partwise>" + "a" * 300_000 + "-" + "b" * 300_000  # extended part after the last hyphen
+        path = tmp_path / "hostile.musicxml"
+        path.write_bytes(f'<?xml version="1.0" encoding="{encoding}"?>'.encode("ascii") + body.encode("ascii"))
+
+        started = time.monotonic()
+        with pytest.raises(ScoreFormatError) as info:
+            read_score_file(path, max_bytes=LIMIT)
+
+        assert time.monotonic() - started < 1.0
+        assert info.value.error_code == "INVALID_INPUT"
+        assert "UTF-8" in info.value.hint
+
+    @pytest.mark.parametrize(
+        ("declared", "codec"),
+        [
+            ("UTF-8", "utf-8"),
+            ("utf8", "utf-8"),
+            ("ISO-8859-1", "latin-1"),
+            ("latin1", "latin-1"),
+            ("ISO-8859-15", "iso8859-15"),
+            ("windows-1252", "cp1252"),
+            ("Windows-1250", "cp1250"),
+            ("US-ASCII", "ascii"),
+        ],
+    )
+    def test_allowed_declared_encodings_keep_non_ascii_lyrics(self, tmp_path, declared, codec):
+        lyric = "K\u00f6\u00f6r" if codec != "ascii" else "Koor"
+        text = single_part(note("C", 4, lyric=lyric), title="Laul").replace('encoding="UTF-8"', f'encoding="{declared}"')
+        path = tmp_path / "lyrics.musicxml"
+        path.write_bytes(text.encode(codec))
+
+        result = read_score_file(path, max_bytes=LIMIT)
+
+        assert result == text
+        assert parse_score(result).find(".//lyric/text").text == lyric
+
+    def test_utf16_with_bom_keeps_non_ascii_lyrics(self, tmp_path):
+        text = single_part(note("C", 4, lyric="\u0160\u00f5na")).replace('encoding="UTF-8"', 'encoding="UTF-16"')
+        path = tmp_path / "wide.musicxml"
+        path.write_bytes(text.encode("utf-16"))
+
+        assert parse_score(read_score_file(path, max_bytes=LIMIT)).find(".//lyric/text").text == "\u0160\u00f5na"
+
+    @pytest.mark.parametrize("declared", ["UTF-32", "UTF-32BE"])
+    def test_wrongly_declared_encoding_with_undecodable_bytes_is_invalid_input(self, tmp_path, declared):
+        path = tmp_path / "liar.musicxml"
+        path.write_bytes(f'<?xml version="1.0" encoding="{declared}"?><score-partwise>x</score-partwise>'.encode("ascii"))
+
+        with pytest.raises(ScoreFormatError) as info:
+            read_score_file(path, max_bytes=LIMIT)
+
+        assert info.value.error_code == "INVALID_INPUT"
+
+    def test_declared_encoding_with_bytes_that_do_not_fit_is_invalid_input(self, tmp_path):
+        path = tmp_path / "ascii-liar.musicxml"
+        path.write_bytes(b'<?xml version="1.0" encoding="US-ASCII"?><score-partwise>\xc3\xa9</score-partwise>')
+
+        with pytest.raises(ScoreFormatError) as info:
+            read_score_file(path, max_bytes=LIMIT)
+
+        assert info.value.error_code == "INVALID_INPUT"
+
+    def test_bytes_with_a_hostile_declared_encoding_are_rejected_by_parse_score(self):
+        with pytest.raises(ScoreFormatError) as info:
+            parse_score(b'<?xml version="1.0" encoding="punycode"?><score-partwise/>')
+
+        assert info.value.error_code == "INVALID_INPUT"
 
     def test_plain_file_over_the_limit(self, tmp_path):
         path = tmp_path / "big.musicxml"

@@ -5,6 +5,7 @@ binary fixtures are needed. Engine runners are replaced in ``_ENGINE_RUNNERS`` s
 neither oemer nor Audiveris ever runs.
 """
 
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -176,7 +177,10 @@ class TestRecognizeImageToFilePrecheck:
         result = recognize_image_to_file(str(image), engine="audiveris")
 
         runner.assert_called_once()
-        assert result["output_path"] == str(image.with_suffix(".musicxml"))
+        # The default goes into the output root (conftest: tmp_path), never next to the input (OMR-6).
+        written = Path(result["output_path"])
+        assert written.parent == (tmp_path / "scores").resolve()
+        assert written.name.startswith("sheet-") and written.suffix == ".musicxml"
         assert result["warnings"] == [_LOW_RES_WARNING]
 
     def test_oemer_not_checked(self, tmp_path, monkeypatch):

@@ -88,9 +88,10 @@ flowchart TD
 
 ## Security hardening items
 
-Six items (Core C1, C2, C7 and C8, omr OMR-6, render REN-8) are security hardening. Their
-details are tracked privately, as [SECURITY.md](../../SECURITY.md) asks, and are published with
-the fix. The IDs stay in the plans so that dependencies remain visible.
+Six items (Core C1, C2, C7 and C8, omr OMR-6, render REN-8) are security hardening. The owner
+chose to fix them in the open; each plan row now states what was fixed, and
+[CHANGELOG.md](../../CHANGELOG.md) lists the behavior changes. They ship as their own patch
+release, core first.
 
 ## Cross-cutting themes
 

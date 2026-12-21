@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import os
 import re
+import sys
+import threading
+from collections import deque
 from datetime import datetime
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Callable, Iterable, Mapping, Sequence
 
 from .errors import ProcessingError
 
@@ -18,6 +21,8 @@ __all__ = [
     "SCORE_SUFFIXES",
     "PathPolicyError",
     "max_score_bytes",
+    "APP_FOLDER",
+    "default_output_root",
     "output_root",
     "input_roots",
     "read_roots",
@@ -27,6 +32,7 @@ __all__ = [
 ]
 
 SCORE_SUFFIXES = (".musicxml", ".xml", ".mxl")
+APP_FOLDER = "sheet-music-mcp"
 DEFAULT_MAX_SCORE_BYTES = 16 * 1024 * 1024
 
 
@@ -47,9 +53,47 @@ def max_score_bytes() -> int:
     return value if value > 0 else DEFAULT_MAX_SCORE_BYTES
 
 
+def default_output_root(
+    *,
+    platform: str | None = None,
+    environ: Mapping[str, str] | None = None,
+    home: Callable[[], Path] = Path.home,
+) -> Path:
+    """The per-user data folder used when ``SHEET_MUSIC_OUTPUT_ROOT`` is unset.
+
+    Linux and other systems: ``$XDG_DATA_HOME/sheet-music-mcp`` (an absolute ``XDG_DATA_HOME``
+    only, as the XDG Base Directory specification says), else ``~/.local/share/sheet-music-mcp``.
+    macOS: ``~/Library/Application Support/sheet-music-mcp``. Windows: ``%LOCALAPPDATA%`` (else
+    ``~/AppData/Local``) ``/sheet-music-mcp``. Never the working directory: a server started in
+    ``/`` would otherwise read every score on the disk. Not resolved and not created here.
+    Raises ProcessingError (PROCESSING_FAILED, with a hint) when there is no home folder.
+    """
+    platform = sys.platform if platform is None else platform
+    environ = os.environ if environ is None else environ
+
+    def absolute(name: str) -> Path | None:
+        value = environ.get(name, "")
+        return Path(value) if value and Path(value).is_absolute() else None
+
+    try:
+        if platform == "win32":
+            base = absolute("LOCALAPPDATA") or home() / "AppData" / "Local"
+        elif platform == "darwin":
+            base = home() / "Library" / "Application Support"
+        else:
+            base = absolute("XDG_DATA_HOME") or home() / ".local" / "share"
+    except (RuntimeError, KeyError, OSError):
+        raise ProcessingError(
+            "No home folder to keep output files in",
+            "PROCESSING_FAILED",
+            hint="Set SHEET_MUSIC_OUTPUT_ROOT to a writable folder in the server configuration.",
+        ) from None
+    return base / APP_FOLDER
+
+
 def output_root() -> Path:
-    """``SHEET_MUSIC_OUTPUT_ROOT``, default the working directory, resolved."""
-    return Path(os.environ.get("SHEET_MUSIC_OUTPUT_ROOT") or Path.cwd()).resolve()
+    """``SHEET_MUSIC_OUTPUT_ROOT``, default ``default_output_root()``, resolved."""
+    return Path(os.environ.get("SHEET_MUSIC_OUTPUT_ROOT") or default_output_root()).resolve()
 
 
 def input_roots() -> list[Path]:
@@ -121,7 +165,7 @@ def confine_output_path(output_path: str, suffixes: tuple[str, ...]) -> str:
     """Return *output_path* resolved inside the output root, or raise PathPolicyError.
 
     The path is chosen by the model, so it must not escape SHEET_MUSIC_OUTPUT_ROOT
-    (default: the server's working directory), carry another file type, or
+    (default: ``default_output_root()``), carry another file type, or
     overwrite an existing file.
     """
     root = output_root()
@@ -139,8 +183,11 @@ def confine_output_path(output_path: str, suffixes: tuple[str, ...]) -> str:
 def new_output_path(stem: str, suffix: str, *, subdir: str = "scores") -> Path:
     """A new file name ``<output root>/<subdir>/<stem>-<YYYYmmdd-HHMMSS-ffffff><suffix>``.
 
-    The folder is created with mode 0700. An existing name gets a counter (``-1``, ``-2`` …), so
-    nothing is overwritten. The stem is reduced to letters, digits, ``.``, ``_`` and ``-``.
+    The single source of default output names. The folder is created with mode 0700. A name that
+    exists, or that this process already handed out (the file may not be written yet), gets a
+    counter (``-1``, ``-2`` ...). The stem is reduced to letters, digits, ``.``, ``_`` and ``-``.
+    Create the file with ``OutputCommitter`` (or ``O_EXCL``): another process may pick the same
+    name, and then the later one fails instead of replacing the file.
     """
     root = output_root()
     folder = (root / subdir).resolve()
@@ -150,12 +197,21 @@ def new_output_path(stem: str, suffix: str, *, subdir: str = "scores") -> Path:
 
     safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip(".-") or "score"
     base = f"{safe_stem}-{_timestamp()}"
-    path = folder / f"{base}{suffix}"
-    counter = 0
-    while path.exists():
-        counter += 1
-        path = folder / f"{base}-{counter}{suffix}"
+    with _issued_lock:
+        counter = 0
+        path = folder / f"{base}{suffix}"
+        while path in _issued or path.exists():
+            counter += 1
+            path = folder / f"{base}-{counter}{suffix}"
+        _issued.append(path)
     return path
+
+
+# Names handed out recently: two calls in one clock tick must not get the same name before either
+# file exists. Bounded; an old name that is reused is still caught by the exists() check once its
+# file is written.
+_issued: deque[Path] = deque(maxlen=1024)
+_issued_lock = threading.Lock()
 
 
 def _timestamp() -> str:

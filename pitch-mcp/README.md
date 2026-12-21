@@ -56,7 +56,7 @@ their JSON-text results.
 
 Scores are given as `musicxml_path` (a `.musicxml`, `.xml` or `.mxl` file, preferred) or as
 inline `musicxml` text, never both. Paths must lie inside the output root
-(`SHEET_MUSIC_OUTPUT_ROOT`, default the working directory), the client's MCP roots or a folder in
+(`SHEET_MUSIC_OUTPUT_ROOT`, default a per-user data folder such as `~/.local/share/sheet-music-mcp`), the client's MCP roots or a folder in
 `SHEET_MUSIC_INPUT_ROOTS`.
 
 `analyze_recording`, `load_score` and `start_practice` take an optional `measures: [start, end]`

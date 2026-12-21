@@ -48,7 +48,7 @@ The server MUST accept a `tempo_factor` parameter and scale the score tempo acco
 
 The server MUST write the WAV file to the specified output path. If no path is provided, the server MUST auto-generate a new, unused path `audio/output-<timestamp>.wav` inside the output root (the artifact store only accepts files there).
 
-**Behaviour change (MCP Apps):** the default output moved from `/tmp/synth-mcp-<uid>/output_*.wav` to `<output root>/audio/output-<timestamp>.wav`, where the output root is `SHEET_MUSIC_OUTPUT_ROOT` (default: the working directory). Callers that read the default location must use the `audio_path` in the result. Each render is written to a temporary file beside the target and renamed onto it, so a path always gets a new inode and an `audio_id` of an earlier WAV there can never read the new bytes.
+**Behavior change (MCP Apps):** the default output moved from `/tmp/synth-mcp-<uid>/output_*.wav` to `<output root>/audio/output-<timestamp>.wav`, where the output root is `SHEET_MUSIC_OUTPUT_ROOT` (default: a per-user data folder such as `~/.local/share/sheet-music-mcp`). Callers that read the default location must use the `audio_path` in the result. Each render is written to a temporary file beside the target and published there only if the name is still free (core `OutputCommitter`); a file or symlink that appeared at the target in the meantime is never replaced or followed, and the call fails with `INVALID_PARAMETER`. A stored WAV, and so an `audio_id`, therefore never changes.
 
 The response MUST include the final output path.
 
@@ -356,7 +356,7 @@ Output:
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `SYNTH_SOUNDFONT_PATH` | Yes | Absolute path to an SF2 soundfont file |
-| `SHEET_MUSIC_OUTPUT_ROOT` | No | Folder `output_path` must be inside, and the first read root for `musicxml_path` (default: working directory) |
+| `SHEET_MUSIC_OUTPUT_ROOT` | No | Folder `output_path` must be inside, and the first read root for `musicxml_path` (default: a per-user data folder such as `~/.local/share/sheet-music-mcp`) |
 | `SHEET_MUSIC_INPUT_ROOTS` | No | Extra folders `musicxml_path` may read from (`:`-separated; `;` on Windows) |
 | `SHEET_MUSIC_MAX_SCORE_BYTES` | No | Largest score file read, including an `.mxl` member uncompressed (default 16 MiB) |
 
@@ -370,10 +370,10 @@ If `SYNTH_SOUNDFONT_PATH` is unset or points to a non-existent file, the server 
 
 | Code | Condition |
 |------|-----------|
-| `INVALID_INPUT` | MusicXML cannot be parsed; no parts found; bad `.mxl` |
+| `INVALID_INPUT` | MusicXML cannot be parsed or declares entities or external references (inline or path); no parts found; bad `.mxl` |
 | `INVALID_PARAMETER` | Unknown part ID; tempo_factor out of range; a practice option out of range or inconsistent (see FR-5c); `measures` outside the score (with a `hint`); both or neither of `musicxml` / `musicxml_path`; path outside the read roots or with another suffix |
 | `FILE_NOT_FOUND` | `musicxml_path` inside the roots does not exist |
-| `FILE_TOO_LARGE` | `musicxml_path` larger than `SHEET_MUSIC_MAX_SCORE_BYTES` |
+| `FILE_TOO_LARGE` | `musicxml` (UTF-8 bytes) or `musicxml_path` larger than `SHEET_MUSIC_MAX_SCORE_BYTES` |
 | `PROCESSING_FAILED` | FluidSynth not installed; soundfont not found; synthesis error |
 | `UI_ASSET_MISSING` | `resources/read` of a page without a UI build (JSON-RPC `-32603`, envelope in `data`) |
 | `RESOURCE_NOT_FOUND` | `resources/read` of an unknown URI (JSON-RPC `-32602`, envelope in `data`) |

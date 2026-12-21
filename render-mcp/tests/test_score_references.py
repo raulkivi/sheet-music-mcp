@@ -265,6 +265,36 @@ class TestPathErrors:
         assert renders == []
 
 
+ENTITY_SCORE = (
+    '<?xml version="1.0"?><!DOCTYPE score-partwise [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;">]>'
+    "<score-partwise><work><work-title>&b;</work-title></work></score-partwise>"
+)
+
+
+class TestInlineChecksEqualPath:
+    """Inline scores get the size limit and safe parser that score files get (C7, REN-8)."""
+
+    @pytest.mark.parametrize("tool", RENDER_TOOLS)
+    async def test_inline_over_the_size_limit_is_file_too_large(self, tool, root, renders, monkeypatch):
+        monkeypatch.setenv("SHEET_MUSIC_MAX_SCORE_BYTES", "100")
+
+        data = _error(await call_tool(tool, {"musicxml": VALID_MUSICXML, **_output_args(tool, root)}))
+
+        assert data["error_code"] == "FILE_TOO_LARGE"
+        assert renders == []
+
+    @pytest.mark.parametrize("tool", RENDER_TOOLS)
+    async def test_inline_entity_declarations_are_rejected_like_a_file(self, tool, root, renders):
+        (root / "entities.musicxml").write_text(ENTITY_SCORE, encoding="utf-8")
+
+        inline = _error(await call_tool(tool, {"musicxml": ENTITY_SCORE, **_output_args(tool, root)}))
+        by_path = _error(await call_tool(tool, {"musicxml_path": "entities.musicxml", **_output_args(tool, root)}))
+
+        assert inline["error_code"] == by_path["error_code"] == "INVALID_INPUT"
+        assert inline["error"] == by_path["error"].replace("musicxml_path: ", "musicxml: ", 1)
+        assert renders == []
+
+
 class TestThroughProtocol:
     @pytest.mark.parametrize("tool", [*RENDER_TOOLS, "describe_score"])
     def test_both_is_invalid_parameter(self, tool, root, score_file):

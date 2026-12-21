@@ -195,6 +195,40 @@ class TestSynthesizeByPath:
 
 
 # ---------------------------------------------------------------------------
+# Inline scores get the size limit and safe parser that score files get (core C7)
+# ---------------------------------------------------------------------------
+
+SCORE_TOOLS = ("get_parts", "synthesize", "starting_pitches")
+ENTITY_SCORE = (
+    '<?xml version="1.0"?><!DOCTYPE score-partwise [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;">]>'
+    '<score-partwise><part-list><score-part id="P1"><part-name>&b;</part-name></score-part></part-list>'
+    '<part id="P1"><measure number="1"/></part></score-partwise>'
+)
+
+
+class TestInlineChecksEqualPath:
+    @pytest.mark.parametrize("tool", SCORE_TOOLS)
+    async def test_inline_over_the_size_limit_is_file_too_large(self, tool, engine, monkeypatch):
+        monkeypatch.setenv("SHEET_MUSIC_MAX_SCORE_BYTES", "100")
+
+        result = await call_tool(tool, {"musicxml": VALID_MUSICXML})
+
+        assert _json(result)["error_code"] == "FILE_TOO_LARGE"
+        assert engine.musicxml == []
+
+    @pytest.mark.parametrize("tool", SCORE_TOOLS)
+    async def test_inline_entity_declarations_are_rejected_like_a_file(self, tool, engine, output_root):
+        (output_root / "entities.musicxml").write_text(ENTITY_SCORE, encoding="utf-8")
+
+        inline = _json(await call_tool(tool, {"musicxml": ENTITY_SCORE}))
+        by_path = _json(await call_tool(tool, {"musicxml_path": "entities.musicxml"}))
+
+        assert inline["error_code"] == by_path["error_code"] == "INVALID_INPUT"
+        assert inline["error"] == by_path["error"].replace("musicxml_path: ", "musicxml: ", 1)
+        assert engine.musicxml == []
+
+
+# ---------------------------------------------------------------------------
 # Read policy: paths outside the roots never leak content
 # ---------------------------------------------------------------------------
 

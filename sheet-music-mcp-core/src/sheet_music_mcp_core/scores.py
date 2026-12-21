@@ -23,7 +23,7 @@ from .errors import ProcessingError
 from .parts import voice_label
 
 __all__ = [
-    "SCORE_ROOTS", "ScoreFormatError", "read_score_file", "parse_score", "describe_score", "score_summary",
+    "SCORE_ROOTS", "ScoreFormatError", "read_score_file", "check_score_text", "parse_score", "describe_score", "score_summary",
     "first_pitches",
 ]
 
@@ -34,6 +34,18 @@ _CONTAINER = "META-INF/container.xml"
 _CONTAINER_MAX_BYTES = 64 * 1024
 _BYTE_DECLARATION = re.compile(rb"""^\s*<\?xml[^>]*?encoding\s*=\s*["']([A-Za-z0-9._:-]{1,40})["']""")
 _TEXT_DECLARATION = re.compile(r"""^(\s*<\?xml\b[^>]*?)\s+encoding\s*=\s*(["'])[^"']*\2""")
+# Declared encodings a score may use, as canonical codec names: Unicode, ASCII, ISO-8859-x and
+# windows-125x. Others (punycode, idna, utf-7, unicode_escape, undefined ...) are refused: some
+# decode in quadratic time or raise errors other than UnicodeDecodeError.
+_ALLOWED_ENCODINGS = frozenset(
+    codecs.lookup(name).name
+    for name in (
+        "utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be", "utf-32", "utf-32-le", "utf-32-be",
+        "ascii", *(f"iso8859-{number}" for number in (*range(1, 12), *range(13, 17))),
+        *(f"cp{number}" for number in range(1250, 1259)),
+    )
+)
+_ENCODING_HINT = "Save the score as UTF-8."
 
 _STEPS = "CDEFGAB"
 _SEMITONES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -81,7 +93,9 @@ def read_score_file(path: str | os.PathLike, *, max_bytes: int) -> str:
     ``.xml`` member outside ``META-INF/``. A member whose uncompressed size exceeds ``max_bytes`` is
     rejected from its header before extracting, and every read is bounded, so neither a large file
     nor a zip bomb is loaded (FILE_TOO_LARGE). The text is decoded from its BOM or declared
-    encoding (default UTF-8) and a BOM is removed. Bad archives or undecodable text: INVALID_INPUT.
+    encoding (default UTF-8) and a BOM is removed. Declared encodings are limited to UTF-8/16/32,
+    ASCII, ISO-8859-x and windows-125x. Bad archives, other encodings or undecodable text:
+    INVALID_INPUT.
     Callers confine the path first (``paths.confine_read_path``).
     """
     path = Path(path)
@@ -161,17 +175,39 @@ def _decode(data: bytes) -> str:
     elif data.startswith(b"\x00<\x00?"):
         encoding = "utf-16-be"
     elif match := _BYTE_DECLARATION.match(data):
-        encoding, declared = match.group(1).decode("ascii"), True
+        encoding, declared = _allowed_encoding(match.group(1).decode("ascii")), True
     else:
         encoding = "utf-8"
     try:
         return data.decode(encoding).removeprefix("\ufeff")
-    except LookupError:
-        raise ScoreFormatError("The score declares an unknown text encoding") from None
-    except UnicodeDecodeError:
+    except UnicodeError:
         if declared:
             raise ScoreFormatError("The score text does not match its declared encoding") from None
         raise ScoreFormatError("The score is not valid UTF-8 text") from None
+
+
+def check_score_text(text: str, *, max_bytes: int) -> str:
+    """Return MusicXML text given inline, after the same checks a score file gets.
+
+    Larger than ``max_bytes`` UTF-8 bytes: FILE_TOO_LARGE, measured before parsing. Then
+    ``parse_score``: not well-formed, not MusicXML, entity declarations or external references:
+    INVALID_INPUT. The text is returned unchanged.
+    """
+    if len(text) > max_bytes or len(text.encode("utf-8", "surrogatepass")) > max_bytes:
+        raise _too_large(max_bytes)
+    parse_score(text)
+    return text
+
+
+def _allowed_encoding(declared: str) -> str:
+    """The canonical codec name of a declared encoding, if it is on the allow-list."""
+    try:
+        name = codecs.lookup(declared).name
+    except LookupError:
+        raise ScoreFormatError("The score declares an unknown text encoding", hint=_ENCODING_HINT) from None
+    if name not in _ALLOWED_ENCODINGS:
+        raise ScoreFormatError("The score declares an unsupported text encoding", hint=_ENCODING_HINT)
+    return name
 
 
 def _not_found(path: Path) -> ProcessingError:
@@ -179,7 +215,11 @@ def _not_found(path: Path) -> ProcessingError:
 
 
 def _too_large(max_bytes: int) -> ProcessingError:
-    return ProcessingError(f"The score is larger than the limit of {max_bytes} bytes", "FILE_TOO_LARGE")
+    return ProcessingError(
+        f"The score is larger than the limit of {max_bytes} bytes",
+        "FILE_TOO_LARGE",
+        hint="Raise SHEET_MUSIC_MAX_SCORE_BYTES to allow larger scores.",
+    )
 
 
 # --- Parsing ---------------------------------------------------------------------------------
@@ -196,8 +236,8 @@ def parse_score(text: str | bytes) -> Element:
         text = _decode(text)
     # Parse UTF-8 bytes without the encoding declaration: a str keeping a declaration such as
     # UTF-16 can fail to parse on some Python versions.
-    data = _TEXT_DECLARATION.sub(r"\1", text.removeprefix("\ufeff"), count=1).encode("utf-8")
     try:
+        data = _TEXT_DECLARATION.sub(r"\1", text.removeprefix("\ufeff"), count=1).encode("utf-8")
         root = SafeET.fromstring(data)
     except DefusedXmlException:
         raise ScoreFormatError("The score declares entities or external references, which are not allowed") from None

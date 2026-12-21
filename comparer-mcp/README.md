@@ -53,7 +53,7 @@ filesystem path.
 Each score can be passed inline (`reference_xml`, `target_xml`) or as a file path
 (`reference_path`, `target_path`; `.musicxml`, `.xml` or `.mxl`), exactly one of each pair. Paths
 save copying whole scores through the conversation. They must be inside the output folder
-(`SHEET_MUSIC_OUTPUT_ROOT`, default the working directory), one of the client's roots, or a folder
+(`SHEET_MUSIC_OUTPUT_ROOT`, default a per-user data folder such as `~/.local/share/sheet-music-mcp`), one of the client's roots, or a folder
 listed in `SHEET_MUSIC_INPUT_ROOTS`.
 
 ```json

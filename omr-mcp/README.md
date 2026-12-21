@@ -94,12 +94,13 @@ No environment variables required.
 // Always get the MusicXML text inline, however large (default "auto": a musicxml_path above 8 KB)
 {"tool": "recognize_sheet", "arguments": {"image": "/path/to/scan.png", "return": "inline"}}
 
-// Save result directly to file (output_path must lie inside SHEET_MUSIC_OUTPUT_ROOT)
+// Save result directly to file. output_path must be a new file in an existing folder inside
+// SHEET_MUSIC_OUTPUT_ROOT; omitted, the score goes to <SHEET_MUSIC_OUTPUT_ROOT>/scores/scan-<timestamp>.musicxml
 {"tool": "recognize_sheet_to_file", "arguments": {"input_path": "/path/scan.png", "output_path": "score.musicxml"}}
 ```
 
 Large results come back as `{"musicxml_path": ..., "score_summary": {...}, "metadata": ...}`, with
-the file under `<SHEET_MUSIC_OUTPUT_ROOT>/scores/` (default: the server's working directory). Pass
+the file under `<SHEET_MUSIC_OUTPUT_ROOT>/scores/` (default: a per-user data folder such as `~/.local/share/sheet-music-mcp`). Pass
 that path to the other servers' tools as `musicxml_path` instead of copying the score.
 
 ## Testing

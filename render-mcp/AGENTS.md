@@ -35,7 +35,7 @@ render-mcp/
 │   ├── engine.py            # Verovio + cairosvg rendering — NO mcp imports
 │   ├── smufl_text.py        # pure: SMuFL text glyphs -> Unicode symbols (`text_font="system"`); table smufl-text-map.json
 │   ├── health.py            # health checks mapped to the shared report (core `health`)
-│   ├── utils.py             # MusicXML validation, path helpers
+│   ├── utils.py             # parameter validation, path helpers
 │   └── ui/assets/           # score-viewer.html, setup-doctor.html (built by ui/ via `npm run copy-assets`, gitignored)
 ├── tests/
 │   ├── test_server.py       # protocol tests
@@ -74,6 +74,7 @@ MXL fixtures: `../tests/fixtures/scores/` (12 SATB files, original, generated).
 
 - `render_to_pdf` and `render_to_image` link `ui://render/score-viewer` (`_meta.ui.resourceUri`) when the HTML is packaged, declare an `output_schema` and return `structuredContent`. Their `content` is unchanged (`tests/test_content_golden.py`).
 - Both take the score as `musicxml` (inline) or `musicxml_path` (`.musicxml`, `.xml`, `.mxl`; exactly one). Paths are read via `sheet_music_mcp_core.references.load_score()`, confined to the output root, the client's roots and `SHEET_MUSIC_INPUT_ROOTS` (UX Wave 2).
+- Output files are published with the core's `OutputCommitter` (temporary file, then a no-replace link): backends write the temporary path they are given, never `output_path` itself. Default names are `<output root>/render/score-<timestamp>.<ext>` from `new_output_path` (no longer `/tmp/render-mcp-<uid>/`); `tests/conftest.py` points `SHEET_MUSIC_OUTPUT_ROOT` at `tmp_path` for every test.
 - Both take an optional `measures: [start, end]` (printed bar numbers, inclusive; UX Wave 3). The engine cuts the score with `sheet_music_mcp_core.measures.select_measures()` before backend dispatch, so MuseScore and Verovio render the same bars.
 
 ---
@@ -112,7 +113,7 @@ uv sync                                                 # install dependencies
 - **Tests never see a local UI build.** `tests/conftest.py` swaps `server.ui_registry` for in-memory assets; the `packaged_ui` fixture gives the linked case.
 - **Text font table.** `src/render_mcp/smufl-text-map.json` must stay byte-identical to `ui/packages/kit/src/score/smufl-text-map.json` (a test checks it); edit both.
 - **Layout parity.** `engine.page_layout()` mirrors `ui/packages/kit/src/score/paging.ts` `layoutFor()` (JS rounding). Both are checked against `ui/packages/kit/src/score/layout-cases.json`.
-- **Verovio reads almost anything.** Validate with `validate_musicxml()` before the engine.
+- **Verovio reads almost anything.** Scores reach the engine only through the core: `load_score()` for `render_to_*`, `check_score_text()` (via `_inline_score_error`) for the app-only tools. Both apply `SHEET_MUSIC_MAX_SCORE_BYTES` and the defusedxml parser to inline text.
 - **Verovio's resource path is per thread.** `render_page_svg` renders in a worker thread (`asyncio.to_thread`, one at a time behind a lock). `engine._verovio_toolkit()` sets the resource path itself, or a toolkit made off the importing thread finds no fonts.
 - **Integration tests use the shared fixtures** in `../tests/fixtures/scores/` (committed; regenerate with `generate_scores.py` there).
 

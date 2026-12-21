@@ -22,6 +22,12 @@ def registry(*, packaged: bool) -> UiRegistry:
 
 
 @pytest.fixture(autouse=True)
+def isolated_output_root(tmp_path, monkeypatch):
+    """Default output root for every test, so a default output path never lands in the home folder."""
+    monkeypatch.setenv("SHEET_MUSIC_OUTPUT_ROOT", str(tmp_path))
+
+
+@pytest.fixture(autouse=True)
 def unpackaged_ui(monkeypatch):
     """Tests see a source checkout without a UI build, whatever ``npm run copy-assets`` left behind."""
     monkeypatch.setattr(server, "ui_registry", registry(packaged=False))

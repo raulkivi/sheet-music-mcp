@@ -158,7 +158,7 @@ Minimal input validation.
 call_tool("musicxml_to_abc", {musicxml | musicxml_path, part: "Soprano", measures: [3, 4]})
                                                             (part_id: deprecated alias)
   │
-  ├─ core: load_score   inline text as is, or the path confined to the read roots and read
+  ├─ core: load_score   inline text size-checked and safely parsed, or the path confined to the read roots and read
   │                     (.mxl unzipped); INVALID_PARAMETER / FILE_NOT_FOUND / FILE_TOO_LARGE / INVALID_INPUT
   ├─ utils: validate_musicxml
   │
@@ -346,7 +346,7 @@ C2 D2 E2 F2 | G2 A2 B2 c2 | ...
 | `music21` ≥9.0 | MusicXML parsing, ABC parsing, MusicXML export |
 | `fractions.Fraction` | Duration arithmetic (stdlib) |
 | `mcp` | MCP protocol SDK |
-| `sheet-music-mcp-core>=0.3.2,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, score references and MCP Apps UI resources (`rehearsal_studio_resource` included); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
+| `sheet-music-mcp-core>=0.3.3,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, score references and MCP Apps UI resources (`rehearsal_studio_resource` included); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
 
 No system libraries required. Pure Python.
 

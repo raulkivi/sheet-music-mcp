@@ -26,7 +26,7 @@ flowchart TD
   assets["<b>render_mcp/ui/assets/</b><br/>score-viewer.html, setup-doctor.html<br/>built in ui/, gitignored, packaged by hatch"]
   presenter["<b>presenter.py</b><br/>present_pdf()<br/>present_image()<br/>present_page_svg()<br/>*_OUTPUT_SCHEMA"]
   engine["<b>engine.py</b><br/>detect_backend()<br/>render_to_pdf()<br/>render_to_image()<br/>page_layout()<br/>SvgPageRenderer<br/>_render_pdf_verovio()<br/>_render_image_verovio()<br/>_render_pdf_musescore()<br/>_render_image_musescore()<br/>_get_pdf_page_count()<br/>_get_image_dimensions()"]
-  utils["<b>utils.py</b><br/>validate_musicxml()<br/>validate_dpi()<br/>validate_page()<br/>validate_image_format()<br/>generate_pdf_path()<br/>generate_image_path()"]
+  utils["<b>utils.py</b><br/>validate_dpi()<br/>validate_page()<br/>validate_image_format()<br/>generate_pdf_path()<br/>generate_image_path()"]
   verovio["<b>verovio</b><br/>toolkit()<br/>loadData()<br/>renderToSVG"]
   cairosvg["<b>cairosvg</b><br/>svg2pdf()<br/>svg2png() (scale=)"]
   pypdf["<b>pypdf</b><br/>PdfReader()<br/>PdfWriter()<br/>merge pages"]
@@ -63,8 +63,8 @@ MCP protocol layer. Contains no rendering logic.
   `meta=ui_registry.meta_for(SETUP_DOCTOR)`, so `_meta.ui.resourceUri` appears only when the HTML
   is packaged. `pdf_store` (`FileArtifactStore`) holds the PDFs `get_pdf` wrote. `resources/list` and `resources/read` come from the
   core `make_resource_handlers`, through a small delegate that reads `ui_registry` per request
-- Gets the score with `references.load_score(arguments, ctx)`: inline `musicxml` as is, or
-  `musicxml_path` confined to the read roots and read (`.mxl` too). The handlers are wired with
+- Gets the score with `references.load_score(arguments, ctx)`: inline `musicxml` size-checked and
+  parsed with defusedxml, or `musicxml_path` confined to the read roots and read (`.mxl` too). The handlers are wired with
   `make_handlers(..., pass_context=True)` so `load_score` can ask the client for its roots.
   Everything after that is unchanged, so a path call and an inline call give the same result
 - Validates all parameters (via `utils.py`) before calling the engine; passes `measures` on
@@ -137,12 +137,11 @@ Input validation and path helpers.
 
 | Function | Description |
 |----------|-------------|
-| `validate_musicxml(xml)` | Check non-empty; check for `<score-partwise>` or `<score-timewise>` root |
 | `validate_dpi(dpi)` | Check 72 ≤ dpi ≤ 600 |
 | `validate_page(page)` | Check page ≥ 1 (upper bound validated against actual page count in engine) |
 | `validate_image_format(fmt)` | Check fmt ∈ `{"png", "svg"}` |
-| `generate_pdf_path()` | Auto-generate timestamped path in `/tmp/render-mcp/` |
-| `generate_image_path(fmt)` | Auto-generate timestamped path with correct extension |
+| `generate_pdf_path()` | Confine a given path, or a new `<output root>/render/score-<timestamp>.pdf` (core `new_output_path`) |
+| `generate_image_path(fmt)` | The same with the image extension |
 | `confine_output_path(path, suffixes)` | Re-export of `sheet_music_mcp_core.paths.confine_output_path` (raises `PathPolicyError`, a `ValueError`) |
 
 ---
@@ -154,8 +153,8 @@ Input validation and path helpers.
 ```
 call_tool("render_to_pdf", {musicxml | musicxml_path, output_path, measures?})
   │
-  ├─ references: load_score (inline text, or the confined file)
-  ├─ utils: validate_musicxml, generate_pdf_path
+  ├─ references: load_score (inline text or the confined file; size limit and safe parse for both)
+  ├─ utils: generate_pdf_path
   ├─ engine: render_to_pdf → select_measures(musicxml, measures)   ← no-op without measures
   │
   └─ engine: _render_pdf_verovio(musicxml, output_path)
@@ -187,7 +186,8 @@ call_tool("render_to_pdf", {musicxml | musicxml_path, output_path, measures?})
 ```
 call_tool("render_to_image", {musicxml, page=2, format="png", dpi=150})
   │
-  ├─ utils: validate_musicxml, validate_dpi, validate_page, validate_image_format
+  ├─ references: load_score (as for PDF)
+  ├─ utils: validate_dpi, validate_page, validate_image_format
   │
   └─ engine: _render_image_verovio(musicxml, page=2, fmt="png", dpi=150, output_path)
         │
@@ -381,12 +381,13 @@ MuseScore names output files as `render.png` (single page) or `render-N.png` for
 | Both or neither of `musicxml` / `musicxml_path` | `INVALID_PARAMETER` |
 | `musicxml_path` outside the read roots, or wrong suffix | `INVALID_PARAMETER` (never echoes file content) |
 | `musicxml_path` missing / too large / not MusicXML | `FILE_NOT_FOUND` / `FILE_TOO_LARGE` / `INVALID_INPUT` |
+| Inline `musicxml` too large / not MusicXML or declaring entities (every tool) | `FILE_TOO_LARGE` / `INVALID_INPUT` |
 | No backend available | `PROCESSING_FAILED` |
 | Verovio rendering error | `PROCESSING_FAILED` |
 | MuseScore subprocess failure | `PROCESSING_FAILED` |
 | `render_page_svg` page past the end of the layout | `INVALID_PARAMETER` with `hint` (page range) |
 | `render_page_svg` with a path or unknown argument | `INVALID_PARAMETER` (schema) |
-| `get_pdf` non-score / oversize score | `INVALID_INPUT` / `INVALID_PARAMETER` |
+| `get_pdf` non-score / oversize score | `INVALID_INPUT` / `FILE_TOO_LARGE` |
 | `read_pdf_chunk` unknown, expired or path-like id; chunk over 1 MiB | `INVALID_PARAMETER` |
 | `resources/read` of the viewer without a UI build | JSON-RPC `-32603`, `data.error_code` `UI_ASSET_MISSING` |
 | `resources/read` of an unknown URI | JSON-RPC `-32602`, `data.error_code` `RESOURCE_NOT_FOUND` |
@@ -405,7 +406,7 @@ Render-tool errors are `isError` results; their `content` is the error JSON and 
 | `pypdf` ≥4.0 | PDF page count reading, multi-page PDF assembly |
 | `Pillow` | PNG dimension reading |
 | `mcp` | MCP protocol SDK |
-| `sheet-music-mcp-core>=0.3.2,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, MCP Apps UI resources (`rehearsal_studio_resource` included), score references (`load_score`, `describe_score`) and output path confinement; see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
+| `sheet-music-mcp-core>=0.3.3,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, MCP Apps UI resources (`rehearsal_studio_resource` included), score references (`load_score`, `describe_score`) and output path confinement; see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
 
 **System library:** `libcairo2` must be installed. Standard on Ubuntu desktop; no sudo required.
 
@@ -413,12 +414,18 @@ Render-tool errors are `isError` results; their `content` is the error JSON and 
 
 ## Output Files
 
-Auto-generated paths use timestamps:
+Auto-generated paths come from the core's `new_output_path` (unique even for two calls in the same
+instant), inside the output root:
 
 ```
-/tmp/render-mcp/score_YYYYMMDD_HHMMSS_ffffff.pdf
-/tmp/render-mcp/score_YYYYMMDD_HHMMSS_ffffff.png
+<output root>/render/score-YYYYmmdd-HHMMSS-ffffff.pdf
+<output root>/render/score-YYYYmmdd-HHMMSS-ffffff.png
 ```
+
+`render_to_pdf` and `render_to_image` let the backend write a temporary file beside the target and
+publish it with the core's `OutputCommitter`: the file is created only if the name is still free,
+never replacing a file or following a symlink that appeared there since the path was checked. The
+loser of two calls with one `output_path` gets `INVALID_PARAMETER`. Files are mode 0600.
 
 ---
 
