@@ -7,8 +7,9 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 ## Unreleased
 
 Versions: `sheet-music-mcp-core` 0.3.9; `musicxml-abc-mcp` 0.5.1; `omr-mcp` 0.5.0;
-`render-mcp` 0.5.1; `comparer-mcp` 0.5.1; `synth-mcp` 0.5.0; `pitch-mcp` 0.5.3. Every server
-requires core 0.3.8 or later and `omr-mcp` requires core 0.3.9, so publish the core first.
+`render-mcp` 0.5.1; `comparer-mcp` 0.5.1; `synth-mcp` 0.5.0; `pitch-mcp` 0.6.0. Every server
+requires core 0.3.8 or later, and `omr-mcp` and `pitch-mcp` require core 0.3.9, so publish the
+core first.
 
 ### Added
 
@@ -364,6 +365,15 @@ round trip; not checked with a human voice or a real microphone. Details per ite
   Check when upgrading: if you pass scan paths from your own folders, add those folders to
   `SHEET_MUSIC_INPUT_ROOTS` in the server's `env` config. The core adds
   `paths.confine_input_path`, the folder check alone, for inputs that are not scores.
+
+- **pitch-mcp 0.6.0: recordings only from the allowed folders.** `analyze_recording` now reads
+  `audio_path` only from the output folder, the folders the MCP client shares as roots, and the
+  folders listed in `SHEET_MUSIC_INPUT_ROOTS`, the rule score paths and omr-mcp's images already
+  follow. A file elsewhere, including a symlink or `..` path that leads outside, is refused with
+  `INVALID_PARAMETER` before it is opened; the hint names `SHEET_MUSIC_INPUT_ROOTS`. A relative
+  `audio_path` is read from the output folder. Live practice (microphone or pushed audio) is not
+  affected. Check when upgrading: if you analyze takes from your own recordings folder, add it
+  to `SHEET_MUSIC_INPUT_ROOTS` in the server's `env` config.
 
 - **Rehearsal Studio (STU-1, STU-2).** The six server wheels no longer contain the Rehearsal
   Studio page and the servers no longer list `ui://<server>/rehearsal-studio`; the page shipped
