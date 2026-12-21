@@ -42,9 +42,9 @@ async def test_the_coach_session_tools(clocked_registry):
     contract("stop_monitoring", await server.call_tool_result("stop_monitoring", {"session_id": session_id}))
 
 
-async def test_the_offline_analysis(tmp_path, clocked_registry):
+async def test_the_offline_analysis(audio_root, clocked_registry):
     notes = singer.sung_notes(singer.reference_notes(SIX_BARS, "Soprano"))
-    take = tmp_path / "take.wav"
+    take = audio_root / "take.wav"
     singer.write_wav(take, singer.render(singer.sharpen(notes, 2, 30)))
     result = await server.call_tool_result("analyze_recording", {"audio_path": str(take), "musicxml": SIX_BARS, "part": "Soprano"})
     contract("analyze_recording", result)

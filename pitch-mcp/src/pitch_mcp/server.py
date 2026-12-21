@@ -13,8 +13,10 @@ from sheet_music_mcp_core.errors import public_message
 from sheet_music_mcp_core.health import HEALTH_OUTPUT_SCHEMA, setup_doctor_resource
 from sheet_music_mcp_core.measures import MEASURES_PROPERTY
 from sheet_music_mcp_core.params import aliased
+from sheet_music_mcp_core.paths import PathPolicyError, confine_input_path, read_roots
 from sheet_music_mcp_core.references import (
     DESCRIBE_SCORE_TOOL,
+    client_roots,
     describe_score_tool,
     exactly_one,
     score_input_properties,
@@ -136,7 +138,11 @@ async def list_tools():
                 "properties": {
                     "audio_path": {
                         "type": "string",
-                        "description": "Absolute path to a 16-bit PCM WAV file",
+                        "description": (
+                            "Path to a 16-bit PCM WAV file. It must be inside the output root "
+                            "(SHEET_MUSIC_OUTPUT_ROOT), one of the client's MCP roots or a folder "
+                            "in SHEET_MUSIC_INPUT_ROOTS; a relative path is read from the output root"
+                        ),
                     },
                     **score_input_properties(what="the reference score"),
                     "part": {
@@ -463,9 +469,23 @@ def _result(presented: tuple[list, dict]) -> CallToolResult:
     return CallToolResult(content=content, structured_content=structured)
 
 
+def _confine_audio(audio_path: str, roots) -> str:
+    """The caller's audio path resolved inside the read roots (owner decision W2-3).
+
+    The core root check alone, before the file is opened: ``validate_audio_path`` keeps its own
+    existence and format checks and codes. Raises PathPolicyError INVALID_PARAMETER outside every
+    root, the same whether or not the file exists.
+    """
+    return str(confine_input_path(audio_path, roots=read_roots(roots), param="audio_path"))
+
+
 async def _analyze_recording(arguments: dict, ctx) -> CallToolResult:
-    # audio_path is not confined to the read roots (Wave 2 covers scores only, W2-3).
     audio_path = arguments.get("audio_path", "")
+    if isinstance(audio_path, str) and audio_path.strip():
+        try:
+            audio_path = await run_blocking(_confine_audio, audio_path, await client_roots(ctx))
+        except PathPolicyError as e:
+            return _error(processing_error_content(e))
     ok, err = validate_audio_path(audio_path)
     if not ok:
         code = "FILE_NOT_FOUND" if "not found" in err else "UNSUPPORTED_FORMAT"
