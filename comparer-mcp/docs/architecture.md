@@ -1,6 +1,6 @@
 # MusicXML Comparer — Vision & Architecture
 
-**Last changed:** 2026-12-20 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 Created: 2026-03-26
 Status: Implemented — Phases 1-4 complete (see `docs/HANDOVER.md`/`docs/PLAN.md` for current
@@ -54,9 +54,10 @@ flowchart TD
   subgraph engine_sg["engine.py (no mcp imports, unit-testable)"]
     engine["compare(ref_xml, tgt_xml, options) → ComparisonResult<br/>compare_files(ref_path, tgt_path, options)<br/>compare_with_annotations(...) → (result, ref, tgt, pairs)"]
     matcher["1. PartMatcher<br/>part_matcher.py"]
-    measures["2. MeasureComparator<br/>measure_comparator.py"]
-    aligner["3. NoteAligner<br/>note_aligner.py"]
-    engine -->|delegates to| matcher --> measures --> aligner
+    measure_aligner["2. MeasureAligner<br/>measure_aligner.py (by content)"]
+    measures["3. MeasureComparator<br/>measure_comparator.py (signatures, voices, note events)"]
+    aligner["4. NoteAligner<br/>note_aligner.py (onset-aware)"]
+    engine -->|delegates to| matcher --> measure_aligner --> measures --> aligner
   end
   consumers["<b>report.py / annotator.py</b><br/>consume ComparisonResult downstream of engine.py<br/>(no mcp imports either)"]
   music21["<b>music21 library</b><br/>converter.parse() → Score → Part → Measure → Note<br/>A custom Wagner-Fischer edit-distance implementation in note_aligner.py<br/>is used, not the alpha-status alpha.analysis.aligner.StreamAligner<br/>(see §10 / PLAN.md)"]
@@ -89,6 +90,11 @@ Match parts between scores using a priority cascade:
 3. Positional order (first↔first, second↔second)
 4. Best-effort by note range (soprano range → soprano)
 
+**As implemented** (`part_matcher.py`): name or abbreviation; voice role through the core's
+`voice_label` ("S" and "Soprano"); MusicXML part ID for parts unnamed on both sides; mutually
+nearest median pitch (with two or more parts left on each side); position. Instrument matching is
+not built. A pair made by pitch range or position adds a warning to `ComparisonResult.warnings`.
+
 **Output:**
 - List of matched part pairs: `[(part_a, part_b), ...]`
 - Unmatched parts in A → "missing from target"
@@ -108,6 +114,18 @@ For each matched part pair, compare structural attributes.
 - Primary: Match by measure number
 - Handle pickup measures (measure 0 or anacrusis)
 - Handle repeat expansions / unrolling differences
+
+**As implemented** (CMP-1, CMP-3): measures are identified by position with the core's
+`MeasureIndex` (bar number and printed label kept for display), never keyed by number. Each part's
+two measure sequences are aligned by content in `measure_aligner.py`: a Wagner-Fischer edit
+distance where leaving a measure unpaired costs 1 and pairing two costs 0 when their contents
+(`(voice, onset, note signature)` items) are equal, else one minus their shared share (at least
+0.1). Each part is aligned on its own; where the joint alignment of all parts is as cheap for a
+part, it is used instead, so an insertion lands at the same bar in every part. The search is
+banded (24 measures beyond the length difference) and skipped when every measure is equal.
+Key and time signatures are compared over this alignment at the change points of both sides
+(carried forward on both; keys by sharps, modes only when both have one). Clef comparison is not
+built. Repeats are expanded only with `options.expand_repeats`.
 
 **Output per part:**
 - Measures present in A but missing in B (and vice versa)
@@ -136,6 +154,10 @@ in practice — see `docs/PLAN.md` "Changed decisions".
 - Duration mismatch
 - Flag: structurally identical / minor differences / major differences
 
+**As implemented:** `MeasureDiff` carries both voice counts and a similarity score; the total
+duration comparison and the structural flag are not built. Voice IDs that are not numbers are
+mapped to stable ordinals (`voice_ordinals`).
+
 ### Layer 4: Voice-Level Alignment
 
 For each matched voice pair within a measure, align the note sequences.
@@ -153,6 +175,13 @@ needs, and alpha APIs may change without notice. See `docs/PLAN.md` "Changed dec
 - Is rest (boolean)
 - Is chord (boolean) — and if so, all pitches sorted
 
+**As implemented:** the aligner compares note events (`events.py`), not raw notes: a tie chain
+inside a measure is one event with the summed duration and its outside tie; chord symbols are
+left out; gaps in a voice (`<forward>`) become rests; unpitched notes are identified by display
+step and octave. The alignment is onset-aware: pairing costs 0.5 for a pitch-only or
+duration-only change, 1 when both differ, plus 0.5 for different onsets; leaving a note unpaired
+costs 1.
+
 **Operations detected:**
 | Operation | Meaning |
 |-----------|---------|
@@ -160,8 +189,16 @@ needs, and alpha APIs may change without notice. See `docs/PLAN.md` "Changed dec
 | `PITCH_CHANGE` | Same position/duration, different pitch |
 | `DURATION_CHANGE` | Same pitch, different duration |
 | `SUBSTITUTION` | Both pitch and duration differ |
+| `REST_CHANGE` | A note replaced by a rest, or a rest by a note |
 | `INSERTION` | Note present in target but not reference |
 | `DELETION` | Note present in reference but not target |
+| `LYRIC_CHANGE` | Same pitch and duration, different lyric |
+| `TIE_CHANGE` | Same pitch and duration, different tie |
+| `ARTICULATION_CHANGE` | Same pitch and duration, different articulations |
+| `SPELLING` | Same pitch and duration, different enharmonic spelling |
+
+The last four (`note_attributes.py`) apply to pairs that would otherwise be `MATCH`; all that
+apply are listed in `NoteDiff.attribute_changes` and the first is the operation.
 
 ### Layer 5: Note-Level Detail
 
@@ -176,6 +213,10 @@ For each non-matching note pair, produce a detailed diff.
 - Dynamics: attached dynamic markings
 - Lyrics: text syllables
 
+**As implemented:** pitch (spelling via `SPELLING`), duration, ties, articulations and lyrics are
+compared; accidentals as written, dynamics and grace status are not (a grace note has duration 0,
+so a grace note against a normal note is a duration change).
+
 **Output per note diff:**
 ```python
 NoteDiff(
@@ -185,7 +226,7 @@ NoteDiff(
     operation="PITCH_CHANGE",
     reference=NoteInfo(pitch="C#5", duration=0.5, midi=73),
     target=NoteInfo(pitch="D5", duration=0.5, midi=74),
-    interval_error=1,  # semitones off
+    interval_error=1,  # signed semitones, reference to target
 )
 ```
 
@@ -200,6 +241,7 @@ class ComparisonResult:
     similarity_score: float          # 0.0 (completely different) – 1.0 (identical)
     summary: ComparisonSummary
     part_diffs: list[PartDiff]
+    warnings: list[str]              # e.g. parts matched by position
 
 @dataclass
 class ComparisonSummary:
@@ -221,6 +263,11 @@ class ComparisonSummary:
     notes_extra: int                 # in target but not reference
     key_signature_diffs: int
     time_signature_diffs: int
+    notes_lyric_changed: int
+    notes_tie_changed: int
+    notes_articulation_changed: int
+    notes_spelling_changed: int
+    notes_rest_changed: int
 
 @dataclass
 class PartDiff:
@@ -232,17 +279,24 @@ class PartDiff:
     key_sig_diffs: list[SignatureDiff]
     time_sig_diffs: list[SignatureDiff]
     measure_diffs: list[MeasureDiff]
-    measures_missing: list[int]      # measure numbers
-    measures_extra: list[int]
+    measures_missing: list[int]      # bar numbers of reference measures not in the target
+    measures_extra: list[int]        # bar numbers of target measures not in the reference
+    measures_missing_labels: list[str]  # their printed numbers ("12a")
+    measures_extra_labels: list[str]
 
 @dataclass
 class MeasureDiff:
-    """Comparison result for one matched pair of measures."""
-    measure_number: int
+    """Comparison result for one matched pair of measures (identified by position)."""
+    measure_number: int              # bar number of the reference measure (0 for a pickup)
     similarity_score: float
     voice_count_reference: int
     voice_count_target: int
     note_diffs: list[NoteDiff]
+    measure_label: str               # printed number as written
+    reference_position: int          # 0-based written order
+    target_position: int
+    target_measure_number: int | None
+    target_measure_label: str | None
 
 @dataclass
 class NoteDiff:
@@ -253,7 +307,11 @@ class NoteDiff:
     operation: str                   # MATCH | PITCH_CHANGE | DURATION_CHANGE | ...
     reference: NoteInfo | None       # None for INSERTION
     target: NoteInfo | None          # None for DELETION
-    interval_error: int | None       # semitones, for pitch differences
+    interval_error: int | None       # signed semitones, reference to target
+    measure_label: str
+    target_measure_number: int | None
+    target_measure_label: str | None
+    attribute_changes: list[str]     # LYRIC_CHANGE, TIE_CHANGE, ARTICULATION_CHANGE, SPELLING
 
 @dataclass
 class NoteInfo:
@@ -266,12 +324,13 @@ class NoteInfo:
     is_chord: bool
     tie: str | None                  # "start" | "stop" | "continue" | None
     lyrics: str | None
+    articulations: list[str]
 
 @dataclass
 class SignatureDiff:
     """Key or time signature that differs between reference and target."""
     measure_number: int
-    reference_value: str             # e.g. "G major", "3/4"
+    reference_value: str | None      # e.g. "G major", "3/4"; None if missing
     target_value: str | None         # None if missing
 ```
 
@@ -288,9 +347,16 @@ where:
   structure_score = matched_parts / max(parts_ref, parts_tgt)
                   × matched_measures / max(measures_ref, measures_tgt)
 
-  note_score = (notes_identical + 0.5 × partial_matches) / total_notes_compared
+  note_score = (notes_identical + 0.5 * partial_matches)
+             / (total_notes_compared + unmatched_notes)
+
+  unmatched_notes = notes and rests of missing and extra measures of matched parts, and of
+                    missing and extra parts, within the selected measures (CMP-2): material only
+                    one score has counts as deleted or inserted
 
   partial_matches = notes with only pitch OR only duration wrong
+                    (as implemented also a rest change of the same length), and notes with only
+                    a notation difference (lyric, tie, articulation, spelling) count 0.75
 
 Default weights:
   w_structure = 0.3
@@ -299,6 +365,10 @@ Default weights:
 
 This ensures that a file with the right structure but many wrong notes still
 scores lower than a file that gets most notes right but is missing a measure.
+
+When no measure of either score is in scope (`engine._overall_similarity` returns None) the
+result scores 0 and carries `NOTHING_COMPARED_WARNING`. A part's own `similarity_score` uses the
+same note term over its matched, missing and extra measures; a measure's covers its aligned notes.
 
 ---
 
@@ -360,9 +430,15 @@ comparer-mcp/
 │       ├── score_inputs.py      # Reference/target pair: schema, load_pair() (inline or path)
 │       ├── engine.py            # ScoreComparator — orchestrates the pipeline
 │       │                        # (NO mcp imports — independently testable)
-│       ├── part_matcher.py      # Part matching logic (name, instrument, range)
-│       ├── measure_comparator.py # Measure-level structural comparison
-│       ├── note_aligner.py      # Voice/note alignment using edit distance
+│       ├── part_matcher.py      # Part matching logic (name, voice role, ID, range, position)
+│       ├── measure_aligner.py   # Measure sequences aligned by content (edit distance)
+│       ├── measure_selection.py # options.measures as a filter over bar numbers
+│       ├── measure_comparator.py # Key/time signatures, voices, note events per measure
+│       ├── events.py            # Note events: tie chains merged, gaps filled with rests
+│       ├── pitches.py           # Pitch identity of notes, chords, unpitched notes
+│       ├── beats.py             # Beat positions from the time signature per measure
+│       ├── note_aligner.py      # Voice/note alignment using onset-aware edit distance
+│       ├── note_attributes.py   # Lyric, tie, articulation, spelling differences
 │       ├── models.py            # Dataclasses: ComparisonResult, NoteDiff, etc.
 │       ├── result_schema.py     # JSON Schema generated from the models dataclasses
 │       ├── presenter.py         # content + structuredContent + output schemas (MCP Apps)
@@ -482,13 +558,19 @@ Dev dependencies: `pytest`, `pytest-asyncio` (per conventions).
 | Edge case | Decision |
 |-----------|----------|
 | Different `<divisions>` values | music21 normalizes these on parse — no special handling needed |
-| Enharmonic spelling (C# vs Db) | Compare by MIDI pitch number, flag spelling difference as informational |
-| Pickup measures (anacrusis) | Match by measure number; measure 0 is pickup |
+| Enharmonic spelling (C# vs Db) | Compare by MIDI pitch number; a spelling difference is `SPELLING` |
+| Pickup measures (anacrusis) | Measures are aligned by content, so a pickup numbered 1 instead of 0 still compares bar by bar; an implicit first measure is bar 0 for `measures` |
+| Inserted or deleted bar | One added or missing measure; later bars are still compared with their counterparts |
+| Suffixed, implicit or duplicate measure numbers | Identified by position; reported with bar number and printed label |
 | Transposed scores | Compare as-written by default; option to normalize to concert pitch |
 | Repeat signs expanded vs collapsed | Pre-process: use music21's `expandRepeats()` on both before comparing |
-| Grace notes | Include in alignment with duration 0; flag as grace in `NoteInfo` |
+| Grace notes | Included in alignment with duration 0 (not flagged separately in `NoteInfo`) |
 | Chord notes | Hash all pitches sorted ascending; compare as sets |
-| Missing voice numbers | Fall back to pitch-range matching between voices |
+| Missing voice numbers | Fall back to positional matching between voices; non-numeric IDs become ordinals |
+| Unpitched (percussion) notes | Compared by display step and octave, no MIDI number |
+| Chord symbols | Not notes: left out of the comparison |
+| `<forward>` gaps in a voice | Equal to an explicit rest of the same length |
+| `score-timewise` input | Rejected as `UNSUPPORTED_FORMAT` (music21 reads only partwise) |
 | Empty measures (multi-rest) | Treat as a single whole-rest; match structurally |
 | Same piece, different arrangement | Works naturally — parts/voices added or removed show as missing/extra; note changes show as substitutions |
 | Simplified vs full score | Part matcher handles unequal part counts; unmatched parts listed separately |
@@ -512,8 +594,9 @@ Dev dependencies: `pytest`, `pytest-asyncio` (per conventions).
 - [x] Key/time signature comparison
 - [x] Voice-aware alignment (multi-voice measures)
 - [x] Detailed `NoteDiff` with beat positions
-- [x] Articulation and tie comparison
+- [x] Articulation and tie comparison (until CMP-7 only recorded in `NoteInfo`, not compared)
 - [x] `to_dict()` / JSON export
+- [ ] Clef comparison, total measure duration and the structural flag of Layers 2 and 3: not built
 
 ### Phase 3 — MCP server & integration — COMPLETE
 
@@ -546,3 +629,12 @@ See [ux-wave2-plan.md](../../docs/research/ux-wave2-plan.md).
       (C25); annotation preset `WRITES_FILE` (decision W2-5)
 - [x] Shared `describe_score` tool (C18); `list_capabilities` lists it, `mxl` and the input parameters
 - [x] `make_handlers(..., pass_context=True)` so `load_score` can ask the client for its roots
+
+### Remediation (2026-12): CMP-1 to CMP-14
+
+See [remediation-plan.md](remediation-plan.md) for the outcome of each item: measures by
+position and aligned by content, signatures from both sides, unpitched notes, notation
+differences, onset-aware alignment, chord symbols, report wording, voice ordinals, off-loop
+comparisons, bounded `compare_scores` results, the annotated pair cached per `diff_id`, and the
+P3 improvements (part matching tiers, target parts through the shared resolver, `<forward>` gaps,
+`score-timewise` rejected, options on all aliases).

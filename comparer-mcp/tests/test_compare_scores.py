@@ -15,7 +15,10 @@ from .test_server import REFERENCE_XML, TARGET_XML
 
 PAIR = {"reference_xml": REFERENCE_XML, "target_xml": TARGET_XML}
 DETAILS = ("summary", "changes", "report", "full")
-CHANGE_KINDS = ["PITCH_CHANGE", "DURATION_CHANGE", "SUBSTITUTION", "INSERTION", "DELETION"]
+CHANGE_KINDS = [
+    "PITCH_CHANGE", "DURATION_CHANGE", "SUBSTITUTION", "REST_CHANGE", "INSERTION", "DELETION",
+    "LYRIC_CHANGE", "TIE_CHANGE", "ARTICULATION_CHANGE", "SPELLING",
+]
 DEPRECATED = (
     "compare_musicxml",
     "compare_musicxml_files",
@@ -105,8 +108,9 @@ class TestDetailLevels:
     async def test_changes(self):
         data = await _structured({**PAIR, "detail": "changes"})
 
-        assert set(data) == {"detail", "similarity_score", "summary", "changes", "count"}
-        assert data["count"] == len(data["changes"]) == 1
+        assert set(data) == {"detail", "similarity_score", "summary", "changes", "count", "total_changes", "truncated"}
+        assert data["count"] == len(data["changes"]) == data["total_changes"] == 1
+        assert data["truncated"] is False
         change = data["changes"][0]
         assert change["operation"] == "PITCH_CHANGE"
         assert change["part_name"] == "Soprano"
@@ -121,7 +125,10 @@ class TestDetailLevels:
     async def test_full_has_everything(self):
         data = await _structured({**PAIR, "detail": "full"})
 
-        assert set(data) == {"detail", "similarity_score", "summary", "changes", "count", "report", "part_diffs"}
+        assert set(data) == {
+            "detail", "similarity_score", "summary", "changes", "count", "total_changes", "truncated", "report",
+            "part_diffs",
+        }
         assert [pd["part_name"] for pd in data["part_diffs"]] == ["Soprano", "Alto"]
 
     async def test_identical_scores_have_no_changes(self):

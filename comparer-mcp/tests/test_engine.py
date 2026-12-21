@@ -88,10 +88,10 @@ class TestCompareIdenticalScores:
         result = compare(xml, xml)
 
         all_ops = [
-            nd.operation
+            ndiff.operation
             for pd in result.part_diffs
             for md in pd.measure_diffs
-            for nd in md.note_diffs
+            for ndiff in md.note_diffs
         ]
         assert all_ops and all(op == "MATCH" for op in all_ops)
 
@@ -109,11 +109,11 @@ class TestComparePitchChanges:
         assert result.similarity_score < 1.0
 
         pitch_changes = [
-            nd
+            ndiff
             for pd in result.part_diffs
             for md in pd.measure_diffs
-            for nd in md.note_diffs
-            if nd.operation == "PITCH_CHANGE"
+            for ndiff in md.note_diffs
+            if ndiff.operation == "PITCH_CHANGE"
         ]
         assert len(pitch_changes) == 1
         assert pitch_changes[0].reference.pitch == "C4"
@@ -208,11 +208,11 @@ class TestCompareVoiceAwareAlignment:
         assert result.summary.notes_identical == 7
 
         pitch_changes = [
-            nd
+            ndiff
             for pd in result.part_diffs
             for md in pd.measure_diffs
-            for nd in md.note_diffs
-            if nd.operation == "PITCH_CHANGE"
+            for ndiff in md.note_diffs
+            if ndiff.operation == "PITCH_CHANGE"
         ]
         assert len(pitch_changes) == 1
         assert pitch_changes[0].voice == 2
@@ -220,11 +220,11 @@ class TestCompareVoiceAwareAlignment:
         assert pitch_changes[0].target.pitch == "G4"
 
         voice1_ops = {
-            nd.operation
+            ndiff.operation
             for pd in result.part_diffs
             for md in pd.measure_diffs
-            for nd in md.note_diffs
-            if nd.voice == 1
+            for ndiff in md.note_diffs
+            if ndiff.voice == 1
         }
         assert voice1_ops == {"MATCH"}
 
@@ -253,9 +253,9 @@ class TestCompareOptions:
 
         assert result.similarity_score == pytest.approx(1.0)
         all_note_diffs = [
-            nd for pd in result.part_diffs for md in pd.measure_diffs for nd in md.note_diffs
+            ndiff for pd in result.part_diffs for md in pd.measure_diffs for ndiff in md.note_diffs
         ]
-        assert all_note_diffs and all(nd.measure_number == 1 for nd in all_note_diffs)
+        assert all_note_diffs and all(ndiff.measure_number == 1 for ndiff in all_note_diffs)
 
     def test_ignore_articulations_blanks_articulation_diffs(self):
         notes_ref = [note.Note(p, quarterLength=ql) for p, ql in SATB_NOTES]
@@ -267,14 +267,14 @@ class TestCompareOptions:
         result = compare(ref, tgt, options={"ignore_articulations": True})
 
         all_note_diffs = [
-            nd for pd in result.part_diffs for md in pd.measure_diffs for nd in md.note_diffs
+            ndiff for pd in result.part_diffs for md in pd.measure_diffs for ndiff in md.note_diffs
         ]
         assert all_note_diffs
         assert all(
-            nd.target is None or nd.target.articulations == [] for nd in all_note_diffs
+            ndiff.target is None or ndiff.target.articulations == [] for ndiff in all_note_diffs
         )
         assert all(
-            nd.reference is None or nd.reference.articulations == [] for nd in all_note_diffs
+            ndiff.reference is None or ndiff.reference.articulations == [] for ndiff in all_note_diffs
         )
 
     def test_invalid_measure_range_raises(self):
@@ -387,8 +387,9 @@ class TestCompareWithAnnotations:
         # The aligned reference/target objects belong to reference_score/target_score
         # (not the original pre-parse scores) so that annotator.py can color and
         # re-serialize exactly what was compared.
-        assert aligned.reference in reference_score.recurse().notes
-        assert aligned.target in target_score.recurse().notes
+        # Each side is a note event; its elements are the compared music21 notes.
+        assert all(element in reference_score.recurse().notes for element in aligned.reference.elements)
+        assert all(element in target_score.recurse().notes for element in aligned.target.elements)
 
 
 class TestCompareResultToDict:

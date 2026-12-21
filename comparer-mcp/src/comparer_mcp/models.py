@@ -27,15 +27,29 @@ class NoteInfo:
 
 @dataclass
 class NoteDiff:
-    """Single note-level difference."""
+    """Single note-level difference.
+
+    ``measure_number`` is the reference measure's bar number (the leading integer of its printed
+    number, 0 for a pickup) and ``measure_label`` its printed number as written ("12a"); the
+    ``target_*`` pair names the target measure it was compared with.
+    """
 
     measure_number: int
     beat: float  # beat position within measure
     voice: int
-    operation: str  # MATCH | PITCH_CHANGE | DURATION_CHANGE | SUBSTITUTION | INSERTION | DELETION
+    # MATCH | PITCH_CHANGE | DURATION_CHANGE | SUBSTITUTION | REST_CHANGE | INSERTION | DELETION, or for notes equal
+    # in pitch and duration LYRIC_CHANGE | TIE_CHANGE | ARTICULATION_CHANGE | SPELLING
+    operation: str
     reference: Optional[NoteInfo]  # None for INSERTION
     target: Optional[NoteInfo]  # None for DELETION
-    interval_error: Optional[int] = None  # semitones, for pitch differences
+    # Signed semitones from reference to target, when every note moved by the same interval
+    interval_error: Optional[int] = None
+    measure_label: str = ""
+    target_measure_number: Optional[int] = None
+    target_measure_label: Optional[str] = None
+    # For notes equal in pitch and duration: every notation difference (LYRIC_CHANGE, TIE_CHANGE,
+    # ARTICULATION_CHANGE, SPELLING); the first is the operation.
+    attribute_changes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -45,8 +59,8 @@ class NoteDiff:
 class SignatureDiff:
     """Key or time signature that differs between reference and target."""
 
-    measure_number: int
-    reference_value: str  # e.g. "G major", "3/4"
+    measure_number: int  # bar number of the reference measure
+    reference_value: Optional[str]  # e.g. "G major", "3/4"; None if the reference has none
     target_value: Optional[str]  # None if missing
 
     def to_dict(self) -> dict:
@@ -55,13 +69,22 @@ class SignatureDiff:
 
 @dataclass
 class MeasureDiff:
-    """Comparison result for one matched pair of measures."""
+    """Comparison result for one matched pair of measures.
+
+    Measures are identified by position (0-based written order in their part); the numbers and
+    labels are for display and may repeat ("1", "1a", or a second "2").
+    """
 
     measure_number: int
     similarity_score: float
     voice_count_reference: int
     voice_count_target: int
     note_diffs: list[NoteDiff] = field(default_factory=list)
+    measure_label: str = ""
+    reference_position: int = 0
+    target_position: int = 0
+    target_measure_number: Optional[int] = None
+    target_measure_label: Optional[str] = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -78,8 +101,10 @@ class PartDiff:
     key_sig_diffs: list[SignatureDiff] = field(default_factory=list)
     time_sig_diffs: list[SignatureDiff] = field(default_factory=list)
     measure_diffs: list[MeasureDiff] = field(default_factory=list)
-    measures_missing: list[int] = field(default_factory=list)  # measure numbers
-    measures_extra: list[int] = field(default_factory=list)
+    measures_missing: list[int] = field(default_factory=list)  # bar numbers of reference measures
+    measures_extra: list[int] = field(default_factory=list)  # bar numbers of target measures
+    measures_missing_labels: list[str] = field(default_factory=list)  # their printed numbers
+    measures_extra_labels: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -106,6 +131,12 @@ class ComparisonSummary:
     notes_extra: int  # in target but not reference
     key_signature_diffs: int
     time_signature_diffs: int
+    # Notes equal in pitch and duration whose operation is a notation difference (CMP-7)
+    notes_lyric_changed: int = 0
+    notes_tie_changed: int = 0
+    notes_articulation_changed: int = 0
+    notes_spelling_changed: int = 0
+    notes_rest_changed: int = 0  # a note replaced by a rest or a rest by a note (CMP-10)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -118,6 +149,8 @@ class ComparisonResult:
     similarity_score: float  # 0.0 (completely different) - 1.0 (identical)
     summary: ComparisonSummary
     part_diffs: list[PartDiff] = field(default_factory=list)
+    # Things the caller should check before trusting the result (e.g. parts matched by position)
+    warnings: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)
