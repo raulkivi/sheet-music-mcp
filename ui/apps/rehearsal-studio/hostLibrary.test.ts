@@ -42,6 +42,7 @@ class FakeView implements KeptScoresView {
   controls: KeptScoresControls | undefined;
   shown: KeptScoresShown | undefined;
   hidden = false;
+  notices: string[] = [];
   statuses: string[] = [];
   bind(controls: KeptScoresControls): void {
     this.controls = controls;
@@ -51,6 +52,9 @@ class FakeView implements KeptScoresView {
   }
   hide(): void {
     this.hidden = true;
+  }
+  notKept(notice: string): void {
+    this.notices.push(notice);
   }
   status(message: string): void {
     this.statuses.push(message);
@@ -102,7 +106,25 @@ describe("KeptScores", () => {
     const kept = new KeptScores({ listLibrary: async () => ({ ok: true, available: false }), deleteFromLibrary: async () => ({ ok: true, removed: [] }) }, view, shell, () => true);
     await kept.start();
     expect(view.hidden).toBe(true);
+    expect(view.notices).toEqual([]);
     expect(view.shown).toBeUndefined();
+    expect(shell.added).toEqual([]);
+  });
+
+  it("says that another Studio is using the library and this session's scores are not kept", async () => {
+    const { view, shell } = setup();
+    const kept = new KeptScores(
+      { listLibrary: async () => ({ ok: true, available: false, reason: "in_use" }), deleteFromLibrary: async () => ({ ok: true, removed: [] }) },
+      view,
+      shell,
+      () => true,
+    );
+    await kept.start();
+    expect(view.hidden).toBe(false);
+    expect(view.shown).toBeUndefined();
+    expect(view.notices).toEqual([
+      "Another Studio on this computer is using the library, so scores from this session are not kept. To keep scores, close the other Studio and start this one again.",
+    ]);
     expect(shell.added).toEqual([]);
   });
 
