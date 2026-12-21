@@ -31,7 +31,13 @@ import "@sheet-music-mcp/ui-kit/tokens.css";
 import "@sheet-music-mcp/ui-kit/chrome.css";
 import "./style.css";
 
-export function mountStudio(bridge: HostBridge, host: StudioHost): void {
+/** What the host that serves the page offers beyond the StudioHost contract. */
+export interface StudioMountOptions {
+  /** False where the host never opens pitch-mcp's server microphone (the local Studio host). */
+  serverMicrophone?: boolean;
+}
+
+export function mountStudio(bridge: HostBridge, host: StudioHost, options: StudioMountOptions = {}): void {
   const ui = new StudioDom(document, (url) => bridge.openLink(url));
   ui.bindDisplayModeRequest(async (mode) => {
     ui.showDisplayMode(await bridge.requestDisplayMode(mode));
@@ -69,6 +75,8 @@ export function mountStudio(bridge: HostBridge, host: StudioHost): void {
       async () => new StudioServerScoreRenderer(host),
     ],
     practice,
+    undefined,
+    options.serverMicrophone === undefined ? {} : { serverMicrophone: options.serverMicrophone },
   );
   const editor = new StudioEditor(host, ui);
   const compareReference = document.querySelector<HTMLElement>("#compare-reference");

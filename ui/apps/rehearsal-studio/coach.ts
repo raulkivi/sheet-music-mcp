@@ -46,6 +46,7 @@ export class StudioCoachAdapter {
     renderers: readonly RendererFactory[],
     private readonly practice: StudioPracticeAdapter,
     capture: BrowserAudioCapture = new AudioWorkletCapture(),
+    private readonly options: { serverMicrophone?: boolean } = {},
   ) {
     this.capture = capture;
     this.bridge = new StudioHostBridge(host, "pitch-mcp");
@@ -84,7 +85,12 @@ export class StudioCoachAdapter {
           return () => window.clearTimeout(timer);
         },
       }),
-      { capture, tips, isHidden: () => document.hidden },
+      {
+        capture,
+        tips,
+        isHidden: () => document.hidden,
+        ...(options.serverMicrophone === undefined ? {} : { serverMicrophone: options.serverMicrophone }),
+      },
     );
   }
 
@@ -98,6 +104,7 @@ export class StudioCoachAdapter {
       selectMicrophone: (source) => this.coach.selectMicrophone(source),
     });
     this.ui.setBrowserMicrophoneAvailable(this.capture.supported());
+    if (this.options.serverMicrophone === false) this.ui.setServerMicrophoneAvailable(false);
     await this.coach.start();
   }
 

@@ -68,6 +68,9 @@ export const NOTICES = {
   browserFallback: (reason: string) => reason === "unsupported"
     ? "This browser microphone is not supported by the host. Using the server microphone."
     : "The browser microphone was not allowed or could not open. Using the server microphone.",
+  browserOnly: (reason: string) => reason === "unsupported"
+    ? "This browser cannot share its microphone with the Coach. Open the Studio in a current browser."
+    : "The browser microphone was not allowed or could not open. Allow the microphone for this page and start again.",
   browserFallbackFailed: (code: string) => `The browser microphone could not open, and the server microphone could not start (${code}).`,
   scoreFailed: "The score could not be shown. Pitch feedback still works.",
   scoreEngine: "The notation engine could not start in this host. Pitch feedback still works.",
