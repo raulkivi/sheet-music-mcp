@@ -9,6 +9,7 @@ behaviour, see docs/HANDOVER.md).
 import operator
 from typing import Callable, NamedTuple, Optional
 
+from music21 import harmony as harmony_mod
 from music21 import key as key_mod
 from music21 import meter as meter_mod
 from sheet_music_mcp_core.measure_index import MeasureIndex
@@ -143,15 +144,23 @@ def compare_time_signatures(ref_part, tgt_part, pairs: Optional[list[MeasurePair
     return _compare_signatures(ref_part, tgt_part, meter_mod.TimeSignature, _time_value, pairs)
 
 
+def _notes_and_rests(stream) -> list:
+    """Notes, chords and rests in offset order; chord symbols (harmony) are not notes."""
+    return sorted(
+        (element for element in stream.notesAndRests if not isinstance(element, harmony_mod.Harmony)),
+        key=lambda element: element.offset,
+    )
+
+
 def measure_voices(measure) -> dict:
     """Map voice number -> ordered list of notes/rests within that voice.
 
     A measure with no explicit multi-voice content (measure.voices empty) is
-    treated as a single voice numbered 1.
+    treated as a single voice numbered 1. Chord symbols are left out.
     """
     voices = measure.voices
     if not voices:
-        return {1: sorted(measure.notesAndRests, key=lambda n: n.offset)}
+        return {1: _notes_and_rests(measure)}
 
     result = {}
     for v in voices:
@@ -159,7 +168,7 @@ def measure_voices(measure) -> dict:
             vid = int(v.id)
         except (TypeError, ValueError):
             vid = v.id
-        result[vid] = sorted(v.notesAndRests, key=lambda n: n.offset)
+        result[vid] = _notes_and_rests(v)
     return result
 
 
