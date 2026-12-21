@@ -98,7 +98,7 @@ class TestEngine:
     def test_key_meter_and_tempo_in_force_at_the_first_bar_are_carried(self):
         tune = _tunes(musicxml_to_abc(SATB_SIX_BARS, measures=[3, 4])["abc"])[0]
 
-        assert _header(tune, "K") == "D"
+        assert _header(tune, "K") == "D clef=treble"  # the clef rides on K: (review: clefs)
         assert _header(tune, "M") == "3/4"
         assert _header(tune, "Q") == "1/4=84"
 

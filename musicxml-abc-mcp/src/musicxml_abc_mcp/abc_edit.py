@@ -4,7 +4,8 @@ The score is edited as text: only the ``<measure>`` elements of the target part 
 are swapped for new ones, so every other byte (other parts, the header, DOCTYPE, comments and
 formatting) is kept as it was. A replaced bar keeps its own shell from the original (measure
 attributes, ``<print>`` layout, leading ``<attributes>``, barlines, tempo and rehearsal marks);
-its notes and any ABC decorations come from the ABC, and what it loses is reported as warnings.
+its notes and any ABC decorations come from the ABC; notes the edit leaves unchanged get their
+notations, lyrics and directions back (``abc_carry``), and what it loses is reported as warnings.
 ABC bars are cut at their bar lines (``abc_bars``) and converted one at a time.
 
 No MCP imports: unit-testable without the MCP stack.
@@ -29,6 +30,8 @@ from sheet_music_mcp_core.parts import PartInfo, resolve_part
 from sheet_music_mcp_core.scores import parse_score
 
 from .abc_bars import split_bars
+from .abc_carry import carry_notations
+from .abc_staff import STAFF_ID, with_other_staves
 from .engine import abc_to_musicxml
 
 __all__ = ["MAX_ABC_CHARS", "MAX_EDIT_BARS", "apply_abc_edit"]
@@ -82,7 +85,8 @@ def apply_abc_edit(musicxml_str: str, part: str, measures: Sequence[int], abc: s
 
     numbers = printed_numbers(root)
     positions = [position for position, number in enumerate(numbers) if start <= number <= end]
-    part_id = resolve_part(part, _part_infos(root))
+    resolved = resolve_part(part, _part_infos(root))
+    part_id, staff = _staff_of_id(resolved, root)
     originals = _part_measures(root, part_id)
     if positions[-1] >= len(originals):
         raise ProcessingError(f"Part {part_id} has fewer measures than the first part.", "INVALID_INPUT")
@@ -104,17 +108,17 @@ def apply_abc_edit(musicxml_str: str, part: str, measures: Sequence[int], abc: s
     bars = [_abc_bar(tune, index) for index, tune in enumerate(tunes, 1)]
     _join_ties(bars)
     edits = dict(zip(positions, bars))
-    warnings = [
-        warning
-        for position, bar in edits.items()
-        for warning in _warnings(originals[position], bar.measure, numbers[position], part_id)
-    ]
     divisions = _divisions(originals)
-    _check_lengths(originals, edits, divisions, numbers, part_id, warnings)
-    replacements = _replacements(originals, edits, divisions)
+    mismatches: list[dict] = []
+    _check_lengths(originals, edits, divisions, numbers, part_id, mismatches)  # before rescaling
+    replacements, new_divisions = _replacements(originals, edits, divisions, staff)
+    losses = carry_notations(
+        originals, [start for start, _ in divisions], replacements, new_divisions, positions, numbers, staff
+    )
+    warnings = [_warning(code, message, number, part_id) for code, message, number in losses] + mismatches
     text = _splice(musicxml_str, part_id, replacements)
     return {
-        "part": part_id,
+        "part": resolved,
         "measures": [start, end],
         "measures_replaced": len(positions),
         "warnings": warnings,
@@ -137,7 +141,20 @@ def _part_infos(root: Element) -> list[PartInfo]:
     ]
     listed = {info.id for info in infos}
     infos.extend(PartInfo(p.get("id", ""), "") for p in root.findall("part") if p.get("id", "") not in listed)
+    # Each staff of a multi-staff part, by the ID musicxml_to_abc gives its tune (P2-Staff1).
+    for found in root.findall("part"):
+        staves = max((_int(value.text) or 1 for value in found.iter("staves")), default=1)
+        infos.extend(PartInfo(f"{found.get('id', '')}-Staff{n}", "") for n in range(1, staves + 1) if staves > 1)
     return infos
+
+
+def _staff_of_id(resolved: str, root: Element) -> tuple[str, str | None]:
+    """(score-part ID, staff number) for a resolved ID; no staff for a whole part."""
+    part_ids = {found.get("id", "") for found in root.findall("part")}
+    match = STAFF_ID.match(resolved)
+    if resolved in part_ids or match is None or match["part"] not in part_ids:
+        return resolved, None
+    return match["part"], match["staff"]
 
 
 def _part_measures(root: Element, part_id: str) -> list[Element]:
@@ -225,22 +242,6 @@ def _add_tie_stop(note: Element) -> None:
 # --- Warnings ----------------------------------------------------------------------------------
 
 
-_DROPPED = (
-    (".//dynamics", "DYNAMICS_DROPPED", "dynamics"),
-    (".//lyric", "LYRICS_DROPPED", "lyrics"),
-    (".//articulations", "ARTICULATION_DROPPED", "articulations"),
-)
-
-
-def _warnings(original: Element, bar: Element, number: int, part_id: str) -> list[dict]:
-    """What the score had in this bar that the edit no longer has."""
-    return [
-        _warning(code, f"Measure {number} had {what} in the score; the edit has none, so they were removed.", number, part_id)
-        for path, code, what in _DROPPED
-        if original.find(path) is not None and bar.find(path) is None
-    ]
-
-
 def _check_lengths(originals, edits, divisions, numbers, part_id, warnings) -> None:
     for position, bar in edits.items():
         before = Fraction(_length(originals[position]), divisions[position][0])
@@ -296,10 +297,12 @@ def _divisions(measures: list[Element]) -> list[tuple[int, int]]:
     return found
 
 
-def _replacements(originals, edits, divisions) -> dict[int, Element]:
+def _replacements(originals, edits, divisions, staff=None) -> tuple[dict[int, Element], dict[int, int]]:
     """Position -> new measure: the edited bars, plus any bar after them that must restore the
-    part's divisions."""
+    part's divisions; and position -> the divisions at the start of each edited bar. With a
+    ``staff``, the ABC replaces only that staff and the other staves are kept."""
     replacements: dict[int, Element] = {}
+    new_divisions: dict[int, int] = {}
     in_force: int | None = None  # divisions in force in the new score before this measure
     for position, original in enumerate(originals):
         if position in edits:
@@ -308,14 +311,16 @@ def _replacements(originals, edits, divisions) -> dict[int, Element]:
             content = [child for child in bar.measure if not _from_original(child)]
             scale = _finer(content, own, bar.divisions)
             _rescale(content, Fraction(own * scale, bar.divisions))
+            if staff is not None:
+                content = with_other_staves(content, original, staff, scale)
             replacements[position] = _edited_measure(original, content, own * scale, in_force)
-            in_force = own * scale
+            new_divisions[position] = in_force = own * scale
             continue
         expected = divisions[position - 1][1] if position else None
         if in_force is not None and in_force != expected and _leading_divisions(original) is None:
             replacements[position] = _with_divisions(original, expected)
         in_force = divisions[position][1]
-    return replacements
+    return replacements, new_divisions
 
 
 def _from_original(child: Element) -> bool:

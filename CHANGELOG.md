@@ -6,7 +6,8 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 
 ## Unreleased
 
-Versions: `sheet-music-mcp-core` 0.3.4. The servers pick it up through their existing bound.
+Versions: `sheet-music-mcp-core` 0.3.4; `musicxml-abc-mcp` 0.4.0. The other servers pick the core
+up through their existing bound.
 
 ### Added
 
@@ -17,6 +18,29 @@ Versions: `sheet-music-mcp-core` 0.3.4. The servers pick it up through their exi
   a day. Files written to an `output_path` the caller chose, files a user placed in the folder,
   and delivered scores in `scores/` are never deleted. The core keeps a small ledger,
   `.sheet-music-artifacts.jsonl`, in the output root to know which files it may delete.
+
+### musicxml-abc-mcp 0.4.0 (ABC-1 to ABC-15)
+
+The round trip MusicXML -> ABC -> MusicXML now keeps the notes of every fixture score. Details
+per item are in `musicxml-abc-mcp/docs/remediation-plan.md`.
+
+- **Export format.** The ABC starts with `%abc-2.1`; naturals are written where needed; the `K:`
+  line carries `clef=...` and, for transposing parts, `transpose=N`; `T:` is "Title - Part";
+  `Q:` carries the beat unit (for example `Q:3/8=60`). Anything that parses the old output will
+  see these differences.
+- **Now preserved.** Accidentals within a bar, two voices on one staff (`&` overlays), grace
+  notes, ties, modal keys, meter, key and tempo changes, repeats and endings, titles and part
+  names, clefs and transposition.
+- **Import.** Measures are numbered from 1 (0 only for a real pickup); the tunes of a multi-tune
+  ABC start together; parts get stable IDs P1..Pn; ABC with `clef=bass` keeps its pitches.
+- **`apply_abc_edit`.** Notes whose onset, pitch and duration are unchanged keep their ties,
+  slurs, articulations, lyrics and directions; new warning codes `TIES_DROPPED`, `SLURS_DROPPED`
+  and `NOTATION_DROPPED`; a single staff of a multi-staff part can be edited (`P2-Staff1`).
+- **`validate_abc`.** Unknown keys and non-note letters are errors and overfull bars are
+  warnings, each with its line number; ABC with neither `L:` nor `M:` is accepted.
+- **Warnings.** Markings ABC export does not write yet (dynamics, hairpins, lyrics, slurs,
+  articulations, ornaments, text directions) are named once per kind with the first measure.
+- **`health_check`** reports `degraded` when its own round trip changes notes.
 
 ### Changed
 

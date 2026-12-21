@@ -14,6 +14,9 @@ import re
 
 from sheet_music_mcp_core.errors import ProcessingError
 
+from .abc_clef import split_key_field
+from .abc_prepare import default_unit_length
+
 __all__ = ["FREE_METER", "split_bars"]
 
 # Longer than any real bar (16 whole notes), so music21 keeps each bar as one measure; much
@@ -23,7 +26,12 @@ FREE_METER = "64/4"
 _FIELD = re.compile(r"^([A-Za-z+]):(.*)$")
 _INLINE_FIELD = re.compile(r"\[([A-Za-z]):([^\]]*)\]")
 _VOLTA = re.compile(r"\[?[0-9][0-9,\-]*")
+# A tuplet specifier (p, (p:q or (p:q:r, any number omitted after a colon: its colons are no bar.
+_TUPLET = re.compile(r"\(\d+(?::\d*){0,2}")
 _BAR_CHARS = "|:]"
+# Inline fields the score's own bar decides (meter and tempo stay the score's): dropped, so
+# music21 never re-bars a bar tune by them.
+_SCORE_FIELDS = ("M", "Q")
 _HINT = "Pass one tune for one part: X:, M:, L: and K: header lines, then the bars separated by '|'."
 
 
@@ -31,7 +39,7 @@ def split_bars(abc: str) -> list[str]:
     """One standalone ABC tune per bar of ``abc``, in order.
 
     Header fields other than L: and K: are dropped (the score keeps its own title, meter and
-    tempo); L: and K: changes in the body, as field lines or inline ``[K:...]``, apply to the
+    tempo); without L:, the unit length the header's M: implies is written out. L: and K: changes in the body, as field lines or inline ``[K:...]``, apply to the
     bars after them. Comments and lyrics lines are dropped. Raises ProcessingError
     (INVALID_INPUT) for empty ABC, a missing K: line, several tunes or voices, or no bars.
     """
@@ -74,9 +82,12 @@ def _split_header(lines: list[str]) -> tuple[dict[str, str], list[str]]:
         field = _FIELD.match(stripped)
         if field is None:
             break
-        if field.group(1) in ("L", "K"):
+        if field.group(1) in ("L", "K", "M"):
             state[field.group(1)] = field.group(2).strip()
         if field.group(1) == "K":
+            state["K"] = split_key_field(state["K"])[0] or "C"  # the score keeps its own clef
+            meter = state.pop("M", "")
+            state.setdefault("L", default_unit_length(meter))
             return state, lines[index + 1 :]
     raise ProcessingError("The ABC has no K: (key) line.", "INVALID_INPUT", hint=f"{_HINT} K: ends the header.")
 
@@ -103,8 +114,12 @@ class _Scanner:
             raise ProcessingError("The ABC holds several tunes; give the bars of one part.", "INVALID_INPUT", hint=_HINT)
         if name == "V":
             raise ProcessingError("The ABC holds voices (V:); give the bars of one part.", "INVALID_INPUT", hint=_HINT)
-        if name in ("L", "K"):
+        if name == "L":
             self.state[name] = value
+        elif name == "K":
+            # A K: field with only a clef (``K:clef=bass``) keeps the key; the score keeps its
+            # own clefs, so the clef is not carried.
+            self.state[name] = split_key_field(value)[0] or self.state.get("K", "C")
 
     def music(self, line: str) -> None:
         index = 0
@@ -115,6 +130,9 @@ class _Scanner:
                 end = len(line) - 1 if end < 0 else end
                 self._add(line[index : end + 1])
                 index = end + 1
+            elif char == "(" and (tuplet := _TUPLET.match(line, index)):
+                self._add(tuplet.group())
+                index = tuplet.end()
             elif char == "[":
                 index = self._bracket(line, index)
             elif char in _BAR_CHARS:
@@ -136,8 +154,10 @@ class _Scanner:
             return _VOLTA.match(line, index).end()
         end = line.find("]", index)
         end = len(line) - 1 if end < 0 else end
-        self._add(line[index : end + 1])
-        if inline := _INLINE_FIELD.fullmatch(line[index : end + 1]):
+        inline = _INLINE_FIELD.fullmatch(line[index : end + 1])
+        if inline is None or inline.group(1) not in _SCORE_FIELDS:
+            self._add(line[index : end + 1])
+        if inline:
             self.field(inline.group(1), inline.group(2).strip())
         return end + 1
 
