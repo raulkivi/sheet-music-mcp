@@ -7,9 +7,9 @@
 synth-mcp is an MCP server that synthesizes WAV audio from MusicXML. It uses music21 to parse the score and extract MIDI, then pyfluidsynth to render MIDI to a WAV file using a soundfont. Every tool call is independent. The only state is the Practice Player's: an artifact store of finished WAVs and a score book of their MusicXML, both expiring after one hour and lost on restart.
 
 Hosts that support MCP Apps also get the **Practice Player** (`ui://synth/practice-player`,
-linked from `synthesize`), **Setup Doctor** (`ui://synth/setup-doctor`, linked from
-`health_check`) and shared **Rehearsal Studio** (`ui://synth/rehearsal-studio`). All HTML is
-built in `ui/` and packaged with this server.
+linked from `synthesize`) and **Setup Doctor** (`ui://synth/setup-doctor`, linked from
+`health_check`). All HTML is built in `ui/` and packaged with this server. The Rehearsal Studio
+page is not served here (STU-1); the local Studio host calls these tools instead.
 
 ---
 
@@ -59,7 +59,7 @@ MCP protocol layer. Contains no business logic.
   `audio/wav`) via `sheet_music_mcp_core.content.file_link`
 - Checks `SYNTH_SOUNDFONT_PATH` at `list_capabilities` time to report soundfont status
 - Entry point via `mcp.server.stdio.stdio_server()`
-- Registers the Practice Player, Rehearsal Studio and Setup Doctor in one `UiRegistry` over this
+- Registers the Practice Player and Setup Doctor in one `UiRegistry` over this
   package's own `ui/assets` directory.
 
 ### `engine.py`
@@ -367,7 +367,7 @@ Engine errors are raised as `ProcessingError(message, error_code)`. The server l
 | `music21` ≥9.0 | MusicXML parsing, part/note model, MIDI export |
 | `pyfluidsynth` ≥1.3 | Python bindings for libfluidsynth |
 | `mcp` | MCP protocol SDK |
-| `sheet-music-mcp-core>=0.3.3,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, score references and MCP Apps UI resources (`rehearsal_studio_resource` included); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
+| `sheet-music-mcp-core>=0.3.3,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, score references and MCP Apps UI resources; see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
 
 **System library:** `libfluidsynth.so.3` (Linux) / `libfluidsynth.dylib` (macOS) must be installed separately. pyfluidsynth loads it via ctypes at import time; if missing, import fails and the server exits.
 

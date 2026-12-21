@@ -9,5 +9,7 @@ This is a library, not an MCP server. Install one of the servers instead (for ex
 The Rehearsal Studio resource was added in core 0.3.2. Servers that import
 `rehearsal_studio_resource` must require `sheet-music-mcp-core>=0.3.2,<0.4.0`
 so an independently installed server cannot resolve an older published core.
+Since STU-1 no server registers it; it stays so that released servers that import it keep
+working.
 
 See [docs/conventions.md](https://github.com/raulkivi/sheet-music-mcp/blob/main/docs/conventions.md#shared-core-library) for the rules each module implements.

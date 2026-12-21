@@ -13,8 +13,15 @@ export function validateRegistry(apps) {
   for (const [name, app] of Object.entries(apps ?? {})) {
     if (!NAME.test(name)) problems.push(`app "${name}": name must match ${NAME}`);
     const targets = app?.targets;
-    if (!Array.isArray(targets) || targets.length === 0) {
-      problems.push(`app "${name}": needs at least one target`);
+    const unshipped = app?.unshipped;
+    if (unshipped !== undefined && Array.isArray(targets) && targets.length > 0) {
+      problems.push(`app "${name}": "unshipped" is only for an app with no targets`);
+      continue;
+    }
+    // A page with no targets is built and tested in ui/ only; it must say why no server ships it.
+    const local = Array.isArray(targets) && targets.length === 0 && typeof unshipped === "string" && unshipped !== "";
+    if (!Array.isArray(targets) || (targets.length === 0 && !local)) {
+      problems.push(`app "${name}": needs at least one target, or no targets and an "unshipped" reason`);
       continue;
     }
     const seen = new Set();

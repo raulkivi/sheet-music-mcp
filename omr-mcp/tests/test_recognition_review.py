@@ -333,24 +333,21 @@ class TestResources:
 
         return asyncio.run(go())
 
-    def test_production_registry_lists_and_reads_the_rehearsal_studio(self, monkeypatch):
+    def test_production_registry_never_lists_the_rehearsal_studio(self, monkeypatch):
+        """STU-1: the Studio needs several servers, so this server does not register it; even a
+        stale rehearsal-studio.html left in the package assets is not advertised."""
         monkeypatch.setattr(
             srv.DEFAULT_UI_REGISTRY,
             "_source",
-            InMemoryAssetSource({srv.REHEARSAL_STUDIO.asset: REHEARSAL_HTML}),
+            InMemoryAssetSource({"rehearsal-studio.html": REHEARSAL_HTML}),
         )
         monkeypatch.setattr(srv.DEFAULT_UI_REGISTRY, "_packaged_uris", {})
         monkeypatch.setattr(srv, "ui_registry", srv.DEFAULT_UI_REGISTRY)
 
-        async def call(client):
-            listed = await client.list_resources()
-            read = await client.read_resource(REHEARSAL_STUDIO_URI)
-            return listed, read
+        result = self._with_client(lambda c: c.list_resources())
 
-        listed, read = self._with_client(call)
-
-        assert [resource.uri for resource in listed.resources] == [REHEARSAL_STUDIO_URI]
-        assert read.contents[0].text == REHEARSAL_HTML
+        assert REHEARSAL_STUDIO_URI not in [resource.uri for resource in result.resources]
+        assert not hasattr(srv, "REHEARSAL_STUDIO")
 
     def test_the_app_is_listed_and_read_when_packaged(self, packaged_ui):
         async def call(client):
@@ -362,20 +359,10 @@ class TestResources:
 
         assert [r.uri for r in listed.resources] == [
             REVIEW_URI,
-            REHEARSAL_STUDIO_URI,
             "ui://omr/setup-doctor",
         ]
         assert listed.resources[0].mime_type == UI_MIME
         assert read.contents[0].text == REVIEW_HTML
-
-        [studio] = self._with_client(
-            lambda client: client.read_resource(REHEARSAL_STUDIO_URI)
-        ).contents
-        assert (studio.uri, studio.mime_type, studio.text) == (
-            REHEARSAL_STUDIO_URI,
-            UI_MIME,
-            REHEARSAL_HTML,
-        )
 
     def test_nothing_is_listed_without_a_ui_build(self):
         listed = self._with_client(lambda client: client.list_resources())

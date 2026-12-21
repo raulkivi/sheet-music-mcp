@@ -66,15 +66,15 @@ Hosts that support MCP Apps show these pages inline. Other clients keep using th
 | Practice Coach | pitch-mcp | Position and pitch feedback, "Ask Claude for tips" |
 | Recognition Review | omr-mcp | Recognized score next to the source image, with warnings |
 | Setup Doctor | all six servers | The `health_check` report |
-| Rehearsal Studio | all six servers | Packaged Studio shell for library, score, practice, coaching, recognition, editing, comparison, export and setup workflows |
 
 The pages live in [ui/](ui/README.md); `ui/apps.config.mjs` lists them.
 
-The six servers each make the Studio available as a packaged `ui://.../rehearsal-studio`
-resource when the UI assets are present. Its production entry intentionally uses
-`UnavailableStudioHost` because the cross-server production host is not implemented. The complete
-workflows are validated only through the deterministic test and Playwright hosts; those fixtures
-are not shipped in the production entry and do not provide live six-server orchestration.
+The Rehearsal Studio, one page for library, score, practice, coaching, recognition, editing,
+comparison, export and setup workflows, is built and tested in `ui/` but shipped in no server
+wheel: it needs tools of several servers at once, which one MCP App cannot call. A local Studio
+host that starts the servers and serves the page on this computer is planned
+([design](ui/docs/rehearsal-studio-host-design.md)). Until it exists, the page's production entry
+uses `UnavailableStudioHost`, and the workflows run only against the deterministic test hosts.
 
 ## Security
 

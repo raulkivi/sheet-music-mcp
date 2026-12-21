@@ -32,7 +32,7 @@ UI build the tools carry no `_meta.ui`):
   track with one `synthesize` call.
 - **Setup Doctor** (`ui://synth/setup-doctor`, linked from `health_check`): shows the health report
   with a copyable fix for each problem.
-- **Rehearsal Studio** (`ui://synth/rehearsal-studio`): reuses the player controller without
+- **Rehearsal Studio** (not served by this server; the local Studio host serves it): reuses the player controller without
   nesting its page. The Studio uses `audio_id` plus `read_audio_chunk` for playback and completes
   audio export through `synthesize` before offering an opaque WAV reference for download.
 

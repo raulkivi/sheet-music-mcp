@@ -127,7 +127,11 @@ class UiResource:
 
 
 def rehearsal_studio_resource(server: str) -> UiResource:
-    """The Rehearsal Studio app served in one server's own ``ui://`` namespace."""
+    """The Rehearsal Studio app served in one server's own ``ui://`` namespace.
+
+    No server registers it since STU-1: the page needs several servers and is served by the local
+    Studio host. Kept for released servers that still import it.
+    """
     lower = "abcdefghijklmnopqrstuvwxyz"
     if (
         not isinstance(server, str)

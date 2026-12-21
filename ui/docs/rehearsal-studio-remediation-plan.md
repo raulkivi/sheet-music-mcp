@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Proposed. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
+**Status:** In progress: STU-1 and STU-2 done (2026-12-21). Index: [docs/remediation/README.md](../../docs/remediation/README.md).
 Design background: [rehearsal-studio-implementation-plan.md](../../docs/design/rehearsal-studio-implementation-plan.md)
 and [rehearsal-studio-ux-plan.md](../../docs/design/rehearsal-studio-ux-plan.md).
 
@@ -14,17 +14,22 @@ means for users and what must change before the Studio can be called working.
 
 ## Current state
 
-- Each of the six wheels ships an 8.9 MB `rehearsal-studio.html` and lists it as a resource. No
-  tool links to it.
+- Before STU-1, each of the six wheels shipped an 8.9 MB `rehearsal-studio.html` and listed it as
+  a resource. No tool linked to it. Since STU-1 the page is built and tested in `ui/` only, and no
+  server registers it.
 - A host that opens it shows "Studio is not connected. Open Setup for details." with every
   workflow disabled.
 - The score library and import, the versioned reference store, cross-server calls, read and
   deliver, and the assistant exist only in `FakeStudioHost` and the Playwright studio host.
 - The resource declares no permissions, while the mock host grants microphone and clipboard.
 - `StudioHost.ts` names a VS Code extension as an implementer; it is not in this repository.
-- `UnavailableStudioHost` rejects, while the interface says methods settle with an outcome.
+- Before STU-2, `UnavailableStudioHost` rejected, while the interface says methods settle with an
+  outcome; it now returns the unavailable outcomes.
 
 ## Decision needed first
+
+Decided 2026-12-21: A now (STU-1 done) and C as the local Studio host
+([design](rehearsal-studio-host-design.md)).
 
 | Option | Meaning | Cost |
 |--------|---------|------|
@@ -39,8 +44,8 @@ does not serve the main use (photo to practice track needs three servers).
 
 | ID | Priority | Defect | Fix | First failing test |
 |----|----------|--------|-----|--------------------|
-| STU-1 | P1 | A disabled page ships in six wheels and appears in resource lists. | Per the decision: remove it from `copy-assets` and `rehearsal_studio_resource()`, or keep it behind an explicit build flag. | Packaging test: the wheel holds no Studio page unless the flag is set. |
-| STU-2 | P1 | `UnavailableStudioHost` rejects against the interface contract. | Return the documented unavailable outcome from every method. | Vitest: each method resolves with the unavailable outcome. |
+| STU-1 (done) | P1 | A disabled page ships in six wheels and appears in resource lists. | Per the decision: remove it from `copy-assets` and `rehearsal_studio_resource()`, or keep it behind an explicit build flag. | Packaging test: the wheel holds no Studio page unless the flag is set. |
+| STU-2 (done) | P1 | `UnavailableStudioHost` rejects against the interface contract. | Return the documented unavailable outcome from every method. | Vitest: each method resolves with the unavailable outcome. |
 | STU-3 | P1 | The resource declares no permissions. | Declare microphone and clipboard-write to match what the workflows need; make the mock host grant only what is declared. | Playwright: with only declared permissions, capture and copy work in the test host. |
 | STU-4 | P2 | Workflows are validated only against fixtures, so nothing proves they work with real tool results. | Drive the Playwright studio host from the same contract fixtures as the pages (UI platform UIP-2). | A changed presenter shape fails a Studio workflow test. |
 | STU-5 | P2 | The Studio inherits the defects of the pages it embeds. | Finish the P0 and P1 items of the MCP Apps plan before any production host. | The Studio e2e suite includes the path-input, repeat and re-run cases. |

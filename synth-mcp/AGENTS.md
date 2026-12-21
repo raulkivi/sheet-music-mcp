@@ -11,8 +11,7 @@ or any combination) and an optional tempo factor. Returns a path to a rendered W
 + UX Wave 3 (practice tracks: `measures`, `repeat`, count-in/metronome, `timbre`, part gains and
 presets; new `starting_pitches` tool) complete. MCP Apps pages built: Practice Player
 (`structuredContent`, app-only `read_audio_chunk` and `get_score_xml`; page in `ui/apps/practice-player/`, see requirements IR-3d)
-and Setup Doctor (`health_check`); this package also serves the shared Rehearsal Studio as
-`ui://synth/rehearsal-studio`. 501 unit + 21 integration tests (they need a soundfont and libfluidsynth; 14 run in CI, the other 7
+and Setup Doctor (`health_check`); the Rehearsal Studio page is not served here (STU-1). 502 unit + 21 integration tests (they need a soundfont and libfluidsynth; 14 run in CI, the other 7
 also need the local omr-mcp MXL fixtures).
 
 ---

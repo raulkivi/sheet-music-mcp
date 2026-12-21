@@ -75,6 +75,12 @@ def test_wheel_contains_the_score_viewer(wheel):
         assert archive.read(ASSET) == BUILT_ASSET.read_bytes()
 
 
+def test_wheel_ships_no_rehearsal_studio(wheel):
+    """STU-1: the Studio needs several servers at once, so no server wheel carries its page."""
+    with zipfile.ZipFile(wheel) as archive:
+        assert not [name for name in archive.namelist() if name.endswith("rehearsal-studio.html")]
+
+
 def test_packaged_html_loads_nothing_off_origin(wheel):
     with zipfile.ZipFile(wheel) as archive:
         html = archive.read(ASSET).decode("utf-8")

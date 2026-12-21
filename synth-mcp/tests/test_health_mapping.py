@@ -300,7 +300,6 @@ class TestServerWiring:
 
         assert uris == [
             "ui://synth/practice-player",
-            "ui://synth/rehearsal-studio",
             DOCTOR_URI,
         ]
         doctor = next(r for r in resources if r.uri == DOCTOR_URI)

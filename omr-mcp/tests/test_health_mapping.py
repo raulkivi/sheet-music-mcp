@@ -228,7 +228,6 @@ class TestServerWiring:
 
         assert [r.uri for r in listed.resources] == [
             "ui://omr/recognition-review",
-            "ui://omr/rehearsal-studio",
             "ui://omr/setup-doctor",
         ]
 
