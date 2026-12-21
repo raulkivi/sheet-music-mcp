@@ -101,16 +101,22 @@ def _stub_pages(monkeypatch, pages):
 @pytest.mark.parametrize(
     "value",
     [
-        "eA==",
-        "eA",
-        "/w==",
-        "/w",
         "data:image/png;base64,eA==",
         "DATA:image/png;base64,eA==",
     ],
 )
 def test_input_detection_accepts_short_and_separator_base64(value):
     assert srv._detect_input_format(value, None) == "base64"
+
+
+@pytest.mark.parametrize("value", ["eA==", "eA", "/w==", "/w", "/srv/choir/scans/page1"])
+def test_raw_base64_that_is_not_an_image_is_a_path(value):
+    # OMR-11: many paths are valid base64; raw text is inline data only when it decodes to an image.
+    assert srv._detect_input_format(value, None) == "path"
+
+
+def test_short_raw_base64_of_an_image_is_inline(inline_png_base64):
+    assert srv._detect_input_format(inline_png_base64.rstrip("="), None) == "base64"
 
 
 def test_partial_job_input_resolution_cleans_decoded_paths(

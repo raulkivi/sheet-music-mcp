@@ -16,6 +16,8 @@ import omr_mcp.omr_engine as eng
 import omr_mcp.server as srv
 from omr_mcp.omr_engine import recognize_image_to_file
 
+from .conftest import TINY_PNG
+
 _MUSICXML = '<score-partwise><part id="P1"><measure number="1"/></part></score-partwise>'
 
 
@@ -33,7 +35,7 @@ def image(tmp_path):
     folder = tmp_path / "inbox"
     folder.mkdir()
     path = folder / "a.png"
-    path.write_bytes(b"fake png content")
+    path.write_bytes(TINY_PNG)
     (folder / "a.musicxml").write_bytes(b"precious, do not touch")
     return path
 

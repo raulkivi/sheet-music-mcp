@@ -7,6 +7,8 @@ import time
 
 import pytest
 
+from sheet_music_mcp_core.errors import ProcessingError
+
 from omr_mcp.recognition_jobs import RecognitionJobs
 
 
@@ -389,7 +391,8 @@ def test_oemer_jobs_are_serialized_while_audiveris_jobs_may_run_concurrently():
     assert _wait_for(lambda: jobs.status(second_audiveris), "succeeded")
 
 
-def test_evicted_queued_jobs_are_never_started_and_are_cleaned():
+def test_a_refused_start_never_runs_and_active_jobs_keep_their_paths():
+    # OMR-4: a full table of active jobs refuses a new one instead of evicting queued work.
     release = threading.Event()
     first_started = threading.Event()
     ran: list[str] = []
@@ -409,21 +412,19 @@ def test_evicted_queued_jobs_are_never_started_and_are_cleaned():
     )
     jobs.start(["active.png"], "oemer", owned_paths=["active.decoded"])
     assert first_started.wait(1)
-    jobs.start(["evicted.png"], "oemer", owned_paths=["evicted.decoded"])
     jobs.start(["kept.png"], "oemer", owned_paths=["kept.decoded"])
-    jobs.start(["also-kept.png"], "oemer", owned_paths=["also-kept.decoded"])
+    with pytest.raises(ProcessingError):
+        jobs.start(["refused.png"], "oemer", owned_paths=["refused.decoded"])
 
     release.set()
     for _ in range(100):
-        if len(cleaned) >= 4:
+        if len(cleaned) >= 2:
             break
         time.sleep(0.005)
 
-    assert ran == ["active.png", "kept.png", "also-kept.png"]
+    assert ran == ["active.png", "kept.png"]
     assert sorted(path for paths in cleaned for path in paths) == [
         "active.decoded",
-        "also-kept.decoded",
-        "evicted.decoded",
         "kept.decoded",
     ]
 
@@ -458,7 +459,8 @@ def test_running_job_paths_are_cleaned_after_cancellation_finishes():
     assert cleaned == [["decoded.png"]]
 
 
-def test_expiry_cleans_queued_and_worker_owned_paths():
+def test_queued_jobs_do_not_expire_and_paths_are_cleaned_when_they_finish():
+    # OMR-3: the time to live starts when a job finishes, never while it waits or runs.
     started = threading.Event()
     release = threading.Event()
     cleaned: list[list[str]] = []
@@ -479,13 +481,13 @@ def test_expiry_cleans_queued_and_worker_owned_paths():
     queued_id = jobs.start(["queued.png"], "oemer", owned_paths=["queued.decoded"])
     time.sleep(0.02)
 
-    with pytest.raises(Exception, match="Unknown or expired"):
-        jobs.status(queued_id)
-    assert ["queued.decoded"] in cleaned
+    assert jobs.status(queued_id)["state"] == "queued"
+    assert cleaned == []
 
     release.set()
     for _ in range(100):
-        if ["active.decoded"] in cleaned:
+        if ["queued.decoded"] in cleaned:
             break
         time.sleep(0.005)
     assert ["active.decoded"] in cleaned
+    assert ["queued.decoded"] in cleaned

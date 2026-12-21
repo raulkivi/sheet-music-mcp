@@ -41,7 +41,7 @@ from .recognition_jobs import RecognitionJobs
 from .staff_estimate import estimate_staves
 from .utils import (
     SUPPORTED_IMAGE_FORMATS,
-    decode_base64_image,
+    decode_base64_to_file,
     is_base64_image_data,
     inline_pdf_bytes,
     is_pdf_path,
@@ -443,12 +443,13 @@ def _resolve_images(images, format_hint: str | None = None, *, allow_empty: bool
             owned_paths.append(str(pages[0].parent))
             sources.extend({"file": os.path.basename(image), "page": n} for n in range(1, len(pages) + 1))
             continue
-        success, path_or_error = decode_base64_image(image)
-        if not success:
+        try:
+            decoded = decode_base64_to_file(image)
+        except ProcessingError as e:  # its own code: INVALID_INPUT, UNSUPPORTED_FORMAT, ... (OMR-11)
             _cleanup_owned_paths(owned_paths)
-            return None, _error(error_content(path_or_error, "INVALID_INPUT"))
-        paths.append(path_or_error)
-        owned_paths.append(path_or_error)
+            return None, _error(processing_error_content(e))
+        paths.append(decoded)
+        owned_paths.append(decoded)
         sources.append({"file": "inline image", "page": 1})
     resolved = _ResolvedImages(paths, owned_paths)
     if has_pdf:
@@ -564,9 +565,10 @@ async def _present_recognition(
         parts=result["metadata"].get("staves_detected", 0),
         staves_per_system=max(counted) if counted else None,
         engine_notes=result.get("warnings", []),
+        structured=result.get("_merge_warnings", []),
     )
-    # The per-page detail is for structuredContent only; content stays what it was plus warnings.
-    text_result = {key: value for key, value in result.items() if key != "_pages"}
+    # Internal keys (per-page detail, merge warnings) stay out of the text; warnings[] carries them.
+    text_result = {key: value for key, value in result.items() if not key.startswith("_")}
     text_result["warnings"] = warnings
     if page_sources:
         text_result["page_sources"] = page_sources
@@ -708,6 +710,7 @@ def _publish_recognition_job(job_id: str, result: dict) -> dict:
         parts=result["metadata"].get("staves_detected", 0),
         staves_per_system=max(counted) if counted else None,
         engine_notes=result.get("warnings", []),
+        structured=result.get("_merge_warnings", []),
     )
     warnings.extend(
         {
@@ -717,11 +720,13 @@ def _publish_recognition_job(job_id: str, result: dict) -> dict:
         }
         for error in page_errors
     )
+    # Kept until the job table drops the job, so a reported job keeps its score (OMR-5).
     review_jobs.register(
         artifact_store,
         result["musicxml"],
         previews,
         job_id=job_id,
+        keep=True,
     )
     _, structured = present_recognition(
         result,
@@ -764,6 +769,9 @@ async def _start_recognition(arguments: dict, ctx) -> CallToolResult:
             owned_paths=getattr(images, "owned_paths", ()),
             page_sources=getattr(images, "page_sources", ()),
         )
+    except ProcessingError as e:  # every job slot is queued or running (OMR-4)
+        _cleanup_owned_paths(getattr(images, "owned_paths", ()))
+        return _error(processing_error_content(e))
     except Exception:
         _cleanup_owned_paths(getattr(images, "owned_paths", ()))
         raise
@@ -830,7 +838,7 @@ async def _get_source_preview(arguments: dict, ctx) -> CallToolResult:
     page = arguments.get("page", 1)
     try:
         _require_published_job(job_id)
-        artifact_id = review_jobs.artifact_id(job_id, page)
+        artifact_id = review_jobs.artifact_id(job_id, page, artifact_store)
         chunk = chunk_payload(
             artifact_store, artifact_id, arguments.get("offset", 0), arguments.get("length", MAX_CHUNK_BYTES)
         )
@@ -904,7 +912,10 @@ async def _plain_tool(name: str, arguments: dict, ctx=None) -> list:
         except Exception:
             backend_version = "unknown"
 
-        _engine_status = _engine_health_check()["checks"].get("audiveris", {})
+        checks = _engine_health_check()["checks"]
+        _engine_status = checks.get("audiveris", {})
+        # The real import status, not an assumption (OMR-14).
+        oemer_ok = checks.get("oemer", {}).get("status") == "ok"
 
         result = {
             "server": "omr-mcp",
@@ -930,8 +941,9 @@ async def _plain_tool(name: str, arguments: dict, ctx=None) -> list:
             "backend_version": backend_version,
             "engines": {
                 "oemer": {
-                    "status": "ok",
-                    "note": "Default engine. Fast; flattens multi-staff (SATB) scores into one part.",
+                    "status": "ok" if oemer_ok else "not_installed",
+                    "note": "Default engine. Fast; flattens multi-staff (SATB) scores into one part."
+                    + ("" if oemer_ok else " It cannot be imported: run health_check for details."),
                 },
                 "audiveris": {
                     "status": _engine_status.get("status", "not_installed"),

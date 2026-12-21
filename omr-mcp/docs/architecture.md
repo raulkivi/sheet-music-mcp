@@ -1,6 +1,6 @@
 # omr-mcp — Technical Architecture
 
-**Last changed:** 2026-12-20 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Overview
 
@@ -41,13 +41,16 @@ flowchart TD
   engine -->|subprocess| audiveris
 ```
 
-`recognition_jobs.py` owns the bounded `ExpiringTable` of queued/running/terminal jobs. Each mutable
-record has its own lock and cancellation event. Separate bounded engine deques feed one oemer
+`recognition_jobs.py` owns a bounded job table (`_JobTable`) of queued/running/terminal jobs. Queued
+and running jobs never expire and are never evicted; a finished job expires one TTL after its
+terminal transition, the oldest finished job makes room for a new one, and a table full of active
+jobs refuses `start` with a busy `ProcessingError`. Dropping a job discards its published score.
+Each mutable record has its own lock and cancellation event. Separate bounded engine deques feed one oemer
 worker and a configurable Audiveris worker pool; the engine wrapper also locks oemer so immediate
 and job-based calls cannot overlap. A worker publishes through `ReviewJobs` under a cancellation
 gate; terminal transition and reference publication are checked as one race with cancellation.
-Eviction removes queued work, while canceled active work is publication-blocked. Canceled and
-expired identities discard review artifacts.
+Canceled queued work is removed from its queue, while canceled active work is
+publication-blocked. Canceled and expired identities discard review artifacts.
 
 `recognition_metadata.py` is the MCP-independent publication boundary for recognition summaries.
 It validates the explicit metadata allowlist and removes malformed values before presenter output
@@ -90,7 +93,8 @@ Entry point and MCP protocol layer. Contains no business logic.
 
 MCP-independent lifecycle manager for `queued`, `running`, `succeeded`, `partial`, `failed` and
 `canceled` recognition. Job records retain the resolved page list and engine, report per-page
-progress and expire with a bounded one-hour lifetime. Bounded per-engine queues serialize oemer
+progress and expire one hour after they finish (never while queued or running); `partial` is set
+only when the result carries page errors. An injectable `clock` drives the lifetime. Bounded per-engine queues serialize oemer
 and allow the configured Audiveris concurrency without creating one waiting thread per request.
 Cancellation is atomic with status publication; late worker completion cannot create a readable
 score or preview reference. Owned decoded inputs are cleaned when queued work is canceled or
@@ -105,9 +109,10 @@ unknown path-bearing diagnostics, including `source`, cannot cross the publicati
 **Format detection heuristic in `_detect_input_format`:**
 - If the string starts with `data:` → `"base64"`
 - Otherwise, if an existing file resolves there → `"path"`
-- Otherwise, if strict standard-base64 decoding succeeds (with padding added when needed) →
-  `"base64"`
-- Otherwise → `"path"`, so the engine reports a missing file as before
+- Otherwise, if strict standard-base64 decoding succeeds (with padding added when needed) and the
+  bytes start like an image or PDF file (PNG, JPEG, GIF, BMP, TIFF, WebP, `%PDF-`): `"base64"`
+- Otherwise: `"path"`, so a missing path is `FILE_NOT_FOUND` even when its characters happen to
+  be valid base64
 
 ### `omr_engine.py`
 
@@ -122,8 +127,11 @@ Core processing logic. No MCP imports.
 | `_run_audiveris(image_path)` | Invoke the Audiveris subprocess (`-batch -export`), unzip its `.mxl` output, return path to the extracted MusicXML |
 | `_ensure_audiveris_installed()` | Lazily download + extract Audiveris (`dpkg-deb -x`, no root) into `~/.cache/omr-mcp/audiveris/` on first use |
 | `_ENGINE_RUNNERS` | `{"oemer": _run_oemer, "audiveris": _run_audiveris}` — dispatch table `recognize_image*` looks up `engine` in; an unknown key returns `INVALID_PARAMETER` |
-| `_merge_musicxml_pages(pages)` | Stitch per-page MusicXML documents into one |
-| `_extract_musicxml_metadata(xml)` | Regex-based extraction of stave count and measure count — counts *distinct* measure numbers rather than taking `max()`, since Audiveris numbers measures from 0 while oemer numbers from 1 |
+| `_merge_pages(pages)` / `_merge_musicxml_pages(pages)` | Merge per-page MusicXML through `page_merge.PageMerger` (with or without its warnings) |
+| `_engine_workspace()` / `_engine_output_dir(prefix)` | A per-recognition `omr-engine-*` temporary folder that holds the engines' output folders and is removed once the MusicXML is read (OMR-12) |
+| `_run_audiveris_process()` / `_stop_process_group()` | Run Audiveris in its own process group; on cancel or timeout SIGTERM the group, wait `_AUDIVERIS_TERM_GRACE_SECONDS`, then SIGKILL it (OMR-13); without `os.killpg` kill the launcher |
+| `_input_error(path)` | The FR-5 checks (`utils.check_image_file`) before any engine runs |
+| `_extract_musicxml_metadata(xml)` | Part count (regex) and measure count: the longest part's measures counted by position, so labels such as `X1` or a pickup numbered 0 do not change it |
 
 ### `utils.py`
 
@@ -131,7 +139,9 @@ Input validation and helper utilities. No engine logic.
 
 | Function | Description |
 |----------|-------------|
-| `validate_image_path(path)` | Check file exists, extension is PNG/JPG/JPEG (PDF only when pypdfium2 imports), size ≤ 50 MB |
+| `check_image_file(path)` | The FR-5 checks with their codes: regular file (`FILE_NOT_FOUND`), PNG/JPEG suffix and content (`UNSUPPORTED_FORMAT`; PDF suffix only when pypdfium2 imports), size at most 50 MB (`FILE_TOO_LARGE`), readable by Pillow (`INVALID_INPUT`); raises `ProcessingError`, messages without paths |
+| `validate_image_path(path)` | `check_image_file` as `(is_valid, message)` |
+| `decode_base64_to_file(data)` | Strictly decode raw base64 or a data URL to an owned temporary file and run `check_image_file` on it; nothing is left behind on an error |
 | `rasterize_pdf(path, dpi=300)` | PDF rasterizer: one PNG per page in a fresh temporary folder, paths in page order; `PDF_SUPPORT_MISSING` without the `pdf` extra, `UNSUPPORTED_FORMAT` for an encrypted, damaged or empty PDF. pypdfium2 is imported lazily |
 | `inline_pdf_bytes(value)` | Decoded bytes when a value is inline PDF data (`data:application/pdf` or a `%PDF-` magic), else `None` |
 | `rasterize_pdf_bytes(data)` | Inline PDF: size check on the decoded bytes, a temporary `.pdf` (removed at once), then `rasterize_pdf` |
@@ -186,12 +196,12 @@ call_tool("recognize_sheets", {image_paths: ["/p1.png", "/p2.png"]})
   ├─ omr_engine.py: recognize_images
   │     ├─ recognize_image("/p1.png") → musicxml_1
   │     ├─ recognize_image("/p2.png") → musicxml_2
-  │     └─ _merge_musicxml_pages([musicxml_1, musicxml_2])
+  │     └─ _merge_pages([musicxml_1, musicxml_2])  (page_merge.PageMerger)
   │           ├─ Parse each page with defusedxml.ElementTree
-  │           ├─ For each subsequent page:
-  │           │     find max measure number in base document
-  │           │     append page's measures, renumbering from (max + 1)
-  │           └─ Return merged XML string
+  │           ├─ Match each page's parts to the known parts (name, else order)
+  │           ├─ Append its measures; rest-pad missing and short parts, warn
+  │           ├─ Renumber every measure by position
+  │           └─ Return merged XML string + MEASURE_COUNT_MISMATCH warnings
   └─ return {"musicxml": "...", "page_count": 2, "metadata": {...}}
 ```
 
@@ -199,22 +209,35 @@ call_tool("recognize_sheets", {image_paths: ["/p1.png", "/p2.png"]})
 
 ## Multi-Page Merge Algorithm
 
-Pages are merged by appending measures from each successive page to the corresponding part in the base document.
+`page_merge.py` (no MCP imports) holds `PageMerger`, built on the core `MeasureIndex` (remediation
+OMR-1, OMR-2). The merged score grows one part ("track") at a time:
 
 ```
-base_doc = parse(page_1_xml)
-for page in pages[1:]:
-    page_doc = parse(page_xml)
-    for part_index, part in enumerate(page_doc.parts):
-        base_part = base_doc.parts[part_index]   # matched by index
-        last_num = max(m.number for m in base_part.measures)
-        for measure in part.measures:
-            measure.number += last_num            # renumber sequentially
-            base_part.append(measure)
-return serialize(base_doc)
+tracks = []; bars = 0
+for page in pages:
+    match = by_name(page.parts, tracks) or by_order(page.parts, tracks)
+    length = longest part on the page; bar lengths = longest measure per position (quarters)
+    for each unmatched page part: new track, rest-padded for `bars` bars (+ its own clef)
+    for each page part: append its measures; rest-pad to `length` if shorter
+    for each track not on the page: rest-pad `length` bars (key/time copied from the page)
+    bars += length
+renumber every track by position: from 0 if page 1 opens with a pickup, else from 1
 ```
 
-Parts are matched by index (not by name), so the number of parts must be consistent across pages.
+- Name matching uses `part-name` and `part-abbreviation` (case-folded, trailing dot ignored). It
+  applies when every page part has a name, each name belongs to at most one known part and at least
+  one is known; an unknown name is a new part. Otherwise parts match by order.
+- Rest bars are `<rest measure="yes"/>` of the reference bar's length, in the track's own
+  divisions. When that length needs finer divisions, the rest bar declares them and the track's
+  next recognized bar gets its own divisions back.
+- Every padding, and every by-order match with a different part count, adds a
+  `MEASURE_COUNT_MISMATCH` warning. Its sentences hold page numbers, part positions and counts
+  only; `recognition_metadata` lets exactly those sentences through to job status.
+- The first page's header (work, credits, part-list) is kept; part-list entries are added for new
+  parts. A page that is not a partwise score raises `ValueError` (the call fails).
+
+`recognize_images()` treats a page with no parts in a multi-page batch as a failed page, so it can
+never vanish from the score without an error or a `PAGE_RECOGNITION_FAILED` warning.
 
 ---
 
@@ -278,7 +301,7 @@ function that reads only the image header and classifies the longest side agains
 `ok` / `low` / `too_small`. `too_small` returns `INVALID_INPUT` with a `hint` in milliseconds,
 where Audiveris would otherwise start a JVM and then reject the sheet; `low` adds a top-level
 `warnings` entry. `recognize_images` checks every page first and fails fast, naming the page.
-oemer is never checked, and an image Pillow can't read skips the check.
+oemer is never checked. An image Pillow can't read is refused by the FR-5 checks before this.
 
 Verified 2026-08-16 against both a case oemer crashes on (`Ave_verum_corpus_-_William_Byrd`, 5
 simultaneous tracks) and a case oemer silently flattens (a single-page PDMX SATB sample): Audiveris
@@ -300,12 +323,14 @@ All errors are returned as JSON text content rather than raising MCP protocol er
 
 | Scenario | Code |
 |----------|------|
-| File not found | `FILE_NOT_FOUND` |
-| Unsupported image format | `UNSUPPORTED_FORMAT` |
-| Unknown `engine` value | `INVALID_PARAMETER` |
+| File not found, or the path is a folder | `FILE_NOT_FOUND` |
+| Unsupported image format (suffix or content) | `UNSUPPORTED_FORMAT` |
+| Unknown `engine` value (with `choices`) | `INVALID_PARAMETER` |
+| A page of `recognize_sheets` fails | that page's own code (the first failing page's) |
+| `start_recognition` while all job slots are queued or running (with `hint`) | `PROCESSING_FAILED` |
 | PDF input without the `pdf` extra | `PDF_SUPPORT_MISSING` |
 | Encrypted, damaged or empty PDF | `UNSUPPORTED_FORMAT` |
-| Image too large (> 50 MB) | `INVALID_INPUT` |
+| Image too large (> 50 MB) | `FILE_TOO_LARGE` |
 | Base64 decode failure | `INVALID_INPUT` |
 | Pillow cannot open image | `INVALID_INPUT` |
 | `engine="audiveris"` and the image's long side is < 1500 px (pre-check, with `hint`) | `INVALID_INPUT` |
@@ -362,6 +387,7 @@ omr-mcp/
 │       ├── server.py        ← MCP layer (tool registration, dispatch)
 │       ├── omr_engine.py    ← Business logic (oemer, merge)
 │       ├── presenter.py     ← content + structuredContent, output schemas (MCP Apps)
+│       ├── page_merge.py    <- multi-page merge (PageMerger)
 │       ├── previews.py      ← source-preview JPEG and job-id table
 │       ├── score_output.py  ← target file of recognize_sheet_to_file (default name, checks)
 │       ├── staff_estimate.py ← staves per system from the image
@@ -387,8 +413,9 @@ omr-mcp/
 | Module | Role |
 |---|---|
 | `presenter.py` | `present_recognition` / `present_score` / `present_preview`: `content` plus `structuredContent`; the output schemas |
-| `score_output.py` | `output_target(input_path, output_path)`: without `output_path` a new `<output root>/scores/<input stem>-<timestamp>.musicxml` (core `new_output_path`); with it, the path confined to the output root, free (no symlink either), in an existing writable folder, else `PathPolicyError` (`INVALID_PARAMETER`, with a hint). No MCP imports |
-| `previews.py` | `write_source_preview()` (JPEG of at most 1600 px into the output root, created through the core `OutputCommitter`) and `ReviewJobs` (job id to the score and per-page artifact ids; a core `ExpiringTable`: bounded, with a TTL) |
+| `score_output.py` | `encode_score(target, musicxml)`: the bytes for the target (an `.mxl` becomes a compressed MusicXML archive, OMR-8). `output_target(input_path, output_path)`: without `output_path` a new `<output root>/scores/<input stem>-<timestamp>.musicxml` (core `new_output_path`); with it, the path confined to the output root, free (no symlink either), in an existing writable folder, else `PathPolicyError` (`INVALID_PARAMETER`, with a hint). No MCP imports |
+| `previews.py` | `write_source_preview()` (JPEG of at most 1600 px into the output root, created through the core `OutputCommitter`) and `ReviewJobs` (job id to the score, per-page artifact ids and preview files; immediate recognitions in a core `ExpiringTable`, bounded with a TTL; Studio jobs with `keep=True` until `discard`, so they live exactly as long as their job; `artifact_id(..., store)` stores a preview again when the artifact store dropped its id) |
+| `page_merge.py` | `PageMerger` / `MergedScore`: the multi-page merge (see Multi-Page Merge Algorithm). No MCP imports |
 | `staff_estimate.py` | `estimate_staves()`: staves in the largest system of the image, with numpy; no engine run (see below) |
 | `server.py` | `ui_registry`, `artifact_store`, `review_jobs`; `call_tool_result` returns `CallToolResult` |
 

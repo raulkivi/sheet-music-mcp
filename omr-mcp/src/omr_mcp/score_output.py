@@ -8,13 +8,15 @@ symlink at the target.
 
 from __future__ import annotations
 
+import io
 import os
+import zipfile
 from pathlib import Path
 from typing import Optional
 
 from sheet_music_mcp_core.paths import PathPolicyError, confine_output_path, new_output_path, output_root
 
-__all__ = ["SCORE_OUTPUT_SUFFIXES", "SCORE_OUTPUT_SUBDIR", "output_target"]
+__all__ = ["SCORE_OUTPUT_SUFFIXES", "SCORE_OUTPUT_SUBDIR", "encode_score", "output_target"]
 
 SCORE_OUTPUT_SUFFIXES = (".musicxml", ".xml", ".mxl")
 SCORE_OUTPUT_SUBDIR = "scores"
@@ -46,6 +48,30 @@ def output_target(input_path: str | os.PathLike, output_path: Optional[str]) -> 
     if not os.access(folder, os.W_OK | os.X_OK):
         raise _invalid(f"The folder of output_path is not writable: {folder}")
     return resolved
+
+
+MXL_MIMETYPE = b"application/vnd.recordare.musicxml"
+_MXL_MEMBER = "score.musicxml"
+_MXL_CONTAINER = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    "<container><rootfiles>"
+    f'<rootfile full-path="{_MXL_MEMBER}" media-type="application/vnd.recordare.musicxml+xml"/>'
+    "</rootfiles></container>\n"
+)
+
+
+def encode_score(target: str | os.PathLike, musicxml: bytes) -> bytes:
+    """The bytes to write at ``target``: the MusicXML itself, or for ``.mxl`` a compressed MusicXML
+    archive (``mimetype`` stored first, ``META-INF/container.xml`` naming the score), so the file is
+    what its name says (OMR-8)."""
+    if Path(target).suffix.lower() != ".mxl":
+        return musicxml
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(zipfile.ZipInfo("mimetype"), MXL_MIMETYPE, compress_type=zipfile.ZIP_STORED)
+        archive.writestr("META-INF/container.xml", _MXL_CONTAINER, compress_type=zipfile.ZIP_DEFLATED)
+        archive.writestr(_MXL_MEMBER, musicxml, compress_type=zipfile.ZIP_DEFLATED)
+    return buffer.getvalue()
 
 
 def _hint() -> str:

@@ -33,6 +33,7 @@ origin/main 790aa06 (wave 1).
 | P3 lyrics `w:` | Deferred: a new export and import feature (verses, hyphens, melisma), larger than a defect fix | - |
 | P3 decorations | Deferred: needs music21 read-back checks per decoration; the losses are named in `warnings` meanwhile | - |
 | P3 APP-10 `abc_id` | Deferred: belongs to the MCP Apps plan and the workbench page | - |
+| Follow-up: import size cap | Open: `abc_to_musicxml` has no limit on ABC length (the edit tool caps at 65536 characters); found by the security review of the 0.4.0 pull request | - |
 | Review: clefs and transposition (found after the merge: lost silently) | Done; TAB clefs, clef changes inside a bar, respelled and changing transpositions are named in warnings | cc8b62b musicxml-abc: write and read clefs and transposition (review: clefs and transposition) |
 
 ## Scope

@@ -1,6 +1,6 @@
 # omr-mcp Requirements
 
-**Last changed:** 2026-12-03 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Purpose
 
@@ -31,6 +31,21 @@ The server MUST accept a list of image paths (one per page) and merge the result
 
 - Pages MUST be merged in the order supplied
 - The merged document MUST be a single `<score-partwise>` with all pages' measures appended
+- No page's music may be misplaced or dropped silently (remediation OMR-1, OMR-2):
+  - Parts are matched by part name (or abbreviation) when every part of a page has a distinct
+    name and at least one is known; a name no earlier part has is a new part. Otherwise parts are
+    matched by order, and a page whose part count differs says so in a warning.
+  - A part with no music on a page gets whole-bar rests of that page's bar lengths (and its key
+    and time changes); a part that first appears on a later page gets rests for all bars before
+    it (with its own clef); a part shorter than the others on its page gets rests at the end.
+    Every case adds a `MEASURE_COUNT_MISMATCH` warning (severity `warning`, with `part`), so all
+    parts keep the same measure count and each page starts at the same bar in every part.
+  - Measures are renumbered by position: from 0 when the score opens with a pickup (an implicit
+    first measure, or one numbered 0), else from 1. Printed labels such as `X1` are never parsed
+    as numbers; `implicit` flags are kept. A single page is returned unchanged.
+  - A page that yields no part in a batch of several pages is a failed page (`recognize_sheets`
+    fails; a job reports it as `PAGE_RECOGNITION_FAILED`), never a page that silently vanishes.
+- `metadata.measures` is the measure count of the longest part, counted by position.
 
 ### FR-4 — Capability reporting
 
@@ -75,7 +90,7 @@ low-resolution pages are prefixed the same way (`Page 2: low resolution; recogni
 
 `warnings` is a top-level array of structured items (FR-6b), always present on the success result.
 `engine="oemer"` images are never checked (oemer is resolution-insensitive). An image
-Pillow cannot read is not judged by the pre-check; the engine reports it as before.
+Pillow cannot read never reaches the pre-check: the FR-5 checks refuse it first (`INVALID_INPUT`).
 
 ### FR-6b — Structured warnings
 
@@ -86,10 +101,15 @@ Success results of `recognize_sheet`, `recognize_sheets` and `recognize_sheet_to
 
 | Code | Emitted when |
 |------|--------------|
-| `PARTS_FEWER_THAN_STAVES` | Recognized part count (`metadata.staves_detected`) is below the staves per system on the busiest page image (`staff_estimate`); severity `info`; every client, not only app clients |
+| `PARTS_FEWER_THAN_STAVES` | The recognized score has fewer staves (per part its `<staves>`, 1 when absent, summed) than the staves per system on the busiest page image (`staff_estimate`); a one-part grand staff counts 2; severity `info`; every client, not only app clients |
 | `EMPTY_MEASURE` | A `<measure>` in a part has no `<note>` (rests are notes); `measure` is the printed number, `part` the part ID |
 | `LOW_RESOLUTION` | The engine's low-resolution note (FR-6a), kept as an item |
-| `PAGE_RECOGNITION_FAILED` | A page failed while another page produced a valid partial job result; severity `error` |
+| `MEASURE_COUNT_MISMATCH` | The multi-page merge added rest bars to keep the parts aligned, or matched a page's parts by order while its part count differed (FR-3); severity `warning`; `part` names the padded part |
+| `PAGE_RECOGNITION_FAILED` | A page failed while another page produced a valid partial job result; severity `error`. A failed page is reported only this way, never as a `LOW_RESOLUTION` item |
+
+Job status (`get_recognition_job`) publishes the same items through an allowlist: known codes with
+fixed or pattern-checked messages, `measure` for `EMPTY_MEASURE`, a validated part id for
+`EMPTY_MEASURE` and `MEASURE_COUNT_MISMATCH`, and the `Page N: ` prefix of a low-resolution note.
 
 The other codes of the contract are not emitted yet.
 
@@ -126,16 +146,22 @@ With the optional `pdf` extra (`uv sync --extra pdf`, pypdfium2), `images` entri
 
 The server MUST reject input that fails the following checks and return a descriptive error:
 
-| Check | Condition |
-|-------|-----------|
-| File existence | File path must point to an existing file |
-| File format | File extension and MIME type must be PNG or JPEG (or PDF with the `pdf` extra, FR-3a) |
-| Base64 validity | Base64 string must decode without error |
-| Image readability | Pillow must be able to open the decoded image |
+| Check | Condition | Code |
+|-------|-----------|------|
+| File existence | File path must point to an existing regular file (a folder is not one) | `FILE_NOT_FOUND` |
+| File format | File extension must be PNG or JPEG (or PDF with the `pdf` extra, FR-3a), and the image content PNG or JPEG (a GIF renamed `.png` is refused) | `UNSUPPORTED_FORMAT` |
+| File size | At most 50 MB | `FILE_TOO_LARGE` |
+| Base64 validity | Base64 string must decode without error | `INVALID_INPUT` |
+| Image readability | Pillow must be able to open the image | `INVALID_INPUT` |
+
+The checks run on every path and every decoded inline image of `recognize_sheet`,
+`recognize_sheet_to_file`, `recognize_sheets` and `start_recognition`, before any engine starts
+(remediation OMR-11). Messages name no path.
 
 Raw standard base64 is accepted regardless of length or path-separator characters, including
-unpadded standard base64. Explicit `data:<image media type>;base64,<payload>` values are also
-accepted. Auto-detection validates the encoded bytes; valid inline bytes are not treated as paths.
+unpadded standard base64, when it decodes to the bytes of an image (or PDF) file; many paths are
+valid base64 too, so other text is taken as a path (a missing one is `FILE_NOT_FOUND`). Explicit
+`data:<media type>;base64,<payload>` values are always inline data.
 Server-created decoded files are owned by the request or job and are deleted after presentation,
 publication, cancellation or expiry. Caller-supplied paths are never deleted.
 
@@ -186,7 +212,19 @@ publication-blocked after it returns. Evicted queued work MUST never start.
 `start_recognition` preserves page order and supports partial success: pages that fail are reported
 with `PAGE_RECOGNITION_FAILED` warnings when at least one valid part remains. A batch with no
 recognized parts fails. Preview artifacts and the recognized score become readable only after the
-job reaches `succeeded` or `partial`.
+job reaches `succeeded` or `partial`. `partial` means at least one page failed; a job whose pages
+were all recognized is `succeeded`, whatever its warnings (OMR-10).
+
+Job lifetime (OMR-3, OMR-4, OMR-5):
+
+- A queued or running job never expires and is never evicted. A finished job (`succeeded`,
+  `partial`, `failed`, `canceled`) is kept for one hour after it finished.
+- The table holds at most 16 jobs. A new job takes the place of the oldest finished one; when all
+  16 are queued or running, `start_recognition` answers `PROCESSING_FAILED` with a hint to wait or
+  cancel, and its decoded inputs are removed.
+- A reported job's score and previews stay readable as long as the job: later recognitions do not
+  push them out, and a preview whose artifact id the store dropped is stored again from its file.
+  When the job goes, its score goes with it.
 
 Published job metadata is an explicit allowlist of `engine`, `page_count`, `staves_detected`,
 `measures`, `processing_time_ms` and `staff_systems_estimate`. Values with malformed types or
@@ -300,6 +338,10 @@ that already exists (also as a symlink), or whose folder is missing or not writa
 replaced and a symlink at the target is never followed; a target taken during recognition is
 `INVALID_PARAMETER`.
 
+An `.mxl` target receives a compressed MusicXML archive (a stored `mimetype` member first, then
+`META-INF/container.xml` naming `score.musicxml`), so it loads like any other `.mxl` (OMR-8);
+`.musicxml` and `.xml` targets receive the MusicXML text.
+
 On success the JSON text block is followed by a `ResourceLink` to the written file (`file://` URI,
 MIME type `application/vnd.recordare.musicxml+xml`), so clients can offer to open it
 ([conventions: Result Content](../../docs/conventions.md#result-content)). Error results carry no
@@ -318,8 +360,14 @@ Output:
   musicxml_path, score_summary  path results, as recognize_sheet (FR-7)
   page_count   integer
   metadata     object
-  warnings     list[object]  as recognize_sheet; LOW_RESOLUTION messages prefixed "Page N: " (FR-6a)
+  warnings     list[object]  as recognize_sheet; LOW_RESOLUTION messages prefixed "Page N: " (FR-6a);
+                             MEASURE_COUNT_MISMATCH items from the merge (FR-3)
 ```
+
+An unknown `engine` is `INVALID_PARAMETER` (with `choices`) before any page runs. When a page
+fails, the call fails with that page's own code (the first failing page's code when several fail:
+`FILE_NOT_FOUND`, `UNSUPPORTED_FORMAT`, `FILE_TOO_LARGE`, `INVALID_INPUT` or `PROCESSING_FAILED`),
+and the message names each failed page with a fixed reason and no path (OMR-7).
 
 ### IR-5 — Recognition job tools
 
@@ -345,7 +393,8 @@ Output:
   backend         string         "oemer" (primary/default engine)
   backend_version string
   engines         object         per-engine availability, keyed "oemer" | "audiveris":
-                                    status  string  "ok" | "not_installed"
+                                    status  string  "ok" | "not_installed" (oemer: its real
+                                                    import status, as health_check reports it)
                                     note    string  human-readable description
 ```
 
@@ -369,7 +418,7 @@ All error responses MUST follow this structure:
 | `FILE_TOO_LARGE` | Image exceeds the maximum allowed size |
 | `INVALID_INPUT` | Image cannot be decoded or opened |
 | `INVALID_PARAMETER` | A tool argument is malformed (e.g. `images` is not a list) |
-| `PROCESSING_FAILED` | OMR engine error |
+| `PROCESSING_FAILED` | OMR engine error; also `start_recognition` while all 16 job slots are queued or running (with a `hint`) |
 
 ---
 
@@ -404,8 +453,9 @@ the resource is not listed. `recognize_sheet_to_file` stays text-only.
   and a page without a preview.
 - The job table (`ReviewJobs`) keeps the score and the per-page artifact ids. Each input image is
   rewritten as a downscaled JPEG under `<SHEET_MUSIC_OUTPUT_ROOT>/previews/` and stored in the
-  shared `FileArtifactStore`. Jobs and artifacts expire after an hour; the table holds at most 16
-  jobs (each a whole score); both are lost on restart. A page whose image cannot be read still
+  shared `FileArtifactStore`. Jobs of immediate recognitions and artifacts expire after an hour;
+  the table holds at most 16 such jobs (each a whole score); Studio jobs are kept as long as the
+  job itself (FR-9); all are lost on restart. Preview files stay until the core retention sweep. A page whose image cannot be read still
   recognises, with `has_preview: false`.
 
 The page (`ui/apps/recognition-review/`, T2.3) reads only this contract:
