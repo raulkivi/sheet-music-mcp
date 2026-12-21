@@ -15,6 +15,8 @@ from typing import Callable
 
 CORE = "sheet-music-mcp-core"
 PYPI_URL = f"https://pypi.org/pypi/{CORE}/json"
+# A tag names the package; only a plain name may become a folder to read.
+_PACKAGE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _LOWER_BOUND = re.compile(rf"^{re.escape(CORE)}\s*(?:\[[^\]]*\])?\s*>=\s*([0-9][0-9A-Za-z.]*)")
 
 
@@ -62,6 +64,8 @@ def check(package: str, root: Path, fetch: Callable[[], dict] | None = None) -> 
     """None when the package may be released, else why not."""
     if package == CORE:
         return None
+    if not _PACKAGE_NAME.match(package):
+        return f"{package!r} is not a package name; expected a tag like render-mcp/v1.2.3."
     pyproject = root / package / "pyproject.toml"
     bound = core_lower_bound(pyproject)
     if bound is None:

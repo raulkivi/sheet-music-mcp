@@ -28,7 +28,7 @@ server's `sheet-music-mcp-core>=X` minimum is not on PyPI, so the core is always
 entry point and one built page per name `ui/scripts/server-pages.mjs SERVER` lists, no Rehearsal Studio page and no
 tests. `--install` also installs it into a clean environment (core from PyPI), imports `<package>.server`, starts it
 over stdio and lists its tools and `ui://` resources. `wheels.yml` runs the contents check on every pull request;
-`publish.yml` runs the install check before upload.
+`publish.yml` runs the install check before upload, in its own job (`wheel-install`) that cannot publish; the publish job only reads the wheel file list.
 
 ## How it works
 

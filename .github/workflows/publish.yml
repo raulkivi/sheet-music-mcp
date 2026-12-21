@@ -112,9 +112,57 @@ jobs:
           package="${GITHUB_REF_NAME%%/v*}"
           uv run --project tools/release-evidence --frozen --no-dev release-evidence core-bound "$package"
 
+  # Q5: the wheel built from this tag installs in a clean environment with the core from PyPI
+  # (which core-bound has proven exists) and starts. Installing runs third-party code, so this is
+  # its own job with no id-token and no pypi environment; the publish job never installs anything.
+  wheel-install:
+    name: Wheel installs and starts for ${{ github.ref_name }}
+    needs: core-bound
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve server from tag
+        id: tag
+        run: echo "server=${GITHUB_REF_NAME%%/v*}" >> "$GITHUB_OUTPUT"
+      - name: Does the server ship UI pages?
+        id: ui
+        env:
+          SERVER: ${{ steps.tag.outputs.server }}
+        run: node ui/scripts/has-pages.mjs "$SERVER" >> "$GITHUB_OUTPUT"
+      - name: Set up Node
+        if: steps.ui.outputs.pages == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Build UI
+        if: steps.ui.outputs.pages == 'true'
+        working-directory: ui
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm run copy-assets
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Build
+        working-directory: ${{ steps.tag.outputs.server }}
+        run: uv build
+      - name: Check the wheel installs from a clean environment
+        env:
+          SERVER: ${{ steps.tag.outputs.server }}
+        run: |
+          pages=()
+          if [ "$SERVER" != "sheet-music-mcp-core" ]; then
+            for page in $(node ui/scripts/server-pages.mjs "$SERVER"); do pages+=(--page "$page"); done
+            uv run --project tools/release-evidence --frozen --no-dev release-evidence check-wheel "$SERVER"/dist/*.whl "$SERVER" "${pages[@]}" --install
+          fi
+
   publish:
     name: Publish ${{ github.ref_name }}
-    needs: [evidence, core-bound]
+    needs: [evidence, core-bound, wheel-install]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -173,16 +221,16 @@ jobs:
       - name: Build
         working-directory: ${{ steps.tag.outputs.server }}
         run: uv build
-      # Q5: what is about to go to PyPI holds its pages and installs and starts with no local
-      # sources. Core comes from PyPI here, which the core-bound job has just proven exists.
-      - name: Check the wheel installs from a clean environment
+      # Q5: what is about to go to PyPI holds its pages. This reads the wheel's file list only;
+      # nothing from the wheel or from PyPI is installed or run in this job (see wheel-install).
+      - name: Check the wheel contents
         env:
           SERVER: ${{ steps.tag.outputs.server }}
         run: |
           pages=()
           if [ "$SERVER" != "sheet-music-mcp-core" ]; then
             for page in $(node ui/scripts/server-pages.mjs "$SERVER"); do pages+=(--page "$page"); done
-            uv run --project tools/release-evidence --frozen --no-dev release-evidence check-wheel "$SERVER"/dist/*.whl "$SERVER" "${pages[@]}" --install
+            uv run --project tools/release-evidence --frozen --no-dev release-evidence check-wheel "$SERVER"/dist/*.whl "$SERVER" "${pages[@]}"
           fi
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

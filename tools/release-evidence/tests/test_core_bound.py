@@ -24,6 +24,12 @@ def package(root: Path, name: str, requirement: str | None) -> None:
 
 
 class TestBound:
+    @pytest.mark.parametrize("name", ["a/b", "..", "x-mcp/sub", "", "X MCP", "-x"])
+    def test_a_name_that_is_not_a_plain_package_name_is_refused(self, tmp_path, name):
+        package(tmp_path, "a/b", "sheet-music-mcp-core>=0.3.2")
+        problem = core_bound.check(name, tmp_path, lambda: pypi("0.3.2"))
+        assert problem is not None and "not a package name" in problem
+
     def test_a_published_minimum_passes(self, tmp_path):
         package(tmp_path, "x-mcp", "sheet-music-mcp-core>=0.3.2,<0.4.0")
         assert core_bound.check("x-mcp", tmp_path, lambda: pypi("0.3.0", "0.3.1", "0.3.2")) is None
