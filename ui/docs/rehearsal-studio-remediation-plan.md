@@ -6,7 +6,10 @@
 (host core: server launch and discovery, `ui/packages/studio-host`) and phase 2 (the loopback page
 server, `HttpStudioHost`, the session token and the Host and Origin checks) and phase 3 (View and
 PDF export through the host: tool allow-list, reference store, upload, read and download) and
-phase 4 (Practice and the Coach through the host, browser microphone only) done (2026-12-21). STU-3 is done for the page the local host serves; the mock host part remains. STU-4
+phase 4 (Practice and the Coach through the host, browser microphone only) done (2026-12-21).
+Phase 7 (release) is in progress: the start command, the user guide
+([run-rehearsal-studio.md](run-rehearsal-studio.md)) and the `studio-host` release-evidence suite
+are done; the recorded run that closes STU-6 waits on the owner. STU-3 is done for the page the local host serves; the mock host part remains. STU-4
 is in part done through the local host. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
 Design background: [rehearsal-studio-implementation-plan.md](../../docs/design/rehearsal-studio-implementation-plan.md)
 and [rehearsal-studio-ux-plan.md](../../docs/design/rehearsal-studio-ux-plan.md).
@@ -60,10 +63,11 @@ does not serve the main use (photo to practice track needs three servers).
 | STU-3 (part done) | P1 | The resource declares no permissions. Done for the local host's page (`Permissions-Policy`, `ui/packages/studio-host/src/http/responseHeaders.ts`); the mock host still grants both without a declaration. | Declare microphone and clipboard-write to match what the workflows need; make the mock host grant only what is declared. | Playwright: with only declared permissions, capture and copy work in the test host. |
 | STU-4 (part done) | P2 | Workflows are validated only against fixtures, so nothing proves they work with real tool results. Done for View, PDF export, Practice and the Coach through the local host: render-mcp's recorded `render_page_svg` result replays through the host (`ui/packages/studio-host/src/host.test.ts`), and browser tests run View and PDF export against the real render-mcp and Practice and a Coach take against the real synth-mcp and pitch-mcp (`ui/apps/rehearsal-studio/e2e/local-host.spec.ts`, each skipped without its environment). The Playwright studio host still uses its own fixtures. | Drive the Playwright studio host from the same contract fixtures as the pages (UI platform UIP-2). | A changed presenter shape fails a Studio workflow test. |
 | STU-5 | P2 | The Studio inherits the defects of the pages it embeds. | Finish the P0 and P1 items of the MCP Apps plan before any production host. | The Studio e2e suite includes the path-input, repeat and re-run cases. |
-| STU-6 | P2 | The production host has no specification: transport, identity of the six servers, where the library and reference store live, how the assistant is reached. | Write the host specification as an architecture document before code, with the `StudioHost` interface as the contract. | Not a code item. Reviewed and merged document. |
+| STU-6 (part done) | P2 | The production host has no specification: transport, identity of the six servers, where the library and reference store live, how the assistant is reached. | Write the host specification as an architecture document before code, with the `StudioHost` interface as the contract. Then build it (design phases 1 to 7). Done: the design, phases 1 to 4, and in phase 7 the start command, the user guide and the release-evidence suite `studio-host`. Open: the owner's recorded run of one complete workflow in the real host. | `release-evidence check --suite studio-host` is blocked while no run is recorded (`tools/release-evidence/tests/test_cli.py` "TestStudioHost"). |
 
 Host design for STU-6 (approved, option C): [rehearsal-studio-host-design.md](rehearsal-studio-host-design.md).
-Phases 1 to 4 of its delivery plan are done; phases 5 to 7 remain.
+Phases 1 to 4 of its delivery plan are done; phase 7 is in progress (the recorded run waits on the
+owner); phases 5 and 6 remain.
 
 ## Dependencies
 
@@ -76,3 +80,8 @@ Phases 1 to 4 of its delivery plan are done; phases 5 to 7 remain.
 - The decision is recorded in the root `README.md` and `ui/README.md`.
 - Either no wheel ships a disabled page, or the shipped page performs at least one complete
   workflow in a real host and that run is recorded as release evidence.
+
+State of "Done when" (2026-12-21): the decision is recorded in both READMEs, and no wheel ships the
+page (STU-1). For the local Studio host, the complete workflow is written down as the `studio-host`
+checklist (rows SH1 to SH8) and the checker blocks it until the owner records a run; no run is
+recorded yet.

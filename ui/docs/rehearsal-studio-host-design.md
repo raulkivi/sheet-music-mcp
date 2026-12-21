@@ -2,8 +2,11 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Approved by the owner on 2026-12-21 (option C). Phases 0 to 4 are done; phase 5 has
-not started. The host is in `ui/packages/studio-host` (sections 7 and 8).
+**Status:** Approved by the owner on 2026-12-21 (option C). Phases 0 to 4 are done; phases 5 and 6
+have not started. Phase 7 is in progress: the start command, the user guide
+([run-rehearsal-studio.md](run-rehearsal-studio.md)) and the release-evidence suite are done; the
+recorded run in a real browser waits on the owner, so the host is not released. The host is in
+`ui/packages/studio-host` (sections 7 and 8).
 
 This document closes the design part of STU-6 in the
 [Rehearsal Studio remediation plan](rehearsal-studio-remediation-plan.md). It proposes how to
@@ -276,8 +279,8 @@ What would change the recommendation:
 
 ## 5. Delivery plan for option C
 
-Each phase is one pull request (or a small group), test first. Phases 0 to 3 are done; the
-Status column says what each phase holds today.
+Each phase is one pull request (or a small group), test first. The Status column says what each
+phase holds today.
 
 ```mermaid
 flowchart LR
@@ -300,7 +303,7 @@ flowchart LR
 | 4 | Practice (synth audio) and Coach (pushed microphone) end to end. | Node test with a fake pitch server: 100 pushes of 100 ms keep the host's added round trip under the agreed budget at the 95th percentile, and no PCM is written to disk. | Playwright with fake microphone input and real pitch-mcp grades a sung tone; latency recorded. | Part of STU-5 (needs APP-3, APP-7, APP-11, UIP-5 fixed first) | Done 2026-12-21 with the browser microphone only; see the notes below the table |
 | 5 | Import and recognition (long jobs, progress, cancel), Edit, Compare. | Node test: aborting a recognition calls `cancel_recognition` and discards the late result. | Studio e2e covers path-free import, repeat and re-run cases. | Rest of STU-5 | Not started |
 | 6 | Assistant per decision 4 (first release: `not_configured`, shown as such). | Vitest: with no assistant configured, `discover` reports `assistant: "not_configured"` and Kratt shows the reason. | Proposal flow tested against the chosen endpoint, or recorded as not configured. | none | Not started (phase 1 already reports `not_configured`) |
-| 7 | Release: package and start command, docs, one complete workflow in the real host recorded as release evidence. | Release-evidence check fails while no recorded run exists. | `rehearsal-studio-remediation-plan.md` "Done when" met. | STU-6 fully | Not started |
+| 7 | Release: package and start command, docs, one complete workflow in the real host recorded as release evidence. | Release-evidence check fails while no recorded run exists. | `rehearsal-studio-remediation-plan.md` "Done when" met. | STU-6 fully | In progress: start command, guide and evidence suite done; the recorded run waits on the owner (see the notes below the table) |
 
 Phase 1 as built (2026-12-21), and where it differs from the row above:
 
@@ -463,6 +466,42 @@ Phase 4 as built (2026-12-21), and where it differs from the row above:
   until the host is restarted); `read` answers a whole track in one response; when the browser microphone fails after
   `start_monitoring`, the server session stays open until the page stops it or the socket closes.
 
+Phase 7 as built so far (2026-12-21), and what waits on the owner:
+
+- Start command (decision 7: a script run from a checkout). `npm run studio-host` runs
+  `packages/studio-host/bin/studio-host.mjs`, a plain JavaScript launcher, so that an older Node can
+  still say what is wrong: it needs Node 22.18 or later (23.6 or later on the 23 line), the first
+  versions that run the TypeScript source without a flag, and explains a missing `npm ci`. It then
+  loads `cli.ts`. Before anything listens or starts, `preflight.ts` checks the configured servers:
+  `uv` (and `uvx` for published servers) must be on `PATH`, or the start stops with how to install
+  it; a checkout server without an environment, a folder that holds no server and a missing or
+  wrong `SYNTH_SOUNDFONT_PATH` (Practice unavailable) are printed as notes and the host starts
+  anyway. These messages go to the console only, never to the page. No runtime dependency was
+  added, and no npm package is built or published.
+- User guide: [run-rehearsal-studio.md](run-rehearsal-studio.md) (prerequisites, start and stop,
+  what works, what does not yet, the security notes a user needs). It says the Studio is not
+  released yet.
+- Release evidence: the `studio-host` suite in `tools/release-evidence` is a checklist of one
+  complete workflow in the real host (start, Setup, upload, View, PDF export, Practice, the Coach
+  with the browser microphone, a stop that leaves nothing running; rows SH1 to SH8).
+  `release-evidence check --suite studio-host <commit>` is blocked (`missing-note`) until a run is
+  recorded on that commit (`tools/release-evidence/tests/test_cli.py` "TestStudioHost").
+  `release-evidence suite-for studio-host` names the suite for whatever releases the host. The
+  Studio host has no tag and no publishing workflow, so nothing in CI runs this gate yet: the
+  first release from a checkout is gated by the owner running the check, and a later publishing
+  workflow must call it as `publish.yml` does for the servers. No server release and no ordinary
+  CI job needs this evidence.
+- Coach hardening from the phase 4 security review: a session is forgotten only once pitch-mcp
+  confirmed its stop (or answered `SESSION_NOT_FOUND`). A session that a new `load_score` replaces
+  is no longer usable but stays owed: the host stops it before opening the next one, opens nothing
+  while it is still owed (`SERVER_UNAVAILABLE`, "The previous Coach session could not be stopped
+  yet."), and closing the socket stops every owed session. Across all sockets at most
+  `MAX_LIVE_COACH_SESSIONS` (4) hold a Coach session at once; beyond that `load_score` is refused
+  before pitch-mcp is called, and a place frees when a socket's session stops or the socket closes.
+- Waits on the owner: recording the `studio-host` run on the release commit and pushing the note;
+  the decision on the npm package (decision 7: only once phase 7 passes); phases 5 and 6, which the
+  first release scope (decision 8) does not need.
+
 Dependencies outside this plan: Core C3 cleanup for generated files
 (`sheet-music-mcp-core/docs/remediation-plan.md:25`) and the MCP Apps plan phases 1 and 2
 (`ui/docs/rehearsal-studio-remediation-plan.md:51-53`).
@@ -487,9 +526,10 @@ the suggested default was taken; the owner may revise those.
 
 ## 7. Run it
 
-The host is a checkout script. From `ui/`, after `npm ci` and `npm run build` (Node 22.18 or later,
-which runs the TypeScript source directly; `uv` on `PATH`; for checkout servers, `uv sync --frozen`
-in each server folder first):
+The host is a checkout script; the user guide is [run-rehearsal-studio.md](run-rehearsal-studio.md).
+From `ui/`, after `npm ci` and `npm run build` (Node 22.18 or later, which runs the TypeScript source
+directly; `uv` on `PATH`; for checkout servers, `uv sync --frozen` in each server folder first, or
+the first start does it; `SYNTH_SOUNDFONT_PATH` set to an SF2 file for Practice):
 
 ```bash
 npm run studio-host                                   # serve the Studio; all six servers from this checkout
@@ -510,6 +550,11 @@ configured. Checkout folders are relative to the config file:
   }
 }
 ```
+
+Before it starts anything the script checks these prerequisites (phase 7 notes in section 5): a
+Node that is too old, packages that are not installed, a page that is not built or `uv` missing
+from `PATH` stop it with one line that says what to do; a server without its environment and a
+missing soundfont are printed as notes, and it starts anyway.
 
 By default the script serves the page and prints the address to open; the address holds no token.
 Servers start when the page first asks for them (opening the page runs discovery):
@@ -563,7 +608,7 @@ test fails when the measure is removed.
 | The host calls only tools on a per-server allow-list: `health_check` everywhere, the tools the Studio's action map names for View, PDF export, Practice and the Coach, and the few the Practice and Coach adapters call besides, each listed with the page source that calls it. No allowed tool writes a server file, returns a path or needs one; the server-microphone tools (`start_practice`, `get_current_position`) and `starting_pitches` are left out; chunk tools are for the host's own reads, never the page's. An unknown server or a tool outside the list is refused (`TOOL_UNAVAILABLE`) before any server is started or called. | `allowlist.test.ts` (including "leaves out the tools that open the server microphone, write a file or read a path", "lists, for each adapter tool, the page source that calls it"); `callPlan.test.ts` "refuses an unknown server, a tool outside the allow-list and a chunk tool"; `host.test.ts` "refuses an unknown server", "refuses a tool outside the allow-list", "refuses the page a chunk read and starting_pitches, which writes a file" |
 | A server's artifact id (`synthesize`'s `audio_id`) is copied at once and never reaches the page; where a tool takes one back (`get_score_xml`), the page passes the reference and the host sends the id only for a reference it issued for that server's artifact. | `referenceStore.test.ts` "remembers a server's artifact id for that server only"; `callPlan.test.ts` "takes an artifact input only as a reference this host issued", "refuses a server's own artifact id"; `host.test.ts` "copies synthesize's WAV through read_audio_chunk", "answers get_score_xml for an audio reference it issued", "refuses get_score_xml for an id it did not issue" |
 | The server microphone is never turned on from the page: `start_monitoring` is refused unless its source is the pushed browser audio. | `coachSessions.test.ts` "refuses start_monitoring unless the source is the pushed browser audio"; `host.test.ts` "never turns on the server microphone from a page request"; `apps/practice-coach/coach.test.ts` and `e2e/local-host.spec.ts` (the choice is disabled; only `"pushed"` is sent) |
-| Coach sessions belong to one live socket: session tools run on the live socket only; one session per socket (a new one stops the old); a socket uses and lists only its own session; the session is stopped on pitch-mcp when the socket closes, also one that opens after the close. | `coachSessions.test.ts` "CoachScope"; `host.test.ts` "runs the Coach's session tools on a live socket only", "opens a session, forwards the pushes for it only, and stops it when the socket closes", "keeps a socket from using another socket's session", "holds one session per socket", "stops a session that opens after its socket has closed"; `http/server.test.ts` "gives each live socket its own scope"; `coachLatency.test.ts` (a real stdio server sees the stop) |
+| Coach sessions belong to one live socket: session tools run on the live socket only; one usable session per socket (a new one stops the old); a socket uses and lists only its own session; the session is stopped on pitch-mcp when the socket closes, also one that opens after the close. A session is forgotten only once pitch-mcp confirmed its stop: a replaced session whose stop failed stays owed, no new session opens while it is owed, and the close stops every owed session. At most 4 sockets hold a Coach session at once, host-wide (`MAX_LIVE_COACH_SESSIONS`). | `coachSessions.test.ts` "CoachScope", "CoachSessionCap"; `host.test.ts` "runs the Coach's session tools on a live socket only", "opens a session, forwards the pushes for it only, and stops it when the socket closes", "keeps a socket from using another socket's session", "holds one session per socket", "stops a session that opens after its socket has closed", "keeps the session a new load_score replaces while pitch-mcp is unreachable", "opens no new session while the one it replaces has not stopped", "holds at most 4 Coach sessions across live sockets"; `http/server.test.ts` "gives each live socket its own scope"; `coachLatency.test.ts` (a real stdio server sees the stop) |
 | Microphone pushes are checked before they are forwarded: 16-bit mono PCM, integer rate 8 to 48 kHz, canonical base64, at most 1.25 s each; one at a time per socket, at most 25 per second and 30 minutes per session. Pushed audio is never written to disk. | `coachSessions.test.ts` "checkPush", "lets one push run at a time", "bounds the push rate", "bounds the audio pushed into one session"; `host.test.ts` "refuses a malformed push"; `coachLatency.test.ts` (no file appears in the run folder) |
 | Tool arguments are bounded to 64 KiB; a single message from a server to 32 MiB. Inputs the tool does not have, inputs given twice and missing required inputs are refused. | `host.test.ts` "refuses arguments larger than the request bound"; `callPlan.test.ts` "refuses an input the tool does not have", "refuses arguments that are not a plain object or larger than 64 KiB" |
 | Servers never receive a path from the page or the host: an input named like a path, or any argument value that names a local file, is refused with `PATH_REJECTED`; a score reference is replaced by the score's text. | `callPlan.test.ts` "refuses a path input by name", "refuses any argument value that names a local file", "puts a score reference's text where the tool takes the score"; `host.test.ts` "refuses a path input and an outdated parent before calling the server" |
