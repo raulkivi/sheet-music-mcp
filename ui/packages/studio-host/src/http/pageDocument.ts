@@ -7,9 +7,16 @@ import { STUDIO_WIRE } from "@sheet-music-mcp/ui-kit/studio/HttpStudioHost";
 
 export const SESSION_META_NAME = STUDIO_WIRE.sessionMeta;
 
-// The page is scanned with indexOf, not regular expressions: one pass, no backtracking.
+// The page is scanned with indexOf, not regular expressions: one pass, no backtracking. Only
+// ASCII letters are lowered, so every offset in the lowered copy is the same in the page (a full
+// toLowerCase() turns some characters into two code units and shifts what follows).
 
 const TAG_NAME_END = /[\s/>]/;
+
+/** The text with A-Z lowered and every other character as it is: same length, same offsets. */
+function asciiLower(text: string): string {
+  return text.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+}
 
 /** Index of the next `<name` (or `</name`) that is a whole tag name, or -1. `lower` is lower case. */
 function findTag(lower: string, opening: string, from: number): number {
@@ -20,11 +27,30 @@ function findTag(lower: string, opening: string, from: number): number {
   return -1;
 }
 
+/**
+ * Index of the first `<head` outside comments, or -1; also -1 when a comment before it never ends,
+ * so the token is never put where the browser would not see it.
+ */
+function findHead(lower: string): number {
+  let head = findTag(lower, "<head", 0);
+  let from = 0;
+  while (head !== -1) {
+    const comment = lower.indexOf("<!--", from);
+    if (comment === -1 || comment > head) return head;
+    // "<!-->" and "<!--->" end where they start, as browsers read them.
+    const commentEnd = lower.indexOf("-->", comment + 2);
+    if (commentEnd === -1) return -1;
+    from = commentEnd + 3;
+    if (head < from) head = findTag(lower, "<head", from);
+  }
+  return -1;
+}
+
 /** The page with `<meta name="sheet-music-studio-session" content="<token>">` first in its head. */
 export function withSessionToken(html: string, token: string): string {
   if (!/^[A-Za-z0-9_-]+$/.test(token)) throw new Error("The session token must be URL-safe base64.");
-  const lower = html.toLowerCase();
-  const start = findTag(lower, "<head", 0);
+  const lower = asciiLower(html);
+  const start = findHead(lower);
   const close = start === -1 ? -1 : lower.indexOf(">", start);
   if (close === -1) throw new Error("The Studio page has no head element.");
   const at = close + 1;
@@ -34,7 +60,7 @@ export function withSessionToken(html: string, token: string): string {
 /** CSP source expressions ('sha256-...') for every inline script of the page. */
 export function inlineScriptHashes(html: string): string[] {
   const hashes: string[] = [];
-  const lower = html.toLowerCase();
+  const lower = asciiLower(html);
   let from = 0;
   for (;;) {
     const start = findTag(lower, "<script", from);

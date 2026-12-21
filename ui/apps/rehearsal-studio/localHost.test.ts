@@ -43,6 +43,14 @@ describe("localStudioConnection", () => {
     expect(removed()).toBe(true);
   });
 
+  it("gives the host the page's file picker and download for import and export", async () => {
+    const picks: string[][] = [];
+    const files = { pick: async (accept: readonly string[]) => (picks.push([...accept]), []), save: () => {} };
+    const connection = localStudioConnection(documentWith("abc").doc, fakeWindow().win, files);
+    expect(await connection?.host.importFiles({ accept: ["score"] })).toMatchObject({ ok: false, error: { code: "CANCELED" } });
+    expect(picks).toEqual([["score"]]);
+  });
+
   it("keeps the unavailable host when no token was served (a build opened elsewhere)", () => {
     expect(localStudioConnection(documentWith(undefined).doc, fakeWindow().win)).toBeUndefined();
   });

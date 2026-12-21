@@ -1,6 +1,8 @@
 // Response headers. The page is self-contained (scripts, styles, fonts and the Verovio WASM are
 // inlined), so its policy allows nothing from elsewhere: scripts by hash, WebAssembly for Verovio,
-// blob: scripts for the Coach's AudioWorklet module, and connections to its own origin only. No
+// blob: scripts for the Coach's AudioWorklet module, and connections to its own origin only.
+// script-src keeps blob: because a worklet module is a script, not a worker: worker-src does not
+// cover it, and the local-host browser spec fails to load the module without it. No
 // response carries a CORS header, so no other origin may read any of them.
 
 export type Headers = Record<string, string>;

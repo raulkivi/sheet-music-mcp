@@ -35,6 +35,27 @@ describe("page scanning without regular-expression backtracking", () => {
     expect(() => withSessionToken("<header></header>", "abc")).toThrow(/no head element/);
   });
 
+  it("keeps offsets when characters before the head change length in lower case", () => {
+    // "İ" (U+0130) lowers to two UTF-16 code units; a full-string toLowerCase() shifts every offset after it.
+    const page = `<!doctype html><title>${"İ".repeat(8)}</title><head><meta charset="utf-8"></head>`;
+    const html = withSessionToken(page, "abc");
+    expect(html).toBe(page.replace("<head>", `<head><meta name="${SESSION_META_NAME}" content="abc">`));
+    const script = `<p>${"İ".repeat(8)}</p><script>a()</script>`;
+    expect(inlineScriptHashes(script)).toEqual([sha("a()")]);
+  });
+
+  it("puts the token in the real head, never in a commented-out one", () => {
+    const page = `<!doctype html><html><!-- <head> --><head><meta charset="utf-8"></head></html>`;
+    const html = withSessionToken(page, "abc");
+    expect(html).toBe(
+      `<!doctype html><html><!-- <head> --><head><meta name="${SESSION_META_NAME}" content="abc"><meta charset="utf-8"></head></html>`,
+    );
+  });
+
+  it("fails closed when a comment before the head never ends", () => {
+    expect(() => withSessionToken("<!doctype html><!-- <head> <head></head>", "abc")).toThrow(/no head element/);
+  });
+
   it("stays fast on many repeated unclosed head and script openings", () => {
     const started = performance.now();
     expect(() => withSessionToken("<head ".repeat(200_000), "abc")).toThrow(/no head element/);

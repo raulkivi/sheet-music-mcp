@@ -9,15 +9,16 @@ import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { STUDIO_WIRE } from "@sheet-music-mcp/ui-kit/studio/HttpStudioHost";
 import { studioError, type StudioErrorCode, type StudioHost } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import { DEFAULT_MAX_UPLOAD_BYTES, type StudioUploads } from "../uploads.ts";
 import { publicMessage } from "../publicMessage.ts";
 import { allowedHost } from "./hostHeader.ts";
 import { serveLiveChannel } from "./liveChannel.ts";
 import { loopbackAddress } from "./loopback.ts";
 import { allowedOrigin } from "./originHeader.ts";
 import { inlineScriptHashes, withSessionToken } from "./pageDocument.ts";
-import { BodyError, readJsonBody } from "./requestBody.ts";
+import { BodyError, readJsonBody, readUploadBody } from "./requestBody.ts";
 import { apiHeaders, pageHeaders } from "./responseHeaders.ts";
-import { apiRoutes } from "./routes.ts";
+import { API_ROUTE_PATHS, runApiRoute } from "./routes.ts";
 import { createSessionToken, tokenMatches } from "./sessionToken.ts";
 import { acceptWebSocket, headerList, type WebSocketPeer } from "./webSocket.ts";
 
@@ -27,8 +28,11 @@ export const DEFAULT_MAX_LIVE_MESSAGE_BYTES = 256 * 1024;
 export const DEFAULT_MAX_LIVE_SOCKETS = 8;
 export const DEFAULT_MAX_PENDING_PER_SOCKET = 32;
 
+/** The longest percent-encoded file name the upload accepts; the host keeps at most 100 characters. */
+export const MAX_FILE_NAME_CHARS = 1024;
+
 export interface StudioServerOptions {
-  host: StudioHost;
+  host: StudioHost & StudioUploads;
   /** The built Studio page (dist/rehearsal-studio.html). */
   page: string;
   /** 127.0.0.1 (default) or ::1; anything else is refused. */
@@ -36,6 +40,8 @@ export interface StudioServerOptions {
   /** 0 (default) picks a free port. */
   port?: number;
   maxBodyBytes?: number;
+  /** The largest uploaded file (16 MiB by default). */
+  maxUploadBytes?: number;
   maxLiveMessageBytes?: number;
   maxLiveSockets?: number;
   maxPendingPerSocket?: number;
@@ -69,8 +75,8 @@ function pathOf(url: string | undefined): string {
 
 const STATUS_CODE: Readonly<Record<number, StudioErrorCode>> = {
   400: "INVALID_INPUT",
-  401: "SERVER_UNAVAILABLE",
-  403: "SERVER_UNAVAILABLE",
+  401: "UNAUTHORIZED",
+  403: "UNAUTHORIZED",
   404: "SERVER_UNAVAILABLE",
   405: "SERVER_UNAVAILABLE",
   413: "FILE_TOO_LARGE",
@@ -89,6 +95,19 @@ function refusal(status: number, message: string): unknown {
   return studioError(STATUS_CODE[status] ?? "UNKNOWN_ERROR", publicMessage(message));
 }
 
+/** The upload's kind and name headers, or a 400 BodyError. */
+function uploadHeaders(request: IncomingMessage): { kind: string; name: string } {
+  const kind = request.headers[STUDIO_WIRE.fileKindHeader];
+  const encoded = request.headers[STUDIO_WIRE.fileNameHeader] ?? "";
+  if (typeof kind !== "string" || kind === "") throw new BodyError(400, "The upload needs the kind of file it is.");
+  if (typeof encoded !== "string" || encoded.length > MAX_FILE_NAME_CHARS) throw new BodyError(400, "The file name could not be read.");
+  try {
+    return { kind, name: decodeURIComponent(encoded) };
+  } catch {
+    throw new BodyError(400, "The file name could not be read.");
+  }
+}
+
 function refuseUpgrade(socket: Duplex, status: number, reason: string): void {
   socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }
@@ -98,8 +117,8 @@ export async function startStudioServer(options: StudioServerOptions): Promise<S
   const token = createSessionToken();
   const page = withSessionToken(options.page, token);
   const scriptHashes = inlineScriptHashes(options.page);
-  const routes = apiRoutes(options.host);
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+  const maxUploadBytes = options.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
   const maxLiveSockets = options.maxLiveSockets ?? DEFAULT_MAX_LIVE_SOCKETS;
   const log = options.log ?? (() => {});
   const peers = new Set<WebSocketPeer>();
@@ -146,16 +165,23 @@ export async function startStudioServer(options: StudioServerOptions): Promise<S
     if (!tokenMatches(token, typeof given === "string" ? given : undefined)) {
       return refuse(request, response, 401, "The Studio session token is missing or wrong.");
     }
-    const handler = routes.get(path);
-    if (handler === undefined) return refuse(request, response, 404, "Not found.");
+    const upload = path === STUDIO_WIRE.paths.importFiles;
+    if (!upload && !API_ROUTE_PATHS.includes(path)) return refuse(request, response, 404, "Not found.");
 
     const controller = new AbortController();
     response.on("close", () => {
       if (!response.writableFinished) controller.abort();
     });
-    let body: Record<string, unknown>;
+    let run: () => Promise<unknown>;
     try {
-      body = await readJsonBody(request, maxBodyBytes);
+      if (upload) {
+        const { kind, name } = uploadHeaders(request);
+        const bytes = await readUploadBody(request, maxUploadBytes);
+        run = () => options.host.importUpload({ kind, name, bytes }, { signal: controller.signal });
+      } else {
+        const body = await readJsonBody(request, maxBodyBytes);
+        run = async () => runApiRoute(options.host, path, body, controller.signal);
+      }
     } catch (error) {
       if (error instanceof BodyError) {
         refuse(request, response, error.status, error.message);
@@ -167,7 +193,7 @@ export async function startStudioServer(options: StudioServerOptions): Promise<S
     }
     let result: unknown;
     try {
-      result = await handler(body, controller.signal);
+      result = await run();
     } catch (error) {
       if (error instanceof BodyError) return refuse(request, response, error.status, error.message);
       // The host core settles with outcomes; a throw is a bug. Its text may hold paths or a
