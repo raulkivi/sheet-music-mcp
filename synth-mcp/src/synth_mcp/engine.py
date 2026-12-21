@@ -25,7 +25,9 @@ from sheet_music_mcp_core.parts import music21_part_infos, resolve_parts
 from sheet_music_mcp_core.sounding import sounding_pitches
 
 from .practice import (
+    MUSIC_MARKER,
     add_clicks,
+    count_in_quarters,
     ensure_start_tempo,
     expand_repeats,
     is_percussion,
@@ -211,6 +213,7 @@ def extract_midi(
         new_score = expand_repeats(new_score)
     repeat_music(new_score, repeat)
     scale_tempo(new_score, tempo_factor)
+    music_start = count_in_quarters(new_score, count_in_bars)
     clicks = add_clicks(new_score, count_in_bars, metronome)
 
     try:
@@ -225,6 +228,7 @@ def extract_midi(
             gains=gains,
             program=program,
             clicks=clicks,
+            music_start=music_start,
         )
 
     # Write the MIDI bytes via a temp file
@@ -322,36 +326,56 @@ def max_audio_seconds() -> float:
     return value
 
 
-def expected_seconds(midi_bytes: bytes) -> float:
-    """Seconds from the start of the MIDI to its last note-off, following every tempo change.
-
-    The rendered WAV is this long plus the instruments' release tail (about 3 s).
-    """
+def _midi_timeline(midi_bytes: bytes):
+    """``(ticks per quarter, [(tick, microseconds per quarter)], last note tick, marker ticks)``."""
     import music21.midi
 
     midi_file = music21.midi.MidiFile()
     midi_file.readstr(midi_bytes)
-    tempos: list[tuple[int, int]] = []  # (tick, microseconds per quarter)
+    tempos: list[tuple[int, int]] = []
+    markers: dict[bytes, int] = {}
     end = 0
+    notes = (music21.midi.ChannelVoiceMessages.NOTE_ON, music21.midi.ChannelVoiceMessages.NOTE_OFF)
     for track in midi_file.tracks:
         tick = 0
         for event in track.events:
             if event.isDeltaTime():
                 tick += event.time
-                continue
-            if event.type in (music21.midi.ChannelVoiceMessages.NOTE_ON, music21.midi.ChannelVoiceMessages.NOTE_OFF):
+            elif event.type in notes:
                 end = max(end, tick)
             elif event.type == music21.midi.MetaEvents.SET_TEMPO:
                 tempos.append((tick, int.from_bytes(event.data, "big")))
+            elif event.type == music21.midi.MetaEvents.MARKER:
+                markers.setdefault(bytes(event.data), tick)
     tempos.sort()
     if not tempos or tempos[0][0] > 0:
         tempos.insert(0, (0, 500_000))  # MIDI's default: 120 quarter notes per minute
+    return midi_file.ticksPerQuarterNote, tempos, end, markers
+
+
+def _seconds_at(ticks_per_quarter: int, tempos: list[tuple[int, int]], target: int) -> float:
     seconds = 0.0
     for index, (tick, usec) in enumerate(tempos):
-        until = tempos[index + 1][0] if index + 1 < len(tempos) else end
+        until = min(tempos[index + 1][0] if index + 1 < len(tempos) else target, target)
         if until > tick:
-            seconds += (min(until, end) - tick) / midi_file.ticksPerQuarterNote * usec / 1_000_000
+            seconds += (until - tick) / ticks_per_quarter * usec / 1_000_000
     return seconds
+
+
+def expected_seconds(midi_bytes: bytes) -> float:
+    """Seconds from the start of the MIDI to its last note-off, following every tempo change.
+
+    The rendered WAV is this long plus the instruments' release tail (about 3 s).
+    """
+    ticks_per_quarter, tempos, end, _ = _midi_timeline(midi_bytes)
+    return _seconds_at(ticks_per_quarter, tempos, end)
+
+
+def count_in_seconds(midi_bytes: bytes) -> float:
+    """Seconds of count-in before the music starts (the ``MUSIC_MARKER``), 0.0 without one."""
+    ticks_per_quarter, tempos, _, markers = _midi_timeline(midi_bytes)
+    tick = markers.get(MUSIC_MARKER)
+    return 0.0 if tick is None else _seconds_at(ticks_per_quarter, tempos, tick)
 
 
 def check_length(midi_bytes: bytes, limit: Optional[float] = None) -> float:

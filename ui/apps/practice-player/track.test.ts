@@ -39,6 +39,17 @@ describe("readTrack", () => {
     });
   });
 
+  it("reads the count-in length the server rendered", () => {
+    expect(readTrack(result({ count_in_seconds: 1.429 }))).toMatchObject({ ok: true, track: { countInSeconds: 1.429 } });
+  });
+
+  it("leaves the count-in length out when the server does not send a usable one", () => {
+    for (const value of [undefined, -1, "2", Number.NaN]) {
+      const parsed = readTrack(result({ count_in_seconds: value }));
+      expect(parsed.ok && "countInSeconds" in parsed.track).toBe(false);
+    }
+  });
+
   it("defaults the tempo to the score's", () => {
     const { tempo_factor: _, ...rest } = result().structuredContent;
     expect(readTrack({ structuredContent: rest })).toMatchObject({ ok: true, track: { tempoFactor: 1 } });

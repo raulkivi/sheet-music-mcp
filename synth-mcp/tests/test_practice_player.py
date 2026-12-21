@@ -32,7 +32,8 @@ PLAYER_URI = "ui://synth/practice-player"
 REHEARSAL_STUDIO_URI = "ui://synth/rehearsal-studio"
 SATB = fixture("satb_4bars.musicxml")
 APP_ONLY = ("read_audio_chunk", "get_score_xml")
-TRACK_FIELDS = {"audio_id", "duration_seconds", "sample_rate", "channels", "byte_length", "parts", "tempo_factor"}
+TRACK_FIELDS = {"audio_id", "duration_seconds", "sample_rate", "channels", "byte_length", "parts", "tempo_factor",
+                "count_in_seconds"}
 
 
 @pytest.fixture(autouse=True)

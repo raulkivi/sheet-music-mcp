@@ -20,6 +20,8 @@ export interface Track {
   /** The tempo_factor the audio was rendered at. */
   tempoFactor: number;
   parts: TrackPart[];
+  /** Seconds of count-in before the music, as the server rendered it; absent from older servers. */
+  countInSeconds?: number;
 }
 
 export type TrackResult =
@@ -43,6 +45,7 @@ export function readTrack(result: ToolResult): TrackResult {
   if (typeof data.audio_id !== "string" || data.audio_id === "" || parts.length === 0) {
     return { ok: false, kind: "empty" };
   }
+  const countIn = data.count_in_seconds;
   return {
     ok: true,
     track: {
@@ -50,6 +53,7 @@ export function readTrack(result: ToolResult): TrackResult {
       duration: typeof data.duration_seconds === "number" ? data.duration_seconds : 0,
       tempoFactor: typeof data.tempo_factor === "number" ? data.tempo_factor : 1,
       parts,
+      ...(typeof countIn === "number" && Number.isFinite(countIn) && countIn >= 0 ? { countInSeconds: countIn } : {}),
     },
   };
 }

@@ -34,6 +34,7 @@ from .health import build_health_report, health_text, probe
 from .engine import (
     ProcessingError,
     check_length,
+    count_in_seconds,
     describe_mix,
     extract_midi,
     parse_parts,
@@ -441,6 +442,9 @@ async def _synthesize(arguments: dict, ctx) -> CallToolResult:
 
     try:
         duration = await _run_blocking(_render_to_new_file, midi_bytes, resolved_output)
+        # Read from the MIDI, so the Practice Player places the music exactly (SYN-9: a pickup
+        # shortens the count-in).
+        lead = count_in_seconds(midi_bytes) if practice.get("count_in_bars") else 0.0
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
@@ -504,6 +508,7 @@ async def _synthesize(arguments: dict, ctx) -> CallToolResult:
             byte_length=byte_length,
             parts=mix,
             tempo_factor=tempo_factor,
+            count_in_seconds=lead,
         )
     )
 

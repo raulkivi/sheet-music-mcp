@@ -408,7 +408,7 @@ export class PracticePlayer {
       const xml = result.structuredContent?.musicxml;
       if (errorEnvelope(result) || typeof xml !== "string") throw new Error("no score");
       this.xml = xml;
-      this.preRoll = countInSeconds(xml, this.countInBars, track.tempoFactor);
+      this.preRoll = preRollOf(track, xml, this.countInBars);
       const engine = await this.deps.openScore();
       const follower = new ScoreFollower(engine, this.deps.ui, () => this.deps.ui.prefersReducedMotion());
       await follower.open(xml, this.deps.ui.containerWidth());
@@ -478,7 +478,7 @@ export class PracticePlayer {
     const wasPlaying = this.playing;
     await this.attachAudio(next);
     this.track = next;
-    this.preRoll = countInSeconds(this.xml, countInBars, next.tempoFactor);
+    this.preRoll = preRollOf(next, this.xml, countInBars);
     audio.setRate(playbackRate(this.tempo, next.tempoFactor));
     // In the count-in there is no place in the music: keep the same moment of the clicks.
     const clicks = Math.min((position * old.tempoFactor) / next.tempoFactor, this.preRoll);
@@ -623,6 +623,14 @@ export class PracticePlayer {
   private enqueue(task: () => Promise<void>): void {
     this.work = this.work.then(task).catch(() => {});
   }
+}
+
+/**
+ * Track seconds before the music: the count-in the server reports for this track (exact, also
+ * when a pickup shortens it), else the page's estimate from the score.
+ */
+function preRollOf(track: Track, xml: string, countInBars: number): number {
+  return track.countInSeconds ?? countInSeconds(xml, countInBars, track.tempoFactor);
 }
 
 function sameMixer(left: MixerState, right: MixerState): boolean {

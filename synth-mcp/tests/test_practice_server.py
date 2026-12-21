@@ -161,3 +161,23 @@ async def test_capabilities_list_the_new_tool_and_parameters():
 
     assert "starting_pitches" in data["tools"]
     assert set(NEW_PROPERTIES) <= set(data["input_parameters"])
+
+
+class TestCountInSecondsResult:
+    """SYN-9: synthesize reports the count-in length in structuredContent."""
+
+    async def test_reported_for_a_pickup(self, rendered):
+        from synth_mcp.server import call_tool_result
+
+        from .midi_helpers import fixture
+
+        result = await call_tool_result(
+            "synthesize", {"musicxml": fixture("pickup_sound_tempo.musicxml"), "count_in_bars": 1}
+        )
+        assert result.structured_content["count_in_seconds"] == pytest.approx(2 * 60 / 84, abs=0.001)
+
+    async def test_zero_without_a_count_in(self, rendered):
+        from synth_mcp.server import call_tool_result
+
+        result = await call_tool_result("synthesize", {"musicxml": SATB})
+        assert result.structured_content["count_in_seconds"] == 0.0

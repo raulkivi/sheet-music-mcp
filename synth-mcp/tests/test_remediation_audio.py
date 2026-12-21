@@ -120,3 +120,17 @@ class TestLengthOnAudio:
         _, duration = render(text, tempo_factor=2.0)
         tail = duration - expected_seconds(extract_midi(text, None, 2.0))
         assert 2.5 < tail < 3.6, tail
+
+
+class TestPickupCountInOnAudio:
+    def test_count_in_before_a_pickup_adds_only_the_missing_beats(self, render):
+        """SYN-9: 3/4, one-beat pickup, 84 BPM: one count-in bar adds two beats (1.43 s), not three."""
+        from synth_mcp.engine import count_in_seconds
+
+        from .midi_helpers import fixture
+
+        text = fixture("pickup_sound_tempo.musicxml")
+        _, plain = render(text)
+        _, counted = render(text, count_in_bars=1)
+        assert counted - plain == pytest.approx(2 * 60 / 84, abs=0.05)
+        assert count_in_seconds(extract_midi(text, None, 1.0, count_in_bars=1)) == pytest.approx(2 * 60 / 84)

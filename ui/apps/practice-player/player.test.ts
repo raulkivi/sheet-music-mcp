@@ -379,6 +379,18 @@ describe("transport", () => {
     expect(ui.heads.at(-1)).toMatchObject({ notes: ["b"] });
   });
 
+  it("places the music after the count-in the server reports (a pickup shortens it)", async () => {
+    // The score's 1-bar count-in would be 2 s; the server rendered 1.5 s (a one-beat pickup).
+    const { player, audio, frames, ui } = await open({ result: track({ count_in_seconds: 1.5 }) });
+    await player.togglePlay();
+    audio.position = 1.4;
+    frames.tick();
+    expect(ui.positions.at(-1)?.label).toBe("Count-in");
+    audio.position = 1.7; // 0.2 s into the music, still in the count-in by the score's estimate
+    frames.tick();
+    expect(ui.positions.at(-1)).toEqual({ seconds: 1.7, duration: 4, label: "Bar 17" });
+  });
+
   it("maps a slowed-down track back to score time (AC-S5)", async () => {
     const { player, audio, frames, ui } = await open({
       result: track({ tempo_factor: 0.5, duration_seconds: 12 }),
