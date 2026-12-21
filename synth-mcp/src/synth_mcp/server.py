@@ -220,7 +220,10 @@ async def list_tools():
                     },
                     "output_path": {
                         "type": "string",
-                        "description": "Path to write WAV file (auto-generated if omitted)",
+                        "description": (
+                            "Path of the .wav file to write, inside the output folder "
+                            "(auto-generated if omitted)"
+                        ),
                     },
                     **_practice_properties(),
                 },

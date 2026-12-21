@@ -55,6 +55,7 @@ def generate_output_path(output_path: str | None) -> str:
     and a counter keep one track from overwriting another (a stored file must not change).
     """
     if output_path:
-        return confine_output_path(output_path, (".mid", ".midi", ".wav"))
+        # Only .wav: the file is always WAV data, and a .mid name would mislabel it (SYN-8).
+        return confine_output_path(output_path, (".wav",))
 
     return str(new_output_path("output", ".wav", subdir="audio"))
