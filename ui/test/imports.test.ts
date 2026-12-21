@@ -30,6 +30,14 @@ describe("import boundaries", () => {
     expect(importers(/from\s+["']verovio/)).toEqual(["packages/kit/src/score/ScoreView.ts"]);
   });
 
+  it("only the WASM renderer hands Verovio a score, and only with safe ids", () => {
+    expect(importers(/\bloadData\s*\(/)).toEqual(["packages/kit/src/score/ScoreView.ts"]);
+    const source = readFileSync(join(root, "packages/kit/src/score/ScoreView.ts"), "utf8");
+    const calls = source.split("loadData(").length - 1;
+    expect(calls).toBeGreaterThan(0);
+    expect(source.split("loadData(withSafeIds(").length - 1).toBe(calls);
+  });
+
   it("no UI code imports a server implementation module", () => {
     expect(importers(/from\s+["'][^"']*(-mcp\/src\/|\.py["'])/)).toEqual([]);
   });

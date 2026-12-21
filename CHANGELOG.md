@@ -422,6 +422,14 @@ round trip; not checked with a human voice or a real microphone. Details per ite
 
 ### Fixed
 
+- **Pages that draw a score no longer break on hostile score ids (UI kit, not released).** A
+  quote in a part id or a tied note's id made the in-page notation engine refuse the whole
+  score (the Diff Viewer then wrongly reported that the engine could not start), and other id
+  text was copied into the drawing's ids and class names. Every score now gets safe ids before
+  the in-page engine reads it (`withSafeIds` in the kit, the same rule as render-mcp's
+  `score_ids.py`), at the single place the kit loads a score, so the Score Viewer, Recognition
+  Review, Diff Viewer, Practice Coach, Practice Player and Rehearsal Studio are all covered.
+
 - **render-mcp 0.5.2: a score could stop the server (security fix).** A quote character in a
   part id or a tie id made the rendering library abort the whole render-mcp process, for PDF,
   PNG and SVG alike. Ids from the score are now rewritten to a safe form (`mx-` plus letters,

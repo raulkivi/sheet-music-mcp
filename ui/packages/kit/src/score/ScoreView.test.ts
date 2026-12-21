@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
+import createVerovioModule from "verovio/wasm";
+import { VerovioToolkit } from "verovio/esm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ScoreLoadError, ScoreView } from "./ScoreView.ts";
 import { ScoreLoadError as RendererScoreLoadError, type ScoreRenderer } from "./ScoreRenderer.ts";
+import { MAX_ID_LENGTH } from "./scoreIds.ts";
+import { HOSTILE, RICH, SAFE_CHARACTERS, withDrawnIds, withPartIds } from "../../../../test/hostile-ids.ts";
 
 const fixture = (name: string) =>
   readFileSync(new URL(`../../../../test/fixtures/${name}`, import.meta.url), "utf8");
@@ -9,6 +13,27 @@ const fixture = (name: string) =>
 const SATB = fixture("satb-4bars.musicxml");
 const LONG = fixture("satb-long.musicxml");
 const ANNOTATED = fixture("annotated-target.musicxml");
+const SAFE = new Set(SAFE_CHARACTERS);
+
+/** Every value of the attribute `name` in Verovio's SVG, which quotes every value with `"`. */
+function attributeValues(svg: string, name: string): string[] {
+  const values: string[] = [];
+  const marker = ` ${name}="`;
+  for (let at = svg.indexOf(marker); at >= 0; at = svg.indexOf(marker, at + 1)) {
+    values.push(svg.slice(at + marker.length, svg.indexOf('"', at + marker.length)));
+  }
+  return values;
+}
+
+/** Every page of `xml` as Verovio draws it in the page, at 1000 px. */
+function pages(view: ScoreView, xml: string): string {
+  view.load(xml);
+  view.layout(1000);
+  return Array.from({ length: view.pageCount }, (_, index) => view.svg(index + 1)).join("");
+}
+
+const measureCount = (svg: string): number =>
+  attributeValues(svg, "class").filter((value) => value.split(/\s+/).includes("measure")).length;
 
 let view: ScoreView;
 
@@ -139,5 +164,56 @@ describe("ScoreView", () => {
 
   it("throws the shared ScoreLoadError", () => {
     expect(ScoreLoadError).toBe(RendererScoreLoadError);
+  });
+});
+
+describe("ScoreView with hostile score ids", () => {
+  it.each([
+    ["a double quote in a tied id", () => withDrawnIds(RICH, 'tie"')],
+    ["an apostrophe in a part id", () => withPartIds(RICH, "'")],
+  ])("draws a score with %s, which makes Verovio itself throw", (_name, score) => {
+    expect(measureCount(pages(view, score()))).toBe(measureCount(pages(view, RICH)));
+  });
+
+  it.each(Object.entries(HOSTILE))("puts only safe, bounded, unique ids and class tokens in the SVG: %s", (_name, value) => {
+    const svg = pages(view, withDrawnIds(RICH, value));
+
+    const ids = attributeValues(svg, "id");
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) expect(id.length <= MAX_ID_LENGTH && [...id].every((c) => SAFE.has(c)), id.slice(0, 80)).toBe(true);
+    for (const value of attributeValues(svg, "class")) {
+      const tokens = value.split(" ");
+      expect(tokens.length, value.slice(0, 80)).toBeLessThanOrEqual(4);
+      for (const token of tokens) expect(token.length <= MAX_ID_LENGTH + 3 && [...token].every((c) => SAFE.has(c)), token.slice(0, 80)).toBe(true);
+    }
+  });
+
+  it("lets no tie id add a measure class, so pages count bars right", () => {
+    expect(measureCount(pages(view, withDrawnIds(RICH, " measure staff note ")))).toBe(measureCount(pages(view, RICH)));
+  });
+
+  it("keeps the timemap and pageOf consistent with the drawn ids", () => {
+    // No repeats: Verovio names the notes of a repeat's second pass apart in the timemap.
+    const svg = pages(view, withDrawnIds(LONG, "n'<&"));
+    const ids = new Set(attributeValues(svg, "id"));
+    const notes = view.timemap().flatMap((entry) => entry.on ?? []);
+    expect(notes.length).toBeGreaterThan(0);
+    for (const note of notes) expect(ids.has(note), note).toBe(true);
+    expect(view.pageOf(notes.at(-1)!)).toBe(view.pageCount);
+  });
+
+  it("rejects markup it cannot read without handing it to Verovio", () => {
+    expect(() => view.load('<score-partwise><note id="a b/></score-partwise>')).toThrow(ScoreLoadError);
+    expect(measureCount(pages(view, RICH))).toBeGreaterThan(0);
+  });
+});
+
+describe("Verovio itself (why ScoreView rewrites ids)", () => {
+  it("throws on a quote in a part id and still reads the next score on the same toolkit", async () => {
+    const toolkit = new VerovioToolkit(await createVerovioModule());
+
+    expect(() => toolkit.loadData(withPartIds(RICH, "'"))).toThrow();
+    expect(toolkit.loadData(RICH)).toBeTruthy();
+    expect(measureCount(toolkit.renderToSVG(1))).toBeGreaterThan(0);
   });
 });
