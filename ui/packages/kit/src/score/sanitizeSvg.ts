@@ -13,7 +13,8 @@ const LINK_ATTRIBUTES = new Set(["href", "src", "action", "formaction", "poster"
 const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", colon: ":", tab: "\t", newline: "\n" };
 const INLINE_IMAGE = /^data:image\/(png|jpe?g|gif|webp)[;,]/;
 const RISKY_STYLE = /expression\s*\(|javascript:|@import|behavior\s*:|-moz-binding/i;
-const FETCHING_URL = /url\(\s*(['"]?)(?!#|data:)[^)]*\)/gi;
+// CSS functions that fetch without url(): image-set("...") and src("...").
+const FETCHING_FUNCTION = /image-set\s*\(|(?<![\w-])src\s*\(/i;
 
 function decodeEntities(value: string): string {
   return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);?/gi, (whole, body: string) => {
@@ -33,24 +34,47 @@ function linkAllowed(value: string): boolean {
   return link.startsWith("#") || INLINE_IMAGE.test(link);
 }
 
+/** Whether a url(...) argument stays in the document: `#id`, or inline data where `allowData`. */
+function urlTargetInside(argument: string, allowData: boolean): boolean {
+  let target = argument.trimStart();
+  if (target.startsWith("'") || target.startsWith('"')) target = target.slice(1).trimStart();
+  return target.startsWith("#") || (allowData && target.toLowerCase().startsWith("data:"));
+}
+
+/**
+ * True when CSS text could make the page fetch something. Text with a backslash is refused whole:
+ * a CSS escape can spell any name checked here (`u\72l(` is `url(`).
+ */
+function cssFetches(css: string, allowData: boolean): boolean {
+  if (css.includes("\\") || RISKY_STYLE.test(css) || FETCHING_FUNCTION.test(css)) return true;
+  const lower = css.toLowerCase();
+  for (let at = lower.indexOf("url("); at !== -1; at = lower.indexOf("url(", at + 4)) {
+    if (!urlTargetInside(css.slice(at + 4, at + 68), allowData)) return true;
+  }
+  return false;
+}
+
 function attributeAllowed(name: string, value: string): boolean {
   const lower = name.toLowerCase();
   if (lower.startsWith("on")) return false;
   if (LINK_ATTRIBUTES.has(lower.slice(lower.lastIndexOf(":") + 1))) return linkAllowed(value);
-  if (lower === "style") {
-    const style = decodeEntities(value);
-    return !RISKY_STYLE.test(style) && !/url\(\s*['"]?(?!#|data:)/i.test(style);
-  }
-  return true;
+  const text = decodeEntities(value);
+  if (lower === "style") return !cssFetches(text, true);
+  // Presentation attributes (filter, mask, fill, cursor ...) are CSS values: internal references only.
+  return !text.includes("(") || !cssFetches(text, false);
 }
 
-const escapeText = (text: string): string => text.replace(/</g, "&lt;");
 const escapeCdata = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const quote = (value: string): string => `"${value.replace(/"/g, "&quot;")}"`;
 const localName = (name: string): string => name.slice(name.lastIndexOf(":") + 1).toLowerCase();
 
+/** A style element's rules without the ones that fetch; nothing at all when the text has a CSS escape. */
 function cleanCss(css: string): string {
-  return css.replace(/@import[^;]*;?/gi, "").replace(FETCHING_URL, "none");
+  if (css.includes("\\")) return "";
+  return css
+    .replace(/@import[^;]*;?/gi, "")
+    .replace(/url\(([^)]*)(\)|$)/gi, (whole, argument: string) => (urlTargetInside(argument, true) ? whole : "none"))
+    .replace(/(?:-webkit-)?image-set\s*\([^;{}]*|(?<![\w-])src\s*\([^;{}]*/gi, "none");
 }
 
 /** The end of a tag that starts at `from`: its attributes, whether it is self-closing, and where it stops. */

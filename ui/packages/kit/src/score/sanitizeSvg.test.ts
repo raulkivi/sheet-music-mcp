@@ -47,9 +47,35 @@ describe("sanitizeSvg", () => {
     expect(out).toContain('style="fill:red"');
   });
 
+  it("drops styles that hide a fetch behind CSS escapes or use a fetching function without url()", () => {
+    const out = sanitizeSvg(
+      wrap(
+        '<style>.a{background:u\\72l(https://evil.example/a)}</style>' +
+          '<style>.b{fill:red} .c{background:image-set("https://evil.example/b" 1x)} .d{color:blue}</style>' +
+          '<style>@\\69mport "https://evil.example/c.css";</style>' +
+          '<g style="background:u\\72l(https://evil.example/d)"/><g style="background:IMAGE-SET(\'https://evil.example/e\' 1x)"/>',
+      ),
+    );
+    expect(out).not.toMatch(/evil/);
+    expect(out).toContain(".b{fill:red}");
+    expect(out).toContain(".d{color:blue}");
+  });
+
+  it("drops presentation attributes that point outside the document, keeps internal references", () => {
+    const out = sanitizeSvg(
+      wrap(
+        '<g filter="url(https://evil.example/f#x)" mask="URL( \'https://evil.example/m\' )" fill="u\\72l(https://evil.example/p)" cursor="url(//evil.example/c), auto" clip-path="url(#clip)" marker-start="url( \'#arrow\' )" aria-label="bar 3 (repeat)"/>',
+      ),
+    );
+    expect(out).not.toMatch(/evil/);
+    expect(out).toContain('clip-path="url(#clip)"');
+    expect(out).toContain("marker-start=");
+    expect(out).toContain('aria-label="bar 3 (repeat)"');
+  });
+
   it("keeps text, escapes it again, and drops comments, CDATA wrappers and doctypes", () => {
     const out = sanitizeSvg('<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x "y">]>' + wrap('<!-- <script>1</script> --><text>a &amp; b &lt; c <![CDATA[<tag> & more]]></text>'));
-    expect(out).not.toMatch(/DOCTYPE|ENTITY|<!--|CDATA|<script|<tag>/);
+    expect(out).not.toMatch(/DOCTYPE|ENTITY|<!--|CDATA|<script|<tag>/i);
     expect(out).toContain("<text>a &amp; b &lt; c &lt;tag&gt; &amp; more</text>");
     expect(out.startsWith("<svg")).toBe(true);
   });
