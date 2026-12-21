@@ -78,14 +78,39 @@ describe("CoachScope (one live socket)", () => {
   it("holds one session at a time: opening a new one hands back the old one to stop", () => {
     const { scope: live } = scope();
     const first = live.admit("load_score", {});
-    expect(first.ok && first.previous).toBeUndefined();
+    expect(first).toMatchObject({ ok: true, owed: [] });
     expect(live.admit("load_score", {})).toMatchObject({ ok: false, error: { code: "SERVER_UNAVAILABLE" } });
     if (first.ok) first.release();
     live.opened("s1");
     const second = live.admit("load_score", {});
-    expect(second).toMatchObject({ ok: true, previous: "s1" });
+    expect(second).toMatchObject({ ok: true, owed: ["s1"] });
     if (second.ok) second.release();
     expect(live.admit("stop_monitoring", { session_id: "s1" })).toMatchObject({ ok: false, error: { code: "SESSION_NOT_FOUND" } });
+  });
+
+  it("keeps a replaced session it still owes a stop until the server confirms the stop", () => {
+    const { scope: live } = scope();
+    live.opened("s1");
+    const second = live.admit("load_score", {});
+    expect(second).toMatchObject({ ok: true, owed: ["s1"] });
+    expect(live.owes()).toBe(true);
+    if (second.ok) second.release();
+    // The stop never arrived: the next opening is handed s1 again, and so is the close.
+    const third = live.admit("load_score", {});
+    expect(third).toMatchObject({ ok: true, owed: ["s1"] });
+    if (third.ok) third.release();
+    live.opened("s2");
+    expect(live.close()).toEqual(["s1", "s2"]);
+  });
+
+  it("forgets an owed session once its stop is confirmed", () => {
+    const { scope: live } = scope();
+    live.opened("s1");
+    const second = live.admit("load_score", {});
+    if (second.ok) second.release();
+    live.stopped("s1");
+    expect(live.owes()).toBe(false);
+    expect(live.close()).toEqual([]);
   });
 
   it("forgets a session once it is stopped", () => {
@@ -153,8 +178,8 @@ describe("CoachScope (one live socket)", () => {
   it("hands back its session when it closes, and refuses a session opened after that", () => {
     const { scope: live } = scope();
     live.opened("s1");
-    expect(live.close()).toBe("s1");
-    expect(live.close()).toBeUndefined();
+    expect(live.close()).toEqual(["s1"]);
+    expect(live.close()).toEqual([]);
     expect(live.opened("s2")).toBe(false);
     expect(live.admit("load_score", {})).toMatchObject({ ok: false, error: { code: "CANCELED" } });
   });

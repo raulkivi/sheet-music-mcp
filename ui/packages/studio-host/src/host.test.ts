@@ -731,6 +731,78 @@ describe("LocalStudioHost Coach (phase 4)", () => {
     expect(calls.map((call) => call.name)).toEqual(["load_score", "stop_monitoring", "stop_monitoring"]);
   });
 
+  it("keeps the session a new load_score replaces while pitch-mcp is unreachable, and stops it at the close", async () => {
+    let next = 0;
+    const tools = pitchTools();
+    const { host, calls, score } = await coachHost({ ...tools, load_score: () => tools.load_score({}, `pitch-s${(next += 1)}`) });
+    const live = host.openLiveScope();
+    await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } });
+    const acquire = vi.spyOn(ServerPool.prototype, "acquire").mockResolvedValueOnce({ availability: "unreachable", reason: "Restarting." });
+    try {
+      expect(await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P2" }, refs: { musicxml: score } })).toMatchObject({
+        ok: false,
+        error: { code: "SERVER_UNAVAILABLE" },
+      });
+    } finally {
+      acquire.mockRestore();
+    }
+    // The replaced session is no longer usable, but the host still owes it a stop.
+    expect(await live.invoke(push("pitch-s1"))).toMatchObject({ ok: false, error: { code: "SESSION_NOT_FOUND" } });
+    await live.close();
+    expect(calls.map((call) => `${call.name} ${String(call.args.session_id ?? "")}`.trim())).toEqual(["load_score", "stop_monitoring pitch-s1"]);
+  });
+
+  it("opens no new session while the one it replaces has not stopped, and stops every owed session at the close", async () => {
+    let next = 0;
+    let stopsFail = true;
+    const tools = pitchTools();
+    const { host, calls, score } = await coachHost({
+      ...tools,
+      load_score: () => tools.load_score({}, `pitch-s${(next += 1)}`),
+      stop_monitoring: (args) => {
+        if (stopsFail) throw new Error("the server did not answer");
+        return tools.stop_monitoring(args);
+      },
+    });
+    const live = host.openLiveScope();
+    await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } });
+    expect(await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P2" }, refs: { musicxml: score } })).toMatchObject({
+      ok: false,
+      error: { code: "SERVER_UNAVAILABLE", error: expect.stringMatching(/previous Coach session/) },
+    });
+    expect(calls.map((call) => call.name)).toEqual(["load_score", "stop_monitoring"]);
+    stopsFail = false;
+    await live.close();
+    expect(calls.map((call) => `${call.name} ${String(call.args.session_id ?? "")}`.trim())).toEqual([
+      "load_score",
+      "stop_monitoring pitch-s1",
+      "stop_monitoring pitch-s1",
+    ]);
+  });
+
+  it("counts a stop the server answers with SESSION_NOT_FOUND as done", async () => {
+    let next = 0;
+    const tools = pitchTools();
+    const { host, calls, score } = await coachHost({
+      ...tools,
+      load_score: () => tools.load_score({}, `pitch-s${(next += 1)}`),
+      stop_monitoring: (args) =>
+        args.session_id === "pitch-s1"
+          ? { structuredContent: { error: "Session 'pitch-s1' was closed after 10 minutes idle.", error_code: "SESSION_NOT_FOUND" } }
+          : tools.stop_monitoring(args),
+    });
+    const live = host.openLiveScope();
+    await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } });
+    expect(await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P2" }, refs: { musicxml: score } })).toMatchObject({ ok: true });
+    await live.close();
+    expect(calls.map((call) => `${call.name} ${String(call.args.session_id ?? "")}`.trim())).toEqual([
+      "load_score",
+      "stop_monitoring pitch-s1",
+      "load_score",
+      "stop_monitoring pitch-s2",
+    ]);
+  });
+
   it("refuses a malformed push and forgets a session the page stopped, without calling the server for either", async () => {
     const { host, calls, score } = await coachHost();
     const live = host.openLiveScope();
