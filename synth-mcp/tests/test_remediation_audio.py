@@ -134,3 +134,14 @@ class TestPickupCountInOnAudio:
         _, counted = render(text, count_in_bars=1)
         assert counted - plain == pytest.approx(2 * 60 / 84, abs=0.05)
         assert count_in_seconds(extract_midi(text, None, 1.0, count_in_bars=1)) == pytest.approx(2 * 60 / 84)
+
+
+class TestPartRepeatsOnAudio:
+    def test_alto_alone_plays_the_repeat_written_in_the_soprano(self, render):
+        """SYN-10: both parts last six bars (the repeat of bars 2-3 is written in the soprano only)."""
+        from .test_part_repeats import _score
+
+        text = _score(False)
+        _, soprano = render(text, ["S"])
+        _, alto = render(text, ["A"])
+        assert alto == pytest.approx(soprano, abs=0.05)

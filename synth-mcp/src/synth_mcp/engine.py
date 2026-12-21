@@ -24,12 +24,14 @@ from sheet_music_mcp_core.measures import select_measures
 from sheet_music_mcp_core.parts import music21_part_infos, resolve_parts
 from sheet_music_mcp_core.sounding import sounding_pitches
 
+from .repeats import align_repeats, check_aligned
 from .practice import (
     MUSIC_MARKER,
     add_clicks,
     count_in_quarters,
     ensure_start_tempo,
     expand_repeats,
+    has_repeats,
     is_percussion,
     repeat_music,
     resolve_gains,
@@ -161,6 +163,8 @@ def extract_midi(
     program = validate_options(repeat, count_in_bars, metronome, timbre)
     # Cut the bars before music21 sees the score (docs/conventions.md, Measure Ranges).
     musicxml_str = select_measures(musicxml_str, measures)
+    # Repeats belong to the whole score: give every part those of the first part that has any.
+    musicxml_str = align_repeats(musicxml_str)
 
     try:
         score = music21.converter.parseData(musicxml_str, format="musicxml")
@@ -208,9 +212,13 @@ def extract_midi(
 
     # Practice steps (practice.py); each is a no-op at its default.
     # Clicks follow the bars as played, and repeat copies the bars as played: copies of
-    # unexpanded volta endings would confuse music21's own expansion at export.
-    if count_in_bars or metronome or repeat > 1:
+    # unexpanded volta endings would confuse music21's own expansion at export. Written repeats
+    # are expanded here whenever there are any, so parts that would play different bars are an
+    # error, not a track out of step (SYN-10).
+    if count_in_bars or metronome or repeat > 1 or has_repeats(new_score):
+        before = [float(part.highestTime) for part in new_score.parts]
         new_score = expand_repeats(new_score)
+        check_aligned(before, [float(part.highestTime) for part in new_score.parts])
     repeat_music(new_score, repeat)
     scale_tempo(new_score, tempo_factor)
     music_start = count_in_quarters(new_score, count_in_bars)

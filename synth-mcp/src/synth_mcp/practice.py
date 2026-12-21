@@ -173,12 +173,35 @@ def written_order(score) -> None:
                 site.remove(bracket)
 
 
+def has_repeats(score) -> bool:
+    """Whether the score holds any repeat barline, volta bracket or jump mark."""
+    import music21.repeat
+    import music21.spanner
+
+    return bool(
+        score.recurse().getElementsByClass(music21.repeat.RepeatMark).first()
+        or score.recurse().getElementsByClass(music21.spanner.RepeatBracket).first()
+    )
+
+
 def expand_repeats(score):
     """The score with written repeats played out, as music21's MIDI export would do anyway.
 
     Done before bars are counted for clicks, so the click part lines up with the played music.
+    Repeats music21 cannot follow (a repeat end without its start in a part, a jump without its
+    target) are INVALID_INPUT with a hint, not a failed export.
     """
-    return score.expandRepeats()
+    import music21.repeat
+
+    try:
+        return score.expandRepeats()
+    except music21.repeat.ExpanderException as e:
+        raise ProcessingError(
+            f"The score's repeats cannot be played out: {e}.",
+            "INVALID_INPUT",
+            hint="Check the repeat signs, endings and jumps, or play a range with measures (it "
+            "plays its bars once, as written).",
+        )
 
 
 def repeat_music(score, times: int) -> None:
