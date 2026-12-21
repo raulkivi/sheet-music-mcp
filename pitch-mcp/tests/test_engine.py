@@ -336,31 +336,31 @@ class TestProcessPitchFrame:
         pos = session.get_position()
         assert pos["expected_note"] == "E4"
 
-    def test_note_index_never_moves_backward(self):
+    def test_a_note_with_frames_is_never_gone_back_to(self):
         session = self._make_session()
-        session._process_pitch_frame(note_name_to_hz("G4"), 0.9, 1.1)
-        assert session._note_idx == 2
-        # A stray frame that happens to match an earlier note shouldn't pull
-        # position backward.
-        session._process_pitch_frame(note_name_to_hz("C4"), 0.9, 1.2)
-        assert session._note_idx >= 2
+        session._process_pitch_frame(note_name_to_hz("C4"), 0.9, 0.1)
+        session._process_pitch_frame(note_name_to_hz("E4"), 0.9, 0.6)
+        session._process_pitch_frame(note_name_to_hz("E4"), 0.9, 0.62)
+        assert session.note_index == 1
+        # Frames that match C4 again (already sung) do not pull the position back.
+        for i in range(12):
+            session._process_pitch_frame(note_name_to_hz("C4"), 0.9, 0.7 + i * 0.02)
+        assert session.note_index == 1
 
     def test_tempo_bpm_override_shifts_score_time(self):
-        """See docs/todo.md: `tempo_bpm` was threaded through to `start()`
-        but never used anywhere. A singer performing at half the written
-        120 BPM tempo should map a given wall-clock time to half as much
-        score-time — at real time 0.9s, that keeps the last note (C5,
-        nominally starting at 1.5s) out of the plausible-candidate lookahead,
-        where at the score's actual tempo it would already be reachable."""
+        """`tempo_bpm` scales the clock that bounds how far ahead the take may move. The clock
+        starts at the first voiced frame (C4 at 0 s); at 1.3 s the score's own 120 BPM has
+        reached C5's time (1.5 s, plausible from 1.25 s), half the tempo only 0.65 s."""
         c5_hz = note_name_to_hz("C5")  # matches the 4th note exactly
 
-        baseline = self._make_session()
-        baseline._tempo_bpm = None
-        baseline._process_pitch_frame(c5_hz, 0.9, 0.9)
-        assert baseline._note_idx == 3  # C5 reached at the score's own tempo
+        def take(tempo_bpm):
+            session = self._make_session()
+            session._tempo_bpm = tempo_bpm
+            session._follower = engine.NoteFollower(session.note_sequence, session._tempo_ratio())
+            session._process_pitch_frame(note_name_to_hz("C4"), 0.9, 0.0)
+            session._process_pitch_frame(c5_hz, 0.9, 1.3)
+            session._process_pitch_frame(c5_hz, 0.9, 1.32)
+            return session.note_index
 
-        half_tempo = self._make_session()
-        half_tempo._tempo_bpm = 60  # half of the score's 120 BPM
-        half_tempo._process_pitch_frame(c5_hz, 0.9, 0.9)
-
-        assert half_tempo._note_idx < baseline._note_idx
+        assert take(None) == 3  # C5 reached at the score's own tempo
+        assert take(60) == 0  # half of the score's 120 BPM: still on C4

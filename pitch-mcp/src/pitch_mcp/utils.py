@@ -152,7 +152,8 @@ def extract_part_notes(musicxml_str: str, part_id: str) -> tuple[PartInfo, list[
     metronome_map = _build_metronome_map(score)
 
     result: list[dict] = []
-    for elem in part.flatten().notesAndRests:
+    # A tied note is one sung note: stripTies merges each chain into its first note (PIT-2).
+    for elem in part.stripTies().flatten().notesAndRests:
         if isinstance(elem, music21.note.Rest):
             continue
 

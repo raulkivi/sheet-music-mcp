@@ -25,6 +25,8 @@ import numpy as np
 from sheet_music_mcp_core.errors import ProcessingError  # re-exported for server.py
 from sheet_music_mcp_core.measures import select_measures
 
+from .follower import NoteFollower
+
 logger = logging.getLogger(__name__)
 
 
@@ -526,9 +528,9 @@ class ScoreSession:
 
         # Current position state (updated by worker thread)
         self._current_position: Optional[dict] = None
-        self._history: list[dict] = []  # all per-note results so far
-        self._note_idx = 0  # causal position pointer, never moves backward
+        self._history: list[dict] = []  # one graded entry per voiced frame (and skipped note)
         self._tempo_bpm: Optional[int] = None  # set by start(); overrides score tempo
+        self._follower = NoteFollower(self.note_sequence)
 
     @property
     def part_name(self) -> str:
@@ -570,8 +572,8 @@ class ScoreSession:
         ProcessingError propagates and the session stays loaded.
         """
         source = server_mic_source() if source is None else source
-        self._note_idx = 0
         self._tempo_bpm = tempo_bpm
+        self._follower = NoteFollower(self.note_sequence, self._tempo_ratio())
         self._frames = PitchFrames()
         source.start(self._feed)
         with self._lock:
@@ -581,61 +583,23 @@ class ScoreSession:
             previous.stop()
             previous.close()
 
+    def _tempo_ratio(self) -> float:
+        """The singer's tempo over the score's: a tempo_bpm override scales the clock (IR-4)."""
+        if self._tempo_bpm and self._nominal_bpm:
+            return self._tempo_bpm / self._nominal_bpm
+        return 1.0
+
     def _feed(self, chunk: np.ndarray) -> None:
         """The sink every source delivers to: analyse the chunk and update the position."""
         for freq, confidence, elapsed_sec in self._frames.feed(chunk):
             self._process_pitch_frame(freq, confidence, elapsed_sec)
 
-    def _find_best_note_index(self, score_time: float, freq_hz: float) -> int:
-        """Pick the note whose pitch best matches the detected frequency,
-        among notes plausible given how much score-time has elapsed.
-
-        This is what makes position tracking audio-driven rather than a pure
-        wall-clock pointer: the singer's actual pitch decides which note is
-        current, not just elapsed time. Never moves backward, and never
-        jumps further ahead than a short lookahead window, so a brief
-        mismatch can't cause a wild skip.
-        """
-        from .aligner import _hz_to_cents_deviation
-
-        n = len(self.note_sequence)
-        start_idx = self._note_idx
-        lookahead = 4
-        end_idx = min(n, start_idx + 1 + lookahead)
-
-        best_idx = start_idx
-        best_cents = None
-        for idx in range(start_idx, end_idx):
-            note = self.note_sequence[idx]
-            # Only consider notes plausible given elapsed score-time — don't
-            # let a coincidentally-matching pitch far in the future win.
-            if note["start_sec"] > score_time + 1.0:
-                break
-            cents = abs(_hz_to_cents_deviation(freq_hz, note["freq_hz"]))
-            if best_cents is None or cents < best_cents:
-                best_cents = cents
-                best_idx = idx
-
-        # If nothing nearby matched well, fall back to whatever note the
-        # timeline says we should be on, so a missed/mismatched note doesn't
-        # stall position forever.
-        if best_cents is not None and best_cents > 150:
-            timeline_idx = start_idx
-            while (
-                timeline_idx < n - 1
-                and self.note_sequence[timeline_idx]["end_sec"] < score_time
-            ):
-                timeline_idx += 1
-            if timeline_idx > best_idx:
-                best_idx = timeline_idx
-
-        return best_idx
-
     def _process_pitch_frame(self, freq_hz: float, confidence: float, elapsed_sec: float) -> None:
         """Update current position/history from one detected pitch frame."""
-        from .aligner import VOICING_CONFIDENCE, _hz_to_cents_deviation, frame_status
+        from .aligner import VOICING_CONFIDENCE
 
         if freq_hz <= 0 or confidence < VOICING_CONFIDENCE or freq_hz < 50 or freq_hz > 2100:
+            self._follower.unvoiced(elapsed_sec)
             with self._lock:
                 if self._current_position is not None:
                     self._current_position = {
@@ -646,20 +610,28 @@ class ScoreSession:
                     }
             return
 
-        # A tempo_bpm override means the singer intends to perform faster or
-        # slower than the score's written tempo — scale wall-clock time into
-        # score-time before using it to bound plausible notes (IR-4).
-        score_time = elapsed_sec
-        if self._tempo_bpm and self._nominal_bpm:
-            score_time = elapsed_sec * (self._tempo_bpm / self._nominal_bpm)
+        step = self._follower.voiced(elapsed_sec, freq_hz)
+        entry = self._graded(step.index, freq_hz, confidence)
+        with self._lock:
+            if step.reassign:
+                moved = self._history[len(self._history) - step.reassign:]
+                del self._history[len(self._history) - step.reassign:]
+                self._history.extend(_unvoiced_entry(self.note_sequence, i) for i in step.skipped)
+                self._history.extend(self._graded(step.index, e["sung_pitch_hz"], e["confidence"]) for e in moved)
+            else:
+                self._history.extend(_unvoiced_entry(self.note_sequence, i) for i in step.skipped)
+            self._history.append(entry)
+            self._current_position = _public(entry)
 
-        note_idx = self._find_best_note_index(score_time, freq_hz)
-        self._note_idx = note_idx
+    def _graded(self, index: int, freq_hz: float, confidence: float) -> dict:
+        """A history entry: the frame graded against note ``index`` (with the note's index and
+        the frame's confidence, kept so the frame can be graded again against another note)."""
+        from .aligner import _hz_to_cents_deviation, frame_status
 
-        note = self.note_sequence[note_idx]
+        note = self.note_sequence[index]
         cents = _hz_to_cents_deviation(freq_hz, note["freq_hz"])
         status = frame_status(freq_hz, confidence, cents)
-        new_pos = {
+        return {
             "measure": note["measure"],
             "beat": note["beat"],
             "expected_note": note["note_name"],
@@ -667,11 +639,14 @@ class ScoreSession:
             # An uncertain frame carries no cents: nothing downstream can grade it.
             "accuracy_cents": None if status == "uncertain" else cents,
             "status": status,
+            "note_index": index,
+            "confidence": confidence,
         }
 
-        with self._lock:
-            self._current_position = new_pos
-            self._history.append(new_pos)
+    @property
+    def note_index(self) -> int:
+        """The note the take is on (the follower's position)."""
+        return self._follower.index
 
     def get_position(self) -> dict:
         """Return the most recent position/accuracy snapshot."""
@@ -713,7 +688,38 @@ class ScoreSession:
             history = list(self._history)
 
         # An empty history gives zero counts and no highlights.
-        return {"session_id": self.session_id, "summary": summarize(history)}
+        return {"session_id": self.session_id, "summary": summarize(_by_note(history))}
+
+
+def _unvoiced_entry(note_sequence: list[dict], index: int) -> dict:
+    """The history entry of a note the take passed over without a frame: no_signal."""
+    note = note_sequence[index]
+    return {
+        "measure": note["measure"],
+        "beat": note["beat"],
+        "expected_note": note["note_name"],
+        "sung_pitch_hz": None,
+        "accuracy_cents": None,
+        "status": "no_signal",
+        "note_index": index,
+        "confidence": 0.0,
+    }
+
+
+_INTERNAL_KEYS = ("note_index", "confidence")
+
+
+def _public(entry: dict) -> dict:
+    """A history entry as a position snapshot shows it."""
+    return {k: v for k, v in entry.items() if k not in _INTERNAL_KEYS}
+
+
+def _by_note(history: list[dict]) -> list[dict]:
+    """The history in score order, one block per note (a note re-acquired later is merged with
+    its earlier frames), without the no_signal placeholder of a note that has real frames."""
+    voiced = {e["note_index"] for e in history if e["sung_pitch_hz"] is not None}
+    kept = [e for e in history if e["sung_pitch_hz"] is not None or e["note_index"] not in voiced]
+    return [_public(e) for e in sorted(kept, key=lambda e: e["note_index"])]
 
 
 # ---------------------------------------------------------------------------
