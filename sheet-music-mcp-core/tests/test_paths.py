@@ -12,6 +12,7 @@ from sheet_music_mcp_core.errors import ProcessingError
 from sheet_music_mcp_core.paths import (
     SCORE_SUFFIXES,
     PathPolicyError,
+    confine_input_path,
     confine_output_path,
     confine_read_path,
     default_output_root,
@@ -327,6 +328,89 @@ class TestConfineReadPath:
             _confine("a.musicxml", [])
 
         assert info.value.error_code == "INVALID_PARAMETER"
+
+
+class TestConfineInputPath:
+    """The root check alone, for inputs that are not scores (images, PDFs): no suffix, existence
+    or size check, so the caller's own checks keep their error codes."""
+
+    def test_inside_root_is_returned_resolved(self, root):
+        (root / "page.png").write_bytes(b"x")
+
+        assert confine_input_path(str(root / "page.png"), roots=[root], param="image") == root / "page.png"
+
+    def test_relative_path_resolves_against_output_root(self, root, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+
+        assert confine_input_path("scans/page.png", roots=[root], param="image") == root / "scans" / "page.png"
+
+    def test_no_suffix_existence_or_size_check(self, root):
+        assert confine_input_path("missing.gif", roots=[root], param="image") == root / "missing.gif"
+
+    def test_outside_is_refused_with_the_score_error(self, root, tmp_path):
+        secret = _outside_file(tmp_path, "page.png")
+
+        with pytest.raises(PathPolicyError) as info:
+            confine_input_path(str(secret), roots=[root], param="image")
+
+        error = info.value
+        assert error.error_code == "INVALID_PARAMETER"
+        assert str(error) == "image must be inside one of the allowed folders"
+        assert "SHEET_MUSIC_INPUT_ROOTS" in error.hint
+        assert str(secret.parent) not in str(error) + error.hint
+        assert SECRET not in str(error) + error.hint
+
+    def test_missing_and_existing_outside_paths_get_the_same_error(self, root, tmp_path):
+        existing = _outside_file(tmp_path, "page.png")
+        errors = []
+        for path in (existing, tmp_path / "elsewhere" / "missing.png"):
+            with pytest.raises(PathPolicyError) as info:
+                confine_input_path(str(path), roots=[root], param="image")
+            errors.append((str(info.value), info.value.error_code, info.value.hint))
+
+        assert errors[0] == errors[1]
+
+    def test_parent_traversal_is_refused(self, root, tmp_path):
+        _outside_file(tmp_path, "page.png")
+
+        with pytest.raises(PathPolicyError) as info:
+            confine_input_path("../elsewhere/page.png", roots=[root], param="image")
+
+        assert info.value.error_code == "INVALID_PARAMETER"
+
+    def test_symlink_pointing_out_is_refused(self, root, tmp_path):
+        (root / "link.png").symlink_to(_outside_file(tmp_path, "page.png"))
+
+        with pytest.raises(PathPolicyError) as info:
+            confine_input_path(str(root / "link.png"), roots=[root], param="image")
+
+        assert info.value.error_code == "INVALID_PARAMETER"
+
+    def test_symlinked_folder_pointing_out_is_refused(self, root, tmp_path):
+        secret = _outside_file(tmp_path, "page.png")
+        (root / "scans").symlink_to(secret.parent, target_is_directory=True)
+
+        with pytest.raises(PathPolicyError):
+            confine_input_path("scans/page.png", roots=[root], param="image")
+
+    def test_symlink_inside_the_roots_is_followed(self, root):
+        (root / "real.png").write_bytes(b"x")
+        (root / "alias.png").symlink_to(root / "real.png")
+
+        assert confine_input_path("alias.png", roots=[root], param="image") == root / "real.png"
+
+    def test_input_roots_extend_the_allowed_set(self, root, tmp_path, monkeypatch):
+        page = _outside_file(tmp_path, "page.png")
+        monkeypatch.setenv("SHEET_MUSIC_INPUT_ROOTS", str(page.parent))
+
+        assert confine_input_path(str(page), roots=read_roots(), param="image") == page.resolve()
+
+    def test_unusable_path_is_invalid_parameter(self, root):
+        with pytest.raises(PathPolicyError) as info:
+            confine_input_path("bad\0name.png", roots=[root], param="image")
+
+        assert info.value.error_code == "INVALID_PARAMETER"
+        assert str(info.value) == "image is not a usable path"
 
 
 class TestConfineOutputPath:

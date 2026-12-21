@@ -1,7 +1,7 @@
 """Read and write confinement for paths the model chooses (docs/conventions.md, Score References).
 
-No MCP imports: engines may use it. Other input kinds (images, audio) reuse ``confine_read_path``
-with their own suffix list.
+No MCP imports: engines may use it. Other input kinds (images, PDFs, audio) use
+``confine_input_path``, the root check alone, and keep their own type and size checks.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ __all__ = [
     "output_root",
     "input_roots",
     "read_roots",
+    "confine_input_path",
     "confine_read_path",
     "confine_output_path",
     "new_output_path",
@@ -144,21 +145,16 @@ def read_roots(client_roots: Iterable[str | os.PathLike] = ()) -> list[Path]:
     return roots
 
 
-def confine_read_path(
-    path: str | os.PathLike,
-    *,
-    roots: Sequence[str | os.PathLike],
-    suffixes: Sequence[str],
-    max_bytes: int,
-    param: str,
-) -> Path:
-    """Return ``path`` resolved, if it is a readable file inside one of ``roots``.
+def confine_input_path(path: str | os.PathLike, *, roots: Sequence[str | os.PathLike], param: str) -> Path:
+    """Return ``path`` resolved, if it lies inside one of ``roots``; the root check alone.
 
-    ``~``, relative paths (against the output root) and symlinks are resolved first. Then, in this
-    order: outside every root, or a wrong suffix, is INVALID_PARAMETER; missing or not a file is
-    FILE_NOT_FOUND; larger than ``max_bytes`` is FILE_TOO_LARGE. The root check comes first, so a
-    path outside the roots never reveals whether it exists. ``param`` names the parameter in the
-    messages, which never include file contents.
+    For inputs that are not scores (images, PDFs): the caller keeps its own type, existence and
+    size checks and their error codes. ``~``, relative paths (against the output root), ``..`` and
+    symlinks are resolved first, so a link inside a root that points outside is refused. Raises
+    PathPolicyError INVALID_PARAMETER for a path that cannot be resolved, and for one outside every
+    root, with a hint naming the allowed folders and ``SHEET_MUSIC_INPUT_ROOTS``. The message names
+    ``param`` only: it never echoes the path, and the error is the same whether or not the path
+    exists.
     """
     allowed = [Path(root).expanduser().resolve() for root in roots]
     try:
@@ -178,6 +174,26 @@ def confine_read_path(
                 "SHEET_MUSIC_INPUT_ROOTS in the server configuration."
             ),
         )
+    return resolved
+
+
+def confine_read_path(
+    path: str | os.PathLike,
+    *,
+    roots: Sequence[str | os.PathLike],
+    suffixes: Sequence[str],
+    max_bytes: int,
+    param: str,
+) -> Path:
+    """Return ``path`` resolved, if it is a readable file inside one of ``roots``.
+
+    ``confine_input_path`` first (outside every root is INVALID_PARAMETER). Then, in this order: a
+    wrong suffix is INVALID_PARAMETER; missing or not a file is FILE_NOT_FOUND; larger than
+    ``max_bytes`` is FILE_TOO_LARGE. The root check comes first, so a path outside the roots never
+    reveals whether it exists. ``param`` names the parameter in the messages, which never include
+    file contents.
+    """
+    resolved = confine_input_path(path, roots=roots, param=param)
     if resolved.suffix.lower() not in suffixes:
         raise PathPolicyError(f"{param} must end with one of {', '.join(suffixes)}", "INVALID_PARAMETER")
     try:
