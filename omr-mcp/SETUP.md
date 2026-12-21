@@ -124,6 +124,28 @@ Config file: `~/.config/zed/settings.json`
 
 After adding the snippet, **restart your AI client** so it picks up the change.
 
+### Let omr-mcp read your scans
+
+omr-mcp reads image and PDF files only inside folders you allow: its own output folder (a per-user
+data folder such as `~/.local/share/sheet-music-mcp`), folders your AI client shares as roots, and
+the folders in `SHEET_MUSIC_INPUT_ROOTS`. Add the folder that holds your scans to the server's
+config (separate several folders with `:`, or `;` on Windows):
+
+```json
+{
+  "mcpServers": {
+    "omr": {
+      "command": "uvx",
+      "args": ["omr-mcp"],
+      "env": {"SHEET_MUSIC_INPUT_ROOTS": "/home/me/Scans"}
+    }
+  }
+}
+```
+
+Without it, a path elsewhere is refused with "image must be inside one of the allowed folders".
+Images pasted or uploaded as data (base64) are not affected.
+
 ---
 
 ## What you can ask your AI assistant

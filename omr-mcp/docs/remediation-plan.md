@@ -48,7 +48,8 @@ working rules are defined in the index.
 
 ## Improvements (P3)
 
-- Confine image paths to the read roots, or document the open decision W2-3 in `SECURITY.md`.
+- Done 2026-12-21: image and PDF paths are confined to the read roots (owner decision W2-3: enforce
+  now, with a clear error). See the Outcome table.
 - Reconcile FR-1 timing (30 seconds per page) with measured timing (3 to 5 minutes), and add an
   oemer timeout.
 - Emit the remaining contract warning codes that can be derived from the score.
@@ -92,5 +93,6 @@ release evidence is still open). Default suite: 517 passed, 152 skipped.
 | OMR-13 | Fixed for both the cancellable and the plain path (one process loop). | omr: kill the Audiveris process group on timeout, path-free errors (OMR-13) |
 | OMR-14 | Fixed: real oemer import status; staves counted per part `<staves>`; job warnings keep `part` and the `Page N: ` prefix. | omr: real oemer status, staves not parts, job warnings keep part and page (OMR-14) |
 | P3: `os.killpg` only where it exists | Done within OMR-13; pinned by a test. | omr: pin the divisions hand-back and stopping without process groups |
-| P3: other improvements | Not started: image-path confinement (W2-3) needs an owner decision; FR-1 timing and an oemer timeout, the remaining warning codes and the multi-page Review (APP-12) are separate work. | - |
+| P3: image-path confinement (W2-3) | Done. Every caller image or PDF path of `recognize_sheet`, `recognize_sheet_to_file`, `recognize_sheets` and `start_recognition` goes through the core `paths.confine_input_path` (new) before anything is decoded, rasterized or started; outside the read roots is `INVALID_PARAMETER` with a hint naming `SHEET_MUSIC_INPUT_ROOTS`. Tested per tool in `tests/test_image_roots.py`. | omr: read image and PDF paths only inside the read roots |
+| P3: other improvements | Not started: FR-1 timing and an oemer timeout, the remaining warning codes and the multi-page Review (APP-12) are separate work. | - |
 | Follow-up: engine output size cap | Open: the Audiveris `.mxl` member is read with no limit on its uncompressed size; hardening only, found by the security review of the 0.4.0 pull request | - |

@@ -436,6 +436,10 @@ The root check comes first, so a path outside the roots never reveals whether it
 messages give a line and column at most and **never echo file contents**, so a misdirected read
 cannot leak another file into the conversation.
 
+Other inputs read by path use the same read roots through `paths.confine_input_path()`, the root
+check alone, and then their own type and size checks: omr-mcp's image and PDF paths do. pitch-mcp's
+`audio_path` is not confined yet.
+
 ### Outputs
 
 Tools that produce a score take `return: "auto" | "path" | "inline"` (default `auto`):
