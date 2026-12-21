@@ -34,6 +34,7 @@ import { SERVER_IDS, type ServerId } from "@sheet-music-mcp/ui-kit/studio/server
 import { isAllowedTool } from "./allowlist.ts";
 import { copyArtifact, DEFAULT_MAX_ARTIFACT_BYTES } from "./artifactCopy.ts";
 import { CallLimiter, CallRefused, type CallLimits } from "./callLimiter.ts";
+import { StopRetries, type StopOutcome, type StopTimers } from "./coachStopRetry.ts";
 import { checkCoachCall, CoachScope, CoachSessionCap, LISTING_TOOL, needsScope, OPENING_TOOL, type Admission } from "./coachSessions.ts";
 import { MAX_ARGS_BYTES, planCall, type CallPlan } from "./callPlan.ts";
 import { stdioConnector, type Connector, type ServerConnection, type StdioConnectorOptions, type ToolCallResult } from "./connection.ts";
@@ -132,6 +133,8 @@ export interface LocalStudioHostOptions {
   recognition?: { maxJobMs?: number; maxLive?: number };
   /** Scores kept between runs; none are kept without one. */
   library?: ScoreLibrary;
+  /** How a stop that failed after a socket closed is retried (coachStopRetry.ts); tests inject timers. */
+  coachStopRetry?: { timers?: StopTimers; delaysMs?: readonly number[]; log?: (line: string) => void };
 }
 
 const STORAGE_FULL = studioError(
@@ -167,6 +170,12 @@ export class LocalStudioHost implements StudioHost, StudioUploads, StudioLibrary
   readonly #recognitionCap: RecognitionCap;
   readonly #maxJobMs: number;
   readonly #library: ScoreLibrary | undefined;
+  /** Retries of the stops that failed after a socket closed. */
+  readonly #stopRetries: StopRetries;
+  /** The pitch-mcp process each open session lives in, and whether that process has exited. */
+  readonly #homes = new Map<string, { connection: ServerConnection; exited: boolean }>();
+  /** The scope that owes each session's stop, so a retry can free its place. */
+  readonly #owners = new Map<string, CoachScope>();
 
   constructor(options: LocalStudioHostOptions) {
     this.#pool = options.pool;
@@ -178,6 +187,13 @@ export class LocalStudioHost implements StudioHost, StudioUploads, StudioLibrary
     this.#recognitionCap = new RecognitionCap(options.recognition?.maxLive);
     this.#maxJobMs = options.recognition?.maxJobMs ?? RECOGNITION_LIMITS.maxJobMs;
     this.#library = options.library;
+    const retry = options.coachStopRetry;
+    this.#stopRetries = new StopRetries({
+      ...(retry?.timers === undefined ? {} : { timers: retry.timers }),
+      ...(retry?.delaysMs === undefined ? {} : { delaysMs: retry.delaysMs }),
+      onSettled: (session) => this.#settleStop(session),
+      onExhausted: () => (retry?.log ?? console.warn)("A Coach session could not be stopped; pitch-mcp ends it when it has been idle for a while."),
+    });
     const library = options.library;
     if (library !== undefined) {
       // Kept scores keep their ids: references the page held in an earlier run work again.
@@ -275,7 +291,7 @@ export class LocalStudioHost implements StudioHost, StudioUploads, StudioLibrary
       invoke: (call, options) => this.#invoke(call, options, scopes),
       close: async () => {
         await Promise.all([
-          ...coach.close().map((session) => this.#stopSession(session)),
+          ...coach.close().map((session) => this.#stopAfterClose(session, coach)),
           ...recognition.close().map((job) => this.#cancelJob(job.serverId)),
         ]);
       },
@@ -303,20 +319,59 @@ export class LocalStudioHost implements StudioHost, StudioUploads, StudioLibrary
   /**
    * Stops a pitch-mcp session and tells the scope once the server confirmed it (a stop answered,
    * or SESSION_NOT_FOUND: the session is gone). True when confirmed. A stop that fails leaves the
-   * session owed; after the close nothing retries it, and pitch-mcp's idle reaper ends it.
+   * session owed; #stopAfterClose retries it when its socket has closed.
    */
   async #stopSession(sessionId: string, scope?: CoachScope): Promise<boolean> {
+    const outcome = await this.#stopOnce(sessionId);
+    if (outcome === "failed") return false;
+    this.#homes.delete(sessionId);
+    scope?.stopped(sessionId);
+    return true;
+  }
+
+  /** One stop call. "gone" when the process the session lived in has exited: nothing is left to stop. */
+  async #stopOnce(sessionId: string): Promise<StopOutcome> {
+    const home = this.#homes.get(sessionId);
     const acquired = await this.#pool.acquire(COACH_SERVER);
-    if (acquired.availability !== "reachable") return false;
+    if (acquired.availability !== "reachable") return home?.exited === true ? "gone" : "failed";
+    if (home !== undefined && (home.exited || acquired.connection !== home.connection)) return "gone";
     try {
       const result = await this.#call(acquired.connection, "stop_monitoring", { session_id: sessionId });
       const error = resultError(result, resultData(result));
-      if (error !== undefined && error.code !== "SESSION_NOT_FOUND") return false;
+      if (error !== undefined && error.code !== "SESSION_NOT_FOUND") return "failed";
     } catch {
-      return false;
+      return "failed";
     }
+    return "confirmed";
+  }
+
+  /**
+   * The stop of a session whose socket closed: tried now, and while it keeps failing retried with
+   * backoff (coachStopRetry.ts). The scope keeps the host-wide place until the stop is confirmed,
+   * the process is gone or the retries ran out.
+   */
+  async #stopAfterClose(sessionId: string, scope: CoachScope): Promise<void> {
+    this.#owners.set(sessionId, scope);
+    const outcome = await this.#stopOnce(sessionId);
+    if (outcome !== "failed") return this.#settleStop(sessionId);
+    this.#stopRetries.schedule(sessionId, () => this.#stopOnce(sessionId));
+  }
+
+  /** Forgets a session whose stop is over, whatever the outcome, and frees its place. */
+  #settleStop(sessionId: string): void {
+    this.#homes.delete(sessionId);
+    const scope = this.#owners.get(sessionId);
+    this.#owners.delete(sessionId);
     scope?.stopped(sessionId);
-    return true;
+  }
+
+  /** Remembers which pitch-mcp process holds a session, to tell later whether it is still there. */
+  #rememberHome(sessionId: string, connection: ServerConnection): void {
+    const home = { connection, exited: false };
+    this.#homes.set(sessionId, home);
+    void connection.closed.then(() => {
+      home.exited = true;
+    });
   }
 
   async #invoke(
@@ -370,12 +425,16 @@ export class LocalStudioHost implements StudioHost, StudioUploads, StudioLibrary
       const error = resultError(result, data);
       if (error !== undefined) return failed(error);
       // Only a stop the server confirmed is forgotten; otherwise closing the socket stops it.
-      if (coach && tool === "stop_monitoring") scope?.stopped(plan.args.session_id as string);
+      if (coach && tool === "stop_monitoring") {
+        this.#homes.delete(plan.args.session_id as string);
+        scope?.stopped(plan.args.session_id as string);
+      }
       if (opening && scope !== undefined && typeof data?.session_id === "string") {
         // A session nobody waits for is stopped; until the stop is confirmed the scope keeps it,
         // so closing the socket stops it. After the close, the host stops it here only.
+        this.#rememberHome(data.session_id, acquired.connection);
         if (!scope.opened(data.session_id)) {
-          await this.#stopSession(data.session_id);
+          await this.#stopAfterClose(data.session_id, scope);
           return CANCELED;
         }
         if (isAborted(signal)) {
@@ -742,6 +801,7 @@ export class LocalStudioHost implements StudioHost, StudioUploads, StudioLibrary
 
   /** Stops every server child. */
   stop(): Promise<void> {
+    this.#stopRetries.cancel();
     return this.#pool.stop();
   }
 }

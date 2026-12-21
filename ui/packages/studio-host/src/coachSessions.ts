@@ -9,13 +9,16 @@
 // - Each live socket holds at most one session (CoachScope). Only that socket may use it; one push
 //   runs at a time, at most 25 a second, and at most 30 minutes of audio go into one session.
 //   Opening a new session stops the previous one, and the session is stopped when the socket
-//   closes, so a closed tab leaves nothing running in pitch-mcp.
+//   closes, so a closed tab leaves nothing running in pitch-mcp. A stop that fails is retried by
+//   the host (coachStopRetry.ts), whichever page is still connected.
 // - A session is forgotten only once pitch-mcp confirmed its stop. A replaced session whose stop
 //   has not been confirmed is no longer usable but stays owed: the next opening retries its stop
-//   and opens nothing while it is still owed, and closing the socket hands back every owed session.
+//   and opens nothing while it is still owed, and closing the socket hands back every owed session;
+//   after the close they stay owed (and hold their place) until the host confirms each stop or
+//   gives up on it.
 // - Across all live sockets, at most MAX_LIVE_COACH_SESSIONS sockets hold a Coach session at once
 //   (CoachSessionCap). A socket holds its place from the moment it asks to open a session until it
-//   has nothing open, opening or owed, or it closes.
+//   has nothing open, opening or owed.
 // - Pushed audio passes through memory only; the host never writes it anywhere.
 
 import { studioError, type StudioError } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
@@ -204,9 +207,15 @@ export class CoachScope {
     };
   }
 
-  /** Records the session a load_score opened. False when the socket has closed: stop it at once. */
+  /**
+   * Records the session a load_score opened. False when the socket has closed: the scope owes
+   * that session a stop, which the host must make (and confirm with stopped()).
+   */
   opened(sessionId: string): boolean {
-    if (this.#closed) return false;
+    if (this.#closed) {
+      this.#owed.add(sessionId);
+      return false;
+    }
     this.#forget();
     this.#session = sessionId;
     return true;
@@ -233,21 +242,25 @@ export class CoachScope {
     return { ...data, sessions: own };
   }
 
-  /** Ends the scope; returns every session not yet confirmed stopped, which the host must stop. */
+  /**
+   * Ends the scope; returns every session not yet confirmed stopped, which the host must stop.
+   * They stay owed, and the scope keeps its host-wide place, until stopped() confirms each one
+   * (or the host gives up on it, which it reports the same way).
+   */
   close(): string[] {
     if (this.#closed) return [];
     this.#closed = true;
     const sessions = [...this.#owed, ...(this.#session === undefined ? [] : [this.#session])];
-    this.#owed.clear();
+    for (const session of sessions) this.#owed.add(session);
     this.#forget();
     this.#settle();
     return sessions;
   }
 
-  /** Gives back the host-wide place once nothing is open, opening or owed (or the scope closed). */
+  /** Gives back the host-wide place once nothing is open, opening or owed. */
   #settle(): void {
     if (!this.#holdsPlace) return;
-    if (!this.#closed && (this.#session !== undefined || this.#opening || this.#owed.size > 0)) return;
+    if (this.#session !== undefined || this.#opening || this.#owed.size > 0) return;
     this.#holdsPlace = false;
     this.#cap.give();
   }
