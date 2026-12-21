@@ -104,7 +104,12 @@ Support filtering comparison by, via `options` on `compare()`/`compare_files()`:
   (`params.aliased`), and the old name alone logs one deprecation warning per process
 - `ignore_articulations`: blanks `NoteInfo.articulations`
 - `normalize_pitch`: transposes transposing instruments to concert/sounding pitch (`Score.toSoundingPitch()`) before comparing
-- `expand_repeats`: unfolds repeat structure (`Score.expandRepeats()`) before comparing; **default `false`** (opt-in — see `docs/PLAN.md` "Changed decisions"); a malformed repeat structure raises `ProcessingError("PROCESSING_FAILED")` rather than crashing
+- `expand_repeats`: unfolds repeat structure (`Score.expandRepeats()`) before comparing; **default `false`** (opt-in — see `docs/PLAN.md` "Changed decisions"); a malformed repeat structure raises `ProcessingError("PROCESSING_FAILED")` rather than crashing, and a score whose repeats would play more than the core's limit (`repeats.check_played_length`) is `INVALID_INPUT` before it is expanded
+
+**Limits.** One comparison MUST stop with `PROCESSING_FAILED` and a hint after `COMPARER_MAX_SECONDS`
+(default 300; an invalid or non-positive value falls back to it with a warning). The limit is checked
+between steps and in the alignment loops (`deadline.py`); parsing one score is not interrupted. More
+than 9 million note pairs in one voice of a bar, or 25 million bar pairs in a part, is `INVALID_INPUT`.
 
 `list_changes`'s `part`/`measures` arguments remain a separate, server.py-side post-filter of
 an already-computed result (unrelated to `options`, unchanged since Phase 3). Its `measures` has the
