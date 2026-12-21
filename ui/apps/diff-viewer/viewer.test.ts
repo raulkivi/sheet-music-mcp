@@ -157,6 +157,24 @@ describe("DiffViewer: showing a comparison", () => {
     expect(ui.notice).toBe(NOTICES.noChanges);
   });
 
+  it("APP-6: fetches the change list of a summary result by diff_id", async () => {
+    const summary = { detail: "summary", similarity_score: 0.984, summary: {}, diff_id: "d1" };
+    const { ui, bridge } = await open(
+      { structuredContent: summary },
+      { get_diff_changes: { structuredContent: { ...summary, detail: "changes", changes: CHANGES, count: 3, total_changes: 3, truncated: false } } },
+    );
+    expect(calls(bridge, "tools/call")[0]?.params).toEqual({ name: "get_diff_changes", arguments: { diff_id: "d1" } });
+    expect(ui.list?.changes).toEqual(CHANGES);
+    expect(ui.headline).toBe("98.4% similar, 3 changes");
+    expect(ui.notice).toBeUndefined();
+  });
+
+  it("APP-6: says why the list is missing when the change list cannot be fetched", async () => {
+    const { ui } = await open({ structuredContent: { detail: "summary", similarity_score: 0.9, summary: {}, diff_id: "d1" } }, { get_diff_changes: FAILURE });
+    expect(ui.list).toBeUndefined();
+    expect(ui.notice).toBe(NOTICES.changesFailed("INVALID_PARAMETER"));
+  });
+
   it("explains a result that has no diff_id and does not call the server", async () => {
     const { ui, bridge } = await open(compared({ diff_id: undefined }));
     expect(ui.notice).toBe(NOTICES.noScores);

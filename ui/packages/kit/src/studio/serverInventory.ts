@@ -658,6 +658,15 @@ export const SERVER_INVENTORY: Readonly<Record<ServerId, ServerContract>> = {
         ui: "ui://comparer/diff-viewer",
       },
       {
+        name: "get_diff_changes",
+        visibility: "app",
+        required: ["diff_id"],
+        optional: [],
+        results: ["changes", "count", "detail", "diff_id", "similarity_score", "summary", "total_changes", "truncated", "warnings"],
+        delivery: STRUCTURED,
+        ui: "ui://comparer/diff-viewer",
+      },
+      {
         name: "export_diff_scores",
         visibility: "app",
         required: ["diff_id"],

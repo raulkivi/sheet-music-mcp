@@ -37,6 +37,7 @@ describe("server inventory", () => {
   it("marks the app-only tools", () => {
     expect(names((tool) => tool.visibility === "app")).toEqual([
       "comparer-mcp/export_diff_scores",
+      "comparer-mcp/get_diff_changes",
       "comparer-mcp/get_diff_scores",
       "musicxml-abc-mcp/get_abc",
       "omr-mcp/get_recognized_score",

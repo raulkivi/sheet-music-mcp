@@ -139,6 +139,7 @@ const COACH_INPUT = async () => ({ musicxml: await fixture("satb-4bars.musicxml"
 const INPUTS: Partial<Record<ScenarioName, () => Promise<Record<string, unknown>>>> = {
   diff: async () => DIFF_INPUT,
   "diff-identical": async () => DIFF_INPUT,
+  "diff-summary": async () => ({ reference_path: DIFF_INPUT.reference_path, target_path: DIFF_INPUT.target_path }),
   "diff-error": async () => DIFF_INPUT,
   coach: COACH_INPUT,
   "coach-loaded": COACH_INPUT,
@@ -187,7 +188,12 @@ const DIFF_ERROR: CallToolResult = {
 async function diffResult(name: ScenarioName): Promise<CallToolResult> {
   if (name === "diff-error") return DIFF_ERROR;
   const data = JSON.parse(await fixture("diff-result.json"));
-  const structuredContent = name === "diff-identical" ? { ...data, similarity_score: 1, changes: [], count: 0 } : data;
+  let structuredContent = name === "diff-identical" ? { ...data, similarity_score: 1, changes: [], count: 0 } : data;
+  if (name === "diff-summary") {
+    // compare_scores' default: detail "summary", no change list; the viewer fetches it by diff_id.
+    const { changes: _changes, count: _count, report: _report, ...summary } = data;
+    structuredContent = { ...summary, detail: "summary" };
+  }
   return { content: [{ type: "text", text: JSON.stringify(structuredContent) }], structuredContent };
 }
 

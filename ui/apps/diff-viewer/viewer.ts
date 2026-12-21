@@ -53,6 +53,7 @@ export const NOTICES = {
     "The list of changes and the report still work.",
   compareFailed: (code: string) => `The comparison failed (${code}).`,
   scoresFailed: (code: string) => `The scores could not be loaded (${code}).`,
+  changesFailed: (code: string) => `The list of changes could not be loaded (${code}).`,
   exportFailed: (code: string) => `The scores could not be saved (${code}).`,
 };
 
@@ -148,7 +149,9 @@ export class DiffViewer {
       this.ui.showNotice(NOTICES.notAComparison);
       return;
     }
-    const { diff } = read;
+    const diff = read.diff;
+    // compare_scores defaults to a summary: fetch the change list by diff_id (APP-6).
+    const changesFailure = !diff.changes && diff.diffId ? await this.fetchChanges(diff) : undefined;
     this.diff = diff;
     this.exported = undefined;
     this.selected.clear();
@@ -158,8 +161,23 @@ export class DiffViewer {
     this.ui.showHeadline(summaryLine(diff.similarity, diff.changes?.length));
     this.ui.showReport(diff.report);
     if (diff.changes) this.refreshList();
-    this.ui.showNotice(this.noticeFor(diff));
+    this.ui.showNotice(changesFailure ?? this.noticeFor(diff));
     if (diff.diffId) await this.loadScores(diff.diffId);
+  }
+
+  /** Adds the change list of `diff`'s comparison to it; a notice when that fails. */
+  private async fetchChanges(diff: Diff): Promise<string | undefined> {
+    try {
+      const result = await this.bridge.callTool("get_diff_changes", { diff_id: diff.diffId });
+      const failure = errorEnvelope(result);
+      if (failure) return NOTICES.changesFailed(failure.code);
+      const read = readDiff(result.structuredContent);
+      if (!read.ok || !read.diff.changes) return NOTICES.changesFailed("UNEXPECTED_RESULT");
+      diff.changes = read.diff.changes;
+      return undefined;
+    } catch {
+      return NOTICES.changesFailed("UNKNOWN_ERROR");
+    }
   }
 
   private noticeFor(diff: Diff): string | undefined {

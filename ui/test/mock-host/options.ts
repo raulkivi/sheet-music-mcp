@@ -8,6 +8,7 @@
 //             plays the model and runs it on the placeholder synth server
 //             abc-edit | abc-edit-file | abc-export | abc-no-original | abc-error   open the ABC Workbench (abc-tools.ts)
 //             diff | diff-identical | diff-error   open with compare_scores (Diff Viewer)
+//             diff-summary   the default detail: no change list, only a diff_id (APP-6)
 //             review | review-clean | review-error   open with recognize_sheet (Recognition Review; omr-tools.ts)
 //             studio-seeded   opens Rehearsal Studio with its Playwright StudioHost bridge
 //             studio-no-pdf   the same, with omr-mcp lacking its optional pdf extra
@@ -51,6 +52,7 @@ export const SCENARIOS = [
   "studio-health-error",
   "diff",
   "diff-identical",
+  "diff-summary",
   "diff-error",
   "health-mixed",
   "health-ready",
