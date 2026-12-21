@@ -73,6 +73,11 @@ Entry point and MCP protocol layer. Contains no business logic.
 - Dispatches `call_tool` to the appropriate engine function, threading the optional `engine`
   argument through unchanged (default `"oemer"` applied at the `omr_engine.py` layer, not here)
 - Handles format detection: determines whether an input is a file path or base64 string via `_detect_input_format`
+- Confines every caller path to the read roots at the tool boundary (`_confine_image`, the core
+  `paths.confine_input_path` over `read_roots(client_roots(ctx))`): `_resolve_images` checks all
+  paths of a request before it decodes, rasterizes or starts anything, and
+  `recognize_sheet_to_file` checks `input_path` before the engine. The engines receive the resolved
+  path; `utils.check_image_file` still applies its type and size checks
 - Resolves strict raw base64 and explicit base64 data URLs to owned temporary files, tracks those
   files separately from caller paths, and removes them after previews or publication no longer
   need them (including cancellation, expiry and partial decode failure)
@@ -162,6 +167,7 @@ Input validation and helper utilities. No engine logic.
 call_tool("recognize_sheet", {image_path: "/path/scan.png"})
   │
   ├─ server.py: _detect_input_format → "path"
+  ├─ server.py: _confine_image → resolved path, or INVALID_PARAMETER outside the read roots
   ├─ utils.py: validate_image_path ──→ error if invalid
   ├─ omr_engine.py: recognize_image
   │     ├─ _run_oemer(image_path) → oemer.generate → "/tmp/oemer_out/score.xml"
@@ -182,7 +188,7 @@ call_tool("recognize_sheet", {image_base64: "<data>", mime_type: "image/jpeg"})
 
 ### PDF input
 
-`server._resolve_images` expands each `.pdf` path through `utils.rasterize_pdf` (on a worker thread;
+`server._resolve_images` expands each `.pdf` path, once confined to the read roots, through `utils.rasterize_pdf` (on a worker thread;
 about 2 s per A4 page at 300 DPI) before any engine runs. The page PNGs and their folder join
 `owned_paths`, so `_cleanup_owned_paths` removes them after the request or with the job. The
 resolver also records `page_sources`, which `presenter.present_recognition`, the job status and the
@@ -323,6 +329,7 @@ All errors are returned as JSON text content rather than raising MCP protocol er
 
 | Scenario | Code |
 |----------|------|
+| Image or PDF path outside the read roots (with `hint`) | `INVALID_PARAMETER` |
 | File not found, or the path is a folder | `FILE_NOT_FOUND` |
 | Unsupported image format (suffix or content) | `UNSUPPORTED_FORMAT` |
 | Unknown `engine` value (with `choices`) | `INVALID_PARAMETER` |

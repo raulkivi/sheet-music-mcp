@@ -61,7 +61,14 @@ Continue, and Zed are in [`examples/`](examples/). Having trouble? Check
 uv run omr-mcp
 ```
 
-No environment variables required.
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `SHEET_MUSIC_INPUT_ROOTS` | For images outside the output root | Folders that image and PDF paths may be read from (`:`-separated; `;` on Windows). Paths are read only inside these, the client's MCP roots and the output root |
+| `SHEET_MUSIC_OUTPUT_ROOT` | No | Folder for written scores and previews; also readable (default: a per-user data folder such as `~/.local/share/sheet-music-mcp`) |
+
+Since 0.5.0 an image path outside those folders is refused with `INVALID_PARAMETER` ("image must be
+inside one of the allowed folders"); add the folder of your scans to `SHEET_MUSIC_INPUT_ROOTS`.
+Base64 and `data:` URL images are not paths and are not affected.
 
 ## Claude Desktop configuration
 
@@ -70,7 +77,8 @@ No environment variables required.
   "mcpServers": {
     "omr": {
       "command": "uv",
-      "args": ["--directory", "/absolute/path/to/omr-mcp", "run", "omr-mcp"]
+      "args": ["--directory", "/absolute/path/to/omr-mcp", "run", "omr-mcp"],
+      "env": {"SHEET_MUSIC_INPUT_ROOTS": "/absolute/path/to/your/scans"}
     }
   }
 }

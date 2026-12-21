@@ -16,7 +16,7 @@ Covers **Goal 1**: Digitize paper sheet music (photograph → digital score).
 
 The server MUST accept a single sheet music image and return a valid MusicXML string.
 
-- Accepted input forms: absolute file path to a PNG or JPEG file; base64-encoded image data with MIME type
+- Accepted input forms: path to a PNG or JPEG file inside the read roots (FR-5); base64-encoded image data with MIME type
 - The returned MusicXML MUST be a complete `<score-partwise>` document
 - Processing time is measured, not promised: about 90 to 100 seconds per page for `oemer` (once its model checkpoints are cached) and 7 to 15 seconds per page for `audiveris` on CPU hardware (README, Performance notes). The first `oemer` run also downloads its model checkpoints
 
@@ -149,6 +149,7 @@ The server MUST reject input that fails the following checks and return a descri
 
 | Check | Condition | Code |
 |-------|-----------|------|
+| Read roots | After resolving `~`, relative paths (against the output root), `..` and symlinks, the path lies inside the output root, the client's MCP roots or a folder in `SHEET_MUSIC_INPUT_ROOTS` | `INVALID_PARAMETER` |
 | File existence | File path must point to an existing regular file (a folder is not one) | `FILE_NOT_FOUND` |
 | File format | File extension must be PNG or JPEG (or PDF with the `pdf` extra, FR-3a), and the image content PNG or JPEG (a GIF renamed `.png` is refused) | `UNSUPPORTED_FORMAT` |
 | File size | At most 50 MB | `FILE_TOO_LARGE` |
@@ -158,6 +159,17 @@ The server MUST reject input that fails the following checks and return a descri
 The checks run on every path and every decoded inline image of `recognize_sheet`,
 `recognize_sheet_to_file`, `recognize_sheets` and `start_recognition`, before any engine starts
 (remediation OMR-11). Messages name no path.
+
+The read-root check comes first and applies to every caller path, including each path of a
+multi-page request and a PDF before it is rasterized (owner decision 2026-12-21, W2-3). It is the
+core `paths.confine_input_path`, the same rule and code as for score paths (`docs/conventions.md`,
+Read policy). With no `SHEET_MUSIC_INPUT_ROOTS` and no client roots, only the output root is
+readable. A path outside every root is refused before any page is decoded, rasterized or recognized
+and before a job starts, with `"<param> must be inside one of the allowed folders"` (`image`,
+`input_path` or `images[<index>]`) and a `hint` that lists the allowed folders and names
+`SHEET_MUSIC_INPUT_ROOTS`. The error is the same whether or not the path exists, and it never
+echoes the path. A symlink inside a root that points outside is refused. Inline data is not a path
+and is not affected.
 
 Raw standard base64 is accepted regardless of length or path-separator characters, including
 unpadded standard base64, when it decodes to the bytes of an image (or PDF) file; many paths are
@@ -292,7 +304,7 @@ Audiveris engine.
 
 ```
 Input:
-  image   string  required  file path or base64-encoded image data
+  image   string  required  file path (inside the read roots, FR-5) or base64-encoded image data
   format  string  (optional) "path" or "base64" hint; auto-detected if omitted
   engine  string  (optional) "oemer" (default) or "audiveris" — see FR-6
   return  string  (optional) "auto" (default), "path" or "inline" — see FR-7
@@ -317,7 +329,7 @@ Path results are followed by a `ResourceLink` to the written file.
 
 ```
 Input:
-  input_path   string  required  path to input PNG/JPEG
+  input_path   string  required  path to input PNG/JPEG inside the read roots (FR-5)
   output_path  string  optional  new MusicXML file inside the output root (see below)
   engine       string  optional  "oemer" (default) or "audiveris" — see FR-6
 
@@ -352,7 +364,7 @@ extra blocks.
 
 ```
 Input:
-  images       list[string]  required  ordered list of image paths or base64 images
+  images       list[string]  required  ordered list of image paths (each inside the read roots, FR-5) or base64 images
   engine       string        optional  "oemer" (default) or "audiveris" — see FR-6
   return       string        optional  "auto" (default), "path" or "inline" — see FR-7
 
@@ -418,7 +430,7 @@ All error responses MUST follow this structure:
 | `PDF_SUPPORT_MISSING` | A PDF was supplied but the `pdf` extra is not installed (hint names it) |
 | `FILE_TOO_LARGE` | Image exceeds the maximum allowed size |
 | `INVALID_INPUT` | Image cannot be decoded or opened |
-| `INVALID_PARAMETER` | A tool argument is malformed (e.g. `images` is not a list) |
+| `INVALID_PARAMETER` | A tool argument is malformed (e.g. `images` is not a list), or an image or PDF path lies outside the read roots (FR-5, with a `hint`) |
 | `PROCESSING_FAILED` | OMR engine error; also `start_recognition` while all 16 job slots are queued or running (with a `hint`) |
 
 ---

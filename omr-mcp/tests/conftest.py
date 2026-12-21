@@ -53,8 +53,13 @@ def registry(*, packaged: bool) -> UiRegistry:
 
 @pytest.fixture(autouse=True)
 def isolated_output_root(tmp_path, monkeypatch):
-    """Default output root for every test, so a default output path never lands in the home folder."""
+    """Default output root for every test, so a default output path never lands in the home folder.
+
+    Input images must be inside the read roots: with tmp_path as the output root, images written
+    to tmp_path are readable. No SHEET_MUSIC_INPUT_ROOTS from the developer's environment applies.
+    """
     monkeypatch.setenv("SHEET_MUSIC_OUTPUT_ROOT", str(tmp_path))
+    monkeypatch.delenv("SHEET_MUSIC_INPUT_ROOTS", raising=False)
 
 
 @pytest.fixture(autouse=True)

@@ -7,8 +7,8 @@ from sheet_music_mcp_core.blocking import run_blocking
 from sheet_music_mcp_core.content import error_content, file_link, processing_error_content
 from sheet_music_mcp_core.errors import ProcessingError, public_message
 from sheet_music_mcp_core.health import HEALTH_OUTPUT_SCHEMA, setup_doctor_resource
-from sheet_music_mcp_core.paths import max_score_bytes
-from sheet_music_mcp_core.references import RETURN_PROPERTY, SCORE_MIME_TYPE, deliver_score
+from sheet_music_mcp_core.paths import PathPolicyError, confine_input_path, max_score_bytes, read_roots
+from sheet_music_mcp_core.references import RETURN_PROPERTY, SCORE_MIME_TYPE, client_roots, deliver_score
 from sheet_music_mcp_core.scores import read_score_file, score_summary
 from sheet_music_mcp_core.ui import (
     PackageAssetSource,
@@ -113,7 +113,7 @@ async def list_tools():
                 "properties": {
                     "image": {
                         "type": "string",
-                        "description": "File path or base64-encoded image data (a one-page PDF path or data:application/pdf;base64 URL also works with the pdf extra)"
+                        "description": "File path or base64-encoded image data (a one-page PDF path or data:application/pdf;base64 URL also works with the pdf extra). A path must be inside the output folder, the client's roots or a folder in SHEET_MUSIC_INPUT_ROOTS."
                     },
                     "format": {
                         "type": "string",
@@ -152,7 +152,7 @@ async def list_tools():
                 "properties": {
                     "input_path": {
                         "type": "string",
-                        "description": "Path to input image"
+                        "description": "Path to input image. A path must be inside the output folder, the client's roots or a folder in SHEET_MUSIC_INPUT_ROOTS."
                     },
                     "output_path": {
                         "type": "string",
@@ -183,7 +183,7 @@ async def list_tools():
                     "images": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "Ordered list of image file paths (or PDF paths when the pdf extra is installed; each PDF page becomes one page, reported in page_sources) or base64-encoded images; an inline PDF is a data:application/pdf;base64 URL, named inline PDF (numbered when there are several) in page_sources"
+                        "description": "Ordered list of image file paths (or PDF paths when the pdf extra is installed; each PDF page becomes one page, reported in page_sources) or base64-encoded images; an inline PDF is a data:application/pdf;base64 URL, named inline PDF (numbered when there are several) in page_sources. A path must be inside the output folder, the client's roots or a folder in SHEET_MUSIC_INPUT_ROOTS."
                     },
                     "engine": {
                         "type": "string",
@@ -213,7 +213,7 @@ async def list_tools():
                         "type": "array",
                         "items": {"type": "string"},
                         "minItems": 1,
-                        "description": "Ordered image paths (PNG, JPEG, or PDF when the pdf extra is installed) or base64-encoded images",
+                        "description": "Ordered image paths (PNG, JPEG, or PDF when the pdf extra is installed) or base64-encoded images. A path must be inside the output folder, the client's roots or a folder in SHEET_MUSIC_INPUT_ROOTS.",
                     },
                     "engine": {
                         "type": "string",
@@ -390,7 +390,30 @@ def _cleanup_owned_paths(paths) -> None:
             logger.warning("Could not remove decoded recognition input %s: %s", path, error)
 
 
-def _resolve_images(images, format_hint: str | None = None, *, allow_empty: bool = False):
+def _confine_image(image: str, roots, param: str) -> str:
+    """The caller's image or PDF path resolved inside the read roots (owner decision W2-3).
+
+    The core root check alone: ``check_image_file`` and the PDF rasterizer keep their own type and
+    size checks. Raises PathPolicyError INVALID_PARAMETER outside every root.
+    """
+    return str(confine_input_path(image, roots=read_roots(roots), param=param))
+
+
+def _resolve_images(
+    images,
+    format_hint: str | None = None,
+    *,
+    allow_empty: bool = False,
+    roots=(),
+    param: str | None = None,
+):
+    """Paths for the engines: caller paths confined to the read roots, inline data decoded.
+
+    ``roots`` are the client's MCP roots (the output root and ``SHEET_MUSIC_INPUT_ROOTS`` are
+    always added); ``param`` names a single input in errors, else ``images[<index>]`` is used.
+    Every path is checked before anything is rasterized or decoded, so an outside page fails fast
+    and leaves nothing behind.
+    """
     if not isinstance(images, list) or (not allow_empty and not images) or any(
         not isinstance(image, str) or not image for image in images
     ):
@@ -400,6 +423,14 @@ def _resolve_images(images, format_hint: str | None = None, *, allow_empty: bool
                 "INVALID_PARAMETER",
             )
         )
+    confined: dict[int, str] = {}
+    for index, image in enumerate(images):
+        if _detect_input_format(image, format_hint) == "base64":
+            continue
+        try:
+            confined[index] = _confine_image(image, roots, param or f"images[{index}]")
+        except PathPolicyError as e:
+            return None, _error(processing_error_content(e))
     paths: list[str] = []
     owned_paths: list[str] = []
     sources: list[dict] = []
@@ -427,14 +458,15 @@ def _resolve_images(images, format_hint: str | None = None, *, allow_empty: bool
             owned_paths.append(str(pages[0].parent))
             sources.extend({"file": label, "page": n} for n in range(1, len(pages) + 1))
             continue
-        if _detect_input_format(image, format_hint) != "base64":
-            if not (is_pdf_path(image) and os.path.isfile(image)):
-                paths.append(image)
+        if index in confined:
+            path = confined[index]
+            if not (is_pdf_path(path) and os.path.isfile(path)):
+                paths.append(path)
                 sources.append({"file": os.path.basename(image), "page": 1})
                 continue
             has_pdf = True
             try:
-                pages = rasterize_pdf(image)
+                pages = rasterize_pdf(path)
             except ProcessingError as e:
                 _cleanup_owned_paths(owned_paths)
                 return None, _error(processing_error_content(e))
@@ -596,7 +628,9 @@ async def _recognize_sheet(arguments: dict, ctx) -> CallToolResult:
     image = arguments["image"]
     format_hint = arguments.get("format")
     engine = arguments.get("engine", "oemer")
-    resolved, error = await run_blocking(_resolve_images, [image], format_hint)
+    resolved, error = await run_blocking(
+        _resolve_images, [image], format_hint, roots=await client_roots(ctx), param="image"
+    )
     if error is not None:
         return error
     assert resolved is not None
@@ -631,6 +665,10 @@ async def _recognize_sheet_to_file(arguments: dict, ctx) -> CallToolResult:
     output_path = arguments.get("output_path")
     engine = arguments.get("engine", "oemer")
 
+    try:
+        input_path = await run_blocking(_confine_image, input_path, await client_roots(ctx), "input_path")
+    except PathPolicyError as e:
+        return _error(processing_error_content(e))
     logger.info(f"Processing sheet music to file: {input_path} (engine: {engine})")
 
     try:
@@ -661,7 +699,9 @@ async def _recognize_sheets(arguments: dict, ctx) -> CallToolResult:
     engine = arguments.get("engine", "oemer")
     if not isinstance(images, list):
         return _error(error_content("'images' must be a list", "INVALID_PARAMETER"))
-    resolved_paths, error = await run_blocking(_resolve_images, images, allow_empty=True)
+    resolved_paths, error = await run_blocking(
+        _resolve_images, images, allow_empty=True, roots=await client_roots(ctx)
+    )
     if error is not None:
         return error
     assert resolved_paths is not None
@@ -747,16 +787,16 @@ recognition_jobs = RecognitionJobs(
 )
 
 
-def _resolve_job_images(arguments: dict) -> tuple[list[str] | None, CallToolResult | None]:
+def _resolve_job_images(arguments: dict, roots=()) -> tuple[list[str] | None, CallToolResult | None]:
     images = arguments.get("images")
-    return _resolve_images(images)
+    return _resolve_images(images, roots=roots)
 
 
 async def _start_recognition(arguments: dict, ctx) -> CallToolResult:
     engine = arguments.get("engine", "oemer")
     if engine not in {"oemer", "audiveris"}:
         return _error(error_content(f"Unknown engine: {engine!r}", "INVALID_PARAMETER"))
-    images, error = await run_blocking(_resolve_job_images, arguments)
+    images, error = await run_blocking(_resolve_job_images, arguments, await client_roots(ctx))
     if error is not None:
         return error
     assert images is not None
