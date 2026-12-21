@@ -73,6 +73,22 @@ describe("sanitizeSvg", () => {
     expect(out).toContain('aria-label="bar 3 (repeat)"');
   });
 
+  it("checks style element text as the browser reads it: character references decoded", () => {
+    const out = sanitizeSvg(
+      wrap(
+        '<style>@&#105;mport "https://evil.example/x.css"; g&#123;fill:&#117;rl(https://evil.example/y)&#125; .a&#x7b;cursor:url&#40;//evil.example/z)&#x7d;</style>' +
+          '<style>.b{background:u&#92;72l(https://evil.example/w)}</style>' +
+          '<style>.c{background:-webkit-cross-fade(url(#a), "https://evil.example/v", 50%)} .d{fill:&#114;ed}</style>' +
+          "<style>.e&gt;.f{fill:blue}</style>" +
+          "<style>.g{fill:url&lpar;https://evil.example/u)}</style>" +
+          '<g style="fill:url&lpar;https://evil.example/t)" mask="url&lpar;https://evil.example/s)"/>',
+      ),
+    );
+    expect(out).not.toMatch(/evil/);
+    expect(out).toContain(".d{fill:red}");
+    expect(out).toContain(".e&gt;.f{fill:blue}");
+  });
+
   it("keeps text, escapes it again, and drops comments, CDATA wrappers and doctypes", () => {
     const out = sanitizeSvg('<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x "y">]>' + wrap('<!-- <script>1</script> --><text>a &amp; b &lt; c <![CDATA[<tag> & more]]></text>'));
     expect(out).not.toMatch(/DOCTYPE|ENTITY|<!--|CDATA|<script|<tag>/i);

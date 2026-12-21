@@ -11,10 +11,13 @@ const DENIED_ELEMENTS = new Set([
 ]);
 const LINK_ATTRIBUTES = new Set(["href", "src", "action", "formaction", "poster"]);
 const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", colon: ":", tab: "\t", newline: "\n" };
+// A named character reference decodeEntities does not know (the browser knows them all, and
+// `&lpar;` is `(`): CSS text that still holds one is refused.
+const UNDECODED_REFERENCE = /&[a-z][a-z0-9]*;/i;
 const INLINE_IMAGE = /^data:image\/(png|jpe?g|gif|webp)[;,]/;
 const RISKY_STYLE = /expression\s*\(|javascript:|@import|behavior\s*:|-moz-binding/i;
-// CSS functions that fetch without url(): image-set("...") and src("...").
-const FETCHING_FUNCTION = /image-set\s*\(|(?<![\w-])src\s*\(/i;
+// CSS functions that fetch without url(): image-set("..."), cross-fade("..."), image("...") and src("...").
+const FETCHING_FUNCTION = /image-set\s*\(|cross-fade\s*\(|(?<![\w-])(?:src|image)\s*\(/i;
 
 function decodeEntities(value: string): string {
   return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);?/gi, (whole, body: string) => {
@@ -42,11 +45,11 @@ function urlTargetInside(argument: string, allowData: boolean): boolean {
 }
 
 /**
- * True when CSS text could make the page fetch something. Text with a backslash is refused whole:
- * a CSS escape can spell any name checked here (`u\72l(` is `url(`).
+ * True when CSS text could make the page fetch something. Text with a backslash or an unknown named
+ * character reference is refused whole: either can spell any name checked here (`u\72l(` is `url(`).
  */
 function cssFetches(css: string, allowData: boolean): boolean {
-  if (css.includes("\\") || RISKY_STYLE.test(css) || FETCHING_FUNCTION.test(css)) return true;
+  if (css.includes("\\") || UNDECODED_REFERENCE.test(css) || RISKY_STYLE.test(css) || FETCHING_FUNCTION.test(css)) return true;
   const lower = css.toLowerCase();
   for (let at = lower.indexOf("url("); at !== -1; at = lower.indexOf("url(", at + 4)) {
     if (!urlTargetInside(css.slice(at + 4, at + 68), allowData)) return true;
@@ -61,20 +64,30 @@ function attributeAllowed(name: string, value: string): boolean {
   const text = decodeEntities(value);
   if (lower === "style") return !cssFetches(text, true);
   // Presentation attributes (filter, mask, fill, cursor ...) are CSS values: internal references only.
-  return !text.includes("(") || !cssFetches(text, false);
+  // Text without a parenthesis (also spelled `&lpar;`) holds no CSS function and is kept as it is.
+  if (!text.includes("(") && !/&lpar;/i.test(text)) return true;
+  return !cssFetches(text, false);
 }
 
 const escapeCdata = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const quote = (value: string): string => `"${value.replace(/"/g, "&quot;")}"`;
 const localName = (name: string): string => name.slice(name.lastIndexOf(":") + 1).toLowerCase();
 
-/** A style element's rules without the ones that fetch; nothing at all when the text has a CSS escape. */
-function cleanCss(css: string): string {
-  if (css.includes("\\")) return "";
+/**
+ * A style element's rules without the ones that fetch; nothing at all when the text has a CSS
+ * escape. In SVG the browser decodes character references in style text, so they are decoded
+ * before the check and the result is escaped again.
+ */
+function cleanCss(source: string): string {
+  return escapeCdata(cleanDecodedCss(decodeEntities(source)));
+}
+
+function cleanDecodedCss(css: string): string {
+  if (css.includes("\\") || UNDECODED_REFERENCE.test(css)) return "";
   return css
     .replace(/@import[^;]*;?/gi, "")
     .replace(/url\(([^)]*)(\)|$)/gi, (whole, argument: string) => (urlTargetInside(argument, true) ? whole : "none"))
-    .replace(/(?:-webkit-)?image-set\s*\([^;{}]*|(?<![\w-])src\s*\([^;{}]*/gi, "none");
+    .replace(/(?:-webkit-)?(?:image-set|cross-fade)\s*\([^;{}]*|(?<![\w-])(?:src|image)\s*\([^;{}]*/gi, "none");
 }
 
 /** The end of a tag that starts at `from`: its attributes, whether it is self-closing, and where it stops. */
