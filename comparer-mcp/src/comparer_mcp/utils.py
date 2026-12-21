@@ -6,6 +6,8 @@ No MCP SDK imports and no comparison orchestration logic here.
 
 from typing import Optional
 
+from music21 import chord as chord_mod
+
 from comparer_mcp.models import NoteInfo
 
 
@@ -28,19 +30,17 @@ def note_to_info(note_obj, ignore_articulations: bool = False) -> NoteInfo:
     (options.ignore_articulations, docs/architecture.md §8).
     """
     is_rest = note_obj.isRest
-    is_chord = note_obj.isChord
+    is_chord = isinstance(note_obj, chord_mod.ChordBase)
 
     midi: Optional[int]
     if is_rest:
         pitch_str = "rest"
         midi = None
-    elif is_chord:
-        pitches = sorted(note_obj.pitches, key=lambda p: p.midi)
-        pitch_str = ",".join(p.nameWithOctave for p in pitches)
-        midi = pitches[0].midi
     else:
-        pitch_str = note_obj.pitch.nameWithOctave
-        midi = note_obj.pitch.midi
+        components = sorted(_components(note_obj), key=_pitch_key)
+        pitch_str = ",".join(_pitch_name(component) for component in components)
+        midis = [component.pitch.midi for component in components if _is_pitched(component)]
+        midi = midis[0] if midis else None
 
     tie_type = note_obj.tie.type if note_obj.tie is not None else None
 
@@ -69,16 +69,44 @@ def note_to_info(note_obj, ignore_articulations: bool = False) -> NoteInfo:
     )
 
 
+def _components(note_obj) -> list:
+    """The single notes of a note or chord (pitched or unpitched)."""
+    if isinstance(note_obj, chord_mod.ChordBase):
+        return list(note_obj.notes)
+    return [note_obj]
+
+
+def _is_pitched(component) -> bool:
+    return hasattr(component, "pitch")
+
+
+def _pitch_key(component) -> tuple:
+    """Sortable identity of one sounding note: MIDI number, or display position when unpitched.
+
+    Unpitched (percussion) notes have no pitch, only a staff position (``displayName``, e.g. "E4").
+    """
+    if _is_pitched(component):
+        return (0, component.pitch.midi, "")
+    staff_step = component.displayOctave * 7 + "CDEFGAB".index(component.displayStep)
+    return (1, staff_step, component.displayName)
+
+
+def _pitch_name(component) -> str:
+    return component.pitch.nameWithOctave if _is_pitched(component) else component.displayName
+
+
+def pitch_keys(note_obj) -> tuple:
+    """Sorted pitch identities of a note, chord or unpitched note; () for a rest."""
+    if note_obj.isRest:
+        return ()
+    return tuple(sorted(_pitch_key(component) for component in _components(note_obj)))
+
+
 def note_signature(note_obj) -> tuple:
     """Hashable signature used for edit-distance alignment.
 
     Two notes are considered a MATCH by the aligner when their signatures are
-    equal: same pitch(es), same duration, same rest/non-rest status.
+    equal: same pitch(es) (display position for unpitched notes), same duration,
+    same rest/non-rest status.
     """
-    if note_obj.isRest:
-        pitches: tuple = ()
-    elif note_obj.isChord:
-        pitches = tuple(sorted(p.midi for p in note_obj.pitches))
-    else:
-        pitches = (note_obj.pitch.midi,)
-    return (pitches, round(float(note_obj.duration.quarterLength), 6), note_obj.isRest)
+    return (pitch_keys(note_obj), round(float(note_obj.duration.quarterLength), 6), note_obj.isRest)
