@@ -53,10 +53,10 @@ function viewTools(): ToolBackend {
     if (isAbcScenario(options.scenario)) return abcTools(options.scenario);
     if (options.app === "diff-viewer") return diffTools;
     if (isOmrScenario(options.scenario)) return omrTools;
-    // The coach scenarios add pitch-mcp's session tools to the placeholder pages.
     if (!options.scenario.startsWith("coach")) return placeholderTools;
+    // pitch-mcp's tools only, as the real server has (APP-4): the Coach must not lean on render-mcp's pages.
     const state = options.scenario === "coach-loaded" ? "loaded" : "monitoring";
-    return composeTools(pitchTools({ xml: scoreXml, take: options.take, state, latencyMs: options.latencyMs }), placeholderTools);
+    return pitchTools({ xml: scoreXml, take: options.take, state, latencyMs: options.latencyMs });
   }
   if (!window.mcpHostRelay) throw new Error("server=real needs window.mcpHostRelay: use the renderMcp fixture (test/e2e/host-fixture.ts)");
   return relayedTools(window.mcpHostRelay);

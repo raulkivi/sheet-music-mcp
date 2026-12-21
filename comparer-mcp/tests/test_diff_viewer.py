@@ -27,7 +27,10 @@ from .test_server import REFERENCE_XML, TARGET_XML
 
 VIEWER_URI = "ui://comparer/diff-viewer"
 REHEARSAL_STUDIO_URI = "ui://comparer/rehearsal-studio"
-LINKED = ("compare_scores", "compare_musicxml", "compare_musicxml_files", "generate_comparison_report")
+LINKED = ("compare_scores",)
+# Deprecated aliases: their results have no summary, change list or diff_id, so the viewer could not
+# show them (APP-5); they are not linked.
+UNLINKED_ALIASES = ("compare_musicxml", "compare_musicxml_files", "generate_comparison_report")
 PAIR = {"reference_xml": REFERENCE_XML, "target_xml": TARGET_XML}
 
 
@@ -52,12 +55,16 @@ class TestToolLinking:
     async def test_no_link_without_a_ui_build(self, name):
         assert (await _tools())[name].meta is None
 
+    @pytest.mark.parametrize("name", UNLINKED_ALIASES)
+    async def test_deprecated_aliases_do_not_open_the_viewer(self, packaged_ui, name):
+        assert (await _tools())[name].meta is None
+
     async def test_other_tools_are_not_linked(self, packaged_ui):
         # health_check links the Setup Doctor, not the viewer (tests/test_health_mapping.py).
         others = [
             t
             for n, t in (await _tools()).items()
-            if n not in LINKED and n not in ("health_check", "get_diff_scores", "export_diff_scores")
+            if n not in LINKED and n not in ("health_check", "get_diff_scores", "get_diff_changes", "export_diff_scores")
         ]
 
         assert others
@@ -66,7 +73,7 @@ class TestToolLinking:
     async def test_the_app_only_tools_are_the_viewers_two_helpers(self, packaged_ui):
         # Scores reach the page by diff_id (tests/test_diff_viewer_tools.py); the model never sees them.
         names = {name for name, tool in (await _tools()).items() if is_app_only(tool)}
-        assert names == {"get_diff_scores", "export_diff_scores"}
+        assert names == {"get_diff_scores", "get_diff_changes", "export_diff_scores"}
 
     async def test_linked_tools_declare_output_schemas(self):
         tools = await _tools()

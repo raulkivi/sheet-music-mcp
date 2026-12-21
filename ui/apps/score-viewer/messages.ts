@@ -22,6 +22,34 @@ export function readScoreInput(args: Record<string, unknown>): ScoreInput {
   return { kind: "none" };
 }
 
+/** What the opening call asked for besides the score: a page, and whether it cut the score. */
+export interface Opening {
+  /** 1-based page from `render_to_image`'s `page`; 1 when absent or invalid. */
+  page: number;
+  /** `measures` or `parts` was given: the score to draw is the server's cut, not the input. */
+  cut: boolean;
+}
+
+export function readOpening(args: Record<string, unknown>): Opening {
+  const page = Number.isInteger(args.page) && (args.page as number) >= 1 ? (args.page as number) : 1;
+  const cut = (Array.isArray(args.measures) && args.measures.length > 0) || (Array.isArray(args.parts) && args.parts.length > 0);
+  return { page, cut };
+}
+
+/** The opaque `score_id` render-mcp adds to a successful render (APP-1); undefined otherwise. */
+export function readScoreId(result: ToolResult): string | undefined {
+  if (errorEnvelope(result)) return undefined;
+  const id = result.structuredContent?.score_id;
+  return typeof id === "string" && id !== "" ? id : undefined;
+}
+
+/** `get_score_xml` → the score as the render drew it; undefined for an error or another shape. */
+export function readFetchedScore(result: ToolResult): string | undefined {
+  if (errorEnvelope(result)) return undefined;
+  const xml = result.structuredContent?.musicxml;
+  return typeof xml === "string" && xml.trim() !== "" ? xml : undefined;
+}
+
 /** `render_to_pdf` → `pdf_path`; `render_to_image` → `image_path`; errors → `error_code`. */
 export function readSavedFile(result: ToolResult): SavedFile {
   const failure = errorEnvelope(result);

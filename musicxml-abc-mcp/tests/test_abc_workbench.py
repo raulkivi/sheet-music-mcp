@@ -137,8 +137,8 @@ class TestMusicxmlToAbc:
         assert not result.is_error
         data = result.structured_content
         jsonschema.validate(data, ABC_OUTPUT_SCHEMA)
-        assert {k: v for k, v in data.items() if k != "abc_id"} == json.loads(result.content[0].text)
-        assert "abc_id" not in result.content[0].text
+        # The model reads the id too, so it can carry it into its edit (APP-10).
+        assert {k: v for k, v in data.items() if k != "applies_to_score"} == json.loads(result.content[0].text)
 
     def test_every_call_gets_a_new_id_even_for_identical_input(self):
         ids = {self._export().structured_content["abc_id"] for _ in range(3)}

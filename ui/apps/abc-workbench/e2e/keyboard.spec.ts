@@ -42,7 +42,7 @@ test("Enter on Accept selected converts once", async ({ page }) => {
   await expect(view.validation()).toHaveText("Valid ABC");
   await view.tabTo("Accept selected");
   await view.press("Enter");
-  await expect(view.outcome()).toHaveText("Accepted 2 of 2: MusicXML ready.");
+  await expect(view.outcome()).toHaveText("Accepted 2 of 2: MusicXML ready, converted from this ABC alone.");
   expect(await view.toolCalls("abc_to_musicxml")).toHaveLength(1);
 });
 

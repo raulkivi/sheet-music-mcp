@@ -9,11 +9,14 @@ export interface TimemapEntry {
 }
 
 export interface PlayheadPoint {
-  /** Ids of the notes sounding. */
+  /** Ids of the notes sounding, as drawn (a repeat's second pass maps to the written note). */
   notes: string[];
-  /** Id of the bar that contains the time. */
+  /** Id of the drawn bar that contains the time. */
   measure: string | undefined;
-  /** Zero-based position of that bar in the music. */
+  /**
+   * Zero-based position of that bar in the written score (its first appearance in the
+   * timemap), so a repeated bar has the same position, and label, on every pass.
+   */
   bar: number;
 }
 
@@ -21,21 +24,31 @@ interface Snapshot extends PlayheadPoint {
   tstamp: number;
 }
 
+/**
+ * The drawn element of a timemap id. Verovio names the second and later passes of a written
+ * repeat "<id>-rend2", "<id>-rend3", ...; the SVG has only "<id>" (APP-3).
+ */
+export function writtenId(id: string): string {
+  return id.replace(/-rend\d+$/, "");
+}
+
 export class Playhead {
   private readonly snapshots: Snapshot[] = [];
 
   constructor(entries: readonly TimemapEntry[]) {
     const sounding = new Set<string>();
+    const positions = new Map<string, number>();
     let measure: string | undefined;
-    let bar = -1;
+    let bar = 0;
     for (const entry of [...entries].sort((a, b) => a.tstamp - b.tstamp)) {
-      for (const id of entry.off ?? []) sounding.delete(id);
-      for (const id of entry.on ?? []) sounding.add(id);
-      if (entry.measureOn !== undefined && entry.measureOn !== measure) {
-        measure = entry.measureOn;
-        bar += 1;
+      for (const id of entry.off ?? []) sounding.delete(writtenId(id));
+      for (const id of entry.on ?? []) sounding.add(writtenId(id));
+      if (entry.measureOn !== undefined) {
+        measure = writtenId(entry.measureOn);
+        if (!positions.has(measure)) positions.set(measure, positions.size);
+        bar = positions.get(measure) as number;
       }
-      this.snapshots.push({ tstamp: entry.tstamp, notes: [...sounding], measure, bar: Math.max(bar, 0) });
+      this.snapshots.push({ tstamp: entry.tstamp, notes: [...sounding], measure, bar });
     }
   }
 

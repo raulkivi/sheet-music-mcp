@@ -62,7 +62,7 @@ test.describe("deciding", () => {
     await view.keepBox(2).uncheck();
     await expect(view.summary()).toHaveText("2 changes, 1 kept");
     await view.button("Accept selected").click();
-    await expect(view.outcome()).toHaveText("Accepted 1 of 2: MusicXML ready.");
+    await expect(view.outcome()).toHaveText("Accepted 1 of 2: MusicXML ready, converted from this ABC alone.");
     const kept = ABC_ORIGINAL.replace("B2 A2", "B2 G2");
     await expect.poll(() => view.toolCalls("abc_to_musicxml")).toEqual([{ abc: kept, return: "auto" }]);
     const context = await view.hostMessages("ui/update-model-context");
@@ -74,7 +74,7 @@ test.describe("deciding", () => {
     const view = await AbcWorkbenchFrame.open(page);
     await view.keepBox(1).uncheck();
     await view.button("Accept all").click();
-    await expect(view.outcome()).toHaveText("Accepted 2 of 2: MusicXML ready.");
+    await expect(view.outcome()).toHaveText("Accepted 2 of 2: MusicXML ready, converted from this ABC alone.");
     expect(await view.toolCalls("abc_to_musicxml")).toEqual([{ abc: ABC_PROPOSED, return: "auto" }]);
   });
 

@@ -39,6 +39,24 @@ IMAGE_OUTPUT_SCHEMA = {
     "required": ["image_path", "format", "page"],
 }
 
+SCORE_ID_PROPERTY = {
+    "score_id": {
+        "type": "string",
+        "description": "Opaque handle for the Score Viewer: the rendered score, by get_score_xml",
+    }
+}
+PDF_OUTPUT_SCHEMA["properties"].update(SCORE_ID_PROPERTY)
+IMAGE_OUTPUT_SCHEMA["properties"].update(SCORE_ID_PROPERTY)
+
+SCORE_XML_OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "score_id": {"type": "string"},
+        "musicxml": {"type": "string", "description": "The score as the render drew it"},
+    },
+    "required": ["score_id", "musicxml"],
+}
+
 PAGE_SVG_OUTPUT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -129,3 +147,19 @@ def present_page_svg(page: dict) -> tuple[list, dict]:
     size_kb = max(1, round(len(page["svg"].encode("utf-8")) / 1024))
     text = f"Page {page['page']} of {page['page_count']} rendered as SVG ({size_kb} kB) for the Score Viewer."
     return [TextContent(type="text", text=text)], dict(page)
+
+
+def with_score_id(content: list, data: dict, score_id: str) -> tuple[list, dict]:
+    """A render result with its ``score_id`` in the structured content only.
+
+    ``content`` stays byte-identical for text-only clients (``test_content_golden``); the id is
+    only of use to the Score Viewer.
+    """
+    return content, {**data, "score_id": score_id}
+
+
+def present_score_xml(score_id: str, musicxml: str) -> tuple[list, dict]:
+    """``(content, structured_content)`` for the app-only score fetch; the text keeps the score out."""
+    size_kb = max(1, round(len(musicxml.encode("utf-8")) / 1024))
+    text = f"Score ({size_kb} kB) fetched for the Score Viewer."
+    return [TextContent(type="text", text=text)], {"score_id": score_id, "musicxml": musicxml}

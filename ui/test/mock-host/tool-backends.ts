@@ -6,6 +6,7 @@ import type { CallToolResult } from "@modelcontextprotocol/client";
 import { HEALTH_REPORTS, HEALTH_TOOL } from "./scenarios.ts";
 import { createPdfMock, PDF_TOOLS } from "./pdf-mock.ts";
 import { createSynthMock, SYNTH_TOOLS } from "./synth-mock.ts";
+import { SCORE_XML_TOOL, scoreXmlTools } from "./score-xml-mock.ts";
 
 export interface ToolCall {
   name: string;
@@ -62,6 +63,7 @@ function placeholderPage(args: Record<string, unknown>): CallToolResult {
 // synth-mcp's tools too (Practice Player); the audio store lives as long as the host page.
 const synth = createSynthMock();
 const pdf = createPdfMock();
+const scores = scoreXmlTools();
 
 export const placeholderTools: ToolBackend = {
   async callTool(call) {
@@ -71,6 +73,8 @@ export const placeholderTools: ToolBackend = {
       return { content: [{ type: "text", text: "Health report" }], structuredContent: { ...HEALTH_REPORTS.ready, checks: [...HEALTH_REPORTS.ready.checks] } };
     }
     if (PDF_TOOLS.has(call.name)) return pdf.callTool(call);
+    // render-mcp and synth-mcp both have get_score_xml: render's takes a score_id, synth's an audio_id.
+    if (call.name === SCORE_XML_TOOL && call.arguments?.score_id !== undefined) return scores.callTool(call);
     if (SYNTH_TOOLS.has(call.name)) return synth.callTool(call);
     throw new NoSuchTool(call.name);
   },

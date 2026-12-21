@@ -129,7 +129,7 @@ test.describe("engine switch", () => {
     await expect(view.button("Recognize again with oemer")).toBeVisible();
     await expect.poll(async () => view.staves().count()).toBeGreaterThan(4);
     const run = (await calls(page)).filter((c) => c.name === "recognize_sheet");
-    expect(run.map((c) => c.arguments)).toEqual([{ image: "/home/user/scans/page1.png", engine: "audiveris" }]);
+    expect(run.map((c) => c.arguments)).toEqual([{ image: "/home/user/scans/page1.png", engine: "audiveris", return: "path" }]);
     expect(await calledTools(page)).toContain("get_recognized_score");
   });
 
@@ -164,5 +164,37 @@ test.describe("accept", () => {
     expect(context).toHaveLength(1);
     expect(JSON.stringify(context[0]!.params)).toContain("1 part, 4 bars, 3 open issues");
     expect(JSON.stringify([...sent, ...context])).not.toMatch(/score-partwise|\.png/);
+  });
+
+  test("APP-2: after a re-run the message hands over the re-run's score file", async ({ page }) => {
+    const view = await ReviewFrame.open(page);
+    await view.drawn();
+    await view.button("Recognize again with Audiveris").click();
+    await expect(view.status()).toHaveText(/Recognized again with Audiveris/);
+
+    await view.button("Accept score").click();
+    await expect(view.button("Accepted")).toBeVisible();
+    const sent = await messages(page, "ui/message");
+    expect(sent).toHaveLength(1);
+    expect(JSON.stringify(sent[0]!.params)).toContain("/home/user/sheet-music-output/scores/page1-audiveris.musicxml");
+    expect(JSON.stringify(sent[0]!.params)).toContain("not the first recognition");
+  });
+});
+
+test.describe("APP-12: a multi-page recognition", () => {
+  test("a three-page job offers three pages and shows the photo of the one chosen", async ({ page }) => {
+    const view = await ReviewFrame.open(page, { scenario: "review-pages" });
+    await view.drawn();
+    const pages = view.content.getByLabel("Page", { exact: true });
+    await expect(pages.locator("option")).toHaveText(["Page 1 of 3", "Page 2 of 3", "Page 3 of 3"]);
+    await expect(view.content.locator("#notices")).not.toContainText("shows page 1");
+
+    await pages.selectOption("2");
+    await expect.poll(async () => (await calls(page)).filter((c) => c.name === "get_source_preview").map((c) => c.arguments.page)).toEqual([1, 2]);
+    await expect(view.photo()).toBeVisible();
+
+    await pages.selectOption("3");
+    await expect(view.photo()).toBeHidden();
+    await expect(view.content.locator("#photo-empty")).toHaveText("No photo of page 3.");
   });
 });

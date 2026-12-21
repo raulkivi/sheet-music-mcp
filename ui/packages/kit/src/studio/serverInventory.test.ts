@@ -37,6 +37,7 @@ describe("server inventory", () => {
   it("marks the app-only tools", () => {
     expect(names((tool) => tool.visibility === "app")).toEqual([
       "comparer-mcp/export_diff_scores",
+      "comparer-mcp/get_diff_changes",
       "comparer-mcp/get_diff_scores",
       "musicxml-abc-mcp/get_abc",
       "omr-mcp/get_recognized_score",
@@ -44,6 +45,7 @@ describe("server inventory", () => {
       "pitch-mcp/get_score_for_session",
       "pitch-mcp/push_audio_chunk",
       "render-mcp/get_pdf",
+      "render-mcp/get_score_xml",
       "render-mcp/read_pdf_chunk",
       "render-mcp/render_page_svg",
       "synth-mcp/get_score_xml",
@@ -68,8 +70,9 @@ describe("server inventory", () => {
       results: ["page", "page_count", "svg"],
     });
     expect(findTool("musicxml-abc-mcp", "apply_abc_edit")).toMatchObject({
-      required: ["part", "measures", "abc"],
-      optional: ["musicxml", "musicxml_path", "return"],
+      // part and measures are required with a score, but an export's abc_id replaces all three (APP-10).
+      required: ["abc"],
+      optional: ["musicxml", "musicxml_path", "abc_id", "part", "measures", "return"],
     });
     expect(findTool("pitch-mcp", "push_audio_chunk")?.required).toEqual(["session_id", "pcm_b64", "sample_rate"]);
     expect(findTool("comparer-mcp", "get_diff_scores")?.results).toEqual([

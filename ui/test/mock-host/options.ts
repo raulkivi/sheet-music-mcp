@@ -1,12 +1,15 @@
 // The mock host's query parameters, parsed once. Pure, so it is unit-tested in Node.
 //
 //   scenario  inline-long | inline-satb | path-only        (default inline-long); these open with render_to_pdf
+//             path | path-measures | path-page   open with a render call that reads musicxml_path and
+//             answers with a score_id (APP-1, APP-9); path-only is a server without score_id
 //             health-mixed | health-ready | health-empty | health-error   open with health_check (Setup Doctor)
 //             practice | practice-empty | practice-unknown-audio   open with synthesize (Practice Player); the host
 //             plays the model and runs it on the placeholder synth server
 //             abc-edit | abc-edit-file | abc-export | abc-no-original | abc-error   open the ABC Workbench (abc-tools.ts)
 //             diff | diff-identical | diff-error   open with compare_scores (Diff Viewer)
-//             review | review-clean | review-error   open with recognize_sheet (Recognition Review; omr-tools.ts)
+//             diff-summary   the default detail: no change list, only a diff_id (APP-6)
+//             review | review-clean | review-error | review-pages   open with recognize_sheet (Recognition Review; omr-tools.ts)
 //             studio-seeded   opens Rehearsal Studio with its Playwright StudioHost bridge
 //             studio-no-pdf   the same, with omr-mcp lacking its optional pdf extra
 //   theme     light | dark                                 (default light)
@@ -39,6 +42,9 @@ export const SCENARIOS = [
   "inline-long",
   "inline-satb",
   "path-only",
+  "path",
+  "path-measures",
+  "path-page",
   "studio-seeded",
   "studio-no-pdf",
   "studio-health-mixed",
@@ -46,6 +52,7 @@ export const SCENARIOS = [
   "studio-health-error",
   "diff",
   "diff-identical",
+  "diff-summary",
   "diff-error",
   "health-mixed",
   "health-ready",

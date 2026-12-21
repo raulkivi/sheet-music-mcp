@@ -491,6 +491,7 @@ All error responses use `{"error": "...", "error_code": "..."}` per conventions.
 | `generate_comparison_report` | reference, target, optional `options` | Deprecated alias (`detail="report"`). `{ "report": "...", "similarity_score": 0.87 }` — human-readable summary |
 | `export_annotated_musicxml` | reference, target, optional `options`, `return` (`auto`/`path`/`inline`) | `{ "reference_annotated_musicxml": "...", "target_annotated_musicxml": "...", "similarity_score": ..., "legend": {...} }`; for large scores (or `return: "path"`) the two texts become `*_path` fields plus `score_summary`, with two `ResourceLink`s |
 | `get_diff_scores` | `diff_id` (app-only) | `{diff_id, reference_musicxml, target_musicxml, legend}`: both scores with the differences colored |
+| `get_diff_changes` | `diff_id` (app-only) | the `detail="changes"` view plus `diff_id` (APP-6) |
 | `export_diff_scores` | `diff_id` (app-only) | Paths of the annotated pair under the output root |
 | `describe_score` | `musicxml` or `musicxml_path` | Shared core tool: title, key, time, tempo, parts (ID, name, clef, range), measures, duration |
 | `health_check` | — | `{ "status": "ok", "music21_version": "..."}` |
@@ -502,8 +503,10 @@ tools via `presenter.py` (`content` = the original JSON text, `structuredContent
 `output_schema` from `result_schema.json_schema_for(ComparisonResult)`), every failure as
 `isError` without `structuredContent`. `call_tool()` keeps returning the content blocks.
 `compare_scores` also keeps the two scores in `diff_book.DiffBook` under an opaque `diff_id` (only
-when the viewer HTML is packaged); the app-only `get_diff_scores` and `export_diff_scores` read it,
-annotate with `annotator.annotate()` in a worker thread and return the colored pair or its file paths.
+when the viewer HTML is packaged), with the `detail="changes"` view of the comparison; the app-only
+`get_diff_scores` and `export_diff_scores` read it, annotate with `annotator.annotate()` in a worker
+thread and return the colored pair or its file paths, and `get_diff_changes` returns the kept change
+view, so a summary call still gives the viewer its list (APP-6).
 
 "Reference, target" means each score is given inline or by path: `reference_xml` or
 `reference_path`, and `target_xml` or `target_path`, exactly one of each (`allOf` of two

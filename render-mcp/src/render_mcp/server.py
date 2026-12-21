@@ -39,22 +39,27 @@ from .engine import (
     cairosvg_available,
     detect_backend,
     get_health_status,
+    prepared_score,
     render_to_image,
     render_to_pdf,
     verovio_available,
 )
 from .pdf_reuse import ReusedPdfs
+from .rendered_scores import RenderedScores
 from .presenter import (
     IMAGE_OUTPUT_SCHEMA,
     PAGE_SVG_OUTPUT_SCHEMA,
     PDF_CHUNK_OUTPUT_SCHEMA,
     PDF_HANDLE_OUTPUT_SCHEMA,
     PDF_OUTPUT_SCHEMA,
+    SCORE_XML_OUTPUT_SCHEMA,
     present_image,
     present_page_svg,
     present_pdf,
     present_pdf_chunk,
     present_pdf_handle,
+    present_score_xml,
+    with_score_id,
 )
 from .utils import (
     BACKGROUNDS,
@@ -121,6 +126,9 @@ _get_pdf_lock = asyncio.Lock()
 # Default-named outputs of render_to_pdf / render_to_image join the core's retention sweep through
 # it (REN-9); its ids are never handed out. Caller-chosen paths are never swept.
 output_store = FileArtifactStore()
+# The score behind each successful render, for the Score Viewer by opaque score_id (APP-1): a
+# render may read a path, which the page cannot.
+score_book = RenderedScores()
 
 
 def _score_properties() -> dict:
@@ -186,7 +194,7 @@ def _measures_argument(arguments: dict) -> dict:
 
 
 # Called by the Score Viewer only; hidden from the model when the host supports app visibility.
-APP_ONLY_TOOLS = ("render_page_svg", "get_pdf", "read_pdf_chunk")
+APP_ONLY_TOOLS = ("render_page_svg", "get_pdf", "read_pdf_chunk", "get_score_xml")
 
 
 async def list_tools():
@@ -373,6 +381,26 @@ async def list_tools():
             output_schema=PDF_CHUNK_OUTPUT_SCHEMA,
             meta=ui_registry.meta_for(SCORE_VIEWER, app_only=True),
         ),
+        Tool(
+            name="get_score_xml",
+            title="Score of a render",
+            annotations=ToolAnnotations(**READ_ONLY),
+            description=(
+                "For the Score Viewer only: the MusicXML a render_to_pdf or render_to_image call "
+                "drew, cut to its measures and parts, by the score_id that call returned. Takes "
+                "an id, never a path."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "score_id": {"type": "string", "description": "score_id from a render result"},
+                },
+                "required": ["score_id"],
+                "additionalProperties": False,
+            },
+            output_schema=SCORE_XML_OUTPUT_SCHEMA,
+            meta=ui_registry.meta_for(SCORE_VIEWER, app_only=True),
+        ),
     ]
 
 
@@ -407,7 +435,7 @@ async def _render_pdf(arguments: dict, ctx) -> CallToolResult:
 
     if output_path is None:
         _retain(pdf_path, "application/pdf")
-    content, structured = present_pdf(pdf_path, page_count, detect_backend())
+    content, structured = with_score_id(*present_pdf(pdf_path, page_count, detect_backend()), _remember(musicxml, arguments))
     return CallToolResult(content=content, structured_content=structured)
 
 
@@ -451,7 +479,7 @@ async def _render_image(arguments: dict, ctx) -> CallToolResult:
 
     if output_path is None:
         _retain(result["image_path"], "image/png" if fmt == "png" else "image/svg+xml")
-    content, structured = present_image(result)
+    content, structured = with_score_id(*present_image(result), _remember(musicxml, arguments))
     return CallToolResult(content=content, structured_content=structured)
 
 
@@ -483,6 +511,22 @@ def _checked_inline(musicxml: str) -> str:
     comes back without a leading BOM or blank lines, which Verovio cannot read.
     """
     return check_score_text(musicxml, max_bytes=max_score_bytes())
+
+
+def _remember(musicxml: str, arguments: dict) -> str:
+    """A score_id for the score this render read, with the cut it was given (APP-1, APP-9)."""
+    return score_book.remember(musicxml, arguments.get("measures"), arguments.get("parts"))
+
+
+async def _get_score_xml(arguments: dict, ctx) -> CallToolResult:
+    score_id = arguments.get("score_id")
+    try:
+        rendered = score_book.get(score_id)
+        musicxml = await asyncio.to_thread(prepared_score, rendered.musicxml, rendered.measures, rendered.parts)
+    except ProcessingError as e:
+        return _error(processing_error_content(e))
+    content, structured = present_score_xml(score_id, musicxml)
+    return CallToolResult(content=content, structured_content=structured)
 
 
 def _retain(path: str, kind: str) -> None:
@@ -554,6 +598,7 @@ _RESULT_TOOLS = {
     "render_page_svg": _render_page_svg,
     "get_pdf": _get_pdf,
     "read_pdf_chunk": _read_pdf_chunk,
+    "get_score_xml": _get_score_xml,
     "health_check": _health_check,
 }
 

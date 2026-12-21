@@ -9,6 +9,8 @@ export interface StoredAbc {
   abc: string;
   abcId: string;
   warnings: string[];
+  /** apply_abc_edit takes this abc_id: one part and a measure range were exported. */
+  appliesToScore: boolean;
 }
 
 export type Conversion =
@@ -26,12 +28,17 @@ export function readProposal(args: Record<string, unknown>): string | undefined 
   return typeof args.abc === "string" && args.abc.trim() !== "" ? args.abc : undefined;
 }
 
+/** The export the model's ABC edits: the optional `abc_id` argument of abc_to_musicxml (APP-10). */
+export function readExportId(args: Record<string, unknown>): string | undefined {
+  return typeof args.abc_id === "string" && args.abc_id !== "" ? args.abc_id : undefined;
+}
+
 /** `musicxml_to_abc` and the app-only `get_abc` share this result: `{abc_id, abc, parts_included, warnings}`. */
 export function readStoredAbc(result: ToolResult): StoredAbc | undefined {
   if (result.isError) return undefined;
   const data = result.structuredContent;
   if (!data || typeof data.abc !== "string" || typeof data.abc_id !== "string") return undefined;
-  return { abc: data.abc, abcId: data.abc_id, warnings: strings(data.warnings) };
+  return { abc: data.abc, abcId: data.abc_id, warnings: strings(data.warnings), appliesToScore: data.applies_to_score === true };
 }
 
 function contentJson(result: ToolResult): Record<string, unknown> {
@@ -48,7 +55,7 @@ function contentJson(result: ToolResult): Record<string, unknown> {
   return {};
 }
 
-/** `abc_to_musicxml`: warnings and delivery from structuredContent, the file path or text from content. */
+/** `abc_to_musicxml` and `apply_abc_edit`: warnings and delivery from structuredContent, the file path or text from content. */
 export function readConversion(result: ToolResult): Conversion {
   const failure = errorEnvelope(result);
   if (failure) return { kind: "error", code: failure.code, message: failure.error };
@@ -67,12 +74,12 @@ export function readConversion(result: ToolResult): Conversion {
 
 const cleanPath = (path: string): string => path.replace(/[\u0000-\u001f\u007f`]/g, "").slice(0, MAX_PATH_CHARS);
 
-export function acceptContext(decision: { accepted: number; total: number; path?: string }): string {
+export function acceptContext(decision: { accepted: number; total: number; path?: string; applied?: boolean }): string {
   const where = decision.path === undefined ? "" : `, saved at \`${cleanPath(decision.path)}\``;
-  return (
-    `ABC Workbench: the user accepted ${decision.accepted} of ${decision.total} proposed changes ` +
-    `and converted the result to MusicXML${where}.`
-  );
+  const what = decision.applied
+    ? "applied them to the score the ABC was exported from"
+    : "converted the result to MusicXML";
+  return `ABC Workbench: the user accepted ${decision.accepted} of ${decision.total} proposed changes and ${what}${where}.`;
 }
 
 export function rejectContext(total: number): string {

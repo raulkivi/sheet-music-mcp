@@ -46,9 +46,11 @@ class TestSchema:
     def test_inputs(self):
         schema = _tool().input_schema
 
-        assert {"musicxml", "musicxml_path", "part", "measures", "abc", "return"} <= set(schema["properties"])
-        assert schema["oneOf"] == [{"required": ["musicxml"]}, {"required": ["musicxml_path"]}]
-        assert set(schema["required"]) == {"part", "measures", "abc"}
+        assert {"musicxml", "musicxml_path", "abc_id", "part", "measures", "abc", "return"} <= set(schema["properties"])
+        # The score is the text, a path, or an export's abc_id (APP-10); the handler requires part
+        # and measures with a score and rejects them with an id (test_abc_id_edit.py).
+        assert schema["oneOf"] == [{"required": ["musicxml"]}, {"required": ["musicxml_path"]}, {"required": ["abc_id"]}]
+        assert schema["required"] == ["abc"]
         assert schema["properties"]["return"]["enum"] == ["auto", "path", "inline"]
         assert schema["properties"]["measures"]["minItems"] == 2
 

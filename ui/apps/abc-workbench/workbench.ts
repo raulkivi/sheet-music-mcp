@@ -7,11 +7,13 @@ import { errorEnvelope } from "@sheet-music-mcp/ui-kit/host/toolErrors";
 import {
   acceptContext,
   readConversion,
+  readExportId,
   readProposal,
   readStoredAbc,
   rejectContext,
   reviseMessage,
   type Conversion,
+  type StoredAbc,
 } from "./messages.ts";
 import {
   acceptedIds,
@@ -91,6 +93,10 @@ export class Workbench {
   private notice: string | undefined;
   private outcome: Outcome = IDLE;
   private converted: Extract<Conversion, { kind: "inline" }> | undefined;
+  /** The export being edited, when known; Accept applies the edit to its score when it can. */
+  private exported: { id: string; applies: boolean } | undefined;
+  /** Whether the last accepted result went back into the score (apply_abc_edit). */
+  private applied = false;
   private editorRevision = 0;
   private work: Promise<void> = Promise.resolve();
   private readonly validator: LiveValidator;
@@ -182,7 +188,8 @@ export class Workbench {
   }
 
   downloadResult(): void {
-    if (this.converted) this.ui.download("from-abc.musicxml", this.converted.musicxml, "application/xml");
+    if (!this.converted) return;
+    this.ui.download(this.applied ? "abc-edit.musicxml" : "from-abc.musicxml", this.converted.musicxml, "application/xml");
   }
 
   private async accept(): Promise<void> {
@@ -193,27 +200,38 @@ export class Workbench {
     this.outcome = { status: "working", text: "Converting to MusicXML…" };
     this.converted = undefined;
     this.paint();
+    const applied = this.exported?.applies === true;
     const conversion = await this.convert(abc);
     if (conversion.kind === "error") {
       this.outcome = { status: "failed", text: `Conversion failed (${conversion.code}). ${conversion.message}`.trim() };
       return this.paint();
     }
     this.warningSets.accepted = conversion.warnings;
+    this.applied = applied;
+    const done = conversion.kind === "file" ? "MusicXML saved" : "MusicXML ready";
+    const how = applied ? `applied to the score, ${done}.` : `${done}, converted from this ABC alone.`;
+    const text = `Accepted ${kept} of ${total}: ${how}`;
     if (conversion.kind === "file") {
-      this.outcome = { status: "accepted", text: `Accepted ${kept} of ${total}: MusicXML saved.`, file: conversion.path };
+      this.outcome = { status: "accepted", text, file: conversion.path };
     } else {
       this.converted = conversion;
-      this.outcome = { status: "accepted", text: `Accepted ${kept} of ${total}: MusicXML ready.` };
+      this.outcome = { status: "accepted", text };
     }
     this.paint();
     const path = conversion.kind === "file" ? conversion.path : undefined;
-    const context = acceptContext(path === undefined ? { accepted: kept, total } : { accepted: kept, total, path });
+    const decision = { accepted: kept, total, applied };
+    const context = acceptContext(path === undefined ? decision : { ...decision, path });
     this.enqueue(() => this.bridge.updateModelContext(context));
     await this.idle();
   }
 
+  /** apply_abc_edit puts the bars back into the exported score; otherwise the ABC converts alone. */
   private async convert(abc: string): Promise<Conversion> {
+    const exported = this.exported;
     try {
+      if (exported?.applies) {
+        return readConversion(await this.bridge.callTool("apply_abc_edit", { abc_id: exported.id, abc, return: "auto" }));
+      }
       return readConversion(await this.bridge.callTool("abc_to_musicxml", { abc, return: "auto" }));
     } catch {
       return { kind: "error", code: "UNREACHABLE", message: "The host could not run the conversion." };
@@ -223,7 +241,8 @@ export class Workbench {
   private onToolInput(input: ToolInput): void {
     const proposal = readProposal(input.arguments);
     if (proposal === undefined) return;
-    this.enqueue(() => this.openProposal(proposal));
+    const exportId = readExportId(input.arguments);
+    this.enqueue(() => this.openProposal(proposal, exportId));
   }
 
   private onToolResult(result: ToolResult): void {
@@ -233,26 +252,32 @@ export class Workbench {
       return this.paint();
     }
     const exported = readStoredAbc(result);
-    if (exported) return this.openExport(exported.abc, exported.warnings);
+    if (exported) return this.openExport(exported);
     const warnings = result.structuredContent?.warnings;
     if (Array.isArray(warnings)) this.warningSets.model = warnings.filter((w): w is string => typeof w === "string");
     this.paint();
   }
 
-  private openExport(abc: string, warnings: string[]): void {
+  private openExport(exported: StoredAbc): void {
     this.source = "export";
-    this.review = newReview(abc, abc);
-    this.warningSets = { export: warnings, model: [], accepted: [] };
+    this.exported = { id: exported.abcId, applies: exported.appliesToScore };
+    this.review = newReview(exported.abc, exported.abc);
+    this.warningSets = { export: exported.warnings, model: [], accepted: [] };
     this.reopened();
   }
 
-  private async openProposal(proposal: string): Promise<void> {
+  private async openProposal(proposal: string, exportId: string | undefined): Promise<void> {
     let original = "";
     this.notice = undefined;
+    this.exported = undefined;
     try {
-      const fetched = readStoredAbc(await this.bridge.callTool("get_abc", {}));
-      if (fetched) original = fetched.abc;
-      else this.notice = NOTICES.noOriginal;
+      // The model names the export it edited; without a name, the latest export is the best guess.
+      const fetched = readStoredAbc(await this.bridge.callTool("get_abc", exportId === undefined ? {} : { abc_id: exportId }));
+      if (fetched) {
+        original = fetched.abc;
+        // Only an export the model named is applied back: the latest one may be another score's.
+        if (exportId !== undefined) this.exported = { id: fetched.abcId, applies: fetched.appliesToScore };
+      } else this.notice = NOTICES.noOriginal;
       this.warningSets.export = fetched?.warnings ?? [];
     } catch {
       this.notice = NOTICES.noOriginal;

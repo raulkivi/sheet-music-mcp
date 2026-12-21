@@ -31,7 +31,8 @@ COACH_URI = "ui://pitch/practice-coach"
 DOCTOR_URI = "ui://pitch/setup-doctor"
 REHEARSAL_STUDIO_URI = "ui://pitch/rehearsal-studio"
 OPENERS = ("load_score", "start_practice")
-LINKED = (*OPENERS, "analyze_recording")
+# analyze_recording is not linked: its result has no session, so the coach could not show it (APP-5).
+LINKED = OPENERS
 SESSION_FIELDS = {"session_id", "part_id", "part_name", "measure_count", "duration_seconds", "tempo_bpm"}
 
 
@@ -55,6 +56,10 @@ class TestToolLinking:
     @pytest.mark.parametrize("name", LINKED)
     async def test_no_link_without_a_ui_build(self, name):
         assert (await _tools())[name].meta is None
+
+    async def test_analyze_recording_does_not_open_the_coach(self, packaged_ui):
+        # Its result has no session_id, so the coach would open on "no practice session" (APP-5).
+        assert (await _tools())["analyze_recording"].meta is None
 
     async def test_other_model_facing_tools_are_not_linked(self, packaged_ui):
         # health_check links the Setup Doctor, its own app, not the coach.

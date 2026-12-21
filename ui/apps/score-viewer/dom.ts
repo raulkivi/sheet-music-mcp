@@ -5,6 +5,7 @@ import type { RendererEngine } from "@sheet-music-mcp/ui-kit/score/ScoreRenderer
 import { applyTheme } from "@sheet-music-mcp/ui-kit/theme";
 import { applyDeviceCapabilities } from "@sheet-music-mcp/ui-kit/device";
 import type { ViewerUi } from "./viewer.ts";
+import { pageTurn } from "./keys.ts";
 
 export interface Controls {
   next(): void;
@@ -103,8 +104,10 @@ export class DomUi implements ViewerUi {
       controls.askForHelp().finally(() => (el.ask.disabled = false));
     });
     this.doc.addEventListener("keydown", (event) => {
-      if (event.key === "ArrowRight" || event.key === "PageDown") controls.next();
-      if (event.key === "ArrowLeft" || event.key === "PageUp") controls.prev();
+      const { key, altKey, ctrlKey, metaKey } = event;
+      const turn = pageTurn({ key, altKey, ctrlKey, metaKey, target: event.target as HTMLElement | null });
+      if (turn === "next") controls.next();
+      if (turn === "prev") controls.prev();
     });
     let frame = 0;
     new ResizeObserver(() => {

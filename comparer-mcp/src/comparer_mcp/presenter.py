@@ -62,6 +62,12 @@ def present_diff_scores(scores: dict) -> tuple[list, dict]:
     return [TextContent(type="text", text=text)], dict(scores)
 
 
+def present_diff_changes(view: dict) -> tuple[list, dict]:
+    """``(content, structured_content)`` for the app-only change list; the text keeps it out."""
+    text = f"{view['count']} of {view['total_changes']} changes sent to the Diff Viewer."
+    return [TextContent(type="text", text=text)], dict(view)
+
+
 def present_comparison(result: ComparisonResult) -> tuple[list, dict]:
     """``(content, structured_content)`` for a full diff; both are the result's dict."""
     return _json_text(result.to_dict()), result.to_dict()

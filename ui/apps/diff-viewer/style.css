@@ -95,6 +95,13 @@ button[aria-pressed="true"] {
   color: var(--color-text-secondary);
 }
 
+/* The comparer's own warnings (a cut list, parts it could not match): text, never color alone. */
+.warnings {
+  margin: 6px 16px 0;
+  padding-left: 20px;
+  color: var(--color-text-primary);
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;

@@ -24,6 +24,16 @@ test.describe("render", () => {
     expect(await calledTools(page)).toEqual(["get_diff_scores"]);
   });
 
+  test("APP-6: a default compare call (summary, no change list) fetches and shows the change list", async ({ page }) => {
+    const view = await DiffViewerFrame.open(page, { scenario: "diff-summary" });
+    await view.scoresDrawn();
+
+    await expect(view.changes()).toHaveCount(4);
+    await expect(view.headline()).toHaveText("99.5% similar, 4 changes");
+    await expect(view.filter(/Pitch changed \(3\)/)).toBeVisible();
+    expect(await calledTools(page)).toContain("get_diff_changes");
+  });
+
   test("draws the differences in the legend colors (Verovio takes the MusicXML color)", async ({ page }) => {
     const view = await DiffViewerFrame.open(page);
     await view.scoresDrawn();

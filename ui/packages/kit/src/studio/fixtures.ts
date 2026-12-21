@@ -229,6 +229,7 @@ const ANSWERS: readonly Answer[] = [
       audio_id: "audio-artifact-1",
       byte_length: 52,
       channels: 1,
+      count_in_seconds: 0,
       duration_seconds: 92.5,
       parts: [
         { id: "P1", name: "Soprano", included: true, gain: 1 },
@@ -293,6 +294,7 @@ const ANSWERS: readonly Answer[] = [
     data: {
       abc: "X:1\nK:C\nL:1/4\nA B c d|\n",
       abc_id: "abc-fixture-1",
+      applies_to_score: true,
       parts_included: ["P2"],
       warnings: [],
     },
@@ -316,6 +318,9 @@ const ANSWERS: readonly Answer[] = [
       report: "Alto, bar 21: F4 became E4.",
       similarity_score: 0.993,
       summary: comparisonSummary,
+      total_changes: 1,
+      truncated: false,
+      warnings: [],
     },
     produces: [{ kind: "comparison", content: text(JSON.stringify({ summary: comparisonSummary, changes: [pitchChange] })) }],
   },

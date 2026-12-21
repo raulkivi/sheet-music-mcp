@@ -8,7 +8,7 @@ Converts between MusicXML and ABC notation. ABC is compact and text-based, so an
 
 **Status:** Phase 1 + UX Wave 1 + UX Wave 2 (score references) + UX Wave 3 (`measures`) complete.
 Remediation ABC-1 to ABC-15 done ([docs/remediation-plan.md](docs/remediation-plan.md)).
-The default run (`-m "not integration"`) passes; the integration tests are separate. MCP Apps ABC Workbench server side done (`structuredContent`, output schemas, app-only `get_abc`); the page is built (`ui/apps/abc-workbench/`: hunk review, live `validate_abc`, accept via `abc_to_musicxml`). `apply_abc_edit` (C16) replaces bars of one part and keeps the rest of the score byte-identical.
+The default run (`-m "not integration"`) passes; the integration tests are separate. MCP Apps ABC Workbench server side done (`structuredContent`, output schemas, app-only `get_abc`); the page is built (`ui/apps/abc-workbench/`: hunk review, live `validate_abc`, accept via `apply_abc_edit` with the export's `abc_id`, else `abc_to_musicxml`). `apply_abc_edit` (C16) replaces bars of one part and keeps the rest of the score byte-identical.
 The Rehearsal Studio page is not served by this server (STU-1); the local Studio host will serve it.
 
 ---
@@ -149,8 +149,9 @@ Install dependencies: `uv sync --extra dev` (`--extra dev`, not `--group dev`).
   `tests/golden/abc_content.json` (`ABC_GOLDEN_UPDATE=1` re-records it; music21's random part ids
   are masked). `structuredContent` never holds a MusicXML score: `abc_to_musicxml` reports
   `{warnings, delivery, musicxml_bytes}`. Every `musicxml_to_abc` success stores its result in
-  `server.abc_store` under a fresh `abc_id` (only in `structuredContent`, never `content`); the
-  app-only `get_abc` returns it. Tests get a fresh store from an autouse fixture.
+  `server.abc_store` under a fresh `abc_id` (in `content` too since APP-10, masked in the golden file); the
+  app-only `get_abc` returns it. An export of one part and a range keeps its score, so
+  `apply_abc_edit` takes `abc_id` instead of score, part and measures. Tests get a fresh store from an autouse fixture.
 - **`apply_abc_edit` (C16).** Never re-serialize the whole score: `abc_edit._splice` finds each
   `<measure>` byte span with `expat` (after defusedxml parsed the score) and swaps only the edited
   bars, so other parts stay byte-identical. music21 re-bars ABC by its `M:` meter (overfull bars

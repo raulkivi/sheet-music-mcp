@@ -96,3 +96,14 @@ test("U5 the arrow and Page keys move pages (no page-jump field)", async ({ page
   await view.press("PageDown");
   await expect(view.pageLabel()).toHaveText(/^Page 2 \//);
 });
+
+test("APP-13 an arrow key on a part select changes the select, not the page", async ({ page }) => {
+  const view = await openOnPage2(page);
+  // The highlight keeps the page count, so a page turn would show (filtering may change it).
+  const highlight = view.content.locator("#part-highlight");
+  await highlight.focus();
+  await view.press("ArrowRight");
+  await view.press("PageDown");
+  await expect(highlight).toBeFocused();
+  await expect(view.pageLabel()).toHaveText(/^Page 2 \//);
+});

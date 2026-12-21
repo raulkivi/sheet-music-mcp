@@ -452,9 +452,10 @@ export class PracticePlayer {
       if (!parsed.ok) {
         throw new AudioLoadError(parsed.kind === "error" ? parsed.message : NOTICES.empty, parsed.kind === "error" ? parsed.code : "EMPTY");
       }
-      await this.swapIn(old, parsed.track, wanted.countInBars);
       this.notice = undefined;
-      this.snapshot();
+      await this.swapIn(old, parsed.track, wanted.countInBars);
+      // What was rendered, not what the controls show now: they may have changed meanwhile (APP-14).
+      this.snapshot(wanted);
       this.deps.ui.announce("Mix updated");
       this.tellModel();
       return true;
@@ -469,26 +470,39 @@ export class PracticePlayer {
     }
   }
 
-  /** Replaces the audio, keeping the place in the music and whether it plays. */
+  /**
+   * Replaces the audio, keeping the place in the music and whether it plays. The place and the
+   * play state are read after the download, just before the swap: the user may play, pause or
+   * seek while the new mix downloads (APP-7).
+   */
   private async swapIn(old: Track, next: Track, countInBars: number): Promise<void> {
     const { audio } = this.deps;
+    const blob = await loadAudio(this.bridge, next.audioId);
     const music = this.follower?.musicSeconds ?? 0;
     const position = audio.position;
     const place = scoreSeconds(position, old.tempoFactor, this.preRoll, music);
-    const wasPlaying = this.playing;
-    await this.attachAudio(next);
+    await audio.load(blob);
     this.track = next;
     this.preRoll = preRollOf(next, this.xml, countInBars);
     audio.setRate(playbackRate(this.tempo, next.tempoFactor));
     // In the count-in there is no place in the music: keep the same moment of the clicks.
     const clicks = Math.min((position * old.tempoFactor) / next.tempoFactor, this.preRoll);
     audio.seek(place === undefined ? clicks : audioSeconds(place, next.tempoFactor, this.preRoll));
-    if (wasPlaying) await audio.play();
+    if (this.playing) {
+      try {
+        await audio.play();
+      } catch {
+        this.playing = false;
+        this.notice = NOTICES.cannotPlay;
+      }
+    }
     this.updatePosition(true);
   }
 
-  private snapshot(): void {
-    this.applied = { mixer: this.mixer, preset: this.preset, focus: this.focus, countInBars: this.countInBars, timbre: this.timbre };
+  private snapshot(
+    rendered: Applied = { mixer: this.mixer, preset: this.preset, focus: this.focus, countInBars: this.countInBars, timbre: this.timbre },
+  ): void {
+    this.applied = rendered;
   }
 
   private restore(): void {

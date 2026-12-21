@@ -5,9 +5,9 @@ import type { HostBridge, HostContext, ToolResult } from "@sheet-music-mcp/ui-ki
 import { errorEnvelope } from "@sheet-music-mcp/ui-kit/host/toolErrors";
 import { otherEngine, staffAdvice } from "./advice.ts";
 import { selectionSummary, toIssues, type Issue } from "./issues.ts";
-import { ACCEPT_MESSAGE, acceptContext, rerunStatus } from "./messages.ts";
+import { acceptContext, acceptMessage, rerunStatus, type Rerun } from "./messages.ts";
 import { loadPreview, PreviewError } from "./preview.ts";
-import { headline, pageNote, readReview, type Review } from "./review.ts";
+import { headline, readDeliveredPath, readReview, type Review } from "./review.ts";
 
 export interface ReviewUi {
   showHeadline(text: string | undefined): void;
@@ -19,6 +19,8 @@ export interface ReviewUi {
   showSelection(index: number | undefined, spoken: string): void;
   /** A data URL, or undefined when there is no photo. */
   showPhoto(url: string | undefined): void;
+  /** The source pages to choose from (none or one hides the choice) and the one shown. */
+  showPages(pages: number[], current: number | undefined): void;
   /** The polite live region for a re-run. */
   showStatus(text: string): void;
   showBusy(busy: boolean): void;
@@ -48,6 +50,7 @@ export const NOTICES = {
     "The viewer could not start the notation engine in this host (WebAssembly may be blocked). " +
     "The issue list and the photo still work.",
   noRequest: "The host did not pass the original request, so the page cannot recognize again.",
+  noPhoto: (page: number) => `No photo of page ${page}.`,
   acceptFailed: "Accepting did not reach the host. Try again.",
 };
 
@@ -57,8 +60,12 @@ export class RecognitionReview {
   private input: Input | undefined;
   private review: Review | undefined;
   private issues: Issue[] = [];
+  /** Set when the shown result came from a re-run: the model never saw it (APP-2). */
+  private rerunResult: Rerun | undefined;
   private accepted = false;
   private generation = 0;
+  /** The source page whose photo is shown. */
+  private page: number | undefined;
   private running: Promise<void> | undefined;
   private work: Promise<void> = Promise.resolve();
 
@@ -92,6 +99,22 @@ export class RecognitionReview {
     if (issue.measure !== undefined) this.pane.showMeasure(issue.measure);
   }
 
+  /** Shows the photo of source page `index` (APP-12); the score pane already holds every page. */
+  async showPage(index: number): Promise<void> {
+    const review = this.review;
+    const page = review?.pages.find((p) => p.index === index);
+    if (!review || !page) return;
+    this.page = index;
+    this.ui.showPages(review.pages.map((p) => p.index), index);
+    if (!review.jobId || !page.hasPreview) {
+      this.ui.showPhoto(undefined);
+      this.ui.showStatus(NOTICES.noPhoto(index));
+      return;
+    }
+    const failed = await this.loadPhoto(review.jobId, this.generation, index);
+    if (failed && this.page === index) this.ui.showStatus(failed);
+  }
+
   /** Recognizes the same request again with the other engine. One run at a time. */
   rerun(): Promise<void> {
     this.running ??= this.runAgain().finally(() => (this.running = undefined));
@@ -102,7 +125,7 @@ export class RecognitionReview {
     if (!this.review || this.accepted) return;
     this.accepted = true;
     try {
-      await this.bridge.sendMessage(ACCEPT_MESSAGE);
+      await this.bridge.sendMessage(acceptMessage(this.rerunResult));
     } catch {
       this.accepted = false;
       this.ui.showStatus(NOTICES.acceptFailed);
@@ -135,7 +158,8 @@ export class RecognitionReview {
     this.ui.showBusy(true);
     this.ui.showStatus(rerunStatus.running(engine));
     try {
-      const result = await this.bridge.callTool(tool, { ...this.input, engine });
+      // return "path": the model can then be handed the re-run's file on Accept (APP-2).
+      const result = await this.bridge.callTool(tool, { ...this.input, engine, return: "path" });
       const read = result.isError ? undefined : readReview(result.structuredContent);
       if (!read) {
         const code = errorEnvelope(result)?.code ?? "UNEXPECTED_RESULT";
@@ -143,6 +167,7 @@ export class RecognitionReview {
         return;
       }
       await this.display(read);
+      this.rerunResult = { engine: read.engine, path: readDeliveredPath(result) };
       this.ui.showStatus(rerunStatus.done(engine, read.parts, this.issues.length));
     } catch {
       this.ui.showStatus(rerunStatus.failed(engine, "UNKNOWN_ERROR"));
@@ -162,6 +187,7 @@ export class RecognitionReview {
       this.ui.showNotices([NOTICES.notARecognition]);
       return;
     }
+    this.rerunResult = undefined;
     await this.display(read);
   }
 
@@ -178,8 +204,9 @@ export class RecognitionReview {
     this.ui.showEngine(review.engine, otherEngine(review.engine));
     this.ui.allow({ rerun: this.input !== undefined && hasRequest(this.input), accept: true });
     const notices: string[] = [];
-    const note = pageNote(review.pages.length);
-    if (note) notices.push(note);
+    const first = review.pages[0];
+    this.page = first?.index;
+    this.ui.showPages(review.jobId ? review.pages.map((p) => p.index) : [], first?.index);
     if (!review.jobId) {
       this.ui.showNotices([...notices, NOTICES.noReview]);
       this.ui.showPhoto(undefined);
@@ -187,8 +214,10 @@ export class RecognitionReview {
     }
     this.ui.showNotices(notices);
     const jobId = review.jobId;
-    const page = review.pages.find((p) => p.index === 1);
-    const outcomes = await Promise.all([this.loadScore(jobId), page?.hasPreview ? this.loadPhoto(jobId, generation) : undefined]);
+    const outcomes = await Promise.all([
+      this.loadScore(jobId),
+      first?.hasPreview ? this.loadPhoto(jobId, generation, first.index) : undefined,
+    ]);
     if (generation !== this.generation) return;
     this.ui.showNotices([...notices, ...outcomes.filter((o): o is string => typeof o === "string")]);
   }
@@ -213,11 +242,12 @@ export class RecognitionReview {
     return undefined;
   }
 
-  private async loadPhoto(jobId: string, generation: number): Promise<string | undefined> {
+  private async loadPhoto(jobId: string, generation: number, page: number): Promise<string | undefined> {
     this.ui.showPhoto(undefined);
     try {
-      const url = await loadPreview(this.bridge, jobId, 1);
-      if (generation === this.generation) this.ui.showPhoto(url);
+      const url = await loadPreview(this.bridge, jobId, page);
+      // A newer result or another page may have been chosen while this one loaded.
+      if (generation === this.generation && page === this.page) this.ui.showPhoto(url);
       return undefined;
     } catch (error) {
       return NOTICES.photoFailed(error instanceof PreviewError ? error.code : "UNKNOWN_ERROR");

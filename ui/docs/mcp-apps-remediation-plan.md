@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Proposed. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
+**Status:** APP-1 to APP-14 done (see Outcome). Index: [docs/remediation/README.md](../../docs/remediation/README.md).
 
 ## Scope
 
@@ -56,6 +56,28 @@ disagree; "run" means reproduced. The shared kit, build and test host are in the
 - Reduce page size (about 8.6 MB of HTML per notation page), for example by loading the Verovio
   module once per host session if the host allows it.
 - Setup Doctor: show the output root in use and the cleanup state (Core C3).
+
+## Outcome
+
+| Item | Outcome | Commit |
+|------|---------|--------|
+| APP-1 | Fixed. Render results carry `score_id` (structured content only, so the text stays byte-identical); the app-only `get_score_xml` returns the score as rendered, cut to `measures` and `parts`. The viewer fetches it for path input and falls back to the inline score or a notice. | render: score_id in render results and app-only get_score_xml (APP-1); ui: Score Viewer draws path input and honors page and measures (APP-1, APP-9) |
+| APP-2 | Fixed. The re-run asks for `return: "path"`; Accept names the delivered file, or asks the model to recognize again with that engine. | ui: Recognition Review hands the re-run's score to the model on Accept (APP-2) |
+| APP-3 | Fixed. The `-rendN` suffix is stripped; a bar's label is its first appearance in the timemap. | ui: Practice Player playhead follows written repeats (APP-3) |
+| APP-4 | Fixed by removing the fallback: without WebAssembly the Coach shows the notice and keeps pitch feedback. The mock host's Coach scenarios now answer pitch-mcp's tools only. | ui: Practice Coach stops calling render_page_svg, which pitch-mcp lacks (APP-4) |
+| APP-5 | Fixed by unlinking: `analyze_recording` and the three deprecated compare aliases no longer open a page. A contract test checks every server's links against the tools each page can open with. | pitch: stop linking analyze_recording to the Practice Coach (APP-5); comparer: link only compare_scores to the Diff Viewer (APP-5); ui: contract test for the tools that open each page (APP-5) |
+| APP-6 | Fixed. comparer stores the change list with the comparison; the app-only `get_diff_changes` returns it by `diff_id`. | comparer: app-only get_diff_changes for the Diff Viewer (APP-6); ui: Diff Viewer fetches the change list of a summary comparison (APP-6) |
+| APP-7 | Fixed. Position and play state are read after the download, just before the swap. | ui: Practice Player keeps play state across a mix re-render (APP-7) |
+| APP-8 | Already fixed by synth SYN-9 (the page reads `count_in_seconds`); no change. The fallback for older servers still guesses from the first tempo mark. | - |
+| APP-9 | Fixed with APP-1 (same opening path): `page` and `measures` are honored, and the PDF is made from the shown bars. | ui: Score Viewer draws path input and honors page and measures (APP-1, APP-9) |
+| APP-10 | Fixed. The model reads `abc_id` and may pass it to `abc_to_musicxml`; the page compares with that export. An export of one part and a range is accepted through `apply_abc_edit` with the id; otherwise the outcome says the ABC was converted alone. | musicxml-abc-mcp: carry the export's abc_id into the edit (APP-10); ui: ABC Workbench diffs against the proposal's export and applies it to the score (APP-10) |
+| APP-11 | Fixed. One push at a time; chunks that arrive meanwhile are merged (up to about 1 s per push) and the oldest are dropped past 4 s, with a notice. The Stop half did not reproduce: Stop already skipped queued chunks; the test stays as a guard. | ui: Practice Coach merges browser audio while a push is in flight (APP-11) |
+| APP-12 | Fixed for the photo: a labeled Page select over every source page; the score pane already drew every score page. | ui: Recognition Review offers every page of a multi-page result (APP-12) |
+| APP-13 | Fixed. A pure `pageTurn` ignores keys on form controls, editable targets and with modifiers. | ui: Score Viewer leaves arrow keys to a focused select (APP-13) |
+| APP-14 | Fixed. The Player records the settings a render was asked for, not the controls at its end; the Diff Viewer clears panes, list, headline and export on a failed or unreadable later result, and empties the panes before each new comparison. | ui: Practice Player keeps the mix that was rendered after a failure (APP-14); ui: Diff Viewer clears an earlier comparison on a failed result (APP-14) |
+| Silent failures | Diff Viewer shows the comparer's `warnings` and cut lists (`total_changes`, `truncated`), labels the five newer operations and uses `measure_label`; the Practice Coach stops with the summary when pitch-mcp reports the `failed` state and says when a take was graded an octave away; the Studio inventory records the new inputs and fields. | ui: Diff Viewer shows the comparer's warnings, cut lists and newer change kinds; ui: Practice Coach reports a broken server analysis and the graded octave; ui: Studio inventory records the servers' new inputs and result fields |
+
+The P3 improvements are not started.
 
 ## Dependencies
 

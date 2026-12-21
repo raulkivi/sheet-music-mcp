@@ -65,5 +65,5 @@ test("a change typed in Edit appears as a change in Review", async ({ page }) =>
   await expect(view.hunks()).toHaveCount(1);
   await expect(view.summary()).toHaveText("1 change, 1 kept");
   await view.button("Accept selected").click();
-  await expect(view.outcome()).toHaveText("Accepted 1 of 1: MusicXML ready.");
+  await expect(view.outcome()).toHaveText("Accepted 1 of 1: MusicXML ready, converted from this ABC alone.");
 });

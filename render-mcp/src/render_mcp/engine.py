@@ -152,6 +152,19 @@ def _print_toolkit(musicxml_str: str, page_size: str):
         raise ProcessingError("Verovio failed to load MusicXML", "INVALID_INPUT")
     return tk
 
+def prepared_score(
+    musicxml_str: str,
+    measures: Optional[Sequence[int]] = None,
+    parts: Optional[Sequence[str]] = None,
+) -> str:
+    """The score as the render tools draw it: checked, cut to ``parts``, then to ``measures``.
+
+    The Score Viewer fetches the same text by ``score_id`` (``get_score_xml``), so the page shows
+    what the tool rendered.
+    """
+    return select_measures(keep_parts(renderable_score(musicxml_str), parts), measures)
+
+
 # ---------------------------------------------------------------------------
 # render_to_pdf
 # ---------------------------------------------------------------------------
@@ -185,7 +198,7 @@ def render_to_pdf(
             (INVALID_PARAMETER), output_path exists by the time the file is published
             (INVALID_PARAMETER) or rendering fails.
     """
-    musicxml_str = select_measures(keep_parts(renderable_score(musicxml_str), parts), measures)
+    musicxml_str = prepared_score(musicxml_str, measures, parts)
     _require_backend()
     _, page_count = (committer or _COMMITTER).commit(
         output_path, lambda temporary: _render_pdf_verovio(musicxml_str, str(temporary), page_size=page_size)
@@ -290,7 +303,7 @@ def render_to_image(
             unavailability, invalid measure range or page, an
             output_path that exists by the time the file is published, or render failure.
     """
-    musicxml_str = select_measures(keep_parts(renderable_score(musicxml_str), parts), measures)
+    musicxml_str = prepared_score(musicxml_str, measures, parts)
     _require_backend()
     result = (committer or _COMMITTER).commit(
         output_path,

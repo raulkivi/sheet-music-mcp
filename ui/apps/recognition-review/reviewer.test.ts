@@ -47,6 +47,7 @@ class FakeUi implements ReviewUi {
   issues: Issue[] = [];
   selection: { index: number | undefined; spoken: string } | undefined;
   photo: string | undefined;
+  pages: { pages: number[]; current: number | undefined } | undefined;
   status = "";
   busy = false;
   engine: { engine: string; other: string } | undefined;
@@ -59,6 +60,7 @@ class FakeUi implements ReviewUi {
   showIssues(issues: Issue[]) { this.issues = issues; }
   showSelection(index: number | undefined, spoken: string) { this.selection = { index, spoken }; }
   showPhoto(url: string | undefined) { this.photo = url; }
+  showPages(pages: number[], current: number | undefined) { this.pages = { pages, current }; }
   showStatus(text: string) { this.status = text; }
   showBusy(busy: boolean) { this.busy = busy; }
   showEngine(engine: string, other: string) { this.engine = { engine, other }; }
@@ -156,11 +158,29 @@ describe("RecognitionReview showing a result", () => {
     expect(ui.notices).toEqual([NOTICES.notARecognition]);
   });
 
-  it("notes that only page 1 is reviewed for a multi-page result (DA9)", async () => {
-    const { ui } = await open({
-      toolResult: recognition({ pages: [{ index: 1, has_preview: true }, { index: 2, has_preview: true }] }),
+  it("offers every page of a multi-page result and shows the photo of the one chosen (APP-12)", async () => {
+    const THREE = recognition({
+      pages: [1, 2, 3].map((index) => ({ index, has_preview: index !== 3 })),
     });
-    expect(ui.notices).toEqual(["This result has 2 pages; the review shows page 1."]);
+    const { ui, bridge, review } = await open({
+      toolResult: THREE,
+      toolAnswers: {
+        get_recognized_score: SCORE,
+        get_source_preview: (args: Record<string, unknown>) => ({
+          structuredContent: { ...PREVIEW.structuredContent, page: args.page },
+        }),
+      },
+    });
+    expect(ui.notices).toEqual([]);
+    expect(ui.pages).toEqual({ pages: [1, 2, 3], current: 1 });
+    await review.showPage(2);
+    expect(ui.pages).toEqual({ pages: [1, 2, 3], current: 2 });
+    const previews = bridge.calls.filter((c) => (c.params as { name: string }).name === "get_source_preview");
+    expect((previews.at(-1)?.params as { arguments: { page: number } }).arguments.page).toBe(2);
+    expect(ui.photo).toMatch(/^data:image\/png;base64,/);
+    await review.showPage(3);
+    expect(ui.photo).toBeUndefined();
+    expect(ui.status).toBe(NOTICES.noPhoto(3));
   });
 
   it("keeps working when the notation engine cannot start", async () => {
@@ -216,7 +236,7 @@ describe("RecognitionReview engine switch", () => {
     expect(ui.engine).toEqual({ engine: "oemer", other: "audiveris" });
     await review.rerun();
     const call = bridge.calls.find((c) => (c.params as { name?: string }).name === "recognize_sheet");
-    expect(call?.params).toEqual({ name: "recognize_sheet", arguments: { image: "/scans/p1.png", engine: "audiveris" } });
+    expect(call?.params).toEqual({ name: "recognize_sheet", arguments: { image: "/scans/p1.png", engine: "audiveris", return: "path" } });
   });
 
   it("shows the new result, announces the run and clears the old selection", async () => {
@@ -294,6 +314,33 @@ describe("RecognitionReview accept", () => {
   it("is not offered before there is a result", async () => {
     const { ui } = await open({ toolResult: failure("X") });
     expect(ui.actions.accept).toBe(false);
+  });
+
+  it("APP-2: after a re-run the accept message names the second result's score file", async () => {
+    // omr-mcp's return="path" delivery: the path is in the JSON text, not in structuredContent.
+    const delivered: ToolResult = {
+      ...CLEAN,
+      content: [{ type: "text", text: JSON.stringify({ musicxml_path: "/out/scores/p1-audiveris.musicxml", score_summary: {} }) }],
+    };
+    const { review, bridge } = await open({ toolAnswers: { recognize_sheet: delivered } });
+    await review.rerun();
+    const call = bridge.calls.find((c) => (c.params as { name?: string }).name === "recognize_sheet");
+    expect((call?.params as { arguments: Record<string, unknown> }).arguments.return).toBe("path");
+    await review.accept();
+    const message = bridge.calls.find((c) => c.method === "ui/message");
+    const text = (message?.params as { text: string }).text;
+    expect(text).not.toBe(ACCEPT_MESSAGE);
+    expect(text).toContain("/out/scores/p1-audiveris.musicxml");
+    expect(text).toContain("Audiveris");
+  });
+
+  it("APP-2: after a re-run with no file to hand over, accept says the model's score is not the one shown", async () => {
+    const { review, bridge } = await open();
+    await review.rerun();
+    await review.accept();
+    const text = (bridge.calls.find((c) => c.method === "ui/message")?.params as { text: string }).text;
+    expect(text).not.toBe(ACCEPT_MESSAGE);
+    expect(text).toMatch(/engine.*audiveris/i);
   });
 
   it("a new result makes accept available again", async () => {

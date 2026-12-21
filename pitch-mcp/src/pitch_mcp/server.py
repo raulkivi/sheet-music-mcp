@@ -155,7 +155,7 @@ async def list_tools():
                 **exactly_one(),
             },
             output_schema=ANALYSIS_OUTPUT_SCHEMA,
-            meta=ui_registry.meta_for(PRACTICE_COACH),
+            # Not linked to the Practice Coach: the result has no session to show (APP-5).
         ),
         Tool(
             name="load_score",

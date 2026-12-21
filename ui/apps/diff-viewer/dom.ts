@@ -25,7 +25,7 @@ const swatch = (doc: Document, kind: string): HTMLElement => {
 
 export class DomUi implements DiffUi {
   private readonly el: Record<
-    "headline" | "notice" | "exported" | "filters" | "changes" | "selection" | "report",
+    "headline" | "notice" | "warnings" | "exported" | "filters" | "changes" | "selection" | "report",
     HTMLElement
   > & {
     tabScores: HTMLButtonElement;
@@ -48,6 +48,7 @@ export class DomUi implements DiffUi {
     this.el = {
       headline: byId("headline"),
       notice: byId("notice"),
+      warnings: byId("warnings"),
       exported: byId("exported"),
       filters: byId("filters"),
       changes: byId("changes"),
@@ -102,6 +103,17 @@ export class DomUi implements DiffUi {
   showNotice(text: string | undefined): void {
     this.el.notice.textContent = text ?? "";
     this.el.notice.hidden = text === undefined;
+  }
+
+  showWarnings(texts: string[]): void {
+    this.el.warnings.replaceChildren(
+      ...texts.map((text) => {
+        const item = this.doc.createElement("li");
+        item.textContent = text;
+        return item;
+      }),
+    );
+    this.el.warnings.hidden = texts.length === 0;
   }
 
   showList(changes: Change[], kinds: KindOption[], selected: ReadonlySet<string>): void {

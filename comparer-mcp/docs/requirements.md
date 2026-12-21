@@ -215,9 +215,11 @@ The per-tool table of titles and presets is `tests/test_tool_metadata.py`. The s
 
 ### MCP Apps: Diff Viewer
 
-`ui://comparer/diff-viewer` (proposal 5.4). `compare_scores` (`structuredContent` = the same view as `content`, schema `COMPARE_SCORES_OUTPUT_SCHEMA`), `compare_musicxml`, `compare_musicxml_files` and
-`generate_comparison_report` link it through `_meta.ui.resourceUri` when the HTML is packaged;
-without a UI build the resource is unlisted and the tools carry no `_meta.ui`. Those tools also
+`ui://comparer/diff-viewer` (proposal 5.4). `compare_scores` (`structuredContent` = the same view as `content`, schema `COMPARE_SCORES_OUTPUT_SCHEMA`) links it through `_meta.ui.resourceUri` when the HTML is packaged;
+without a UI build the resource is unlisted and the tool carries no `_meta.ui`. The deprecated
+`compare_musicxml`, `compare_musicxml_files` and `generate_comparison_report` are not linked: their
+results have no summary, change list or `diff_id`, so the viewer could not show them (MCP Apps
+plan, APP-5). They also
 return `structuredContent` and declare an `output_schema`: the full `ComparisonResult` (schema
 generated from `models.py`, AC-C1) or `{report, similarity_score}`. `content` is unchanged text
 (golden test). Failures stay `{error, error_code}` with `isError: true` and no `structuredContent`.
@@ -226,7 +228,7 @@ Open: AC-C2 (size-bounded `content`, proposal P7) is not implemented.
 How the scores reach the page: the viewer cannot read paths, and `compare_scores` returns only the
 differences. When the HTML is packaged, `compare_scores` stores the pair and its options in a
 `DiffBook` (`diff_book.py`, an `ExpiringTable`: 1 hour, 16 entries) and adds an opaque `diff_id` to
-`structuredContent` (and the `content` text). Two app-only tools (`_meta.ui.visibility: ["app"]`,
+`structuredContent` (and the `content` text). Three app-only tools (`_meta.ui.visibility: ["app"]`,
 listed only to clients that support MCP Apps) take that id and never a path; an unknown or expired
 id is `INVALID_PARAMETER` without echoing the id:
 
@@ -234,6 +236,11 @@ id is `INVALID_PARAMETER` without echoing the id:
   scores annotated as `export_annotated_musicxml` does, so Verovio draws the changed notes in the
   legend colors. The annotated pair is computed on first use and kept with the id's record, so
   repeated fetches and `export_diff_scores` reuse one comparison (CMP-14).
+- `get_diff_changes(diff_id)` returns the `detail="changes"` view of that comparison (`changes`,
+  `count`, `total_changes`, `truncated`, `summary`, `similarity_score`, `warnings`) plus `diff_id`,
+  whatever `detail` the call asked for. `compare_scores` defaults to a summary, so this is how the
+  Diff Viewer gets its change list (MCP Apps plan, APP-6). The view is kept with the record when
+  `compare_scores` runs, so nothing is compared again. The text block is one line.
 - `export_diff_scores(diff_id)` writes the two annotated scores under the output root (`return: path`)
   and returns `{reference_annotated_musicxml_path, target_annotated_musicxml_path, ...}` plus
   resource links. It stands in for `export_annotated_musicxml`, which needs the original scores or
