@@ -64,8 +64,13 @@ servers then adopt. Priorities and working rules are defined in the index.
   `paths.open_confined_input()`: the root check and an `O_NOFOLLOW` open (folder by folder from the
   root where supported), then a regular-file, device/inode and re-resolve check; a swapped symlink
   is `INVALID_PARAMETER`. pitch-mcp reads the recording and omr-mcp its images and PDFs through it.
-  Tested in `tests/test_open_confined_input.py`. Open: score paths (`confine_read_path`,
-  `references.load_score`) are still checked, then opened by name.
+  Tested in `tests/test_open_confined_input.py`.
+- Done (security follow-up, low): score paths get the same single open. `paths.open_confined_read()`
+  runs the checks of `confine_read_path` (same order, codes and messages), opens the file through
+  `open_confined_input`, takes the size from the open file and enforces the limit while reading;
+  `references.load_score` reads, decodes, parses and unpacks `.mxl` from that one file
+  (`read_score_file` takes an open file). `confine_read_path` is unchanged for other callers.
+  Tested in `tests/test_score_open_once.py`.
 - Windows: no `os.getuid()` at import, no hard-coded `/tmp`, no `os.killpg` without a guard.
 - Log once when UI assets are absent, so a source install explains why no page appears.
 

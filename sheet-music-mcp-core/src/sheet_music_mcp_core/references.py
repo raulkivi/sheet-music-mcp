@@ -22,7 +22,7 @@ from .annotations import READ_ONLY
 from .blocking import run_blocking
 from .content import file_link
 from .errors import ProcessingError
-from .paths import SCORE_SUFFIXES, confine_read_path, max_score_bytes, new_output_path, read_roots
+from .paths import SCORE_SUFFIXES, max_score_bytes, new_output_path, open_confined_read, read_roots
 from .scores import ScoreFormatError, check_score_text, describe_score, parse_score, read_score_file, score_summary
 
 logger = logging.getLogger(__name__)
@@ -136,8 +136,9 @@ async def load_score(arguments: dict, ctx, *, inline: str = "musicxml", path: st
 
     Inline text gets the same size limit (in UTF-8 bytes) and safe parse as a file and is returned
     unchanged. A path is confined to the read roots (output root, the client's roots,
-    ``SHEET_MUSIC_INPUT_ROOTS``), size-checked, read (``.mxl`` too) and checked to be well-formed
-    MusicXML. Raises ProcessingError: INVALID_PARAMETER for both or neither parameter, a value that
+    ``SHEET_MUSIC_INPUT_ROOTS``), opened once without following a symlink swapped in after the check
+    (``paths.open_confined_read``), size-checked, read from that open file (``.mxl`` too) and
+    checked to be well-formed MusicXML. Raises ProcessingError: INVALID_PARAMETER for both or neither parameter, a value that
     is not a string or a path outside the roots, FILE_NOT_FOUND, FILE_TOO_LARGE or INVALID_INPUT.
     Reading and parsing run off the event loop (``blocking.run_blocking``, core C6).
     """
@@ -160,12 +161,13 @@ def _load_path(value: str, param: str, client_root_paths: list[Path]) -> str:
     """The score file at ``value``, confined, read and checked; errors name ``param``. Blocking."""
     limit = max_score_bytes()
     roots = read_roots(client_root_paths)
-    file = confine_read_path(value, roots=roots, suffixes=SCORE_SUFFIXES, max_bytes=limit, param=param)
-    try:
-        text = read_score_file(file, max_bytes=limit)
-        parse_score(text)
-    except ScoreFormatError as error:
-        raise ScoreFormatError(f"{param}: {error}", hint=error.hint) from None
+    # Opened once: the size, encoding and parse checks (and .mxl unpacking) read this file only.
+    with open_confined_read(value, roots=roots, suffixes=SCORE_SUFFIXES, max_bytes=limit, param=param) as source:
+        try:
+            text = read_score_file(source, max_bytes=limit)
+            parse_score(text)
+        except ScoreFormatError as error:
+            raise ScoreFormatError(f"{param}: {error}", hint=error.hint) from None
     return text
 
 

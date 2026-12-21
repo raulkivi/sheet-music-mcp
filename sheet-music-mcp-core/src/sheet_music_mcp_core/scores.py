@@ -13,7 +13,7 @@ import zipfile
 import zlib
 from fractions import Fraction
 from pathlib import Path
-from typing import Iterable, Iterator
+from typing import BinaryIO, Iterable, Iterator
 from xml.etree.ElementTree import Element, ParseError
 
 import defusedxml.ElementTree as SafeET
@@ -88,8 +88,12 @@ class ScoreFormatError(ProcessingError):
 # --- Reading files ---------------------------------------------------------------------------
 
 
-def read_score_file(path: str | os.PathLike, *, max_bytes: int) -> str:
+def read_score_file(path: str | os.PathLike | BinaryIO, *, max_bytes: int) -> str:
     """Return the MusicXML text of a ``.musicxml``, ``.xml`` or ``.mxl`` file.
+
+    ``path`` is a file name or a binary file open for reading (seekable for ``.mxl``), such as the
+    one ``paths.open_confined_read`` returns; its ``name`` gives the suffix, and the file is read
+    from where it is, never opened again by name. The caller closes it.
 
     ``.mxl``: the rootfile named in ``META-INF/container.xml``, otherwise the first ``.musicxml`` or
     ``.xml`` member outside ``META-INF/``. A member whose uncompressed size exceeds ``max_bytes`` is
@@ -99,27 +103,31 @@ def read_score_file(path: str | os.PathLike, *, max_bytes: int) -> str:
     encoding other than UTF-8 is rewritten to ``UTF-8``: the text is a str now and is written as
     UTF-8 (core C12). Declared encodings are limited to UTF-8/16/32, ASCII, ISO-8859-x and
     windows-125x. Bad archives, other encodings or undecodable text: INVALID_INPUT.
-    Callers confine the path first (``paths.confine_read_path``).
+    Caller paths are opened with ``paths.open_confined_read`` and passed in open; a name is for
+    files the server wrote itself.
     """
-    path = Path(path)
-    data = _read_mxl(path, max_bytes) if path.suffix.lower() == ".mxl" else _read_plain(path, max_bytes)
+    name = Path(path if isinstance(path, (str, os.PathLike)) else path.name)
+    data = _read_mxl(path, name, max_bytes) if name.suffix.lower() == ".mxl" else _read_plain(path, name, max_bytes)
     return _declare_utf8(_without_lead(_decode(data)))
 
 
-def _read_plain(path: Path, max_bytes: int) -> bytes:
+def _read_plain(source, name: Path, max_bytes: int) -> bytes:
     try:
-        with path.open("rb") as file:
-            data = file.read(max_bytes + 1)
+        if isinstance(source, (str, os.PathLike)):
+            with open(source, "rb") as file:
+                data = file.read(max_bytes + 1)
+        else:
+            data = source.read(max_bytes + 1)
     except OSError:
-        raise _not_found(path) from None
+        raise _not_found(name) from None
     if len(data) > max_bytes:
         raise _too_large(max_bytes)
     return data
 
 
-def _read_mxl(path: Path, max_bytes: int) -> bytes:
+def _read_mxl(source, name: Path, max_bytes: int) -> bytes:
     try:
-        with zipfile.ZipFile(path) as archive:
+        with zipfile.ZipFile(source) as archive:
             member = _score_member(archive)
             if member.file_size > max_bytes:
                 raise _too_large(max_bytes)
@@ -128,7 +136,7 @@ def _read_mxl(path: Path, max_bytes: int) -> bytes:
     except ProcessingError:
         raise
     except FileNotFoundError:
-        raise _not_found(path) from None
+        raise _not_found(name) from None
     except (zipfile.BadZipFile, zlib.error, OSError, EOFError, RuntimeError, NotImplementedError, ValueError):
         # Corrupt or truncated archives, CRC mismatches, encryption, unsupported compression.
         raise ScoreFormatError("The file is not a valid .mxl (compressed MusicXML) archive") from None
