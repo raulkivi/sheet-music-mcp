@@ -30,7 +30,7 @@ from sheet_music_mcp_core.references import (
 from sheet_music_mcp_core.scores import describe_score, score_summary
 from sheet_music_mcp_core.wiring import make_handlers
 
-from .musicxml_fixtures import SATB, UNNAMED
+from .musicxml_fixtures import SATB, UNNAMED, note, single_part
 
 SECRET = "root:x:0:0:secret-line"
 
@@ -176,7 +176,7 @@ def _roots_seen_by_server(tmp_path, *, mode):
 
 class TestLoadScore:
     async def test_inline_is_returned_unchanged(self, root):
-        assert await load_score({"musicxml": "not even xml"}, None) == "not even xml"
+        assert await load_score({"musicxml": SATB}, None) == SATB
 
     async def test_path(self, root):
         (root / "a.musicxml").write_text(SATB, encoding="utf-8")
@@ -272,6 +272,79 @@ class TestLoadScore:
 
         assert info.value.error_code == "INVALID_INPUT"
         assert "secret" not in str(info.value) and "html" not in str(info.value)
+
+    async def test_inline_over_the_size_limit_is_file_too_large(self, root, monkeypatch):
+        monkeypatch.setenv("SHEET_MUSIC_MAX_SCORE_BYTES", "100")
+
+        with pytest.raises(ProcessingError) as info:
+            await load_score({"musicxml": SATB}, None)
+
+        assert info.value.error_code == "FILE_TOO_LARGE"
+        assert "SHEET_MUSIC_MAX_SCORE_BYTES" in info.value.hint
+
+    async def test_inline_size_counts_utf8_bytes_not_characters(self, root, monkeypatch):
+        text = single_part(note("C", 4), title="\u00f6" * 200)
+        characters, size = len(text), len(text.encode("utf-8"))
+        monkeypatch.setenv("SHEET_MUSIC_MAX_SCORE_BYTES", str(characters))
+
+        with pytest.raises(ProcessingError) as info:
+            await load_score({"musicxml": text}, None)
+        assert info.value.error_code == "FILE_TOO_LARGE"
+
+        monkeypatch.setenv("SHEET_MUSIC_MAX_SCORE_BYTES", str(size))
+        assert await load_score({"musicxml": text}, None) == text
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            '<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;">]>'
+            "<score-partwise><work><work-title>&lol2;</work-title></work></score-partwise>",
+            '<?xml version="1.0"?><!DOCTYPE score-partwise [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+            "<score-partwise><work><work-title>&xxe;</work-title></work></score-partwise>",
+            "<score-partwise>\n<work>secret words</wrong>",
+            "<html><body>secret</body></html>",
+        ],
+    )
+    async def test_inline_is_rejected_exactly_like_the_same_file(self, root, text):
+        (root / "same.musicxml").write_text(text, encoding="utf-8")
+
+        with pytest.raises(ProcessingError) as from_file:
+            await load_score({"musicxml_path": "same.musicxml"}, None)
+        with pytest.raises(ProcessingError) as inline:
+            await load_score({"musicxml": text}, None)
+
+        assert inline.value.error_code == from_file.value.error_code == "INVALID_INPUT"
+        assert str(inline.value) == str(from_file.value).replace("musicxml_path: ", "musicxml: ", 1)
+        assert "secret" not in str(inline.value) and "passwd" not in str(inline.value)
+
+    async def test_inline_with_custom_parameter_name_is_named_in_the_error(self, root):
+        with pytest.raises(ProcessingError) as info:
+            await load_score({"reference_xml": "<html/>"}, None, inline="reference_xml", path="reference_path")
+
+        assert str(info.value).startswith("reference_xml: ")
+
+    async def test_empty_inline_is_invalid_input(self, root):
+        with pytest.raises(ProcessingError) as info:
+            await load_score({"musicxml": "  \n"}, None)
+
+        assert info.value.error_code == "INVALID_INPUT"
+
+    async def test_inline_must_be_a_string(self, root):
+        with pytest.raises(ProcessingError) as info:
+            await load_score({"musicxml": 42}, None)
+
+        assert info.value.error_code == "INVALID_PARAMETER"
+
+    async def test_inline_with_a_lone_surrogate_is_invalid_input(self, root):
+        with pytest.raises(ProcessingError) as info:
+            await load_score({"musicxml": SATB.replace("Test Chorale", "\ud800")}, None)
+
+        assert info.value.error_code == "INVALID_INPUT"
+
+    async def test_inline_with_a_utf16_declaration_still_loads(self, root):
+        text = SATB.replace('encoding="UTF-8"', 'encoding="UTF-16"')
+
+        assert await load_score({"musicxml": text}, None) == text
 
     async def test_file_with_a_hostile_declared_encoding_gives_the_shared_error(self, root):
         (root / "puny.musicxml").write_bytes(b'<?xml version="1.0" encoding="punycode"?><score-partwise/>')

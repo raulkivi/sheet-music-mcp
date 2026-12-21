@@ -21,7 +21,7 @@ from .annotations import READ_ONLY
 from .content import file_link
 from .errors import ProcessingError
 from .paths import SCORE_SUFFIXES, confine_read_path, max_score_bytes, new_output_path, read_roots
-from .scores import ScoreFormatError, describe_score, parse_score, read_score_file, score_summary
+from .scores import ScoreFormatError, check_score_text, describe_score, parse_score, read_score_file, score_summary
 
 __all__ = [
     "SCORE_MIME_TYPE",
@@ -130,11 +130,11 @@ def _file_uri_path(uri: str) -> Path | None:
 async def load_score(arguments: dict, ctx, *, inline: str = "musicxml", path: str = "musicxml_path") -> str:
     """The MusicXML text given as ``arguments[inline]`` or read from ``arguments[path]``.
 
-    Inline text is returned as is; servers keep their own inline validation. A path is confined to
-    the read roots (output root, the client's roots, ``SHEET_MUSIC_INPUT_ROOTS``), size-checked,
-    read (``.mxl`` too) and checked to be well-formed MusicXML. Raises ProcessingError:
-    INVALID_PARAMETER for both or neither parameter or a path outside the roots, FILE_NOT_FOUND,
-    FILE_TOO_LARGE or INVALID_INPUT.
+    Inline text gets the same size limit (in UTF-8 bytes) and safe parse as a file and is returned
+    unchanged. A path is confined to the read roots (output root, the client's roots,
+    ``SHEET_MUSIC_INPUT_ROOTS``), size-checked, read (``.mxl`` too) and checked to be well-formed
+    MusicXML. Raises ProcessingError: INVALID_PARAMETER for both or neither parameter, a value that
+    is not a string or a path outside the roots, FILE_NOT_FOUND, FILE_TOO_LARGE or INVALID_INPUT.
     """
     has_inline = arguments.get(inline) is not None
     has_path = arguments.get(path) is not None
@@ -143,7 +143,7 @@ async def load_score(arguments: dict, ctx, *, inline: str = "musicxml", path: st
     if not has_inline and not has_path:
         raise ProcessingError(f"One of '{inline}' or '{path}' is required.", "INVALID_PARAMETER")
     if has_inline:
-        return arguments[inline]
+        return _load_inline(arguments[inline], inline)
 
     value = arguments[path]
     if not isinstance(value, str):
@@ -157,6 +157,16 @@ async def load_score(arguments: dict, ctx, *, inline: str = "musicxml", path: st
     except ScoreFormatError as error:
         raise ScoreFormatError(f"{path}: {error}", hint=error.hint) from None
     return text
+
+
+def _load_inline(value: Any, param: str) -> str:
+    """Inline MusicXML checked like a score file; errors name ``param`` as path errors do."""
+    if not isinstance(value, str):
+        raise ProcessingError(f"{param} must be a string.", "INVALID_PARAMETER")
+    try:
+        return check_score_text(value, max_bytes=max_score_bytes())
+    except ScoreFormatError as error:
+        raise ScoreFormatError(f"{param}: {error}", hint=error.hint) from None
 
 
 # --- Returning -------------------------------------------------------------------------------

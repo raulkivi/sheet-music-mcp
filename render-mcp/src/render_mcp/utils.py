@@ -1,7 +1,6 @@
 import os
 import logging
 import stat
-import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
 
@@ -36,30 +35,6 @@ def ensure_private_dir(path: str | Path) -> Path:
     if st.st_mode & 0o077:
         raise PermissionError(f"{p} is accessible to other users")
     return p
-
-
-def validate_musicxml(musicxml_str: str) -> tuple[bool, str]:
-    """Validate a MusicXML string.
-
-    Returns:
-        (True, "") if valid, (False, error_message) if invalid.
-    """
-    if not musicxml_str or not musicxml_str.strip():
-        return False, "MusicXML string is empty"
-
-    try:
-        root = ET.fromstring(musicxml_str)
-    except ET.ParseError as e:
-        return False, f"Invalid XML: {e}"
-
-    tag = root.tag.split("}")[-1] if "}" in root.tag else root.tag
-    if tag not in ("score-partwise", "score-timewise"):
-        return False, (
-            f"Not a MusicXML score: root element is <{tag}>, "
-            "expected <score-partwise> or <score-timewise>"
-        )
-
-    return True, ""
 
 
 def validate_image_format(fmt: str) -> tuple[bool, str]:

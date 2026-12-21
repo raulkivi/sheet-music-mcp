@@ -7,7 +7,6 @@ import pytest
 from synth_mcp.utils import (
     ensure_private_dir,
     generate_output_path,
-    validate_musicxml,
     validate_tempo_factor,
 )
 
@@ -20,44 +19,6 @@ VALID_MUSICXML = """<?xml version="1.0"?>
     <measure number="1"></measure>
   </part>
 </score-partwise>"""
-
-
-class TestValidateMusicxml:
-    def test_valid_score_partwise(self):
-        ok, err = validate_musicxml(VALID_MUSICXML)
-        assert ok is True
-        assert err == ""
-
-    def test_valid_score_timewise(self):
-        xml = '<?xml version="1.0"?><score-timewise></score-timewise>'
-        ok, err = validate_musicxml(xml)
-        assert ok is True
-
-    def test_empty_string(self):
-        ok, err = validate_musicxml("")
-        assert ok is False
-
-    def test_whitespace_only(self):
-        ok, err = validate_musicxml("   \n  ")
-        assert ok is False
-
-    def test_invalid_xml(self):
-        ok, err = validate_musicxml("not xml at all")
-        assert ok is False
-        assert "Invalid XML" in err
-
-    def test_wrong_root_element(self):
-        ok, err = validate_musicxml("<html><body/></html>")
-        assert ok is False
-        assert "Not a MusicXML score" in err
-
-    def test_xml_with_namespace(self):
-        xml = (
-            '<?xml version="1.0"?>'
-            '<score-partwise xmlns="http://www.musicxml.org/schema"></score-partwise>'
-        )
-        ok, err = validate_musicxml(xml)
-        assert ok is True
 
 
 class TestValidateTempoFactor:

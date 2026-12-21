@@ -157,13 +157,26 @@ class TestGetPdf:
         assert "INVALID_INPUT" in result.content[0].text
         assert fake_pdf == []
 
-    async def test_a_score_over_the_size_cap_is_invalid_parameter(self, fake_pdf, monkeypatch):
+    async def test_a_score_over_the_size_cap_is_file_too_large(self, fake_pdf, monkeypatch):
         monkeypatch.setenv("SHEET_MUSIC_MAX_SCORE_BYTES", "100")
 
         result = await call_tool_result("get_pdf", {"musicxml": VALID_MUSICXML})
 
         assert result.is_error
-        assert "INVALID_PARAMETER" in result.content[0].text
+        assert "FILE_TOO_LARGE" in result.content[0].text
+        assert fake_pdf == []
+
+    async def test_entity_declarations_are_refused(self, fake_pdf):
+        entities = (
+            '<!DOCTYPE score-partwise [<!ENTITY a "aaaa">]>'
+            "<score-partwise><work><work-title>&a;</work-title></work></score-partwise>"
+        )
+
+        result = await call_tool_result("get_pdf", {"musicxml": entities})
+
+        assert result.is_error
+        assert "INVALID_INPUT" in result.content[0].text
+        assert fake_pdf == []
 
     async def test_a_failing_backend_is_processing_failed(self, monkeypatch):
         def boom(musicxml, output_path, **kwargs):

@@ -44,7 +44,7 @@ synth-mcp/
 │   ├── scorebook.py         # MusicXML per audio_id, kept in step with the artifact store — NO mcp imports
 │   ├── health.py            # probes mapped to the shared health report (core `health`)
 │   ├── ui/assets/           # practice-player.html, setup-doctor.html (built by ui/ via `npm run copy-assets`, gitignored)
-│   └── utils.py             # MusicXML validation, tempo validation, path helpers
+│   └── utils.py             # tempo validation, path helpers
 ├── tests/
 │   ├── test_server.py       # protocol tests
 │   ├── test_engine.py       # unit + integration tests

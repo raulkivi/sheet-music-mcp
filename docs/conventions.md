@@ -388,6 +388,10 @@ MusicXML document between tools ([wave 2 plan](research/ux-wave2-plan.md)).
   `sheet_music_mcp_core.references.score_input_properties()` and `exactly_one()`.
 - Paths may end in `.musicxml`, `.xml` or `.mxl` (compressed). Load them with
   `references.load_score()`; never open a score path yourself.
+- Inline text gets the same checks as a file: `SHEET_MUSIC_MAX_SCORE_BYTES` counted in UTF-8 bytes
+  (`FILE_TOO_LARGE`) and the defusedxml parse (`INVALID_INPUT`, entity declarations refused).
+  `load_score()` applies them; a tool that takes inline MusicXML without `load_score()` calls
+  `scores.check_score_text()`. Never parse untrusted MusicXML with `xml.etree` or `lxml` directly.
 
 ### Read policy
 
@@ -499,7 +503,7 @@ code every server needs, so it is written and tested once.
 | `annotations` | Annotation presets | no |
 | `content` | `error_content()`, `processing_error_content()`, `file_link()`, `png_block()`, `audio_block()` | yes |
 | `paths` | Read roots, `confine_read_path()`, `confine_output_path()`, `new_output_path()`, `PathPolicyError` (see [Score References](#score-references)) | no |
-| `scores` | `read_score_file()` (`.musicxml`, `.xml`, `.mxl`), `describe_score()`, `score_summary()`, `first_pitches()`, `ScoreFormatError`; parses with `defusedxml`, not music21 | no |
+| `scores` | `read_score_file()` (`.musicxml`, `.xml`, `.mxl`), `check_score_text()` (inline text), `parse_score()`, `describe_score()`, `score_summary()`, `first_pitches()`, `ScoreFormatError`; parses with `defusedxml`, not music21 | no |
 | `sounding` | `sounding_pitches(element) -> list[Pitch]`: new music21 pitches a note (one), chord (each) or rest (none) sounds, after the `<transpose>` in force at it (music21 keeps one `Instrument.transposition` per change, found through the element's context); nothing is applied when the enclosing part is already `atSoundingPitch`, and the input is never changed. `transposition_at(element)` returns that written-to-sounding interval or `None`. An octave clef alone needs no shift: MusicXML writes those notes at sounding octave. music21 objects are duck-typed, not imported | no |
 | `tempos` | `tempo_map(score_or_part) -> [(offset_ql, quarter_bpm), ...]`: tempo changes in offset order, starting at 0.0 with `DEFAULT_QUARTER_BPM` (120) until the first mark; marks repeated across parts count once and a mark that does not change the tempo adds no entry. `quarter_bpm(mark)` converts one `MetronomeMark`: `numberSounding` as is, else `number` times the referent's quarter length (dotted quarter = 60 is 90); a number music21 implies from text only ("Allegro") is ignored, so the tempo in force continues. music21 objects are duck-typed, not imported | no |
 | `measures` | `MEASURES_PROPERTY`, `parse_range()`, `printed_numbers()`, `select_measures(text, measures, *, run=None)`, `MeasureRangeError` (see [Measure Ranges](#measure-ranges)) | no |

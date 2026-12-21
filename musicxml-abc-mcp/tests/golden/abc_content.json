@@ -69,7 +69,7 @@
   ],
   "to_abc_bad_xml": [
     {
-      "text": "{\"error\": \"Input does not appear to be MusicXML: no <score-partwise> or <score-timewise> root element found.\", \"error_code\": \"INVALID_INPUT\"}",
+      "text": "{\"error\": \"musicxml: Not a MusicXML score: the root element must be score-partwise or score-timewise\", \"error_code\": \"INVALID_INPUT\"}",
       "type": "text"
     }
   ],

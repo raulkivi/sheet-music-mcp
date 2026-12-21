@@ -181,10 +181,13 @@ class TestLoadScoreByPath:
 
         assert _payload(result)["error_code"] == "FILE_NOT_FOUND"
 
-    async def test_inline_validation_message_is_unchanged(self):
+    async def test_empty_inline_gets_the_core_error_like_a_file(self):
+        # Inline text is checked by the core exactly like a score file (core C7).
         result = await call_tool("load_score", {"musicxml": "", "part": "S"})
 
-        assert result[0].text == json.dumps({"error": "MusicXML string is empty.", "error_code": "INVALID_INPUT"})
+        payload = _payload(result)
+        assert payload["error_code"] == "INVALID_INPUT"
+        assert payload["error"].startswith("musicxml: ")
 
     async def test_path_to_a_file_that_is_not_musicxml(self, root):
         (root / "page.xml").write_text("<html><body>hello</body></html>", encoding="utf-8")

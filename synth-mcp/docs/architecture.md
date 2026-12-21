@@ -22,7 +22,7 @@ flowchart TD
   core["<b>sheet_music_mcp_core</b><br/>references → paths, scores"]
   engine["<b>engine.py</b><br/>parse_parts()<br/>extract_midi()<br/>synthesize_midi()<br/>_get_wav_duration()<br/>ProcessingError"]
   helpers["<b>practice.py</b>: gains, repeat, clicks, timbre, tune_midi()<br/><b>clip.py</b>: starting_pitches(), clip_midi(), render_clip(), downmix_wav()<br/>(both MCP-free)"]
-  utils["<b>utils.py</b><br/>validate_musicxml()<br/>validate_tempo_factor()<br/>generate_output_path()"]
+  utils["<b>utils.py</b><br/>validate_tempo_factor()<br/>generate_output_path()"]
   music21["<b>music21</b><br/>parseData<br/>converter<br/>MIDI export"]
   fluidsynth["<b>pyfluidsynth</b><br/>Synth()<br/>sfload()<br/>play_midi_file()<br/>fluid_player_join"]
   libfluidsynth["<b>libfluidsynth.so.3</b><br/>(system library)"]
@@ -50,7 +50,7 @@ MCP protocol layer. Contains no business logic.
 - Passes only the practice options the caller gave (`PRACTICE_PARAMETERS`) to `extract_midi` and
   echoes them in the result, so a call without them is unchanged
 - Takes the score as `musicxml` or `musicxml_path` (`oneOf`). `references.load_score()` returns
-  the inline text as is, or reads a confined path (`.musicxml`, `.xml`, `.mxl`); the handlers then
+  the inline text after the same size limit and safe parse a file gets, or reads a confined path (`.musicxml`, `.xml`, `.mxl`); the handlers then
   run the same validation and engine calls either way. `make_handlers(..., pass_context=True)`
   passes the request context so `load_score` can use the client's MCP roots
 - Validates parameters (delegates to `utils.py`) before calling engine
@@ -161,7 +161,6 @@ Input validation and path generation.
 
 | Function | Description |
 |----------|-------------|
-| `validate_musicxml(xml_str)` | Check non-empty; parse with music21 |
 | `validate_tempo_factor(value)` | Check 0.25 ≤ value ≤ 4.0 |
 | `generate_output_path(path)` | Return the caller's path confined by `confine_output_path`, or a new `audio/output-<timestamp>.wav` in the output root (`paths.new_output_path`) |
 | `confine_output_path(path, suffixes)` | Re-export of `sheet_music_mcp_core.paths.confine_output_path` (Wave 2) |
@@ -175,8 +174,8 @@ Input validation and path generation.
 ```
 call_tool("synthesize", {musicxml | musicxml_path, parts, tempo_factor, output_path})
   │
-  ├─ references.load_score → MusicXML text (path: confined, size-checked, .mxl unzipped)
-  ├─ utils: validate_musicxml
+  ├─ references.load_score → MusicXML text (size limit and defusedxml parse for inline and path;
+  │    path: confined, .mxl unzipped)
   ├─ utils: validate_tempo_factor (if provided)
   ├─ utils: generate_output_path
   │
@@ -230,7 +229,7 @@ call_tool("synthesize", {musicxml | musicxml_path, parts, tempo_factor, output_p
 ```
 call_tool("starting_pitches", {musicxml | musicxml_path, parts, output_path})
   │
-  ├─ references.load_score; utils: validate_musicxml; confine_output_path(output_path, .wav)
+  ├─ references.load_score; confine_output_path(output_path, .wav)
   ├─ clip.starting_pitches(musicxml, parts) → first_pitches entries (score order)
   ├─ payload = {text, parts, audio_path: null, duration_seconds: null}
   ├─ no pitched part → payload.audio_unavailable, return [json]
@@ -267,7 +266,6 @@ call_tool("starting_pitches", {musicxml | musicxml_path, parts, output_path})
 call_tool("get_parts", {musicxml | musicxml_path})
   │
   ├─ references.load_score
-  ├─ utils: validate_musicxml
   ├─ engine: parse_parts(musicxml)
   │     ├─ music21.converter.parseData(musicxml)
   │     └─ for each part:

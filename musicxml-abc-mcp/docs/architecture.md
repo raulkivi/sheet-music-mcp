@@ -158,7 +158,7 @@ Minimal input validation.
 call_tool("musicxml_to_abc", {musicxml | musicxml_path, part: "Soprano", measures: [3, 4]})
                                                             (part_id: deprecated alias)
   │
-  ├─ core: load_score   inline text as is, or the path confined to the read roots and read
+  ├─ core: load_score   inline text size-checked and safely parsed, or the path confined to the read roots and read
   │                     (.mxl unzipped); INVALID_PARAMETER / FILE_NOT_FOUND / FILE_TOO_LARGE / INVALID_INPUT
   ├─ utils: validate_musicxml
   │

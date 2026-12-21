@@ -5,7 +5,6 @@ import os
 import pytest
 from render_mcp.utils import (
     ensure_private_dir,
-    validate_musicxml,
     validate_image_format,
     validate_dpi,
     validate_page,
@@ -13,42 +12,6 @@ from render_mcp.utils import (
     generate_image_path,
     RENDER_OUTPUT_DIR,
 )
-
-
-class TestValidateMusicxml:
-    def test_valid_score_partwise(self):
-        ok, err = validate_musicxml('<score-partwise version="3.1"><part-list/></score-partwise>')
-        assert ok
-        assert err == ""
-
-    def test_valid_score_timewise(self):
-        ok, err = validate_musicxml("<score-timewise/>")
-        assert ok
-
-    def test_empty_string(self):
-        ok, err = validate_musicxml("")
-        assert not ok
-        assert "empty" in err.lower()
-
-    def test_whitespace_only(self):
-        ok, err = validate_musicxml("   \n  ")
-        assert not ok
-
-    def test_invalid_xml(self):
-        ok, err = validate_musicxml("not xml at all")
-        assert not ok
-        assert "Invalid XML" in err
-
-    def test_wrong_root_element(self):
-        ok, err = validate_musicxml("<root><child/></root>")
-        assert not ok
-        assert "score-partwise" in err
-
-    def test_xml_with_namespace(self):
-        ok, err = validate_musicxml(
-            '<score-partwise xmlns="http://www.musicxml.org/dtds/partwise.dtd"/>'
-        )
-        assert ok
 
 
 class TestValidateImageFormat:

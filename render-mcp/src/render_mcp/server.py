@@ -19,6 +19,7 @@ from sheet_music_mcp_core.references import (
     load_score,
     score_input_properties,
 )
+from sheet_music_mcp_core.scores import check_score_text
 from sheet_music_mcp_core.ui import (
     PackageAssetSource,
     UiRegistry,
@@ -60,7 +61,6 @@ from .utils import (
     generate_pdf_path,
     validate_dpi,
     validate_image_format,
-    validate_musicxml,
     validate_page,
 )
 
@@ -312,10 +312,6 @@ async def _render_pdf(arguments: dict, ctx) -> CallToolResult:
         return _error(processing_error_content(e))
     output_path = arguments.get("output_path")
 
-    ok, err = validate_musicxml(musicxml)
-    if not ok:
-        return _error(error_content(err, "INVALID_INPUT"))
-
     try:
         resolved_output = generate_pdf_path(output_path)
     except ValueError as e:
@@ -343,10 +339,6 @@ async def _render_image(arguments: dict, ctx) -> CallToolResult:
     dpi = arguments.get("dpi", DPI_DEFAULT)
     output_path = arguments.get("output_path")
 
-    ok, err = validate_musicxml(musicxml)
-    if not ok:
-        return _error(error_content(err, "INVALID_INPUT"))
-
     for ok, err in (validate_page(page), validate_image_format(fmt), validate_dpi(dpi)):
         if not ok:
             return _error(error_content(err, "INVALID_PARAMETER"))
@@ -370,21 +362,9 @@ async def _render_image(arguments: dict, ctx) -> CallToolResult:
 
 async def _render_page_svg(arguments: dict, ctx) -> CallToolResult:
     musicxml = arguments["musicxml"]
-    # App-only tools are still callable by any client, so the inline score gets the file cap.
-    limit = max_score_bytes()
-    if len(musicxml.encode("utf-8")) > limit:
-        return _error(
-            processing_error_content(
-                ProcessingError(
-                    f"The score is larger than {limit} bytes.",
-                    "INVALID_PARAMETER",
-                    hint="Raise SHEET_MUSIC_MAX_SCORE_BYTES or render a measure range.",
-                )
-            )
-        )
-    ok, err = validate_musicxml(musicxml)
-    if not ok:
-        return _error(error_content(err, "INVALID_INPUT"))
+    failure = _inline_score_error(musicxml)
+    if failure:
+        return failure
     try:
         # Verovio layout of a large score takes long enough to stall other requests.
         async with _page_renderer_lock:
@@ -403,20 +383,16 @@ async def _render_page_svg(arguments: dict, ctx) -> CallToolResult:
 
 
 def _inline_score_error(musicxml: str) -> CallToolResult | None:
-    """The error for an inline score an app-only tool must not process, else ``None``."""
-    limit = max_score_bytes()
-    if len(musicxml.encode("utf-8")) > limit:
-        return _error(
-            processing_error_content(
-                ProcessingError(
-                    f"The score is larger than {limit} bytes.",
-                    "INVALID_PARAMETER",
-                    hint="Raise SHEET_MUSIC_MAX_SCORE_BYTES or render a measure range.",
-                )
-            )
-        )
-    ok, err = validate_musicxml(musicxml)
-    return None if ok else _error(error_content(err, "INVALID_INPUT"))
+    """The error for an inline score an app-only tool must not process, else ``None``.
+
+    App-only tools are still callable by any client, so the score gets the checks a score file
+    gets: the size limit (FILE_TOO_LARGE) and the core's safe parser (INVALID_INPUT).
+    """
+    try:
+        check_score_text(musicxml, max_bytes=max_score_bytes())
+    except ProcessingError as e:
+        return _error(processing_error_content(e))
+    return None
 
 
 async def _get_pdf(arguments: dict, ctx) -> CallToolResult:

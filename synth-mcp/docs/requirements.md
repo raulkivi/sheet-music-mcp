@@ -370,10 +370,10 @@ If `SYNTH_SOUNDFONT_PATH` is unset or points to a non-existent file, the server 
 
 | Code | Condition |
 |------|-----------|
-| `INVALID_INPUT` | MusicXML cannot be parsed; no parts found; bad `.mxl` |
+| `INVALID_INPUT` | MusicXML cannot be parsed or declares entities or external references (inline or path); no parts found; bad `.mxl` |
 | `INVALID_PARAMETER` | Unknown part ID; tempo_factor out of range; a practice option out of range or inconsistent (see FR-5c); `measures` outside the score (with a `hint`); both or neither of `musicxml` / `musicxml_path`; path outside the read roots or with another suffix |
 | `FILE_NOT_FOUND` | `musicxml_path` inside the roots does not exist |
-| `FILE_TOO_LARGE` | `musicxml_path` larger than `SHEET_MUSIC_MAX_SCORE_BYTES` |
+| `FILE_TOO_LARGE` | `musicxml` (UTF-8 bytes) or `musicxml_path` larger than `SHEET_MUSIC_MAX_SCORE_BYTES` |
 | `PROCESSING_FAILED` | FluidSynth not installed; soundfont not found; synthesis error |
 | `UI_ASSET_MISSING` | `resources/read` of a page without a UI build (JSON-RPC `-32603`, envelope in `data`) |
 | `RESOURCE_NOT_FOUND` | `resources/read` of an unknown URI (JSON-RPC `-32602`, envelope in `data`) |

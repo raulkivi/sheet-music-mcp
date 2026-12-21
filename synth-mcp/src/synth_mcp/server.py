@@ -53,7 +53,7 @@ from .presenter import (
 )
 from .practice import MAX_COUNT_IN_BARS, MAX_GAIN, MAX_REPEAT, PRESETS, TIMBRES
 from .scorebook import ScoreBook
-from .utils import confine_output_path, generate_output_path, validate_musicxml, validate_tempo_factor
+from .utils import confine_output_path, generate_output_path, validate_tempo_factor
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -353,10 +353,6 @@ async def _get_parts(arguments: dict, ctx) -> CallToolResult:
     except ProcessingError as e:
         return _error(processing_error_content(e))
 
-    ok, err = validate_musicxml(musicxml)
-    if not ok:
-        return _error(error_content(err, "INVALID_INPUT"))
-
     try:
         return _result(present_parts({"parts": parse_parts(musicxml)}))
     except ProcessingError as e:
@@ -393,10 +389,6 @@ async def _synthesize(arguments: dict, ctx) -> CallToolResult:
         return _error(processing_error_content(e))
     tempo_factor = arguments.get("tempo_factor", 1.0)
     output_path = arguments.get("output_path")
-
-    ok, err = validate_musicxml(musicxml)
-    if not ok:
-        return _error(error_content(err, "INVALID_INPUT"))
 
     ok, err = validate_tempo_factor(tempo_factor)
     if not ok:
@@ -618,10 +610,6 @@ async def _starting_pitches(arguments: dict, ctx):
         musicxml = await load_score(arguments, ctx)
     except ProcessingError as e:
         return processing_error_content(e)
-
-    ok, err = validate_musicxml(musicxml)
-    if not ok:
-        return error_content(err, "INVALID_INPUT")
 
     requested = arguments.get("parts")
     if requested is not None and not isinstance(requested, list):

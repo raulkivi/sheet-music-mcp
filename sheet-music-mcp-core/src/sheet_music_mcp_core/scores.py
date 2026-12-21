@@ -23,7 +23,7 @@ from .errors import ProcessingError
 from .parts import voice_label
 
 __all__ = [
-    "SCORE_ROOTS", "ScoreFormatError", "read_score_file", "parse_score", "describe_score", "score_summary",
+    "SCORE_ROOTS", "ScoreFormatError", "read_score_file", "check_score_text", "parse_score", "describe_score", "score_summary",
     "first_pitches",
 ]
 
@@ -186,6 +186,19 @@ def _decode(data: bytes) -> str:
         raise ScoreFormatError("The score is not valid UTF-8 text") from None
 
 
+def check_score_text(text: str, *, max_bytes: int) -> str:
+    """Return MusicXML text given inline, after the same checks a score file gets.
+
+    Larger than ``max_bytes`` UTF-8 bytes: FILE_TOO_LARGE, measured before parsing. Then
+    ``parse_score``: not well-formed, not MusicXML, entity declarations or external references:
+    INVALID_INPUT. The text is returned unchanged.
+    """
+    if len(text) > max_bytes or len(text.encode("utf-8", "surrogatepass")) > max_bytes:
+        raise _too_large(max_bytes)
+    parse_score(text)
+    return text
+
+
 def _allowed_encoding(declared: str) -> str:
     """The canonical codec name of a declared encoding, if it is on the allow-list."""
     try:
@@ -202,7 +215,11 @@ def _not_found(path: Path) -> ProcessingError:
 
 
 def _too_large(max_bytes: int) -> ProcessingError:
-    return ProcessingError(f"The score is larger than the limit of {max_bytes} bytes", "FILE_TOO_LARGE")
+    return ProcessingError(
+        f"The score is larger than the limit of {max_bytes} bytes",
+        "FILE_TOO_LARGE",
+        hint="Raise SHEET_MUSIC_MAX_SCORE_BYTES to allow larger scores.",
+    )
 
 
 # --- Parsing ---------------------------------------------------------------------------------
@@ -219,8 +236,8 @@ def parse_score(text: str | bytes) -> Element:
         text = _decode(text)
     # Parse UTF-8 bytes without the encoding declaration: a str keeping a declaration such as
     # UTF-16 can fail to parse on some Python versions.
-    data = _TEXT_DECLARATION.sub(r"\1", text.removeprefix("\ufeff"), count=1).encode("utf-8")
     try:
+        data = _TEXT_DECLARATION.sub(r"\1", text.removeprefix("\ufeff"), count=1).encode("utf-8")
         root = SafeET.fromstring(data)
     except DefusedXmlException:
         raise ScoreFormatError("The score declares entities or external references, which are not allowed") from None

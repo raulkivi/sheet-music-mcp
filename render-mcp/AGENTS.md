@@ -35,7 +35,7 @@ render-mcp/
 │   ├── engine.py            # Verovio + cairosvg rendering — NO mcp imports
 │   ├── smufl_text.py        # pure: SMuFL text glyphs -> Unicode symbols (`text_font="system"`); table smufl-text-map.json
 │   ├── health.py            # health checks mapped to the shared report (core `health`)
-│   ├── utils.py             # MusicXML validation, path helpers
+│   ├── utils.py             # parameter validation, path helpers
 │   └── ui/assets/           # score-viewer.html, setup-doctor.html (built by ui/ via `npm run copy-assets`, gitignored)
 ├── tests/
 │   ├── test_server.py       # protocol tests
@@ -112,7 +112,7 @@ uv sync                                                 # install dependencies
 - **Tests never see a local UI build.** `tests/conftest.py` swaps `server.ui_registry` for in-memory assets; the `packaged_ui` fixture gives the linked case.
 - **Text font table.** `src/render_mcp/smufl-text-map.json` must stay byte-identical to `ui/packages/kit/src/score/smufl-text-map.json` (a test checks it); edit both.
 - **Layout parity.** `engine.page_layout()` mirrors `ui/packages/kit/src/score/paging.ts` `layoutFor()` (JS rounding). Both are checked against `ui/packages/kit/src/score/layout-cases.json`.
-- **Verovio reads almost anything.** Validate with `validate_musicxml()` before the engine.
+- **Verovio reads almost anything.** Scores reach the engine only through the core: `load_score()` for `render_to_*`, `check_score_text()` (via `_inline_score_error`) for the app-only tools. Both apply `SHEET_MUSIC_MAX_SCORE_BYTES` and the defusedxml parser to inline text.
 - **Verovio's resource path is per thread.** `render_page_svg` renders in a worker thread (`asyncio.to_thread`, one at a time behind a lock). `engine._verovio_toolkit()` sets the resource path itself, or a toolkit made off the importing thread finds no fonts.
 - **Integration tests use the shared fixtures** in `../tests/fixtures/scores/` (committed; regenerate with `generate_scores.py` there).
 

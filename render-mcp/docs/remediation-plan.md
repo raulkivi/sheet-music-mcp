@@ -31,7 +31,7 @@ Verovio 6.4.1, without MuseScore. Priorities and working rules are defined in th
 | REN-5 | PNG background is transparent (`engine.py:411`). | Render on white; consider a `background` parameter. | The corner pixel of a rendered PNG is opaque white. |
 | REN-6 | PDF pages are 476 x 630 mm with varying height, and the title and composer are dropped (`engine.py:201-208`). | Lay out on A4 by default with fixed page height, keep the header, add a `page_size` parameter (A4, Letter). | All pages of a multi-page PDF are 595 x 842 pt and the title text is present. |
 | REN-7 | Default outputs go to `/tmp/render-mcp-<uid>/` although the instructions promise the output root (`utils.py:14,111`). | Write under `<output root>/render/`; align requirements FR-3 and the instructions. | With `SHEET_MUSIC_OUTPUT_ROOT` set, a default render lands inside it. |
-| REN-8 | Security hardening item. Details are tracked privately until a fix is released. | Tracked privately. | Tracked privately. |
+| REN-8 | Fixed: inline `musicxml` skipped `SHEET_MUSIC_MAX_SCORE_BYTES` in `render_to_*` and was parsed with the standard-library parser in every tool. | All four score tools now check inline text through the core (`load_score`, `check_score_text`): `FILE_TOO_LARGE` over the limit, defusedxml parse; `utils.validate_musicxml` removed. | Inline over the limit is `FILE_TOO_LARGE` in `render_to_pdf`, `render_to_image`, `render_page_svg` and `get_pdf`; an inline entity declaration is `INVALID_INPUT` like the same file. |
 
 ## Phase 3: robustness (P2)
 

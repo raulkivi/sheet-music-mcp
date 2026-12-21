@@ -268,10 +268,10 @@ Output:
 
 | Code | Condition |
 |------|-----------|
-| `INVALID_INPUT` | MusicXML cannot be parsed (inline or read from `musicxml_path`) |
+| `INVALID_INPUT` | MusicXML cannot be parsed or declares entities or external references (inline or read from `musicxml_path`) |
 | `INVALID_PARAMETER` | Page out of range; unsupported format; DPI out of range; `measures` reversed, outside the score or holding no bar (with `hint`); both or neither of `musicxml` / `musicxml_path`; `musicxml_path` outside the read roots or with another suffix; `output_path` outside the output root |
 | `FILE_NOT_FOUND` | `musicxml_path` inside the roots does not exist |
-| `FILE_TOO_LARGE` | `musicxml_path` larger than `SHEET_MUSIC_MAX_SCORE_BYTES` (default 16 MiB) |
+| `FILE_TOO_LARGE` | `musicxml` (UTF-8 bytes) or `musicxml_path` larger than `SHEET_MUSIC_MAX_SCORE_BYTES` (default 16 MiB), in every tool that takes a score |
 | `PROCESSING_FAILED` | No backend available; rendering error |
 | `UI_ASSET_MISSING` | `resources/read` of the Score Viewer without a UI build (JSON-RPC `-32603`, envelope in `data`) |
 | `RESOURCE_NOT_FOUND` | `resources/read` of an unknown URI (JSON-RPC `-32602`, envelope in `data`) |
@@ -299,8 +299,9 @@ read_pdf_chunk input (all required):  pdf_id string, offset integer >= 0, length
 
 `get_pdf` writes the PDF under `<output root>/pdf/` and stores it in a `FileArtifactStore`
 (1 h TTL, 64 entries, lost on restart); the first bytes of the file are `%PDF`. Errors use the
-`{"error", "error_code"}` envelope: a non-score `INVALID_INPUT`, a score over
-`SHEET_MUSIC_MAX_SCORE_BYTES` or an unknown, expired or malformed id `INVALID_PARAMETER`, a failed
+`{"error", "error_code"}` envelope: a non-score or one declaring entities `INVALID_INPUT`, a
+score over `SHEET_MUSIC_MAX_SCORE_BYTES` `FILE_TOO_LARGE`, an unknown, expired or malformed id
+`INVALID_PARAMETER`, a failed
 render `PROCESSING_FAILED`. Tests: `tests/test_get_pdf.py`.
 
 ### IR-7 — Tool: `render_page_svg` (app-only)
@@ -342,7 +343,7 @@ which mirrors the UI's `paging.ts` `layoutFor()`, plus `adjustPageHeight`, `brea
 `footer: "none"`. The last score is kept parsed (by SHA-256), so paging re-renders without
 re-parsing and a new width or zoom only re-flows.
 
-Errors: not MusicXML → `INVALID_INPUT`; unknown `text_font` → `INVALID_PARAMETER`; a page past the end → `INVALID_PARAMETER`, message
+Errors: not MusicXML or declaring entities → `INVALID_INPUT`; over `SHEET_MUSIC_MAX_SCORE_BYTES` → `FILE_TOO_LARGE`; unknown `text_font` → `INVALID_PARAMETER`; a page past the end → `INVALID_PARAMETER`, message
 "Page N is out of range.", hint "This score has pages 1–M at this width and zoom."; schema
 failures → `INVALID_PARAMETER`.
 
