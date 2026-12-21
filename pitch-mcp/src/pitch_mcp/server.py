@@ -30,7 +30,9 @@ from .health import build_health_report
 from .engine import (
     AUDIO_SOURCES,
     MAX_PUSH_SAMPLE_RATE,
+    MAX_TEMPO_BPM,
     MIN_PUSH_SAMPLE_RATE,
+    MIN_TEMPO_BPM,
     OCTAVE_SHIFT_CHOICES,
     ProcessingError,
     analyze_recording,
@@ -201,7 +203,9 @@ async def list_tools():
                     },
                     "tempo_bpm": {
                         "type": "integer",
-                        "description": "Override tempo in BPM (default: score tempo)",
+                        "minimum": MIN_TEMPO_BPM,
+                        "maximum": MAX_TEMPO_BPM,
+                        "description": "Override tempo in quarter notes per minute (default: score tempo)",
                     },
                     **MEASURES_PROPERTY,
                     **OCTAVE_SHIFT_PROPERTY,
@@ -231,7 +235,9 @@ async def list_tools():
                     },
                     "tempo_bpm": {
                         "type": "integer",
-                        "description": "Override tempo in BPM (default: score tempo)",
+                        "minimum": MIN_TEMPO_BPM,
+                        "maximum": MAX_TEMPO_BPM,
+                        "description": "Override tempo in quarter notes per minute (default: score tempo)",
                     },
                     "source": {
                         "type": "string",

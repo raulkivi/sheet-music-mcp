@@ -132,6 +132,26 @@ def analyze_recording(
 
 OCTAVE_SHIFT_CHOICES = ("auto", -1, 0, 1)
 
+# tempo_bpm, in quarter notes per minute: a choir's range with room to spare (PIT-12).
+MIN_TEMPO_BPM = 20
+MAX_TEMPO_BPM = 400
+
+
+def check_tempo_bpm(value) -> None:
+    """Raise ProcessingError (INVALID_PARAMETER) unless ``value`` is None or a number of
+    quarter notes per minute from MIN_TEMPO_BPM to MAX_TEMPO_BPM."""
+    if value is None:
+        return
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not MIN_TEMPO_BPM <= value <= MAX_TEMPO_BPM:
+        raise ProcessingError(
+            f"tempo_bpm {value!r} is not supported.",
+            "INVALID_PARAMETER",
+            hint=(
+                f"Give quarter notes per minute from {MIN_TEMPO_BPM} to {MAX_TEMPO_BPM}, "
+                "or leave tempo_bpm out to follow the score's tempo."
+            ),
+        )
+
 
 def parse_octave_shift(value) -> Optional[int]:
     """The ``octave_shift`` argument: None for "auto" (or absent), else -1, 0 or +1.
@@ -647,6 +667,7 @@ class ScoreSession:
         If the new source fails to open, its ProcessingError propagates and the session stays
         loaded.
         """
+        check_tempo_bpm(tempo_bpm)
         source = server_mic_source() if source is None else source
         with self._lock:
             previous, self._stream = self._stream, None
@@ -1147,6 +1168,7 @@ def start_practice(
     If the microphone fails to open, the session just loaded is discarded before the error is
     raised, so no orphan session is left behind.
     """
+    check_tempo_bpm(tempo_bpm)  # before anything is loaded or opened
     loaded = load_score(musicxml_str, part_id, measures, octave_shift)
     try:
         started = start_monitoring(loaded["session_id"], tempo_bpm)
