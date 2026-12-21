@@ -21,7 +21,7 @@
     "perf": "npm run build:host && node scripts/perf.mjs",
     "sync:mockups": "node scripts/sync-mockup-tokens.mjs",
     "sync:smufl": "node scripts/sync-smufl.mjs",
-    "studio-host": "node packages/studio-host/src/cli.ts"
+    "studio-host": "node packages/studio-host/bin/studio-host.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",
