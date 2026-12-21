@@ -48,6 +48,8 @@ codespell_cmd() {
   else
     local pin
     pin=$(grep -m1 -iE '^codespell==' .github/spelling-requirements.txt | sed -E 's/[ \\;].*//' || true)
+    # The pin becomes part of a command line, so only a plain version pin is used.
+    [[ "$pin" =~ ^codespell==[0-9][0-9A-Za-z.]*$ ]] || pin=""
     echo "uvx ${pin:-codespell}"
   fi
 }

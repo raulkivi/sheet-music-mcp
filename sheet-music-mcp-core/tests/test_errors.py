@@ -80,6 +80,10 @@ class TestPublicMessage:
             ("see ~/Music/x.xml", "see <path>"),
             ("file:///home/alice/x.xml was empty", "<path> was empty"),
             ('mismatched tag: line 3, column 4 in "/data/a.xml"', "mismatched tag: line 3, column 4 in <path>"),
+            ("could not read /home/alice/My Scores/Choir Music/a.xml today", "could not read <path> today"),
+            ("could not read /home/alice/Ave Maria.musicxml: bad", "could not read <path>: bad"),
+            ("C:\\Users\\alice\\My Scores\\take one.wav is locked", "<path> is locked"),
+            ("open ~/My Music/x.mid failed", "open <path> failed"),
         ],
     )
     def test_paths_are_removed(self, detail, expected):
@@ -87,7 +91,13 @@ class TestPublicMessage:
 
     @pytest.mark.parametrize(
         "detail",
-        ["time signature 4/4 and 6/8 disagree", "see https://example.org/a/b", "and/or", "ratio 1/2"],
+        [
+            "time signature 4/4 and 6/8 disagree",
+            "see https://example.org/a/b",
+            "and/or",
+            "ratio 1/2",
+            "expected 3/4 time in measure 2",
+        ],
     )
     def test_text_that_is_not_a_path_is_kept(self, detail):
         assert public_message(ValueError(detail)) == detail
