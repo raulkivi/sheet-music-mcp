@@ -30,7 +30,7 @@ test.beforeAll(async () => {
   server = await startStudioServer({ host, page: readFileSync(PAGE, "utf8") });
 });
 
-test.afterAll(async () => {
+test.afterAll(async () => { // codespell:ignore afterall
   await server?.close();
   await host?.stop();
 });
