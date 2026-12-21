@@ -444,21 +444,15 @@ class TestAudiverisEngine:
     def test_run_audiveris_extracts_musicxml_from_exported_mxl(self, tmp_path, monkeypatch):
         import omr_mcp.omr_engine as eng
 
-        fake_binary = tmp_path / "Audiveris"
-        fake_binary.write_bytes(b"fake")
+        fake_binary = _script_binary(
+            tmp_path / "Audiveris",
+            "with zipfile.ZipFile(out / f'{stem}.mxl', 'w') as z:\n"
+            f"    z.writestr(f'{{stem}}.xml', {self._MINIMAL_MUSICXML!r})\n",
+        )
         monkeypatch.setattr(eng, "_ensure_audiveris_installed", lambda: fake_binary)
 
         image_path = tmp_path / "score.png"
         image_path.write_bytes(TINY_PNG)
-
-        def _fake_run(cmd, capture_output, text, timeout):
-            output_dir = Path(cmd[cmd.index("-output") + 1])
-            stem = Path(cmd[-1]).stem
-            with zipfile.ZipFile(output_dir / f"{stem}.mxl", "w") as z:
-                z.writestr(f"{stem}.xml", self._MINIMAL_MUSICXML)
-            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-
-        monkeypatch.setattr(eng.subprocess, "run", _fake_run)
 
         result_path = eng._run_audiveris(str(image_path))
         assert Path(result_path).read_text() == self._MINIMAL_MUSICXML
@@ -468,17 +462,11 @@ class TestAudiverisEngine:
         must be detected by output-file absence, not exit code."""
         import omr_mcp.omr_engine as eng
 
-        fake_binary = tmp_path / "Audiveris"
-        fake_binary.write_bytes(b"fake")
+        fake_binary = _script_binary(tmp_path / "Audiveris", "print('sheet rejected: low resolution')\n")
         monkeypatch.setattr(eng, "_ensure_audiveris_installed", lambda: fake_binary)
 
         image_path = tmp_path / "score.png"
         image_path.write_bytes(TINY_PNG)
-
-        def _fake_run(cmd, capture_output, text, timeout):
-            return subprocess.CompletedProcess(cmd, 0, stdout="sheet rejected: low resolution", stderr="")
-
-        monkeypatch.setattr(eng.subprocess, "run", _fake_run)
 
         with pytest.raises(RuntimeError, match="resolution"):
             eng._run_audiveris(str(image_path))
@@ -519,18 +507,13 @@ class TestAudiverisEngine:
         finally:
             eng._cancel_context.__dict__.pop("event", None)
 
-        assert killed == [4242]
+        assert killed and set(killed) == {4242}  # SIGTERM, then SIGKILL for what is left
 
     def test_recognize_image_audiveris_low_resolution_maps_to_processing_failed(self, tmp_path, monkeypatch):
         import omr_mcp.omr_engine as eng
 
-        fake_binary = tmp_path / "Audiveris"
-        fake_binary.write_bytes(b"fake")
+        fake_binary = _script_binary(tmp_path / "Audiveris", "")
         monkeypatch.setattr(eng, "_ensure_audiveris_installed", lambda: fake_binary)
-
-        def _fake_run(cmd, capture_output, text, timeout):
-            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-        monkeypatch.setattr(eng.subprocess, "run", _fake_run)
 
         image_path = tmp_path / "score.png"
         image_path.write_bytes(AUDIVERIS_PNG)
@@ -587,3 +570,19 @@ class TestAudiverisIntegrity:
         with pytest.raises(RuntimeError, match="expected binary not found"):
             eng._ensure_audiveris_installed()
         assert len(calls) == 1
+
+
+def _script_binary(path: Path, body: str) -> Path:
+    """A fake Audiveris executable: a Python script with ``args`` (argv[1:]), ``out`` (the
+    -output folder) and ``stem`` (the image stem) defined before ``body``."""
+    import sys
+
+    path.write_text(
+        f"#!{sys.executable}\n"
+        "import pathlib, sys, zipfile\n"
+        "args = sys.argv[1:]\n"
+        "out = pathlib.Path(args[args.index('-output') + 1])\n"
+        "stem = pathlib.Path(args[-1]).stem\n" + body
+    )
+    path.chmod(0o755)
+    return path

@@ -44,6 +44,8 @@ _AUDIVERIS_DEB_URL = (
 # _AUDIVERIS_VERSION (sha256sum of the .deb from the GitHub release).
 _AUDIVERIS_DEB_SHA256 = "f20113aaa33b3149ec8d6a09b2a7963360e65fafd92d69389987a85bbc3ec7a3"
 _AUDIVERIS_TIMEOUT_SECONDS = 300
+# After SIGTERM, how long the Audiveris process group gets before SIGKILL.
+_AUDIVERIS_TERM_GRACE_SECONDS = 5
 
 
 class RecognitionCanceled(Exception):
@@ -335,67 +337,83 @@ def _run_audiveris(image_path: str) -> str:
     binary = _ensure_audiveris_installed()
     output_dir = _engine_output_dir("audiveris_")
 
-    cancel = _current_cancel_event()
     command = [str(binary), "-batch", "-export", "-output", output_dir, image_path]
-    if cancel is None:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=_AUDIVERIS_TIMEOUT_SECONDS,
-        )
-    else:
-        log_path = Path(output_dir) / "audiveris.log"
-        with log_path.open("w+", encoding="utf-8") as log:
-            process = subprocess.Popen(
-                command,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                text=True,
-                start_new_session=True,
-            )
-            deadline = time.monotonic() + _AUDIVERIS_TIMEOUT_SECONDS
-            while process.poll() is None:
-                if cancel.wait(0.05):
-                    os.killpg(process.pid, signal.SIGTERM)
-                    try:
-                        process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        os.killpg(process.pid, signal.SIGKILL)
-                        process.wait(timeout=5)
-                    raise RecognitionCanceled("Recognition canceled.")
-                if time.monotonic() >= deadline:
-                    os.killpg(process.pid, signal.SIGTERM)
-                    process.wait(timeout=5)
-                    raise subprocess.TimeoutExpired(command, _AUDIVERIS_TIMEOUT_SECONDS)
-            log.flush()
-            log.seek(0)
-            result = subprocess.CompletedProcess(
-                command, process.returncode, stdout=log.read()
-            )
+    log_path = Path(output_dir) / "audiveris.log"
+    with log_path.open("w+", encoding="utf-8", errors="replace") as log:
+        _run_audiveris_process(command, log, _current_cancel_event())
+        log.flush()
+        log.seek(0)
+        log_text = log.read()
 
     stem = Path(image_path).stem
     mxl_path = Path(output_dir) / f"{stem}.mxl"
     if not mxl_path.exists():
         # Audiveris can exit 0 even when it rejects every sheet (e.g. resolution too
         # low), so presence of the expected output file is the real success signal,
-        # not the exit code.
-        tail = (result.stdout or "")[-800:]
+        # not the exit code. Its log names local paths: it goes to the server log only.
+        logger.warning("Audiveris produced no output. Log tail: %s", log_text[-800:])
         raise RuntimeError(
-            "Audiveris did not produce output MusicXML — this usually means the image "
+            "Audiveris did not produce output MusicXML. This usually means the image "
             "resolution was too low for reliable staff-line detection (300+ DPI "
-            f"recommended) or no recognizable staves were found. Log tail: {tail}"
+            "recommended) or no recognizable staves were found."
         )
 
     with zipfile.ZipFile(mxl_path) as z:
         xml_names = [n for n in z.namelist() if n.endswith(".xml") and "META-INF" not in n]
         if not xml_names:
-            raise RuntimeError(f"Audiveris output {mxl_path} has no MusicXML entry")
+            raise RuntimeError("Audiveris output has no MusicXML entry")
         musicxml_content = z.read(xml_names[0]).decode("utf-8")
 
     result_path = Path(output_dir) / f"{stem}.musicxml"
     result_path.write_text(musicxml_content, encoding="utf-8")
     return str(result_path)
+
+
+def _run_audiveris_process(command: list[str], log, cancel: threading.Event | None) -> None:
+    """Run Audiveris in its own process group until it exits, is canceled or runs out of time.
+
+    On cancel or timeout the whole group is stopped (``_stop_process_group``), so neither the
+    launcher nor a JVM it started keeps running (OMR-13). Errors name no path.
+    """
+    process = subprocess.Popen(
+        command,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
+    )
+    deadline = time.monotonic() + _AUDIVERIS_TIMEOUT_SECONDS
+    try:
+        while process.poll() is None:
+            if cancel is not None and cancel.wait(0.05):
+                raise RecognitionCanceled("Recognition canceled.")
+            if cancel is None:
+                time.sleep(0.05)
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    f"Audiveris did not finish within {_AUDIVERIS_TIMEOUT_SECONDS} seconds"
+                )
+    except BaseException:
+        _stop_process_group(process)
+        raise
+
+
+def _stop_process_group(process: subprocess.Popen) -> None:
+    """SIGTERM the process group, wait a grace period, then SIGKILL whatever is left of it."""
+    killpg = getattr(os, "killpg", None)
+    if killpg is None:  # no process groups (Windows): stop the launcher itself
+        process.kill()
+        process.wait()
+        return
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            killpg(process.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            process.wait(timeout=_AUDIVERIS_TERM_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            pass  # still running: the next signal is SIGKILL
 
 
 _ENGINE_RUNNERS = {
