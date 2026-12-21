@@ -18,12 +18,18 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Callable, Hashable, NamedTuple, Optional, Sequence
 
+from sheet_music_mcp_core.errors import ProcessingError
+
+from comparer_mcp.deadline import Check, no_limit
+
 INDEL_COST = 1.0
 # Pairs are looked for this many measures beyond the length difference of the two sequences, so
 # a long score aligns in time proportional to its length. More than this many measures deleted in
 # one place and inserted in another are reported as changed measures rather than moved ones.
 DEFAULT_BAND = 24
 _INFINITY = float("inf")
+# The table of one part: 5000 bars against 5000, about 200 MB.
+MAX_CELLS = 25_000_000
 # Two different measures never cost less than this to pair, so equal content always wins.
 _MIN_CHANGE_COST = 0.1
 _EPSILON = 1e-9
@@ -59,15 +65,26 @@ CostFn = Callable[[int, int], float]
 
 
 def align_sequence(
-    reference_count: int, target_count: int, cost: CostFn, band: Optional[int] = DEFAULT_BAND
+    reference_count: int,
+    target_count: int,
+    cost: CostFn,
+    band: Optional[int] = DEFAULT_BAND,
+    check: Check = no_limit,
 ) -> list[MeasurePair]:
     """Minimum-cost alignment: pairing i with j costs ``cost(i, j)``; leaving one unpaired costs 1.
 
     Only cells within ``band`` of the diagonal band between the two lengths are considered (None:
     all). Ties prefer pairing, then a missing reference measure, so equal-length sequences with
-    no better option pair position by position.
+    no better option pair position by position. ``check`` is called for every row and may raise
+    to stop. More than ``MAX_CELLS`` pairs are refused (INVALID_INPUT) before the table is allocated.
     """
     n, m = reference_count, target_count
+    if n * m > MAX_CELLS:
+        raise ProcessingError(
+            f"The scores have too many bars to compare ({n} and {m}).",
+            "INVALID_INPUT",
+            hint="Split the scores into movements and compare them one by one.",
+        )
     if band is None:
         low_shift, high_shift = -n, m
     else:
@@ -85,6 +102,7 @@ def align_sequence(
         if inside(0, j):
             dp[0][j] = j * INDEL_COST
     for i in range(1, n + 1):
+        check()
         row, previous = dp[i], dp[i - 1]
         for j in range(max(1, i + low_shift), min(m, i + high_shift) + 1):
             row[j] = min(previous[j - 1] + cost(i - 1, j - 1), previous[j] + INDEL_COST, row[j - 1] + INDEL_COST)
@@ -161,6 +179,7 @@ def _restricted(pairs: Sequence[MeasurePair], reference_count: int, target_count
 
 def align_parts(
     parts: Sequence[tuple[Sequence[MeasureContent], Sequence[MeasureContent]]],
+    check: Check = no_limit,
 ) -> list[list[MeasurePair]]:
     """The measure alignment of each matched part, given its reference and target contents."""
     if not parts:
@@ -178,11 +197,11 @@ def align_parts(
             joint_cache[(i, j)] = sum(c(i, j) for c in costs) / len(costs)
         return joint_cache[(i, j)]
 
-    joint = align_sequence(joint_n, joint_m, joint_cost)
+    joint = align_sequence(joint_n, joint_m, joint_cost, check=check)
 
     alignments = []
     for (reference, target), part_costs in zip(parts, costs):
-        own = align_sequence(len(reference), len(target), part_costs)
+        own = align_sequence(len(reference), len(target), part_costs, check=check)
         shared = _restricted(joint, len(reference), len(target))
         if part_costs.total(shared) <= part_costs.total(own) + _EPSILON:
             alignments.append(shared)

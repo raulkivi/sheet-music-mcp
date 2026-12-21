@@ -11,12 +11,17 @@ MATCH, PITCH_CHANGE, DURATION_CHANGE or SUBSTITUTION by which dimension(s) diffe
 from dataclasses import dataclass
 from typing import Optional
 
+from sheet_music_mcp_core.errors import ProcessingError
+
+from comparer_mcp.deadline import Check, no_limit
 from comparer_mcp.utils import as_event, note_signature
 
 INDEL_COST = 1.0
 _PARTIAL_COST = 0.5
 _ONSET_COST = 0.5
 _EPSILON = 1e-9
+# The table of one voice of one bar: 3000 notes against 3000, a few hundred MB at worst.
+MAX_CELLS = 9_000_000
 
 
 @dataclass
@@ -52,9 +57,19 @@ def _pair_cost(ref_signature, tgt_signature, ref_onset: float, tgt_onset: float)
     return content + (0.0 if abs(ref_onset - tgt_onset) < 1e-6 else _ONSET_COST)
 
 
-def align_notes(reference: list, target: list) -> list[AlignedNote]:
-    """Align two sequences of note events (or music21 notes/rests/chords) via edit distance."""
+def align_notes(reference: list, target: list, check: Check = no_limit) -> list[AlignedNote]:
+    """Align two sequences of note events (or music21 notes/rests/chords) via edit distance.
+
+    ``check`` is called for every row and may raise to stop. More than ``MAX_CELLS`` pairs are
+    refused (INVALID_INPUT) before the table is allocated.
+    """
     n, m = len(reference), len(target)
+    if n * m > MAX_CELLS:
+        raise ProcessingError(
+            f"A bar has too many notes in one voice to compare ({n} and {m}).",
+            "INVALID_INPUT",
+            hint="Check that the score is divided into bars.",
+        )
 
     signatures_ref = [note_signature(r) for r in reference]
     signatures_tgt = [note_signature(t) for t in target]
@@ -72,6 +87,7 @@ def align_notes(reference: list, target: list) -> list[AlignedNote]:
         dp[0][j] = j * INDEL_COST
 
     for i in range(1, n + 1):
+        check()
         for j in range(1, m + 1):
             dp[i][j] = min(
                 dp[i - 1][j] + INDEL_COST,  # deletion

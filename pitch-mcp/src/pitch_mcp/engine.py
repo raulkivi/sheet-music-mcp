@@ -955,6 +955,9 @@ DEFAULT_IDLE_MINUTES = 10
 REAP_INTERVAL_SECONDS = 30.0
 # How long a timed-out session's summary stays available to stop_monitoring.
 EXPIRED_RETENTION_SECONDS = 3600.0
+# Each open session holds its score, note list and take; a client that never stops its sessions
+# is refused a new one instead of filling the memory.
+MAX_SESSIONS = 32
 
 
 def idle_minutes_from_env(environ: Optional[Mapping[str, str]] = None) -> int:
@@ -1005,10 +1008,12 @@ class SessionRegistry:
         idle_minutes: int = DEFAULT_IDLE_MINUTES,
         clock: Callable[[], float] = time.monotonic,
         expired_retention_seconds: float = EXPIRED_RETENTION_SECONDS,
+        max_sessions: int = MAX_SESSIONS,
     ):
         self._idle_minutes = idle_minutes
         self._clock = clock
         self._retention = expired_retention_seconds
+        self._max_sessions = max_sessions
         self._lock = threading.Lock()
         self._sessions: dict[str, ScoreSession] = {}
         self._last_active: dict[str, float] = {}
@@ -1020,13 +1025,35 @@ class SessionRegistry:
         return self._idle_minutes
 
     @property
+    def max_sessions(self) -> int:
+        """How many sessions may be open at once."""
+        return self._max_sessions
+
+    @property
     def clock(self) -> Callable[[], float]:
         return self._clock
 
+    def check_room(self) -> None:
+        """Raise the busy error when no further session fits."""
+        with self._lock:
+            self._require_room()
+
+    def _require_room(self) -> None:
+        if len(self._sessions) >= self._max_sessions:
+            raise ProcessingError(
+                f"Too many practice sessions are open (limit {self._max_sessions}).",
+                "PROCESSING_FAILED",
+                hint="Call list_sessions, then stop_monitoring for a session that is no longer needed.",
+            )
+
     def add(self, session: ScoreSession) -> None:
-        """Hold a session; its singing counts as activity from now on (PIT-11)."""
+        """Hold a session; its singing counts as activity from now on (PIT-11).
+
+        Raises PROCESSING_FAILED when ``max_sessions`` are open; the open ones are kept.
+        """
         session_id = session.session_id
         with self._lock:
+            self._require_room()
             self._sessions[session_id] = session
             self._last_active[session_id] = self._clock()
         session.on_singing = lambda: self.touch(session_id)
@@ -1205,6 +1232,7 @@ def load_score(
             "duration_seconds": 142.0,
         }
     """
+    _registry.check_room()  # before the score is read; add() checks again
     session = ScoreSession(musicxml_str, part_id, measures, octave_shift)
     _registry.add(session)
     _ensure_reaper()

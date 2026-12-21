@@ -682,3 +682,26 @@ class TestHostileNumbers:
 
         assert result["tempo_bpm"] is None or 0 < result["tempo_bpm"] < 1e10
         assert result["duration_seconds"] is None or result["duration_seconds"] >= 0
+
+
+class TestEndingNumbers:
+    """music21 lists every number of an ending while parsing, so a huge range exhausts memory."""
+
+    @staticmethod
+    def _score(number: str) -> str:
+        return (
+            '<score-partwise><part id="P1"><measure number="1"><barline location="left">'
+            f'<ending number="{number}" type="start"/></barline></measure></part></score-partwise>'
+        )
+
+    @pytest.mark.parametrize("number", ["", "1", "1, 2", "1,2,3", "2-4", " ", "1."])
+    def test_ordinary_ending_numbers_pass(self, number):
+        assert parse_score(self._score(number)).tag == "score-partwise"
+
+    @pytest.mark.parametrize("number", ["1-2000000000", "1 - 101", "1-" + "9" * 5000])
+    def test_a_huge_range_is_refused(self, number):
+        with pytest.raises(ScoreFormatError) as error:
+            parse_score(self._score(number))
+
+        assert "ending" in str(error.value)
+        assert number not in str(error.value)

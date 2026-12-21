@@ -83,6 +83,7 @@ rendered audio (`tests/test_remediation_audio.py`, integration).
 | SYN-12 | Fixed. Version through the binding's `fluid_version`. | synth: read the FluidSynth version from the library binding (SYN-12) |
 | SYN-13 | Not reproduced: the core artifact store (C3) already deletes generated WAVs after the retention age and never a caller's file; expiry of an `audio_id` alone deletes nothing, by the core's design, so this plan row's test does not apply. Pinned with tests. | synth: pin the retention of generated WAVs (SYN-13, not reproduced) |
 | Follow-up: `_store_clip` | Fixed. It caught every exception; now only the store's `ArtifactError` and `OSError` degrade to a clip offered by path (logged), anything else propagates and the core wiring returns `PROCESSING_FAILED`. Added tests that an `output_path` outside the root, a symlinked file and a symlinked folder leading out are refused and never stored (already refused before). | synth: degrade only on store errors when offering the clip by id |
+| Follow-up: repeat expansion | Done: a score whose repeats would play too many bars is `INVALID_INPUT` before music21 copies them (core `repeats.check_played_length`); it used to hang the call. A `measures` range plays its bars once and is not affected. Tested in `tests/test_repeat_limit.py` | synth: refuse a score whose repeats play for ever |
 
 Improvements done: real-audio clipping check (four parts at gain 2.0: peak about 0.90 with
 TimGM6mb, 0.97 to 0.98 with FluidR3_GM, no clipping; no limiter added), the CC7 curve documented

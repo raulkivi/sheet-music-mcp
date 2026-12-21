@@ -15,6 +15,7 @@ from typing import BinaryIO, Mapping, Optional, Union
 
 from sheet_music_mcp_core.errors import ProcessingError, public_message
 from sheet_music_mcp_core.parts import PartInfo, music21_part_infos, resolve_part
+from sheet_music_mcp_core.repeats import check_played_length
 from sheet_music_mcp_core.sounding import sounding_pitches
 from sheet_music_mcp_core.tempos import tempo_map
 
@@ -312,7 +313,7 @@ def extract_part_notes(
     chosen = resolve_part(part_id, infos)
     position, info = next((i, inf) for i, inf in enumerate(infos) if inf.id == chosen)
 
-    score = _expand_repeats(score)
+    score = _expand_repeats(score, musicxml_str)
     part = _one_voice(score.parts[position], voice)
 
     # Build a MetronomeMap so we can convert offsets to seconds
@@ -356,12 +357,13 @@ def extract_part_notes(
     return info, result
 
 
-def _expand_repeats(score):
+def _expand_repeats(score, musicxml_str: str):
     """The score with its repeats and endings written out, or unchanged when it has none.
 
     music21 refuses repeats it cannot resolve (a backward repeat without its pair across parts,
-    for instance); the score is then used as written and a warning is logged, so the take is
-    graded against the bars as printed rather than failing.
+    for instance), and some scores would play for ever (the core's ``check_played_length``, which
+    reads ``musicxml_str``); the score is then used as written and a warning is logged, so the
+    take is graded against the bars as printed rather than failing.
     """
     has_repeats = any(True for _ in score.recurse().getElementsByClass("Repeat")) or any(
         True for _ in score.recurse().getElementsByClass("RepeatBracket")
@@ -369,6 +371,7 @@ def _expand_repeats(score):
     if not has_repeats:
         return score
     try:
+        check_played_length(musicxml_str)
         return score.expandRepeats()
     except Exception as e:  # music21 raises its own ExpanderException and others
         logger.warning("Could not expand the repeats (%s); using the score as written.", e)

@@ -22,6 +22,7 @@ from typing import Optional
 from sheet_music_mcp_core.errors import ProcessingError, public_message  # re-exported for server.py
 from sheet_music_mcp_core.measures import select_measures
 from sheet_music_mcp_core.parts import music21_part_infos, resolve_parts
+from sheet_music_mcp_core.repeats import check_played_length
 from sheet_music_mcp_core.sounding import sounding_pitches
 
 from .repeats import align_repeats, check_aligned
@@ -165,6 +166,8 @@ def extract_midi(
     musicxml_str = select_measures(musicxml_str, measures)
     # Repeats belong to the whole score: give every part those of the first part that has any.
     musicxml_str = align_repeats(musicxml_str)
+    if measures is None:
+        check_played_length(musicxml_str)  # a cut plays its bars once, whatever its repeats say
 
     try:
         score = music21.converter.parseData(musicxml_str, format="musicxml")

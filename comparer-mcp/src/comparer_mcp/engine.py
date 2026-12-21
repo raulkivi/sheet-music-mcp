@@ -23,6 +23,7 @@ from sheet_music_mcp_core.measure_index import MeasureIndex, MeasureRef
 from sheet_music_mcp_core.measures import parse_range
 from sheet_music_mcp_core.params import aliased
 from sheet_music_mcp_core.parts import PartSelectionError, music21_part_infos, resolve_parts
+from sheet_music_mcp_core.repeats import check_played_length
 
 from comparer_mcp.measure_comparator import (
     compare_key_signatures,
@@ -33,6 +34,7 @@ from comparer_mcp.measure_comparator import (
     voice_ordinals,
 )
 from comparer_mcp.beats import BeatClock, time_signatures_in_force
+from comparer_mcp.deadline import Check, Deadline, max_seconds, no_limit
 from comparer_mcp.measure_aligner import MeasurePair, align_parts
 from comparer_mcp.measure_selection import MeasureRange
 from comparer_mcp.models import (
@@ -103,6 +105,17 @@ def _parse_score_from_string(xml_str: str):
         return converter.parseData(xml_str, format="musicxml")
     except Exception as e:
         raise ProcessingError(public_message(e, "Failed to parse MusicXML"), "INVALID_INPUT")
+
+
+def _parse_pair(reference_xml: str, target_xml: str, options: Optional[dict], check: Check):
+    """Both scores parsed, after refusing repeats that options.expand_repeats could not play out."""
+    scores = []
+    for xml in (reference_xml, target_xml):
+        if (options or {}).get("expand_repeats") and validate_musicxml(xml)[0]:
+            check_played_length(xml)
+        scores.append(_parse_score_from_string(xml))
+        check()
+    return tuple(scores)
 
 
 def _parse_score_from_path(path: Path):
@@ -224,6 +237,7 @@ def _compare_measure(
     tgt_clock: BeatClock,
     ignore_articulations: bool = False,
     aligned_collector: Optional[list] = None,
+    check: Check = no_limit,
 ) -> MeasureDiff:
     ref_voices = measure_events(ref_measure)
     tgt_voices = measure_events(tgt_measure)
@@ -232,7 +246,7 @@ def _compare_measure(
     ordinals = voice_ordinals([*ref_voices, *tgt_voices])
     for voice_id, ref_notes, tgt_notes in match_voices(ref_voices, tgt_voices):
         voice_number = ordinals[str(voice_id)]
-        aligned = align_notes(ref_notes, tgt_notes)
+        aligned = align_notes(ref_notes, tgt_notes, check=check)
         for op in aligned:
             ref_info = (
                 note_to_info(op.reference, ignore_articulations) if op.reference is not None else None
@@ -347,6 +361,7 @@ def _compare_part(
     measures: Optional[tuple[int, int]] = None,
     ignore_articulations: bool = False,
     aligned_collector: Optional[list] = None,
+    check: Check = no_limit,
 ) -> _PartOutcome:
     ref_measures = _measures_of(ref_part)
     tgt_measures = _measures_of(tgt_part)
@@ -363,6 +378,7 @@ def _compare_part(
     extra: list[MeasureRef] = []
 
     for pair in pairs:
+        check()
         ref_id = ref_index[pair.reference] if pair.reference is not None else None
         tgt_id = tgt_index[pair.target] if pair.target is not None else None
         if not measure_range.contains(ref_id, tgt_id):
@@ -382,6 +398,7 @@ def _compare_part(
                     BeatClock(tgt_measures[pair.target], tgt_meters[pair.target]),
                     ignore_articulations,
                     aligned_collector,
+                    check,
                 )
             )
 
@@ -424,14 +441,17 @@ def _measures_of(part) -> list:
     return list(part.getElementsByClass("Measure"))
 
 
-def _measure_alignments(matched_pairs) -> list[list[MeasurePair]]:
+def _measure_alignments(matched_pairs, check: Check = no_limit) -> list[list[MeasurePair]]:
     """For each matched part pair, which reference measure is compared with which target one."""
-    return align_parts(
-        [
-            ([measure_content(m) for m in _measures_of(ref)], [measure_content(m) for m in _measures_of(tgt)])
-            for ref, tgt in matched_pairs
-        ]
-    )
+
+    def contents(part) -> list:
+        found = []
+        for measure in _measures_of(part):
+            check()
+            found.append(measure_content(measure))
+        return found
+
+    return align_parts([(contents(ref), contents(tgt)) for ref, tgt in matched_pairs], check)
 
 
 def _quoted(info) -> str:
@@ -517,15 +537,23 @@ def _overall_similarity(
     return _STRUCTURE_WEIGHT * structure_score + _NOTE_WEIGHT * note_score
 
 
-def _compare_scores(reference, target, options: Optional[dict] = None, aligned_collector: Optional[list] = None):
+def _compare_scores(
+    reference,
+    target,
+    options: Optional[dict] = None,
+    aligned_collector: Optional[list] = None,
+    check: Check = no_limit,
+):
     """Returns (ComparisonResult, reference, target) — reference/target are
     returned because options.expand_repeats/normalize_pitch produce new
     Score objects (music21 does not transform in place); callers that need
     to act on the same notes that were actually compared (e.g. annotation)
-    must use these, not the objects originally passed in."""
+    must use these, not the objects originally passed in. ``check`` may raise to stop the work."""
+    check()
     reference, target, part_filter, measures, ignore_articulations = _apply_score_options(
         reference, target, options
     )
+    check()
 
     # Stable MusicXML part IDs, never music21's part.id (docs/conventions.md, Part Selection)
     reference_parts = list(reference.parts)
@@ -547,11 +575,11 @@ def _compare_scores(reference, target, options: Optional[dict] = None, aligned_c
         [info_of[id(p)] for p in reference_parts],
         [info_of[id(p)] for p in target_parts],
     )
-    alignments = _measure_alignments(match_result.matched)
+    alignments = _measure_alignments(match_result.matched, check)
     outcomes = [
         _compare_part(
             ref, tgt, info_of[id(ref)], info_of[id(tgt)], pairs, measures, ignore_articulations,
-            aligned_collector,
+            aligned_collector, check,
         )
         for (ref, tgt), pairs in zip(match_result.matched, alignments)
     ]
@@ -576,10 +604,13 @@ def _compare_scores(reference, target, options: Optional[dict] = None, aligned_c
 
 
 def compare(reference_xml: str, target_xml: str, options: Optional[dict] = None) -> ComparisonResult:
-    """Compare two MusicXML strings and return a full ComparisonResult."""
-    reference = _parse_score_from_string(reference_xml)
-    target = _parse_score_from_string(target_xml)
-    result, _, _ = _compare_scores(reference, target, options)
+    """Compare two MusicXML strings and return a full ComparisonResult.
+
+    Raises ProcessingError PROCESSING_FAILED after ``COMPARER_MAX_SECONDS`` (deadline.py).
+    """
+    deadline = Deadline(max_seconds())
+    reference, target = _parse_pair(reference_xml, target_xml, options, deadline.check)
+    result, _, _ = _compare_scores(reference, target, options, check=deadline.check)
     return result
 
 
@@ -607,9 +638,10 @@ def compare_files(reference: str, target: str, options: Optional[dict] = None) -
             "UNSUPPORTED_FORMAT",
         )
 
+    deadline = Deadline(max_seconds())
     reference_score = _parse_score_from_path(ref_path)
     target_score = _parse_score_from_path(tgt_path)
-    result, _, _ = _compare_scores(reference_score, target_score, options)
+    result, _, _ = _compare_scores(reference_score, target_score, options, check=deadline.check)
     return result
 
 
@@ -622,11 +654,11 @@ def compare_with_annotations(
     blocks comparer_mcp.annotator uses to color the actual note objects that
     were compared and re-serialize them to MusicXML.
     """
-    reference = _parse_score_from_string(reference_xml)
-    target = _parse_score_from_string(target_xml)
+    deadline = Deadline(max_seconds())
+    reference, target = _parse_pair(reference_xml, target_xml, options, deadline.check)
     aligned_collector: list = []
     result, reference, target = _compare_scores(
-        reference, target, options, aligned_collector=aligned_collector
+        reference, target, options, aligned_collector=aligned_collector, check=deadline.check
     )
     return result, reference, target, aligned_collector
 

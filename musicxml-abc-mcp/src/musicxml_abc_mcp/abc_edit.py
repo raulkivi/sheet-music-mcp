@@ -32,14 +32,12 @@ from sheet_music_mcp_core.scores import parse_score
 from .abc_bars import split_bars
 from .abc_carry import carry_notations
 from .abc_staff import STAFF_ID, with_other_staves
-from .engine import abc_to_musicxml
+from .engine import MAX_ABC_CHARS, abc_to_musicxml
 
 __all__ = ["MAX_ABC_CHARS", "MAX_EDIT_BARS", "apply_abc_edit"]
 
 logger = logging.getLogger(__name__)
 
-# 64 KiB of ABC is about 20x a long hymn (a few KB) yet bounds memory and the line scanner.
-MAX_ABC_CHARS = 65536
 # Each bar costs one music21 parse (tens of ms); 64 bars is a full page of a choral part
 # and bounds one call to a few seconds. Longer passages are edited in several calls.
 MAX_EDIT_BARS = 64

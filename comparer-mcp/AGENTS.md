@@ -64,6 +64,7 @@ comparer-mcp/
 │   ├── events.py            # Note events (tie chains merged, forward gaps as rests)
 │   ├── pitches.py           # Pitch identity, unpitched notes included
 │   ├── beats.py             # Beats from the time signature in force per measure
+│   ├── deadline.py          # Time limit of one comparison
 │   ├── note_aligner.py      # Onset-aware edit-distance note alignment
 │   ├── note_attributes.py   # Lyric, tie, articulation and spelling differences
 │   ├── report.py            # Human-readable comparison report (pure ComparisonResult -> str)
@@ -177,5 +178,7 @@ Gotchas (remediation, 2026-12):
 
 - **Core library:** `music21` — MusicXML parsing, score model, stream alignment
 - **No system dependencies** required
+- **`COMPARER_MAX_SECONDS`** (default 300): time limit of one comparison. A new loop whose length depends
+  on the scores must call the `check` it is passed (`deadline.py`).
 - **music21 import is slow** (~2s first time) — this is expected
 - **Python 3.11+**; `asyncio_mode = "auto"` in pytest config

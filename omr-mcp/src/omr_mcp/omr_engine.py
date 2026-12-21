@@ -6,7 +6,6 @@ import re
 import subprocess
 import tempfile
 import urllib.request
-import zipfile
 import xml.etree.ElementTree as ET
 from defusedxml.ElementTree import fromstring as _fromstring  # type: ignore[import-untyped]
 from pathlib import Path
@@ -18,6 +17,8 @@ from typing import Any, Optional
 
 from sheet_music_mcp_core.errors import ProcessingError, error_payload, public_message
 from sheet_music_mcp_core.output_commit import OutputCommitter
+from sheet_music_mcp_core.paths import max_score_bytes
+from sheet_music_mcp_core.scores import read_score_file
 
 from .onnx_compat import fix_negative_convtranspose_pads
 from .page_merge import MergedScore, PageMerger
@@ -359,11 +360,8 @@ def _run_audiveris(image_path: str) -> str:
             "recommended) or no recognizable staves were found."
         )
 
-    with zipfile.ZipFile(mxl_path) as z:
-        xml_names = [n for n in z.namelist() if n.endswith(".xml") and "META-INF" not in n]
-        if not xml_names:
-            raise RuntimeError("Audiveris output has no MusicXML entry")
-        musicxml_content = z.read(xml_names[0]).decode("utf-8")
+    # Bounded while unpacking: the archive's own size says nothing about the score inside.
+    musicxml_content = read_score_file(mxl_path, max_bytes=max_score_bytes())
 
     result_path = Path(output_dir) / f"{stem}.musicxml"
     result_path.write_text(musicxml_content, encoding="utf-8")
@@ -537,6 +535,9 @@ def recognize_image(
 
     except RecognitionCanceled:
         raise
+    except ProcessingError as e:
+        # The engine's score is over the size limit or is not a readable score file.
+        return e.to_payload()
     except ImportError as e:
         hint = "Please install with: pip install oemer" if engine == "oemer" else str(e)
         return {

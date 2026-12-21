@@ -47,7 +47,8 @@ Grading rules for the per-note breakdown:
 - The reference notes MUST be the part's sounding pitches (a transposing part, such as a tenor
   written an octave up, through `sheet_music_mcp_core.sounding`), with repeats expanded, tied notes
   merged, grace notes skipped and the first voice of a part with several (PIT-8). If repeats cannot
-  be expanded the written order is used and a warning is logged.
+  be expanded, or would play more bars than the core allows (`repeats.check_played_length`), the
+  written order is used and a warning is logged.
 
 ### FR-2 — Score loading
 
@@ -55,6 +56,9 @@ The server MUST accept a MusicXML document (inline, or as a file path: FR-8) and
 
 The session MUST persist in server memory until it is explicitly stopped, it has been idle longer
 than the idle timeout (FR-7), or the server restarts.
+
+At most 32 sessions (`MAX_SESSIONS`) MAY be open at once. A further `load_score` or `start_practice`
+MUST return `PROCESSING_FAILED` with a `hint` to stop one; open sessions are never closed for it.
 
 ### FR-3 — Real-time monitoring start
 
@@ -628,7 +632,7 @@ folders, `os.pathsep`-separated) and `SHEET_MUSIC_MAX_SCORE_BYTES` (default 16 M
 | `INVALID_INPUT` | MusicXML cannot be parsed (inline or from `musicxml_path`) |
 | `INVALID_PARAMETER` | Part name not found in score; both or neither of `musicxml` / `musicxml_path`; `audio_path` outside the read roots; `musicxml_path` outside the read roots or with a wrong suffix; `measures` reversed, malformed or outside the score (with a `hint` naming its first and last bars) |
 | `SESSION_NOT_FOUND` | session_id is unknown; call `load_score` first. If the idle timeout closed it, the error adds a `hint`: "The session timed out after N minutes idle; call stop_monitoring for the summary, then load_score to start again." |
-| `PROCESSING_FAILED` | Microphone unavailable; no pitch detected; audio hardware error; a live session whose audio processing failed |
+| `PROCESSING_FAILED` | Microphone unavailable; no pitch detected; audio hardware error; a live session whose audio processing failed; 32 sessions already open |
 
 ---
 

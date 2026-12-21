@@ -47,7 +47,8 @@ The server MUST accept a list of part IDs and synthesize only those parts.
   Repeat barlines and endings written in some parts only are copied from the first part that has
   any to the same bars of the others (`repeats.align_repeats`); parts that would still repeat
   different bars (a jump such as D.C. in one part only), or repeats music21 cannot expand, are
-  `INVALID_INPUT` with a hint (SYN-10).
+  `INVALID_INPUT` with a hint (SYN-10). So is a score whose repeats would play more bars than the
+  core allows (`repeats.check_played_length`), before anything is expanded.
 - **Chord symbols** (`<harmony>`) MUST NOT be played (SYN-11).
 - **Length limit.** A track whose MIDI lasts longer than `SYNTH_MAX_AUDIO_SECONDS` (default 1200 s,
   20 minutes; an invalid or non-positive value falls back to the default) MUST be rejected with
