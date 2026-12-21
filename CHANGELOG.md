@@ -244,7 +244,8 @@ round trip; not checked with a human voice or a real microphone. Details per ite
   `INVALID_INPUT` with a hint to remove the `xmlns` declaration; it failed later with an unclear
   error.
 - **Error messages.** Library error text returned to the caller has absolute, home and Windows
-  paths and `file:` addresses replaced by `<path>`; the full detail goes to the server log. Error
+  paths and `file:` addresses replaced by `<path>`, including paths with spaces in folder or
+  file names; the full detail goes to the server log. Error
   codes are unchanged. Install hints, `health_check` details and messages that name the output
   root or echo the caller's own path are left as they were.
 
