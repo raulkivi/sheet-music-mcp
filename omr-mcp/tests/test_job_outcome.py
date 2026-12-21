@@ -80,3 +80,17 @@ def test_engine_notes_hold_no_page_errors(pages):
 
     assert result.get("warnings", []) == []
     assert [error["index"] for error in result["_page_errors"]] == [2]
+
+
+# --- OMR-10 --------------------------------------------------------------------------------------
+
+
+def test_all_pages_recognized_with_a_warning_is_succeeded(pages):
+    paths, outputs = pages
+    outputs[paths[0]] = GOOD
+    outputs[paths[1]] = EMPTY_BAR
+
+    status = _finish(paths)
+
+    assert status["state"] == "succeeded"
+    assert "EMPTY_MEASURE" in [w["code"] for w in status["warnings"]]

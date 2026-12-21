@@ -294,9 +294,8 @@ class RecognitionJobs:
                     job.message = job.error
                 return
             published = self._publisher(job_id, result)
-            partial = bool(
-                published.get("_page_errors") or published.get("warnings")
-            )
+            # partial means a page is missing from the score; warnings alone do not (OMR-10).
+            partial = bool(published.get("_page_errors"))
             if "metadata" in published:
                 published["metadata"] = public_recognition_metadata(
                     published["metadata"]
@@ -319,7 +318,7 @@ class RecognitionJobs:
                 job.finish_locked("partial" if partial else "succeeded", self._clock)
                 job.progress = job.total
                 job.message = (
-                    "Recognition completed with warnings."
+                    "Recognition completed; some pages could not be recognized."
                     if job.state == "partial"
                     else "Recognition completed."
                 )
