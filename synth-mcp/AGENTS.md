@@ -173,6 +173,7 @@ Synthesis tests **skip automatically** when `SYNTH_SOUNDFONT_PATH` is unset.
   store on every `get`, so it expires with the WAV; tests swap both with `tests/conftest.py:use_store`.
   Fakes of `synthesize_midi` must write a WAV (`tests/midi_helpers.py:fake_render`). Errors of
   the structured tools are `isError` results without `structuredContent`.
+- **Generated files are kept 30 days.** WAVs written to the default `<output root>/audio/output-<timestamp>.wav` and stored for the Practice Player are deleted by the core artifact store's retention sweep once older than `SHEET_MUSIC_OUTPUT_RETENTION_DAYS` (default 30; 0 or less disables; an invalid value falls back to 30). A caller-chosen `output_path` is never deleted, and expiry of `audio_id` does not delete the file.
 - **Gain 1.0 is CC7 100, not 64.** A channel nothing sets keeps MIDI's default volume 100, so
   `cc7_value` maps 1.0 to `DEFAULT_CC7`; any other value makes "no change" audibly louder or quieter
   (64 was 7.7 dB down, FluidSynth's CC7 curve is 40 log10).
