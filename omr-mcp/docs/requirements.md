@@ -180,6 +180,13 @@ copy, which is removed like a decoded inline input. Error codes are unchanged: a
 or PDF `FILE_TOO_LARGE`; for a multi-page request they stay the failing page's error.
 `page_sources` and `metadata.source` name the caller's file, not the copy.
 
+A process that is stopped or killed mid-call cannot remove its private folders, so at startup the
+server MUST remove abandoned ones from the temporary folder: only direct children named with one of
+its own prefixes (`omr-src-`, `omr-pdf-`, `omr-pdf-src-`, `omr-engine-`) that are real directories
+(not symlinks) owned by the current user with no group or other permissions, older than 24 hours,
+and not tagged with the process id of a server that is still running. Startup never fails because
+of the sweep, and it does nothing on platforms where removal could follow a symlink.
+
 Raw standard base64 is accepted regardless of length or path-separator characters, including
 unpadded standard base64, when it decodes to the bytes of an image (or PDF) file; many paths are
 valid base64 too, so other text is taken as a path (a missing one is `FILE_NOT_FOUND`). Explicit
