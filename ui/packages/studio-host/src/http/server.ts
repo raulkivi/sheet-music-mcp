@@ -167,8 +167,8 @@ export async function startStudioServer(options: StudioServerOptions): Promise<S
       return refuse(request, response, 401, "The Studio session token is missing or wrong.");
     }
     const upload = path === STUDIO_WIRE.paths.importFiles;
-    const handler = routes.get(path);
-    if (handler === undefined && !upload) return refuse(request, response, 404, "Not found.");
+    const handler = upload ? undefined : routes.get(path);
+    if (!upload && typeof handler !== "function") return refuse(request, response, 404, "Not found.");
 
     const controller = new AbortController();
     response.on("close", () => {
@@ -182,7 +182,8 @@ export async function startStudioServer(options: StudioServerOptions): Promise<S
         run = () => options.host.importUpload({ kind, name, bytes }, { signal: controller.signal });
       } else {
         const body = await readJsonBody(request, maxBodyBytes);
-        run = () => handler!(body, controller.signal);
+        if (typeof handler !== "function") return refuse(request, response, 404, "Not found.");
+        run = () => handler(body, controller.signal);
       }
     } catch (error) {
       if (error instanceof BodyError) {
