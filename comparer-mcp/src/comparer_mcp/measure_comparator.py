@@ -6,10 +6,13 @@ single sequence with every voice's notes interleaved by offset (Phase 1
 behaviour, see docs/HANDOVER.md).
 """
 
+from typing import NamedTuple, Optional
+
 from music21 import key as key_mod
 from music21 import meter as meter_mod
+from sheet_music_mcp_core.measure_index import MeasureIndex
 
-from comparer_mcp.measure_aligner import MeasureContent
+from comparer_mcp.measure_aligner import MeasureContent, MeasurePair, pair_by_position
 from comparer_mcp.models import SignatureDiff
 from comparer_mcp.utils import note_signature
 
@@ -35,52 +38,78 @@ def _time_repr(ts) -> str:
     return ts.ratioString
 
 
-def _signature_changes(part, cls, repr_fn) -> dict[int, str]:
-    """Map measure_number -> repr(value) for measures where a `cls` element
-    (KeySignature or TimeSignature) is explicitly present, i.e. where the
-    signature changes."""
-    changes = {}
-    for m in part.getElementsByClass("Measure"):
-        for el in m.getElementsByClass(cls):
-            changes[m.number] = repr_fn(el)
-    return changes
+class _SignatureState(NamedTuple):
+    """The signature in force at one measure, and whether the measure sets it."""
+
+    changed: bool
+    value: Optional[str]
 
 
-def _diff_signature_changes(ref_changes: dict, tgt_changes: dict) -> list[SignatureDiff]:
-    """Compare two change-point maps at every measure where the reference
-    has an explicit signature, carrying the target's most recent value
-    forward to that same measure number."""
+def _signature_states(part, cls, repr_fn) -> list[_SignatureState]:
+    """Per measure position: the value in force (carried forward) and whether it is set there."""
+    states = []
+    current = None
+    for measure in part.getElementsByClass("Measure"):
+        found = list(measure.getElementsByClass(cls))
+        if found:
+            current = repr_fn(found[-1])
+        states.append(_SignatureState(bool(found), current))
+    return states
+
+
+def diff_signatures(
+    ref_states: list[_SignatureState],
+    tgt_states: list[_SignatureState],
+    pairs: list[MeasurePair],
+    ref_index: MeasureIndex,
+) -> list[SignatureDiff]:
+    """Differences at the change points of either side, walking the aligned measures.
+
+    A change in a measure that has no counterpart (added or missing) is compared at the next
+    compared pair. Reported at the reference measure's bar number.
+    """
     diffs = []
-    tgt_current = None
-    tgt_index = 0
-    tgt_items = sorted(tgt_changes.items())
-
-    for number in sorted(ref_changes):
-        while tgt_index < len(tgt_items) and tgt_items[tgt_index][0] <= number:
-            tgt_current = tgt_items[tgt_index][1]
-            tgt_index += 1
-        ref_value = ref_changes[number]
-        if ref_value != tgt_current:
+    pending = True  # the first compared pair always compares the opening signatures
+    for pair in pairs:
+        if pair.reference is not None and ref_states[pair.reference].changed:
+            pending = True
+        if pair.target is not None and tgt_states[pair.target].changed:
+            pending = True
+        if pair.reference is None or pair.target is None or not pending:
+            continue
+        pending = False
+        ref_value = ref_states[pair.reference].value
+        tgt_value = tgt_states[pair.target].value
+        if ref_value != tgt_value:
             diffs.append(
-                SignatureDiff(measure_number=number, reference_value=ref_value, target_value=tgt_current)
+                SignatureDiff(
+                    measure_number=ref_index[pair.reference].bar,
+                    reference_value=ref_value,
+                    target_value=tgt_value,
+                )
             )
     return diffs
 
 
-def compare_key_signatures(ref_part, tgt_part) -> list[SignatureDiff]:
-    """Key signature differences between two parts, at measures where the
-    reference part's key signature changes."""
-    ref_changes = _signature_changes(ref_part, key_mod.KeySignature, _key_repr)
-    tgt_changes = _signature_changes(tgt_part, key_mod.KeySignature, _key_repr)
-    return _diff_signature_changes(ref_changes, tgt_changes)
+def _compare_signatures(ref_part, tgt_part, cls, repr_fn, pairs) -> list[SignatureDiff]:
+    ref_states = _signature_states(ref_part, cls, repr_fn)
+    tgt_states = _signature_states(tgt_part, cls, repr_fn)
+    if pairs is None:
+        pairs = pair_by_position(len(ref_states), len(tgt_states))
+    return diff_signatures(ref_states, tgt_states, pairs, MeasureIndex.from_music21(ref_part))
 
 
-def compare_time_signatures(ref_part, tgt_part) -> list[SignatureDiff]:
-    """Time signature differences between two parts, at measures where the
-    reference part's time signature changes."""
-    ref_changes = _signature_changes(ref_part, meter_mod.TimeSignature, _time_repr)
-    tgt_changes = _signature_changes(tgt_part, meter_mod.TimeSignature, _time_repr)
-    return _diff_signature_changes(ref_changes, tgt_changes)
+def compare_key_signatures(ref_part, tgt_part, pairs: Optional[list[MeasurePair]] = None) -> list[SignatureDiff]:
+    """Key signature differences at the measures where either part's key signature changes.
+
+    ``pairs`` is the measure alignment (positions); by default measures are paired by position.
+    """
+    return _compare_signatures(ref_part, tgt_part, key_mod.KeySignature, _key_repr, pairs)
+
+
+def compare_time_signatures(ref_part, tgt_part, pairs: Optional[list[MeasurePair]] = None) -> list[SignatureDiff]:
+    """Time signature differences at the measures where either part's time signature changes."""
+    return _compare_signatures(ref_part, tgt_part, meter_mod.TimeSignature, _time_repr, pairs)
 
 
 def measure_voices(measure) -> dict:

@@ -53,8 +53,8 @@ class NoteDiff:
 class SignatureDiff:
     """Key or time signature that differs between reference and target."""
 
-    measure_number: int
-    reference_value: str  # e.g. "G major", "3/4"
+    measure_number: int  # bar number of the reference measure
+    reference_value: Optional[str]  # e.g. "G major", "3/4"; None if the reference has none
     target_value: Optional[str]  # None if missing
 
     def to_dict(self) -> dict:

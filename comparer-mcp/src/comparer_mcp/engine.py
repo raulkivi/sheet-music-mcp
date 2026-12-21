@@ -288,8 +288,8 @@ def _compare_part(
     structure_score = matched_measures / total_measures
     similarity = _STRUCTURE_WEIGHT * structure_score + _NOTE_WEIGHT * note_score
 
-    key_sig_diffs = compare_key_signatures(ref_part, tgt_part)
-    time_sig_diffs = compare_time_signatures(ref_part, tgt_part)
+    key_sig_diffs = compare_key_signatures(ref_part, tgt_part, pairs)
+    time_sig_diffs = compare_time_signatures(ref_part, tgt_part, pairs)
     if measures:
         start, end = measures
         key_sig_diffs = [d for d in key_sig_diffs if start <= d.measure_number <= end]

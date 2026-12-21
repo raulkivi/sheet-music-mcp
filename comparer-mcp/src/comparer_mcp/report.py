@@ -94,17 +94,23 @@ def _describe_part(part_diff: PartDiff) -> list:
         lines.append(f"measure {number} added in target (not in reference)")
 
     for diff in part_diff.key_sig_diffs:
-        target = diff.target_value if diff.target_value is not None else "(missing)"
-        lines.append(f"key signature at measure {diff.measure_number}: {diff.reference_value} → {target}")
+        lines.append(
+            f"key signature at measure {diff.measure_number}: {_value(diff.reference_value)} → {_value(diff.target_value)}"
+        )
 
     for diff in part_diff.time_sig_diffs:
-        target = diff.target_value if diff.target_value is not None else "(missing)"
-        lines.append(f"time signature at measure {diff.measure_number}: {diff.reference_value} → {target}")
+        lines.append(
+            f"time signature at measure {diff.measure_number}: {_value(diff.reference_value)} → {_value(diff.target_value)}"
+        )
 
     for run in _group_runs(part_diff.measure_diffs):
         lines.append(_describe_run(run["operation"], run["items"]))
 
     return lines
+
+
+def _value(value) -> str:
+    return value if value is not None else "(missing)"
 
 
 def _labels(labels: list, numbers: list) -> list:
