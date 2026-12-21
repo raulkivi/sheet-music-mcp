@@ -27,11 +27,12 @@ def get_backend() -> str:
     return os.environ.get("PITCH_BACKEND", "librosa").lower()
 
 
-def detect_pitches(audio_path: str) -> list[tuple[float, float, float]]:
+def detect_pitches(audio_path) -> list[tuple[float, float, float]]:
     """Detect pitches from a WAV file.
 
     Args:
-        audio_path: Path to a WAV file (any sample rate; stereo is mixed to mono).
+        audio_path: Path to a WAV file (any sample rate; stereo is mixed to mono), or the file
+            already open in binary mode; it is read from its start.
 
     Returns:
         List of (time_sec, freq_hz, confidence) tuples for voiced frames only.
@@ -41,7 +42,9 @@ def detect_pitches(audio_path: str) -> list[tuple[float, float, float]]:
         RuntimeError: if the backend is unavailable or the file cannot be read.
         FileNotFoundError: if audio_path does not exist.
     """
-    if not Path(audio_path).exists():
+    if hasattr(audio_path, "read"):
+        audio_path.seek(0)
+    elif not Path(audio_path).exists():
         raise FileNotFoundError("Audio file not found")
 
     backend = get_backend()
@@ -52,7 +55,7 @@ def detect_pitches(audio_path: str) -> list[tuple[float, float, float]]:
         return _detect_librosa(audio_path)
 
 
-def _detect_librosa(audio_path: str) -> list[tuple[float, float, float]]:
+def _detect_librosa(audio_path) -> list[tuple[float, float, float]]:
     """Detect pitches using librosa's pYIN algorithm.
 
     pYIN is a probabilistic extension of YIN, well-suited for monophonic singing voice.
@@ -144,7 +147,7 @@ def _difference(frame: np.ndarray, lag: int) -> float:
     return float(np.sum((a - b) ** 2)) / energy if energy > 0 else float("inf")
 
 
-def _detect_crepe(audio_path: str) -> list[tuple[float, float, float]]:
+def _detect_crepe(audio_path) -> list[tuple[float, float, float]]:
     """Detect pitches using the CREPE CNN model (requires TensorFlow)."""
     try:
         import crepe

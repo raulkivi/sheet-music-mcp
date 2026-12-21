@@ -186,7 +186,9 @@ file contents in an error. A score loaded by path then gets the same checks and 
 result as the same score inline: `load_score` creates the same session (part, notes, tempo).
 
 `audio_path` MUST be read only inside the same read roots (owner decision 2026-12-21, W2-3). It
-goes through the core `paths.confine_input_path()` before the file is opened or its header read:
+is opened once through the core `paths.open_confined_input()` (the root check of
+`confine_input_path()` and an open that follows no symlink swapped in after the check); the header
+check, the limits and the analysis read that open file and never open the name again:
 `~`, a relative path (against the output root), `..` and symlinks are resolved first, so a link
 inside a root that points outside is refused. Outside every root is `INVALID_PARAMETER`
 ("audio_path must be inside one of the allowed folders", with a `hint` naming the allowed folders

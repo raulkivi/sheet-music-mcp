@@ -9,6 +9,7 @@ import logging
 import math
 import os
 import wave
+from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO, Mapping, Optional, Union
 
@@ -27,6 +28,9 @@ logger = logging.getLogger(__name__)
 AUDIO_NOT_FOUND = "audio_path: file not found"
 AUDIO_UNREADABLE = "audio_path: the file could not be read"
 
+# A recording: its path, or the file already open in binary mode.
+AudioSource = Union[str, "os.PathLike[str]", BinaryIO]
+
 
 def validate_audio_path(path: str) -> tuple[bool, str]:
     """Return (True, '') if path is a readable 16-bit PCM WAV file, else (False, reason).
@@ -34,7 +38,8 @@ def validate_audio_path(path: str) -> tuple[bool, str]:
     The format is read from the file's header, not its extension: a renamed MP3
     or a 24-bit WAV is rejected here rather than failing or misreading later.
     The reason names the parameter only, never the path or the operating system's text; that
-    detail is logged at warning level.
+    detail is logged at warning level. The server checks the file it opened with
+    ``validate_audio_source`` instead, so the name is not opened twice.
     """
     if not path or not path.strip():
         return False, "audio_path is empty."
@@ -42,29 +47,50 @@ def validate_audio_path(path: str) -> tuple[bool, str]:
     if not p.is_file():
         logger.warning("Audio file not found: %s", path)
         return False, AUDIO_NOT_FOUND
+    return validate_audio_source(p)
+
+
+def validate_audio_source(source: AudioSource) -> tuple[bool, str]:
+    """``validate_audio_path`` for a path or an open binary file: the WAV header check alone.
+
+    An open file is read from its start and left at its start.
+    """
     try:
-        problem = _wav_format_problem(p)
+        problem = _wav_format_problem(source)
     except OSError as exc:
-        logger.warning("Audio file %s could not be read: %s", path, exc)
+        logger.warning("Audio file %s could not be read: %s", getattr(source, "name", source), exc)
         return False, AUDIO_UNREADABLE
     if problem:
         return False, f"Unsupported audio format: {problem}. Only WAV (16-bit PCM) is supported."
     return True, ""
 
 
-def _wav_format_problem(path: Path) -> str:
+def _wav_format_problem(source: AudioSource) -> str:
     """Describe why the file is not 16-bit PCM WAV, or return '' when it is.
 
     Raises OSError when the file cannot be read at all.
     """
     try:
-        with wave.open(str(path), "rb") as wav:
+        with _rewound(source) as opened, wave.open(opened, "rb") as wav:
             width = wav.getsampwidth()
     except (wave.Error, EOFError) as exc:
         return f"not a PCM WAV file ({exc})"
     if width != 2:
         return f"{8 * width}-bit PCM"
     return ""
+
+
+@contextmanager
+def _rewound(source: AudioSource):
+    """A path as a string, or an open file at its start that is rewound again afterwards."""
+    if not hasattr(source, "read"):
+        yield os.fspath(source)
+        return
+    source.seek(0)
+    try:
+        yield source
+    finally:
+        source.seek(0)
 
 
 MAX_AUDIO_BYTES_ENV = "PITCH_MAX_AUDIO_BYTES"
@@ -122,9 +148,6 @@ def _limit_text(name: str, environ: Optional[Mapping[str, str]]) -> str:
     return environ.get(name, "").strip()
 
 
-AudioSource = Union[str, "os.PathLike[str]", BinaryIO]
-
-
 def check_audio_limits(source: AudioSource, environ: Optional[Mapping[str, str]] = None) -> None:
     """Refuse a recording over ``max_audio_bytes()`` or ``max_audio_seconds()``.
 
@@ -156,16 +179,9 @@ def _audio_size(source: AudioSource) -> int:
 
 
 def _audio_seconds(source: AudioSource) -> float:
-    opened = source if hasattr(source, "read") else os.fspath(source)
-    if hasattr(opened, "seek"):
-        opened.seek(0)
-    try:
-        with wave.open(opened, "rb") as wav:
-            rate = wav.getframerate()
-            frames = wav.getnframes()
-    finally:
-        if hasattr(opened, "seek"):
-            opened.seek(0)
+    with _rewound(source) as opened, wave.open(opened, "rb") as wav:
+        rate = wav.getframerate()
+        frames = wav.getnframes()
     return frames / rate if rate > 0 else 0.0
 
 

@@ -2,12 +2,13 @@
 
 import base64
 import binascii
+import os
 import re
 import shutil
 import tempfile
 import threading
 from pathlib import Path
-from typing import NamedTuple, Optional, Tuple
+from typing import BinaryIO, NamedTuple, Optional, Tuple
 from PIL import Image
 import logging
 from sheet_music_mcp_core.errors import ProcessingError
@@ -101,6 +102,84 @@ def is_base64_image_data(value: str) -> bool:
         return False
 
 
+IMAGE_NOT_FOUND = "Image file not found"
+_COPY_CHUNK_BYTES = 1024 * 1024
+
+
+class RefusedInput(str):
+    """A caller's page the server refused before recognition, reported by the engine as that page's
+    error (FILE_NOT_FOUND, UNSUPPORTED_FORMAT, FILE_TOO_LARGE), as if it had checked the file.
+
+    The string is a path in a private temporary folder that never exists, so a preview or staff
+    count tried on it finds nothing and the caller's name is never opened again.
+    """
+
+    error: ProcessingError
+
+    def __new__(cls, placeholder: str, error: ProcessingError) -> "RefusedInput":
+        value = super().__new__(cls, placeholder)
+        value.error = error
+        return value
+
+
+def check_source_suffix(name: str, supported: Optional[set[str]] = None) -> None:
+    """UNSUPPORTED_FORMAT unless ``name`` ends in one of ``supported``.
+
+    Default: PNG or JPEG, or PDF too with the ``pdf`` extra.
+    """
+    suffix = Path(name).suffix
+    if supported is None:
+        supported = SUPPORTED_SOURCE_FORMATS if pdf_support_available() else SUPPORTED_IMAGE_FORMATS
+    if suffix.lower() not in supported:
+        raise ProcessingError(
+            f"Unsupported format: {suffix[:16]}. Supported: {', '.join(sorted(supported))}",
+            "UNSUPPORTED_FORMAT",
+        )
+
+
+def copy_to_private_file(
+    source: BinaryIO, name: str, *, max_bytes: Optional[int] = None, kind: str = "File"
+) -> Path:
+    """Copy an open input into ``<temp>/omr-src-<random>/<name>`` for an engine that needs a path.
+
+    The folder is new and private (0700) and the file is created exclusively (0600), so nobody
+    else can swap it; only the last component of ``name`` is used. The limit is enforced while
+    copying, not by ``stat``: past ``max_bytes`` the copy stops, the folder is removed and
+    ProcessingError FILE_TOO_LARGE ("<kind> too large: ...") is raised. ``max_bytes`` defaults to
+    ``MAX_IMAGE_SIZE``. The caller owns the file and its folder (remove both, as ``owned_paths``
+    are).
+    """
+    if max_bytes is None:
+        max_bytes = MAX_IMAGE_SIZE
+    folder = Path(tempfile.mkdtemp(prefix="omr-src-"))
+    target = folder / (Path(name).name or "input")
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0)
+        with os.fdopen(os.open(target, flags, 0o600), "wb") as copy:
+            copied = 0
+            while chunk := source.read(min(_COPY_CHUNK_BYTES, max_bytes + 1 - copied)):
+                copied += len(chunk)
+                if copied > max_bytes:
+                    raise ProcessingError(
+                        f"{kind} too large: {_reported_size(source, max_bytes)} bytes (max: {max_bytes} bytes)",
+                        "FILE_TOO_LARGE",
+                    )
+                copy.write(chunk)
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return target
+
+
+def _reported_size(source: BinaryIO, max_bytes: int) -> str:
+    """The file's size for the message, or "more than <max>" when stat cannot tell."""
+    try:
+        size = os.fstat(source.fileno()).st_size
+    except (AttributeError, OSError, ValueError):  # io.UnsupportedOperation is both
+        size = 0
+    return str(size) if size > max_bytes else f"more than {max_bytes}"
+
+
 def check_image_file(image_path: str) -> None:
     """The FR-5 checks for an image path; raises ProcessingError with the documented code.
 
@@ -110,13 +189,8 @@ def check_image_file(image_path: str) -> None:
     """
     path = Path(image_path)
     if not path.is_file():
-        raise ProcessingError("Image file not found", "FILE_NOT_FOUND")
-    supported = SUPPORTED_SOURCE_FORMATS if pdf_support_available() else SUPPORTED_IMAGE_FORMATS
-    if path.suffix.lower() not in supported:
-        raise ProcessingError(
-            f"Unsupported format: {path.suffix[:16]}. Supported: {', '.join(sorted(supported))}",
-            "UNSUPPORTED_FORMAT",
-        )
+        raise ProcessingError(IMAGE_NOT_FOUND, "FILE_NOT_FOUND")
+    check_source_suffix(path.name)
     size = path.stat().st_size
     if size > MAX_IMAGE_SIZE:
         raise ProcessingError(
@@ -181,6 +255,11 @@ def _load_pdfium():
             hint=PDF_EXTRA_HINT,
         ) from error
     return pypdfium2
+
+
+def require_pdf_support() -> None:
+    """Raise ProcessingError PDF_SUPPORT_MISSING (with a hint) without the ``pdf`` extra."""
+    _load_pdfium()
 
 
 def pdf_support_available() -> bool:

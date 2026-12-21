@@ -43,6 +43,7 @@ class TestRecognizeSheetToFile:
         fake = _success(out)
         monkeypatch.setattr(srv, "recognize_image_to_file", fake)
         input_path = str(output_root / "page.png")
+        (output_root / "page.png").write_bytes(b"\x89PNG")  # read once; the engine gets a copy
 
         result = asyncio.run(srv.call_tool("recognize_sheet_to_file", {"input_path": input_path}))
 
