@@ -106,6 +106,8 @@ Every `health_check` tool returns the core's standard report as `structuredConte
 Setup Doctor app ([proposal §5.7](research/mcp-apps-ux-proposal.md#57-all-servers-setup-doctor)).
 Its text `content` stays as it is.
 
+When a server's `ui://` pages are not packaged, `ui_registry.add_pages_check(report)` adds a `UI pages` row (`warn`, with the build command as `fix_snippet`) and `ui_registry.log_missing(logger)` logs one startup warning, so a source install does not silently lose its UI links (UIP-9).
+
 ```json
 {
   "status": "ready | degraded | not_ready",

@@ -546,7 +546,7 @@ async def _health_check(arguments: dict, ctx) -> CallToolResult:
             lines.append(f"  - {note}")
     return CallToolResult(
         content=[TextContent(type="text", text="\n".join(lines))],
-        structured_content=build_health_report(status),
+        structured_content=ui_registry.add_pages_check(build_health_report(status)),
     )
 
 
@@ -646,6 +646,8 @@ app = Server(
 
 def main():
     """Entry point for render-mcp."""
+    # Pages are built from ui/ and packaged; a source or git install has none (UIP-9).
+    ui_registry.log_missing(logger)
     logger.info("render-mcp starting…")
 
     backend = detect_backend()

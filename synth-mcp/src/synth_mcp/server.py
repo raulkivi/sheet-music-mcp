@@ -546,7 +546,7 @@ async def _health_check(arguments: dict, ctx) -> CallToolResult:
     p = probe()
     return CallToolResult(
         content=[TextContent(type="text", text=health_text(p))],
-        structured_content=build_health_report(p),
+        structured_content=ui_registry.add_pages_check(build_health_report(p)),
     )
 
 
@@ -699,6 +699,8 @@ app = Server(
 
 def main():
     """Entry point for synth-mcp."""
+    # Pages are built from ui/ and packaged; a source or git install has none (UIP-9).
+    ui_registry.log_missing(logger)
     soundfont_path = os.environ.get("SYNTH_SOUNDFONT_PATH", "")
     if not soundfont_path:
         logger.warning(

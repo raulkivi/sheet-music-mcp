@@ -435,7 +435,7 @@ async def _plain_tool(name: str, arguments: dict, ctx) -> list:
             # structuredContent is derived from the raw dict; the text stays byte-identical.
             return CallToolResult(
                 content=[TextContent(type="text", text=json.dumps(raw, indent=2))],
-                structured_content=build_health_report(raw),
+                structured_content=ui_registry.add_pages_check(build_health_report(raw)),
             )
         except Exception as e:
             logger.error("health_check unexpected error: %s", e)
@@ -469,6 +469,8 @@ app = Server(
 
 def main():
     """Entry point for musicxml-abc-mcp."""
+    # Pages are built from ui/ and packaged; a source or git install has none (UIP-9).
+    ui_registry.log_missing(logger)
     logger.info("musicxml-abc-mcp starting…")
 
     try:

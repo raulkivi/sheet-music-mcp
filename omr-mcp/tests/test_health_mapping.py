@@ -231,6 +231,7 @@ class TestServerWiring:
             "ui://omr/setup-doctor",
         ]
 
+    @pytest.mark.usefixtures("packaged_ui")  # the pages row is test_health_pages.py's subject
     def test_result_has_the_old_text_and_the_standard_structured_content(self, monkeypatch):
         engine_raw = raw(audiveris={"status": "ok", "path": "/bin/Audiveris",
                                     "version": "5.11.0", "note": "Ready to use."})

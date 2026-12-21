@@ -88,6 +88,7 @@ async def _tools():
 
 
 class TestServerWiring:
+    @pytest.mark.usefixtures("packaged_ui")  # the pages row is test_health_pages.py's subject
     async def test_text_content_unchanged_and_structured_content_is_the_report(self):
         with patch.object(server, "health_check", return_value=RAW_OK):
             result = await server.call_tool_result("health_check", {})

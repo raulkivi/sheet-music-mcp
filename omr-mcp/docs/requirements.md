@@ -141,6 +141,7 @@ With the optional `pdf` extra (`uv sync --extra pdf`, pypdfium2), `images` entri
   `pdf` is absent from `input_formats`. Image recognition is unaffected.
 - An encrypted, damaged or empty PDF answers `UNSUPPORTED_FORMAT`.
 - `health_check` has a "PDF pages (optional)" row: `ok` with the pypdfium2 version, else `warn`.
+- `health_check` adds a "UI pages" row (`warn`, hint naming the pages and a copyable `cd ui && npm ci && npm run build && npm run copy-assets`) while any of the server's pages is not packaged (a source or git install, or a wheel built without the copy step), so the report is `degraded`; with every page packaged there is no such row. The server also logs one warning at startup naming the missing pages (`UiRegistry.missing()`, `pages_check()`, `add_pages_check()`, `log_missing()` in the core `ui` module).
 
 ### FR-5 — Input validation
 

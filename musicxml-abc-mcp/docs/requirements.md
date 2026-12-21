@@ -379,6 +379,8 @@ Apps; `tools/call` still finds it). Input `{abc_id?}` and nothing else (no paths
 lost on restart); an unknown, expired or non-string id, or an empty store, is `INVALID_PARAMETER`
 with a hint, and the id is not echoed. `content` is a one-line note, not the ABC.
 
+`health_check` adds a "UI pages" row (`warn`, hint naming the pages and a copyable `cd ui && npm ci && npm run build && npm run copy-assets`) while any of the server's pages is not packaged (a source or git install, or a wheel built without the copy step), so the report is `degraded`; with every page packaged there is no such row. The server also logs one warning at startup naming the missing pages.
+
 ### IR-6 — Error response format
 
 ```json

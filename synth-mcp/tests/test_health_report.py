@@ -12,6 +12,9 @@ from sheet_music_mcp_core.ui import InMemoryAssetSource, UiRegistry
 
 import synth_mcp.server as server
 
+# These check the engine report and its wiring; the built pages are the subject of test_health_pages.py.
+pytestmark = pytest.mark.usefixtures("packaged_ui")
+
 DOC = "https://github.com/raulkivi/sheet-music-mcp/blob/main/synth-mcp/TROUBLESHOOTING.md"
 SF_FIX = '"env": {"SYNTH_SOUNDFONT_PATH": "/path/to/TimGM6mb.sf2"}'
 UNSET_HINT = (

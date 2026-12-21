@@ -244,6 +244,8 @@ present, two score panes that both scroll to the selected change's bar (AC-C3), 
 "Open in Score Viewer", which posts one fixed `ui/message` naming the saved files so the model
 chains to render-mcp (an app cannot call another server).
 
+`health_check` adds a "UI pages" row (`warn`, hint naming the pages and a copyable `cd ui && npm ci && npm run build && npm run copy-assets`) while any of the server's pages is not packaged (a source or git install, or a wheel built without the copy step), so the report is `degraded`; with every page packaged there is no such row. The server also logs one warning at startup naming the missing pages.
+
 ### Rehearsal Studio integration
 
 The server MUST NOT serve or list the Rehearsal Studio page (`ui://comparer/rehearsal-studio`),

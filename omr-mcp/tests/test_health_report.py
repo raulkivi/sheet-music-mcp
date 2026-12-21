@@ -7,6 +7,9 @@ from sheet_music_mcp_core.ui import InMemoryAssetSource, UiRegistry
 
 import omr_mcp.server as server
 
+# These check the engine report and its wiring; the built pages are the subject of test_health_pages.py.
+pytestmark = pytest.mark.usefixtures("packaged_ui")
+
 DOC = "https://github.com/raulkivi/sheet-music-mcp/blob/main/omr-mcp/TROUBLESHOOTING.md"
 CACHE_NOTE = (
     "Model cache not found. On first use oemer will download ~100 MB of "
