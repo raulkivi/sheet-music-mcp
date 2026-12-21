@@ -30,7 +30,7 @@ const INPUTS = [
   `<svg><style><a id="</style><svg onload=${HIT}>"></a></style></svg>`,
   `<svg><foreignObject><img src=x onerror=${HIT}></foreignObject><image href="x" onerror="${HIT}"/><animate onbegin="${HIT}" attributeName="x" dur="1s"/></svg>`,
   `<svg><a href="javascript:${HIT}"><text>t</text></a><use href="data:image/svg+xml,<svg onload='${HIT}'/>"/></svg>`,
-  // Namespace confusion through MathML: mglyph and malignmark keep the tree in MathML, where style is raw text.
+  // Namespace confusion through MathML: its text integration points switch the parser between HTML and foreign content.
   `<svg><math><mi xlink:href="javascript:${HIT}">m</mi><mglyph><svg><mtext><textarea><path id="</textarea><img src=x onerror=${HIT}>"></path></textarea></mtext></svg></mglyph></math></svg>`,
   `<math><mtext><svg><style><img src=x onerror=${HIT}></style></svg></mtext></math>`,
   // An SVG inside a foreign object is a fresh SVG root in HTML content.
