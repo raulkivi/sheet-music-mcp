@@ -719,11 +719,13 @@ def _publish_recognition_job(job_id: str, result: dict) -> dict:
         }
         for error in page_errors
     )
+    # Kept until the job table drops the job, so a reported job keeps its score (OMR-5).
     review_jobs.register(
         artifact_store,
         result["musicxml"],
         previews,
         job_id=job_id,
+        keep=True,
     )
     _, structured = present_recognition(
         result,
@@ -835,7 +837,7 @@ async def _get_source_preview(arguments: dict, ctx) -> CallToolResult:
     page = arguments.get("page", 1)
     try:
         _require_published_job(job_id)
-        artifact_id = review_jobs.artifact_id(job_id, page)
+        artifact_id = review_jobs.artifact_id(job_id, page, artifact_store)
         chunk = chunk_payload(
             artifact_store, artifact_id, arguments.get("offset", 0), arguments.get("length", MAX_CHUNK_BYTES)
         )
