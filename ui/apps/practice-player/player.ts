@@ -334,7 +334,26 @@ export class PracticePlayer {
     this.notice = undefined;
     this.startingPitchesText = pitches.text;
     this.show();
-    if (pitches.audioUrl) this.deps.ui.playClip(pitches.audioUrl);
+    const url = pitches.audioUrl ?? (pitches.audioId === undefined ? undefined : await this.clipUrl(pitches.audioId));
+    if (url) this.deps.ui.playClip(url);
+  }
+
+  /**
+   * A clip named by its audio_id, read through read_audio_chunk as a data: URL (a host's CSP may
+   * allow `media-src data:` but not `blob:`). Undefined when it cannot be read: the notes stay shown.
+   */
+  private async clipUrl(audioId: string): Promise<string | undefined> {
+    try {
+      const blob = await loadAudio(this.bridge, audioId);
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let binary = "";
+      for (let index = 0; index < bytes.length; index += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+      }
+      return `data:audio/wav;base64,${btoa(binary)}`;
+    } catch {
+      return undefined;
+    }
   }
 
   resize(width: number): void {

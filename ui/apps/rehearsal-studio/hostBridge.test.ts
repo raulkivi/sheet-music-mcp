@@ -142,6 +142,35 @@ describe("StudioHostBridge with a host that copies the audio (the local Studio h
     expect(JSON.parse((result.content?.[0] as { text: string }).text)).toMatchObject({ error_code: "RESOURCE_NOT_FOUND" });
   });
 
+  it("reads a starting-pitches clip through read, and keeps it apart from the tracks so no track is dropped", async () => {
+    const invoked: ToolCall[] = [];
+    const read: string[] = [];
+    const reference = (id: string, tool: string): StudioReference => ({ ...audio, id, lineage: id, provenance: { origin: "synth-mcp", tool } });
+    const host = new FakeStudioHost();
+    let made = 0;
+    host.invoke = async (call: ToolCall): Promise<InvokeOutcome> => {
+      invoked.push(call);
+      made += 1;
+      const ref = reference(`ref-${call.tool}-${made}`, call.tool);
+      return { ok: true, state: "succeeded", data: { text: "S: D5", audio_id: ref.id, byte_length: WAV.length }, references: [ref] };
+    };
+    host.read = async (ref: StudioReference): Promise<ReadOutcome> => {
+      read.push(ref.id);
+      return { ok: true, reference: ref, mediaType: "audio/wav", content: { encoding: "base64", base64: btoa(String.fromCharCode(...WAV)) } };
+    };
+    const bridge = new StudioHostBridge(host, "synth-mcp");
+    await bridge.callTool("synthesize", {});
+    await bridge.callTool("synthesize", {});
+    for (let index = 0; index < 3; index += 1) await bridge.callTool("starting_pitches", {});
+    const clip = await bridge.callTool("read_audio_chunk", { audio_id: "ref-starting_pitches-5", offset: 0, length: 100 });
+    expect(clip.structuredContent).toMatchObject({ artifact_id: "ref-starting_pitches-5", eof: true });
+    for (const id of ["ref-synthesize-1", "ref-synthesize-2"]) {
+      expect((await bridge.callTool("read_audio_chunk", { audio_id: id, offset: 0, length: 4 })).structuredContent, id).toMatchObject({ artifact_id: id });
+    }
+    expect(read).toEqual(["ref-starting_pitches-5", "ref-synthesize-1", "ref-synthesize-2"]);
+    expect(invoked.map((call) => call.tool)).toEqual(["synthesize", "synthesize", "starting_pitches", "starting_pitches", "starting_pitches"]);
+  });
+
   it("passes a chunk read for an id the host did not hand out as a reference on to the host, as before", async () => {
     const { host, invoked } = copyingHost();
     const bridge = new StudioHostBridge(host, "synth-mcp");

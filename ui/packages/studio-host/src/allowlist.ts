@@ -8,10 +8,13 @@
 // microphone (start_monitoring, push_audio_chunk, stop_monitoring) from phase 4. ADAPTER_TOOLS adds
 // the few tools the Studio's Practice and Coach adapters call that the action map does not name.
 // Phase 5 adds Edit, Compare and Import through recognition (see HOST_WORKFLOWS).
+// Practice's "Starting pitches" button calls starting_pitches: since synth-mcp 0.5.0 its clip comes
+// back as an audio_id that the host copies through read_audio_chunk, like a synthesize track, and
+// its output_path input is refused like every path input (callPlan.ts).
 // Left out on purpose: start_practice (it opens the server microphone), get_current_position (it
-// only polls the server microphone), starting_pitches, recognize_sheet_to_file and
-// export_diff_scores (they write a file and return its path), and the recognize_sheet tools that
-// take paths and answer large scores as files.
+// only polls the server microphone), recognize_sheet_to_file and export_diff_scores (they write a
+// file and return its path), and the recognize_sheet tools that take paths and answer large scores
+// as files.
 
 import { outcomeOf, type ActionStep, type StudioActionId } from "@sheet-music-mcp/ui-kit/studio/capabilityMap";
 import { findTool, SERVER_IDS, type ServerId } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
@@ -55,6 +58,8 @@ export interface AdapterTool {
 export const ADAPTER_TOOLS: readonly AdapterTool[] = Object.freeze([
   // The Practice player draws the score its track was made from (audio_id is a host reference).
   { server: "synth-mcp", tool: "get_score_xml", calledFrom: "practice-player/player.ts" },
+  // The "Starting pitches" button: the note names, and the clip as an audio_id the host copies.
+  { server: "synth-mcp", tool: "starting_pitches", calledFrom: "practice-player/player.ts" },
   // The Studio Coach opens its session with load_score, then the source is chosen separately.
   { server: "pitch-mcp", tool: "load_score", calledFrom: "rehearsal-studio/coach.ts" },
   { server: "pitch-mcp", tool: "list_sessions", calledFrom: "practice-coach/coach.ts" },

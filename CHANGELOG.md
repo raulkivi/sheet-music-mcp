@@ -75,6 +75,19 @@ core first.
   host, each for at most 60 minutes; closing or reloading the page cancels its recognition.
   The `studio-host` release evidence checklist does not cover these workflows yet.
 
+- **Rehearsal Studio host: starting pitches, compressed scores and a library (not released).**
+  The Practice player's starting-pitches button now works on the local Studio (the clip is read
+  through the host, needs synth-mcp 0.5.0). Compressed MusicXML (`.mxl`) can be uploaded: the
+  host unpacks it itself with strict limits (at most 64 entries, no encryption, the score at
+  most 16 MiB once unpacked, size and checksum verified) and keeps only the score inside. Scores
+  are now kept between runs in a library in the per-user data folder
+  (`sheet-music-studio/library`, private to the user, at most 2 GiB, scores only): uploaded,
+  recognized and edited scores come back after a restart, and the page lists them with open
+  and delete. `--library DIR` moves the library and `--no-library` keeps nothing; a library
+  folder that is a link or that other users can change is refused. Run one Studio per library
+  folder at a time. Owner decisions recorded: the Coach uses the browser microphone only, and
+  the first release is run from a checkout (no npm package).
+
 - **synth-mcp 0.5.0: starting pitches by id.** `starting_pitches` now also offers its piano clip
   by id: with a clip, the result has `audio_id` and `byte_length`, and the app-only
   `read_audio_chunk` reads it in chunks of up to 1 MiB, as for practice tracks. The tool also

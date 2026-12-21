@@ -31,8 +31,10 @@ means for users and what must change before the Studio can be called working.
   deliver, and the assistant exist in `FakeStudioHost` and the Playwright studio host. The local
   Studio host (phases 3 and 4) carries score upload, a versioned reference store for one run, read,
   download, the View and PDF export calls to render-mcp, Practice audio from synth-mcp and the
-  Coach on pitch-mcp with the browser microphone; recognition, edit, compare and the assistant
-  are not carried yet, and neither is the server microphone.
+  Coach on pitch-mcp with the browser microphone; phase 5 adds recognition, edit and compare. A
+  library keeps scores between runs (scores only, in the per-user application data folder, at most
+  2 GiB; the page lists, opens and deletes them). The assistant is not carried yet. The server microphone is not carried, by the owner's decision
+  (below).
 - The resource declares no permissions, while the mock host grants microphone and clipboard. The
   local Studio host (phase 2) serves the page with a `Permissions-Policy` that allows the
   microphone and clipboard writes for its own origin only.
@@ -69,11 +71,25 @@ Host design for STU-6 (approved, option C): [rehearsal-studio-host-design.md](re
 Phases 1 to 5 of its delivery plan are done; phase 7 is in progress (the recorded run waits on the
 owner); phase 6 remains.
 
+## Owner decisions after the design (2026-12-21)
+
+- Coach microphone: browser microphone only. The server-microphone fallback is dropped; when the
+  browser refuses the microphone, the page explains how to allow it, and the host keeps refusing
+  any other source (`FEATURE_UNAVAILABLE`).
+- Distribution of the first release: checkout only. No npm package and no publishing workflow;
+  the release is gated by the owner running `release-evidence check --suite studio-host`.
+- Library: scores only (uploaded, recognized and edited, with versions, label and provenance), in
+  the per-user application data folder (`sheet-music-studio/library`), private to the user, at
+  most 2 GiB; when full, new scores are refused and the page offers delete. `--library DIR` moves
+  it and `--no-library` turns it off. Audio, PDFs, images and previews are never kept. Built; see
+  the design's section 5, "The Studio library".
+
 ## Dependencies
 
 - MCP Apps plan phases 1 and 2.
 - UI platform UIP-1, UIP-2 and UIP-8.
-- Core C3 (cleanup): the Studio library needs a defined, cleaned storage location.
+- Core C3 (cleanup): server output folders need a defined, cleaned storage location. The Studio
+  library has its own folder, which is never cleaned automatically.
 
 ## Done when
 

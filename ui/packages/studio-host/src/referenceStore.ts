@@ -1,10 +1,12 @@
 // The host's reference store: what the page holds as opaque StudioReferences, kept by the host.
 // Content lives in one folder inside this run's folder, one file per reference, named by the
 // reference's random id; nothing a request supplies ever becomes part of a file name or path.
-// The version graph (lineage and version) is in memory and ends with the run.
+// The version graph (lineage and version) is in memory and ends with the run. References whose
+// content another keeper holds (the library's scores, library.ts) are adopted with a reader for
+// that content; they keep their ids across runs.
 
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   isStudioReference,
@@ -52,6 +54,8 @@ export class ReferenceStore {
   readonly #latest = new Map<string, number>();
   readonly #artifacts = new Map<string, ServerArtifact>();
   readonly #sizes = new Map<string, number>();
+  /** Readers of content kept outside the run folder, by reference id. */
+  readonly #external = new Map<string, () => Buffer | undefined>();
   readonly #maxTotalBytes: number;
   #totalBytes = 0;
 
@@ -100,6 +104,46 @@ export class ReferenceStore {
     return reference;
   }
 
+  /**
+   * Adopts a reference whose content another keeper holds (a library score), with a reader for that
+   * content. It does not count against the run's storage. False when the reference is malformed or
+   * its id was already issued.
+   */
+  adopt(reference: StudioReference, size: number, read: () => Buffer | undefined): boolean {
+    if (!isStudioReference(reference) || this.#issued.has(reference.id)) return false;
+    const adopted: StudioReference = { ...reference, provenance: { ...reference.provenance } };
+    this.#issued.set(adopted.id, adopted);
+    this.#sizes.set(adopted.id, size);
+    this.#external.set(adopted.id, read);
+    this.#latest.set(adopted.lineage, Math.max(adopted.version, this.#latest.get(adopted.lineage) ?? 0));
+    return true;
+  }
+
+  /**
+   * Forgets a reference: it is not found any more, its run file (if any) is removed, and its
+   * lineage's latest version is recomputed from the references that remain.
+   */
+  forget(id: string): void {
+    const reference = this.#issued.get(id);
+    if (reference === undefined) return;
+    this.#issued.delete(id);
+    this.#artifacts.delete(id);
+    const size = this.#sizes.get(id) ?? 0;
+    this.#sizes.delete(id);
+    if (!this.#external.delete(id)) {
+      this.#totalBytes -= size;
+      try {
+        unlinkSync(join(this.folder, id));
+      } catch {
+        // Already gone.
+      }
+    }
+    let latest = 0;
+    for (const other of this.#issued.values()) if (other.lineage === reference.lineage) latest = Math.max(latest, other.version);
+    if (latest === 0) this.#latest.delete(reference.lineage);
+    else this.#latest.set(reference.lineage, latest);
+  }
+
   /** The issued reference when `value` names exactly it (id, lineage, version, kind), else undefined. */
   find(value: unknown): StudioReference | undefined {
     if (!isRecord(value) || typeof value.id !== "string") return undefined;
@@ -131,6 +175,10 @@ export class ReferenceStore {
   content(reference: StudioReference): Buffer {
     const issued = this.find(reference);
     if (issued === undefined) throw new Error("The host did not issue this reference.");
-    return readFileSync(join(this.folder, issued.id));
+    const external = this.#external.get(issued.id);
+    if (external === undefined) return readFileSync(join(this.folder, issued.id));
+    const bytes = external();
+    if (bytes === undefined) throw new Error("The kept content could not be read.");
+    return bytes;
   }
 }

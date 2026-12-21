@@ -16,7 +16,7 @@ describe("allowlist", () => {
 
   it("allows health_check on every server, View and PDF export on render-mcp, Practice on synth-mcp, Coach on pitch-mcp, Edit and Compare", () => {
     expect([...HOST_TOOL_ALLOWLIST["render-mcp"]].sort()).toEqual(["get_pdf", "health_check", "read_pdf_chunk", "render_page_svg"]);
-    expect([...HOST_TOOL_ALLOWLIST["synth-mcp"]].sort()).toEqual(["get_score_xml", "health_check", "read_audio_chunk", "synthesize"]);
+    expect([...HOST_TOOL_ALLOWLIST["synth-mcp"]].sort()).toEqual(["get_score_xml", "health_check", "read_audio_chunk", "starting_pitches", "synthesize"]);
     expect([...HOST_TOOL_ALLOWLIST["pitch-mcp"]].sort()).toEqual([
       "get_score_for_session",
       "health_check",
@@ -48,8 +48,6 @@ describe("allowlist", () => {
     expect(isAllowedTool("pitch-mcp", "start_practice")).toBe(false);
     expect(isAllowedTool("pitch-mcp", "get_current_position")).toBe(false);
     expect(isAllowedTool("pitch-mcp", "analyze_recording")).toBe(false);
-    // starting_pitches writes a WAV on the server and returns its path.
-    expect(isAllowedTool("synth-mcp", "starting_pitches")).toBe(false);
     // Phase 5: the tools that take paths or write files for recognition and comparison.
     for (const tool of ["recognize_sheet", "recognize_sheets", "recognize_sheet_to_file"]) expect(isAllowedTool("omr-mcp", tool), tool).toBe(false);
     for (const tool of ["export_diff_scores", "export_annotated_musicxml", "compare_musicxml_files"]) expect(isAllowedTool("comparer-mcp", tool), tool).toBe(false);
@@ -105,6 +103,12 @@ describe("allowlist", () => {
         }
       }
     }
+  });
+
+  it("allows starting_pitches for Practice: its clip comes back as an audio_id the host copies", () => {
+    expect(isAllowedTool("synth-mcp", "starting_pitches")).toBe(true);
+    expect(isPageCallable("synth-mcp", "starting_pitches")).toBe(true);
+    expect(ADAPTER_TOOLS).toContainEqual({ server: "synth-mcp", tool: "starting_pitches", calledFrom: "practice-player/player.ts" });
   });
 
   it("keeps chunk tools for the host's own reads: the page reads through read, not invoke", () => {

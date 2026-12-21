@@ -4,6 +4,7 @@
 
 import { leaksLocalPath, type ReferenceKind } from "@sheet-music-mcp/ui-kit/studio/references";
 import { studioError, type ImportOutcome, type RequestOptions, type StudioError } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import { isZip, unpackMxl } from "./mxl.ts";
 
 /** The largest file the page may upload: a 16 MiB score (docs/conventions.md). */
 export const DEFAULT_MAX_UPLOAD_BYTES = 16 * 1024 * 1024;
@@ -26,8 +27,7 @@ export const UPLOAD_KINDS: readonly ReferenceKind[] = Object.freeze(["score", "s
 const MAX_LABEL_CHARS = 100;
 // Control characters and invisible formatting (bidirectional overrides, zero-width marks).
 const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
-const SCORE_EXTENSIONS = [".musicxml", ".xml"];
-const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
+const SCORE_EXTENSIONS = [".musicxml", ".xml", ".mxl"];
 const SPACE = " \t\r\n";
 
 /** The label for an uploaded file's name, or undefined when nothing usable is left. */
@@ -92,8 +92,9 @@ function isScoreRoot(text: string, at: number): boolean {
 }
 
 function checkScore(bytes: Uint8Array): StudioError | undefined {
-  if (ZIP_MAGIC.every((byte, index) => bytes[index] === byte)) {
-    return unsupported("Compressed MusicXML (.mxl) cannot be imported yet. Export the score as uncompressed MusicXML.");
+  if (isZip(bytes)) {
+    // An archive is unpacked once, by prepareUpload; the score inside it must be MusicXML text.
+    return unsupported("The file is a compressed archive, not MusicXML text.");
   }
   let text: string;
   try {
@@ -129,6 +130,22 @@ export function sourceMediaType(bytes: Uint8Array): string | undefined {
 export function dataUrl(bytes: Uint8Array): string | undefined {
   const mediaType = sourceMediaType(bytes);
   return mediaType === undefined ? undefined : `data:${mediaType};base64,${Buffer.from(bytes).toString("base64")}`;
+}
+
+/**
+ * The bytes the host keeps for an upload of this kind, or why none. A score that is compressed
+ * MusicXML (.mxl, told by its first bytes) is unpacked here, at most `maxScoreBytes` once inflated,
+ * and only the contained score is kept; it then passes the same checks as a plain score.
+ */
+export function prepareUpload(kind: string, bytes: Uint8Array, maxScoreBytes: number): { ok: true; bytes: Uint8Array } | { ok: false; error: StudioError } {
+  let kept = bytes;
+  if (kind === "score" && isZip(bytes)) {
+    const unpacked = unpackMxl(bytes, maxScoreBytes);
+    if (!unpacked.ok) return unpacked;
+    kept = unpacked.score;
+  }
+  const refused = checkUpload(kind, kept);
+  return refused === undefined ? { ok: true, bytes: kept } : { ok: false, error: refused };
 }
 
 /** Undefined when the bytes may be imported as this kind; otherwise why not. */

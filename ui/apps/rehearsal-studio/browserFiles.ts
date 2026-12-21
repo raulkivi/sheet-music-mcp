@@ -19,7 +19,7 @@ export interface ObjectUrls {
 }
 
 const ACCEPT: Readonly<Partial<Record<ReferenceKind, string>>> = {
-  score: ".musicxml,.xml,application/vnd.recordare.musicxml+xml",
+  score: ".musicxml,.xml,.mxl,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml",
   "source-image": "image/png,image/jpeg",
   pdf: ".pdf,application/pdf",
 };

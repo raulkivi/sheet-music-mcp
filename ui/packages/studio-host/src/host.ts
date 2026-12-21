@@ -3,7 +3,9 @@
 // invoke for the allow-listed tools (with refs and parent), read and deliver of references, and
 // the page's upload of scores. Phase 4 adds Practice (synth-mcp's audio, copied like a PDF) and the
 // Coach, whose pitch-mcp sessions belong to one live socket each (openLiveScope, coachSessions.ts).
-// The assistant settles as not configured.
+// The assistant settles as not configured. With a library (library.ts), the scores the page
+// uploads, accepts from an edit or from a recognition are also kept between runs, under the same
+// reference ids; listLibrary and deleteFromLibrary carry the page's Library list.
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -27,6 +29,7 @@ import {
   type ToolCall,
 } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { deliveryName, REFERENCE_MEDIA_TYPES, type ReferenceKind, type StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
+import type { LibraryDeleteOutcome, LibraryDeleteRequest, LibraryListing, StudioLibrary } from "@sheet-music-mcp/ui-kit/studio/StudioLibrary";
 import { SERVER_IDS, type ServerId } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { isAllowedTool } from "./allowlist.ts";
 import { copyArtifact, DEFAULT_MAX_ARTIFACT_BYTES } from "./artifactCopy.ts";
@@ -35,6 +38,7 @@ import { checkCoachCall, CoachScope, CoachSessionCap, LISTING_TOOL, needsScope, 
 import { MAX_ARGS_BYTES, planCall, type CallPlan } from "./callPlan.ts";
 import { stdioConnector, type Connector, type ServerConnection, type StdioConnectorOptions, type ToolCallResult } from "./connection.ts";
 import { launchSpec, type HostConfig } from "./launchConfig.ts";
+import type { ScoreLibrary } from "./library.ts";
 import { ServerPool } from "./pool.ts";
 import { publicMessage } from "./publicMessage.ts";
 import { ReferenceStore } from "./referenceStore.ts";
@@ -52,8 +56,8 @@ import {
   TERMINAL_STATES,
   type RecognitionJob,
 } from "./recognitionJobs.ts";
-import { droppedResults, idResult, keepsScoreText, scoreFields, scoreInText } from "./toolRules.ts";
-import { checkScoreText, checkUpload, DEFAULT_MAX_UPLOAD_BYTES, sourceMediaType, uploadLabel, type StudioUploads, type UploadedFile } from "./uploads.ts";
+import { droppedResults, idResult, keepsInLibrary, keepsScoreText, scoreFields, scoreInText } from "./toolRules.ts";
+import { checkScoreText, DEFAULT_MAX_UPLOAD_BYTES, prepareUpload, sourceMediaType, uploadLabel, type StudioUploads, type UploadedFile } from "./uploads.ts";
 
 export { DEFAULT_MAX_UPLOAD_BYTES, MAX_ARGS_BYTES, type StudioUploads, type UploadedFile };
 
@@ -126,6 +130,8 @@ export interface LocalStudioHostOptions {
   maxUploadBytes?: number;
   /** Recognition bounds: how long one job may run, and how many run at once host-wide. */
   recognition?: { maxJobMs?: number; maxLive?: number };
+  /** Scores kept between runs; none are kept without one. */
+  library?: ScoreLibrary;
 }
 
 const STORAGE_FULL = studioError(
@@ -134,7 +140,19 @@ const STORAGE_FULL = studioError(
   "Stop the Studio host and start it again; scores and exports of this run are removed when it stops.",
 );
 
-export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
+const NOT_IN_LIBRARY = studioError("RESOURCE_NOT_FOUND", "This score is not in the Studio library.");
+const NOT_KEPT = studioError("UNKNOWN_ERROR", "The score could not be saved in the Studio library.", "Try again; if it keeps failing, restart the Studio.");
+const NOT_DELETED = studioError("UNKNOWN_ERROR", "The score could not be deleted from the Studio library.", "Try again; if it keeps failing, restart the Studio.");
+
+function libraryFull(library: ScoreLibrary): StudioError {
+  return studioError(
+    "FILE_TOO_LARGE",
+    `The Studio library is full (${sizeText(library.capBytes)}), so this score cannot be kept.`,
+    "Delete scores you no longer need from the Library list, then try again.",
+  );
+}
+
+export class LocalStudioHost implements StudioHost, StudioUploads, StudioLibrary, LiveScopes {
   readonly #pool: ServerPool;
   readonly #store: ReferenceStore;
   readonly #clock: () => Date;
@@ -148,6 +166,7 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
   /** Running recognitions across every socket (MAX_LIVE_RECOGNITIONS). */
   readonly #recognitionCap: RecognitionCap;
   readonly #maxJobMs: number;
+  readonly #library: ScoreLibrary | undefined;
 
   constructor(options: LocalStudioHostOptions) {
     this.#pool = options.pool;
@@ -158,6 +177,43 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
     this.#maxUploadBytes = options.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
     this.#recognitionCap = new RecognitionCap(options.recognition?.maxLive);
     this.#maxJobMs = options.recognition?.maxJobMs ?? RECOGNITION_LIMITS.maxJobMs;
+    this.#library = options.library;
+    const library = options.library;
+    if (library !== undefined) {
+      // Kept scores keep their ids: references the page held in an earlier run work again.
+      for (const record of library.records()) {
+        this.#store.adopt(record.reference, record.size, () => library.read(record.reference.id));
+      }
+    }
+  }
+
+  /** Undefined when the library (if any) has room for these scores; otherwise why not. */
+  #libraryRefuses(sizes: readonly number[]): StudioError | undefined {
+    const library = this.#library;
+    if (library === undefined) return undefined;
+    const total = sizes.reduce((sum, size) => sum + size, 0);
+    return sizes.every((size) => size <= library.maxItemBytes) && library.hasRoomFor(total) ? undefined : libraryFull(library);
+  }
+
+  /**
+   * Keeps new score references in the library. When one cannot be kept, every one of them is
+   * forgotten again and the reason returned, so a score is either kept or refused.
+   */
+  #keep(references: readonly StudioReference[], contents: readonly Uint8Array[]): StudioError | undefined {
+    const library = this.#library;
+    if (library === undefined) return undefined;
+    const kept: string[] = [];
+    for (const [index, reference] of references.entries()) {
+      try {
+        library.add(reference, contents[index]!, this.#clock());
+        kept.push(reference.id);
+      } catch (error) {
+        for (const id of kept) library.remove(id);
+        for (const forgotten of references) this.#store.forget(forgotten.id);
+        return error instanceof Error && error.name === "LibraryFull" ? libraryFull(library) : NOT_KEPT;
+      }
+    }
+    return undefined;
   }
 
   /** One tool call through the limiter. Rejects with CallRefused or the call's own error. */
@@ -542,6 +598,9 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
     const stale = this.#staleParent(plan);
     if (stale !== undefined) return stale;
     if (!this.#store.hasRoomFor(texts.reduce((sum, bytes) => sum + bytes.length, 0))) return failed(STORAGE_FULL);
+    const kept = keepsInLibrary(plan.server, plan.tool.name);
+    const full = kept ? this.#libraryRefuses(texts.map((bytes) => bytes.length)) : undefined;
+    if (full !== undefined) return failed(full);
     const derivedFrom = plan.parent?.id ?? plan.artifacts[0]?.referenceId;
     const label = fields.length === 1 ? (plan.parent?.label ?? plan.source?.label) : undefined;
     const references = texts.map((bytes) =>
@@ -554,6 +613,8 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
         ...(plan.parent === undefined ? {} : { continues: plan.parent }),
       }),
     );
+    const notKept = kept ? this.#keep(references, texts) : undefined;
+    if (notKept !== undefined) return failed(notKept);
     if (cacheKey !== undefined) this.#issuedProducts.set(cacheKey, references);
     return { ok: true, state: "succeeded", data: shown, references };
   }
@@ -585,7 +646,13 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
     if (isAborted(options?.signal)) return { ok: false, error: CANCELED_ERROR };
     const issued = this.#store.find(reference);
     if (issued === undefined) return { ok: false, error: studioError("RESOURCE_NOT_FOUND", NOT_ISSUED) };
-    const bytes = this.#store.content(issued);
+    let bytes: Buffer;
+    try {
+      bytes = this.#store.content(issued);
+    } catch {
+      // A kept score whose file is gone or changed since the host started.
+      return { ok: false, error: studioError("RESOURCE_NOT_FOUND", NOT_ISSUED) };
+    }
     return {
       ok: true,
       reference: issued,
@@ -613,19 +680,60 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
     if (file.bytes.length > this.#maxUploadBytes) {
       return { ok: false, error: studioError("FILE_TOO_LARGE", `The file is larger than ${sizeText(this.#maxUploadBytes)}.`) };
     }
-    const refused = checkUpload(file.kind, file.bytes);
-    if (refused !== undefined) return { ok: false, error: refused };
-    if (!this.#store.hasRoomFor(file.bytes.length)) return { ok: false, error: STORAGE_FULL };
+    // A compressed MusicXML score is unpacked here; only the score inside it is kept.
+    const prepared = prepareUpload(file.kind, file.bytes, this.#maxUploadBytes);
+    if (!prepared.ok) return { ok: false, error: prepared.error };
+    const bytes = prepared.bytes;
+    if (!this.#store.hasRoomFor(bytes.length)) return { ok: false, error: STORAGE_FULL };
+    const kept = file.kind === "score";
+    const full = kept ? this.#libraryRefuses([bytes.length]) : undefined;
+    if (full !== undefined) return { ok: false, error: full };
     const kind = file.kind as ReferenceKind;
     const label = uploadLabel(file.name);
     const reference = this.#store.add({
       kind,
-      mediaType: kind === "source-image" ? (sourceMediaType(file.bytes) ?? REFERENCE_MEDIA_TYPES[kind]) : REFERENCE_MEDIA_TYPES[kind],
-      bytes: file.bytes,
+      mediaType: kind === "source-image" ? (sourceMediaType(bytes) ?? REFERENCE_MEDIA_TYPES[kind]) : REFERENCE_MEDIA_TYPES[kind],
+      bytes,
       provenance: { origin: "host" },
       ...(label === undefined ? {} : { label }),
     });
+    const notKept = kept ? this.#keep([reference], [bytes]) : undefined;
+    if (notKept !== undefined) return { ok: false, error: notKept };
     return { ok: true, references: [reference] };
+  }
+
+  /** The kept scores, newest first; `available: false` when this run keeps nothing. */
+  async listLibrary(options?: RequestOptions): Promise<LibraryListing> {
+    if (isAborted(options?.signal)) return { ok: false, error: CANCELED_ERROR };
+    const library = this.#library;
+    if (library === undefined) return { ok: true, available: false };
+    const items = library
+      .records()
+      .filter((record) => this.#store.find(record.reference) !== undefined)
+      .map((record) => ({ reference: { ...record.reference, provenance: { ...record.reference.provenance } }, createdAt: record.created, sizeBytes: record.size }))
+      .reverse();
+    const usedBytes = library.usedBytes();
+    return { ok: true, available: true, items, usedBytes, capBytes: library.capBytes, full: library.capBytes - usedBytes < library.maxItemBytes };
+  }
+
+  /** Deletes a kept score, or its whole lineage; the deleted references are not found any more. */
+  async deleteFromLibrary(request: LibraryDeleteRequest, options?: RequestOptions): Promise<LibraryDeleteOutcome> {
+    if (isAborted(options?.signal)) return { ok: false, error: CANCELED_ERROR };
+    const library = this.#library;
+    const issued = this.#store.find(typeof request === "object" && request !== null ? request.reference : undefined);
+    if (library === undefined || issued === undefined || !library.has(issued.id)) return { ok: false, error: NOT_IN_LIBRARY };
+    let removed: string[];
+    try {
+      removed = library.remove(issued.id, request.wholeLineage === true);
+    } catch {
+      return { ok: false, error: NOT_DELETED };
+    }
+    for (const id of removed) this.#store.forget(id);
+    // A recognized score asked for again must not answer a deleted reference.
+    for (const [key, references] of this.#issuedProducts) {
+      if (references.some((reference) => removed.includes(reference.id))) this.#issuedProducts.delete(key);
+    }
+    return { ok: true, removed };
   }
 
   async ask(_request: AssistantRequest, _options?: RequestOptions): Promise<AssistantOutcome> {
@@ -664,6 +772,8 @@ export interface CreateStudioHostOptions {
   clock?: () => Date;
   /** Tool call bounds; DEFAULT_CALL_LIMITS when omitted. */
   callLimits?: CallLimits;
+  /** Scores kept between runs; none are kept without one. */
+  library?: ScoreLibrary;
 }
 
 /** The production host: launches come from the config through the fixed templates only. */
@@ -684,5 +794,6 @@ export function createStudioHost(options: CreateStudioHostOptions): LocalStudioH
     store: options.store,
     limiter: new CallLimiter(options.callLimits),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.library === undefined ? {} : { library: options.library }),
   });
 }

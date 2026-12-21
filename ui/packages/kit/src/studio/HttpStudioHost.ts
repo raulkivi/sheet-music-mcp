@@ -5,9 +5,12 @@
 // network failure, a refused session or a malformed answer is an outcome too, never a throw.
 // importFiles opens the browser's file picker and uploads each file; deliver offers the
 // reference's content as a browser download (StudioFiles, browserFiles.ts in the page).
+// listLibrary and deleteFromLibrary carry the optional library port (StudioLibrary.ts): the scores
+// the local host keeps between runs.
 
 import { SERVER_ERROR_CODES, SERVER_IDS } from "./serverInventory.ts";
 import { isStudioReference, type ReferenceKind, type StudioReference } from "./references.ts";
+import { isLibraryListing, type LibraryDeleteOutcome, type LibraryDeleteRequest, type LibraryListing, type StudioLibrary } from "./StudioLibrary.ts";
 import {
   HOST_ERROR_CODES,
   studioError,
@@ -49,6 +52,9 @@ export const STUDIO_WIRE = {
     /** The upload: one file per request, its bytes as application/octet-stream. */
     importFiles: "/api/import",
     ask: "/api/ask",
+    /** The scores kept between runs: list, and delete one or a whole lineage. */
+    library: "/api/library",
+    libraryDelete: "/api/library/delete",
     live: "/api/live",
   },
 } as const;
@@ -200,7 +206,7 @@ interface Pending {
   onProgress?: (event: ProgressEvent) => void;
 }
 
-export class HttpStudioHost implements StudioHost {
+export class HttpStudioHost implements StudioHost, StudioLibrary {
   readonly #origin: string;
   readonly #token: string;
   readonly #fetch: typeof fetch;
@@ -287,6 +293,22 @@ export class HttpStudioHost implements StudioHost {
       return { ok: false, error: studioError("SERVER_UNAVAILABLE", MALFORMED) };
     }
     return { ok: true, references };
+  }
+
+  async listLibrary(options?: RequestOptions): Promise<LibraryListing> {
+    const result = await this.#post(STUDIO_WIRE.paths.library, {}, options?.signal);
+    if (!result.ok) return result;
+    if (isOutcome(result.body) && !result.body.ok) return result.body as LibraryListing;
+    return isLibraryListing(result.body) ? result.body : { ok: false, error: studioError("SERVER_UNAVAILABLE", MALFORMED) };
+  }
+
+  async deleteFromLibrary(request: LibraryDeleteRequest, options?: RequestOptions): Promise<LibraryDeleteOutcome> {
+    const outcome = await this.#outcome<LibraryDeleteOutcome>(STUDIO_WIRE.paths.libraryDelete, { request }, options?.signal, "SERVER_UNAVAILABLE");
+    if (!outcome.ok) return outcome;
+    const removed = (outcome as { removed?: unknown }).removed;
+    return Array.isArray(removed) && removed.every((id) => typeof id === "string")
+      ? { ok: true, removed }
+      : { ok: false, error: studioError("SERVER_UNAVAILABLE", MALFORMED) };
   }
 
   async ask(request: AssistantRequest, options?: RequestOptions): Promise<AssistantOutcome> {

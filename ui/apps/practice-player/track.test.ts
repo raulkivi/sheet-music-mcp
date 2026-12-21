@@ -190,6 +190,22 @@ describe("readStartingPitches", () => {
     expect(parsed).toEqual({ text: "S: D5" });
   });
 
+  it("takes the clip's audio_id when the clip did not come inline (synth-mcp 0.5.0, the local Studio host)", () => {
+    const parsed = readStartingPitches({ structuredContent: { text: "S: D5", audio_id: "ref-1", byte_length: 6 } });
+    expect(parsed).toEqual({ text: "S: D5", audioId: "ref-1" });
+  });
+
+  it("prefers the inline clip, and takes no clip when the answer says it has none", () => {
+    expect(
+      readStartingPitches({
+        structuredContent: { text: "S: D5", audio_id: "a-9" },
+        content: [{ type: "audio", data: "AAAA", mimeType: "audio/wav" }],
+      }),
+    ).toEqual({ text: "S: D5", audioUrl: "data:audio/wav;base64,AAAA" });
+    expect(readStartingPitches({ structuredContent: { text: "S: D5", audio_unavailable: "No soundfont." } })).toEqual({ text: "S: D5" });
+    expect(readStartingPitches({ structuredContent: { text: "S: D5", audio_id: "" } })).toEqual({ text: "S: D5" });
+  });
+
   it("has nothing for a result without a text", () => {
     expect(readStartingPitches({ content: [] })).toBeUndefined();
     expect(readStartingPitches({ isError: true, content: [] })).toBeUndefined();

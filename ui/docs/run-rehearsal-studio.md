@@ -4,7 +4,8 @@
 
 **Status: not released yet.** This guide runs the Studio from a checkout of this repository. The
 release waits on one complete run in a real browser that the repository owner records as release
-evidence ([design, phase 7](rehearsal-studio-host-design.md)). There is no npm package yet.
+evidence ([design, phase 7](rehearsal-studio-host-design.md)). The first release runs from a checkout
+only: there is no npm package and none is planned for it.
 
 The Rehearsal Studio is one page for a score: view it, export it as a PDF, play a part to practice
 with, and sing along while the Coach grades your pitch. A small program on your computer, the
@@ -55,16 +56,26 @@ Other options (`npm run studio-host -- --help` lists them all):
 | `--check` | Start the servers, print each one's health, then stop. |
 | `--config studio-host.json` | Run some servers from a published package (`uvx`) instead of this checkout ([format](rehearsal-studio-host-design.md#7-run-it)). |
 | `--server-logs` | Also show the servers' own log output. |
+| `--library DIR` | Keep your scores between runs in this folder instead of the usual one (see "Your library"). |
+| `--no-library` | Keep no scores after the Studio stops. |
 
 ## What works
 
 - **Setup** lists the six servers and their health. The assistant shows as not configured.
-- **Add scores** takes an uncompressed MusicXML file (`.musicxml` or `.xml`, at most 16 MiB).
+- **Add scores** takes a MusicXML file: uncompressed (`.musicxml` or `.xml`) or compressed (`.mxl`).
+  A file is at most 16 MiB, and the score inside an `.mxl` at most 16 MiB once unpacked. The
+  Studio keeps only the score from an `.mxl`, not the archive. It reads ordinary `.mxl` files;
+  an archive that is encrypted, split over several files, uses ZIP64 or an unusual compression,
+  or holds more than 64 files is refused with a message that says so. Export such a score as
+  uncompressed MusicXML instead.
 - **View** draws the score.
 - **Export** downloads the score as a PDF.
-- **Practice** renders a part with the soundfont and plays it in the browser.
+- **Practice** renders a part with the soundfont and plays it in the browser. **Starting pitches**
+  shows each part's first note and plays a short clip of them; without a soundfont it shows the
+  notes only.
 - **Coach** listens through the browser's microphone (allow it when the browser asks), follows the
-  part you sing and grades your pitch.
+  part you sing and grades your pitch. It uses the browser's microphone only, never one through
+  the server; if the browser refuses the microphone, the Coach says how to allow it.
 - **Import** takes a photo or scan of a page (PNG or JPEG) or a PDF, at most 16 MiB each, and
   recognizes it with omr-mcp. Recognition can take minutes a page; the page shows its progress
   and you can cancel it. Review the result, re-run it with the other engine if you like, then
@@ -74,13 +85,39 @@ Other options (`npm run studio-host -- --help` lists them all):
 - **Edit** changes bars of a part as ABC text and saves them as a new version of the score.
 - **Compare** shows the differences between two versions of a score.
 
+## Your library
+
+The Studio keeps your scores between runs: scores you add (`.musicxml`, `.xml` or `.mxl`), scores
+you accept from Import and new versions you save in Edit. It keeps the score text with its label,
+version and date, and nothing else: audio, PDFs, page images and previews are made again when you
+need them, so download an export you want to keep.
+
+- **Where**: in your user's application data folder, in `sheet-music-studio/library`:
+
+  | System | Folder |
+  |--------|--------|
+  | Linux | `$XDG_DATA_HOME/sheet-music-studio/library`, or `~/.local/share/sheet-music-studio/library` |
+  | macOS | `~/Library/Application Support/sheet-music-studio/library` |
+  | Windows | `%LOCALAPPDATA%\sheet-music-studio\library` |
+
+  The Studio prints the folder it uses when it starts (`Library: ...`). Only your user can read
+  it. The page never sees where it is.
+- **In the page**: open **Library** above the tabs. Each kept score shows its name, version and
+  date, with **Open** and **Delete** (and **Delete all versions** for a score with more than one).
+  Deleting asks first and cannot be undone. Scores you add during a run appear when you open the
+  list again.
+- **Size**: at most 2 GiB together, and one score at most 16 MiB. When the library is full, a new
+  score is refused with a message that says so; delete scores you no longer need, then try again.
+  Nothing is ever deleted for you.
+- **Move it**: start with `--library DIR`; the Studio creates `DIR` if it is missing. It refuses a
+  folder that is a link, belongs to another user, or that others can write to. To keep your
+  scores, move the whole folder while the Studio is stopped.
+- **Turn it off**: start with `--no-library`; scores are then removed when the Studio stops.
+- **Empty it**: delete the scores in the page, or stop the Studio and delete the library folder.
+- Run one Studio at a time on one library folder.
+
 ## What does not work yet
 
-- Compressed MusicXML (`.mxl`): it is refused with a message that says so. Export it uncompressed.
-- Keeping your scores between runs: scores and exports are removed when the Studio stops. Download
-  what you want to keep.
-- The Coach with this computer's microphone through the server: only the browser microphone is used.
-- Starting pitches.
 - Keeping a recognition running across a page reload: reloading the page cancels it. At most two
   recognitions run at once on one Studio.
 - The assistant (Kratt).
@@ -97,7 +134,7 @@ Other options (`npm run studio-host -- --help` lists them all):
   are refused) and kept in the run folder like scores. Recognition receives their content, never a
   file location.
 - Each run keeps its files in a new temporary folder (`sheet-music-studio-*`) that is removed when
-  you stop it. Nothing is sent over the internet except what uv downloads to install the servers.
+  you stop it. Only the library keeps scores after that, in a folder only your user can read. Nothing is sent over the internet except what uv downloads to install the servers.
 
 ## When something goes wrong
 
@@ -109,5 +146,9 @@ Other options (`npm run studio-host -- --help` lists them all):
 | `uv was not found on PATH` | Install uv and open a new terminal. |
 | `Practice is unavailable: SYNTH_SOUNDFONT_PATH is not set` (or names no file) | Set `SYNTH_SOUNDFONT_PATH` to an SF2 file and start again. |
 | `<server> has no environment yet` | Wait for the first start, or run `uv sync --frozen` in that server's folder first. |
+| The Coach says the browser microphone was not allowed or could not open | Allow the microphone for this page: click the microphone or site-settings icon in the browser's address bar, choose Allow, then press Start again. Check that no other program holds the microphone and that the operating system lets the browser use it. |
+| `The library folder ... cannot be used` | The `--library` folder is a link, belongs to another user or others can write to it. Name another folder, fix its permissions (`chmod 700`), or start with `--no-library`. |
+| A note that the library index was left out or entries were left out | The Studio could not read its list of kept scores, or some scores changed outside the Studio. They are not offered; the rest of the library works. |
+| "The Studio library is full" | Open **Library**, delete scores you no longer need, then add the score again. |
 | A server shows as unreachable in Setup | Stop the Studio and run `npm run studio-host -- --check --server-logs` to see why. |
 | "The Studio session has ended" in the page | The Studio was stopped or restarted. Start it and open the new address. |
