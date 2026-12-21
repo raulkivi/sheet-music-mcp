@@ -23,6 +23,30 @@ const SCORE_TOOLS = new Set([
   "start_practice",
 ]);
 
+/** The players' chunk tool; the local Studio host reads the track itself and the page uses read. */
+const AUDIO_CHUNK_TOOL = "read_audio_chunk";
+/** Tracks whose bytes the bridge keeps: the one playing and the one being swapped in. */
+const KEPT_TRACKS = 2;
+
+function errorResult(error: string, code: string): ToolResult {
+  return { isError: true, content: [{ type: "text", text: JSON.stringify({ error, error_code: code }) }] };
+}
+
+function base64Bytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
+function bytesBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return btoa(binary);
+}
+
 function toolResult(outcome: InvokeOutcome): ToolResult {
   if (outcome.ok) return { structuredContent: { ...outcome.data } };
   return {
@@ -50,6 +74,8 @@ export class StudioHostBridge implements HostBridge {
   private context: HostContext = {};
   private latestContext = "";
   private readonly assistantSession = createAssistantSessionId("adapter");
+  /** Audio references the host handed out as a call's audio_id, newest last, with their bytes once read. */
+  private readonly tracks = new Map<string, { reference: StudioReference; bytes?: Promise<Uint8Array | ToolResult> }>();
 
   constructor(
     private readonly host: StudioHost,
@@ -108,6 +134,8 @@ export class StudioHostBridge implements HostBridge {
     args: Record<string, unknown>,
     options: InvokeOptions = {},
   ): Promise<ToolResult> {
+    const track = name === AUDIO_CHUNK_TOOL && typeof args.audio_id === "string" ? this.tracks.get(args.audio_id) : undefined;
+    if (track !== undefined) return this.readTrackChunk(track, args);
     const scoreInput = SCORE_TOOLS.has(name) && this.score !== undefined;
     const toolArgs = Object.fromEntries(
       Object.entries(args).filter(([key]) =>
@@ -136,7 +164,56 @@ export class StudioHostBridge implements HostBridge {
         }],
       };
     }
+    if (outcome.ok) this.keepTracks(outcome);
     return toolResult(outcome);
+  }
+
+  /**
+   * A host that copies the server's audio (the local Studio host) answers with an audio reference
+   * as the audio_id; its chunks are then read through `read`, since the page may not call a
+   * server's chunk tool there. A host that passes the server's id keeps the chunk tool.
+   */
+  private keepTracks(outcome: Extract<InvokeOutcome, { ok: true }>): void {
+    const id = outcome.data.audio_id;
+    const reference = outcome.references.find((candidate) => candidate.kind === "audio" && candidate.id === id);
+    if (reference === undefined) return;
+    this.tracks.set(reference.id, { reference });
+    while (this.tracks.size > KEPT_TRACKS) this.tracks.delete(this.tracks.keys().next().value as string);
+  }
+
+  private async readTrackChunk(
+    track: { reference: StudioReference; bytes?: Promise<Uint8Array | ToolResult> },
+    args: Record<string, unknown>,
+  ): Promise<ToolResult> {
+    track.bytes ??= this.host.read(track.reference).then(
+      (read) => {
+        if (!read.ok) return errorResult(read.error.error, read.error.code);
+        return read.content.encoding === "base64"
+          ? base64Bytes(read.content.base64)
+          : errorResult("The track could not be read.", "PROCESSING_FAILED");
+      },
+      () => errorResult("The track could not be read.", "UNKNOWN_ERROR"),
+    );
+    const bytes = await track.bytes;
+    if (!(bytes instanceof Uint8Array)) {
+      track.bytes = undefined;
+      return bytes;
+    }
+    const offset = typeof args.offset === "number" && Number.isInteger(args.offset) && args.offset >= 0 ? args.offset : undefined;
+    const length = typeof args.length === "number" && Number.isInteger(args.length) && args.length > 0 ? args.length : undefined;
+    if (offset === undefined || length === undefined || offset > bytes.length) {
+      return errorResult("The chunk is outside the track.", "INVALID_PARAMETER");
+    }
+    const slice = bytes.subarray(offset, offset + length);
+    const data = {
+      artifact_id: track.reference.id,
+      offset,
+      length: slice.length,
+      byte_length: bytes.length,
+      eof: offset + slice.length >= bytes.length,
+      data_b64: bytesBase64(slice),
+    };
+    return { structuredContent: data };
   }
 
   async sendMessage(text: string): Promise<void> {

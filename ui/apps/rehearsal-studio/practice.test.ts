@@ -90,10 +90,11 @@ describe("Studio practice adapter", () => {
       tempo: 0.75,
       partGains: { P1: 1, P2: 1, P3: 1, P4: 1 },
     });
-    expect(host.calls.filter((call) => call.method === "invoke").map((call) => call.target)).toEqual([
-      "synth-mcp/synthesize",
-      "synth-mcp/read_audio_chunk",
-      "synth-mcp/get_score_xml",
+    // The host hands out the track as an audio reference, which the page reads through `read`.
+    expect(host.calls.filter((call) => call.method === "invoke" || call.method === "read").map((call) => `${call.method} ${call.target}`)).toEqual([
+      "invoke synth-mcp/synthesize",
+      expect.stringMatching(/^read /),
+      "invoke synth-mcp/get_score_xml",
     ]);
     expect(host.calls.find((call) => call.target === "synth-mcp/synthesize")?.refs).toEqual({
       musicxml: score.id,
