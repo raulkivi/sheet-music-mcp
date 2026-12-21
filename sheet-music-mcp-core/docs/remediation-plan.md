@@ -1,0 +1,70 @@
+# sheet-music-mcp-core remediation plan
+
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+
+**Status:** Proposed. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
+
+## Scope
+
+Defects found in `sheet-music-mcp-core/` by the 2026-12-20 audit, and shared building blocks that
+the server plans need. The core comes first: several server items are fixes in the core that the
+servers then adopt. Priorities and working rules are defined in the index.
+
+## Goals
+
+- One implementation of each cross-server rule: output creation, cleanup, measure identity,
+  sounding pitch, tempo, blocking work.
+- Inline and path input are validated the same way.
+
+## Phase 1: shared building blocks (P0, unblock the servers)
+
+| ID | Problem | Change | First failing test |
+|----|---------|--------|--------------------|
+| C1 | Security hardening item. Details are tracked privately until a fix is released. | Tracked privately. | Tracked privately. |
+| C2 | Security hardening item. Details are tracked privately until a fix is released. | Tracked privately. | Tracked privately. |
+| C3 | Expiry and eviction drop the ID only; files in `scores/`, `audio/`, `pdf/` and previews stay forever (`artifacts.py:114-150`). | Give the artifact store an eviction hook that deletes files it owns; add a startup sweep by age for the store folders. | An evicted and an expired entry leave no file; a file the store did not create is never deleted. |
+| C4 | Measure handling assumes unique integer numbers. Ranges break when numbers restart (`measures.py:138-149`), and servers each parse numbers on their own. | Add a `MeasureIndex` value object: position, printed label, implicit flag. Bound ranges by minimum and maximum, and reject or disambiguate a number that occurs in more than one run. | Numbers 1 to 6 then 1 to 3 with request `[4,5]` returns measures 4 and 5; an ambiguous request returns `INVALID_PARAMETER` with a hint. |
+| C5 | Transposition and tempo are handled differently per server: the core applies `transpose` in `first_pitches`, synth and pitch ignore it; three servers ignore the tempo beat unit. | Add `sounding_pitch` and `tempo_map` helpers (quarter tempo per offset, beat unit respected, default 120 at offset 0). | An octave-down tenor part yields sounding pitches; dotted quarter 60 in 6/8 yields quarter tempo 90. |
+
+## Phase 2: contract and safety (P1)
+
+| ID | Problem | Change | First failing test |
+|----|---------|--------|--------------------|
+| C6 | Blocking work runs on the event loop. `load_score` reads, unzips and parses inline; synth, pitch and abc never use a thread (`references.py:129-158`). | Add `run_blocking()` in the wiring and use it for score loading and engine calls; document it in `docs/conventions.md`. | A ticker keeps running while a slow fake handler body executes. |
+| C7 | Security hardening item. Details are tracked privately until a fix is released. | Tracked privately. | Tracked privately. |
+| C8 | Security hardening item. Details are tracked privately until a fix is released. | Tracked privately. | Tracked privately. |
+| C9 | `confine_output_path` lets `RuntimeError` and `OSError` escape for `~nosuchuser`, a very long name or a NUL byte (`paths.py:128-129`). | Wrap as `confine_read_path` does. | All three return `INVALID_PARAMETER`. |
+| C10 | An unknown tool name returns `PROCESSING_FAILED`; a non-string part request raises `AttributeError`. | Return `INVALID_PARAMETER` for both. | Both cases return the documented envelope. |
+
+## Phase 3: robustness (P2)
+
+| ID | Problem | Change | First failing test |
+|----|---------|--------|--------------------|
+| C11 | The private output folder is not enforced: an existing `scores/` at 0777 stays so, intermediate folders get the default mode, and PDF and WAV files are world-readable (`paths.py:149`). | Check owner and mode or fix them; create parents explicitly; write all generated files 0600. | A pre-existing 0777 folder is 0700 after a delivery; a nested subfolder is 0700 at every level. |
+| C12 | `load_score` returns text with a stale encoding declaration, and `deliver_score` writes it as UTF-8. Latent today (`references.py:154-158`). | Normalize the declaration to UTF-8 on read. | An ISO-8859-1 file with a non-ASCII part name survives load, deliver and load. |
+| C13 | Namespaced MusicXML passes `parse_score`, but `describe_score` returns no parts and no measures without an error. | Strip or honor the namespace, or return `INVALID_INPUT`. | A namespaced score describes its parts, or is rejected. |
+
+## Improvements (P3)
+
+- Resolve a part ID or name that covers all staves of a multi-staff part (needed by SYN-6 and
+  ABC-15).
+- Offer `confine_read_path` with image and audio suffixes, so omr and pitch can confine their
+  inputs when decision W2-3 is taken.
+- Windows: no `os.getuid()` at import, no hard-coded `/tmp`, no `os.killpg` without a guard.
+- Log once when UI assets are absent, so a source install explains why no page appears.
+
+## Design notes
+
+- Keep each helper small and independent of `mcp`: `OutputCommitter`, `MeasureIndex` and
+  `tempo_map` are plain modules that servers receive, not base classes they extend.
+- The artifact store depends on a deleter interface, so tests can pass a fake and servers can add
+  their own owned files (previews).
+- Raise the core version and the lower bound in every server in the same pull request series; see
+  Release Q4.
+
+## Done when
+
+- The six servers use the new helpers and their own copies are removed.
+- `docs/conventions.md` describes output commit, cleanup, measure identity, sounding pitch, tempo
+  and blocking work.
+- The privately tracked security hardening items are fixed and disclosed as `SECURITY.md` describes.
