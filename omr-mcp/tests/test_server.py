@@ -29,10 +29,10 @@ class TestDetectInputFormat:
         base64_data = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
         assert _detect_input_format(base64_data, None) == "base64"
 
-    def test_auto_detect_long_base64(self):
-        # Long string without path separators should be detected as base64
+    def test_auto_detect_long_base64_that_is_not_an_image_is_a_path(self):
+        # OMR-11: raw base64 counts as inline data only when it decodes to an image.
         long_base64 = "A" * 600
-        assert _detect_input_format(long_base64, None) == "base64"
+        assert _detect_input_format(long_base64, None) == "path"
 
 
 class TestServerToolSchemas:

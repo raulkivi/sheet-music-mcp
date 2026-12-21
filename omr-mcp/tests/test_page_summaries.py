@@ -1,6 +1,7 @@
 """recognize_images reports what each page contributed, for the Recognition Review's page strip."""
 
 import omr_mcp.omr_engine as engine
+from omr_mcp.page_merge import MergedScore
 
 
 def _page(staves, measures):
@@ -11,7 +12,7 @@ def _page(staves, measures):
 def test_multi_page_result_lists_every_page(monkeypatch):
     pages = iter([_page(2, 8), _page(1, 5)])
     monkeypatch.setattr(engine, "recognize_image", lambda path, engine="oemer": next(pages))
-    monkeypatch.setattr(engine, "_merge_musicxml_pages", lambda xmls: "<merged/>")
+    monkeypatch.setattr(engine, "_merge_pages", lambda xmls: MergedScore("<merged/>"))
     monkeypatch.setattr(engine, "_audiveris_precheck", lambda path, name: None)
 
     result = engine.recognize_images(["a.png", "b.png"])

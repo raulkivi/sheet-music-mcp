@@ -4,6 +4,7 @@ import threading
 import time
 import re
 import subprocess
+import tempfile
 import urllib.request
 import zipfile
 import xml.etree.ElementTree as ET
@@ -12,14 +13,16 @@ from pathlib import Path
 import hashlib
 import logging
 from collections.abc import Callable
+from contextlib import contextmanager
 from typing import Any, Optional
 
 from sheet_music_mcp_core.errors import ProcessingError, error_payload
 from sheet_music_mcp_core.output_commit import OutputCommitter
 
 from .onnx_compat import fix_negative_convtranspose_pads
-from .score_output import output_target
-from .utils import RESOLUTION_HINT, ResolutionCheck, check_resolution
+from .page_merge import MergedScore, PageMerger
+from .score_output import encode_score, output_target
+from .utils import RESOLUTION_HINT, ResolutionCheck, check_image_file, check_resolution
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +44,8 @@ _AUDIVERIS_DEB_URL = (
 # _AUDIVERIS_VERSION (sha256sum of the .deb from the GitHub release).
 _AUDIVERIS_DEB_SHA256 = "f20113aaa33b3149ec8d6a09b2a7963360e65fafd92d69389987a85bbc3ec7a3"
 _AUDIVERIS_TIMEOUT_SECONDS = 300
+# After SIGTERM, how long the Audiveris process group gets before SIGKILL.
+_AUDIVERIS_TERM_GRACE_SECONDS = 5
 
 
 class RecognitionCanceled(Exception):
@@ -58,6 +63,27 @@ def _check_canceled() -> None:
     event = _current_cancel_event()
     if event is not None and event.is_set():
         raise RecognitionCanceled("Recognition canceled.")
+
+
+_workspace_context: threading.local = threading.local()
+
+
+@contextmanager
+def _engine_workspace():
+    """A temporary folder that holds every engine output folder of one recognition and is removed
+    with everything in it once the result has been read (OMR-12)."""
+    with tempfile.TemporaryDirectory(prefix="omr-engine-", ignore_cleanup_errors=True) as folder:
+        previous = getattr(_workspace_context, "folder", None)
+        _workspace_context.folder = folder
+        try:
+            yield folder
+        finally:
+            _workspace_context.folder = previous
+
+
+def _engine_output_dir(prefix: str) -> str:
+    """A new output folder for an engine run, inside the current workspace when there is one."""
+    return tempfile.mkdtemp(prefix=prefix, dir=getattr(_workspace_context, "folder", None))
 
 
 def _oemer_checkpoint_path() -> Optional[Path]:
@@ -172,18 +198,22 @@ def _extract_musicxml_metadata(musicxml_content: str) -> dict[str, Any]:
     staves_matches = re.findall(r'<part\s+id=', musicxml_content)
     metadata["staves_detected"] = len(staves_matches) if staves_matches else 0
 
-    # Count measures (in first part to avoid duplicates)
-    measure_matches = re.findall(r'<measure\s+number="(\d+)"', musicxml_content)
-    if measure_matches:
-        # Count of distinct measure numbers — not max(), since not every engine numbers
-        # measures 1-indexed with no gaps (Audiveris starts at 0, which would undercount
-        # by one under max()).
-        unique_measures = set(int(m) for m in measure_matches)
-        metadata["measures"] = len(unique_measures)
-    else:
-        metadata["measures"] = 0
-
+    metadata["measures"] = _count_measures(musicxml_content)
     return metadata
+
+
+def _count_measures(musicxml_content: str) -> int:
+    """Measures of the longest part, counted by position: labels such as "X1", a pickup numbered 0
+    or a number repeated on a later page never change the count (OMR-2)."""
+    try:
+        root = _fromstring(musicxml_content)
+    except Exception:
+        # Text that does not parse: count the distinct numeric labels as before.
+        return len(set(re.findall(r'<measure\s[^>]*?number="(\d+)"', musicxml_content)))
+    parts = list(root.iter("part"))
+    if not parts:
+        return len(root.findall("measure"))
+    return max(len(part.findall("measure")) for part in parts)
 
 
 def _ensure_oemer_checkpoints() -> None:
@@ -213,7 +243,6 @@ def _run_oemer(image_path: str) -> str:
 
 def _run_oemer_serialized(image_path: str) -> str:
     """Run oemer on an image and return the output path."""
-    import tempfile
     from argparse import Namespace
     from oemer.ete import clear_data, extract  # type: ignore[import-untyped]
 
@@ -225,7 +254,7 @@ def _run_oemer_serialized(image_path: str) -> str:
     if checkpoint_path is not None:
         fix_negative_convtranspose_pads(checkpoint_path)
 
-    output_dir = tempfile.mkdtemp(prefix="oemer_")
+    output_dir = _engine_output_dir("oemer_")
     args = Namespace(
         img_path=image_path,
         output_path=output_dir,
@@ -305,72 +334,86 @@ def _run_audiveris(image_path: str) -> str:
     staff lines) rather than silently degrading, so a low-resolution input surfaces
     as a clear failure here instead of a garbled result.
     """
-    import tempfile
-
     binary = _ensure_audiveris_installed()
-    output_dir = tempfile.mkdtemp(prefix="audiveris_")
+    output_dir = _engine_output_dir("audiveris_")
 
-    cancel = _current_cancel_event()
     command = [str(binary), "-batch", "-export", "-output", output_dir, image_path]
-    if cancel is None:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=_AUDIVERIS_TIMEOUT_SECONDS,
-        )
-    else:
-        log_path = Path(output_dir) / "audiveris.log"
-        with log_path.open("w+", encoding="utf-8") as log:
-            process = subprocess.Popen(
-                command,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                text=True,
-                start_new_session=True,
-            )
-            deadline = time.monotonic() + _AUDIVERIS_TIMEOUT_SECONDS
-            while process.poll() is None:
-                if cancel.wait(0.05):
-                    os.killpg(process.pid, signal.SIGTERM)
-                    try:
-                        process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        os.killpg(process.pid, signal.SIGKILL)
-                        process.wait(timeout=5)
-                    raise RecognitionCanceled("Recognition canceled.")
-                if time.monotonic() >= deadline:
-                    os.killpg(process.pid, signal.SIGTERM)
-                    process.wait(timeout=5)
-                    raise subprocess.TimeoutExpired(command, _AUDIVERIS_TIMEOUT_SECONDS)
-            log.flush()
-            log.seek(0)
-            result = subprocess.CompletedProcess(
-                command, process.returncode, stdout=log.read()
-            )
+    log_path = Path(output_dir) / "audiveris.log"
+    with log_path.open("w+", encoding="utf-8", errors="replace") as log:
+        _run_audiveris_process(command, log, _current_cancel_event())
+        log.flush()
+        log.seek(0)
+        log_text = log.read()
 
     stem = Path(image_path).stem
     mxl_path = Path(output_dir) / f"{stem}.mxl"
     if not mxl_path.exists():
         # Audiveris can exit 0 even when it rejects every sheet (e.g. resolution too
         # low), so presence of the expected output file is the real success signal,
-        # not the exit code.
-        tail = (result.stdout or "")[-800:]
+        # not the exit code. Its log names local paths: it goes to the server log only.
+        logger.warning("Audiveris produced no output. Log tail: %s", log_text[-800:])
         raise RuntimeError(
-            "Audiveris did not produce output MusicXML — this usually means the image "
+            "Audiveris did not produce output MusicXML. This usually means the image "
             "resolution was too low for reliable staff-line detection (300+ DPI "
-            f"recommended) or no recognizable staves were found. Log tail: {tail}"
+            "recommended) or no recognizable staves were found."
         )
 
     with zipfile.ZipFile(mxl_path) as z:
         xml_names = [n for n in z.namelist() if n.endswith(".xml") and "META-INF" not in n]
         if not xml_names:
-            raise RuntimeError(f"Audiveris output {mxl_path} has no MusicXML entry")
+            raise RuntimeError("Audiveris output has no MusicXML entry")
         musicxml_content = z.read(xml_names[0]).decode("utf-8")
 
     result_path = Path(output_dir) / f"{stem}.musicxml"
     result_path.write_text(musicxml_content, encoding="utf-8")
     return str(result_path)
+
+
+def _run_audiveris_process(command: list[str], log, cancel: threading.Event | None) -> None:
+    """Run Audiveris in its own process group until it exits, is canceled or runs out of time.
+
+    On cancel or timeout the whole group is stopped (``_stop_process_group``), so neither the
+    launcher nor a JVM it started keeps running (OMR-13). Errors name no path.
+    """
+    process = subprocess.Popen(
+        command,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
+    )
+    deadline = time.monotonic() + _AUDIVERIS_TIMEOUT_SECONDS
+    try:
+        while process.poll() is None:
+            if cancel is not None and cancel.wait(0.05):
+                raise RecognitionCanceled("Recognition canceled.")
+            if cancel is None:
+                time.sleep(0.05)
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    f"Audiveris did not finish within {_AUDIVERIS_TIMEOUT_SECONDS} seconds"
+                )
+    except BaseException:
+        _stop_process_group(process)
+        raise
+
+
+def _stop_process_group(process: subprocess.Popen) -> None:
+    """SIGTERM the process group, wait a grace period, then SIGKILL whatever is left of it."""
+    killpg = getattr(os, "killpg", None)
+    if killpg is None:  # no process groups (Windows): stop the launcher itself
+        process.kill()
+        process.wait()
+        return
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            killpg(process.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            process.wait(timeout=_AUDIVERIS_TERM_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            pass  # still running: the next signal is SIGKILL
 
 
 _ENGINE_RUNNERS = {
@@ -393,6 +436,18 @@ def _audiveris_precheck(image_path: str, engine: str) -> Optional[ResolutionChec
     except Exception as e:
         logger.debug(f"Resolution pre-check skipped for {image_path}: {e}")
         return None
+
+
+def _input_error(path: Path) -> Optional[dict[str, Any]]:
+    """The FR-5 checks before any engine runs (OMR-11): an error payload, or None."""
+    if path.suffix.lower() == ".pdf":
+        # PDFs are rasterized by the server first; the engines take PNG or JPEG pages only.
+        return error_payload(f"Unsupported format: {path.suffix}. Supported formats: PNG, JPEG", "UNSUPPORTED_FORMAT")
+    try:
+        check_image_file(str(path))
+    except ProcessingError as e:
+        return e.to_payload()
+    return None
 
 
 def _too_small_error(check: ResolutionCheck, message: Optional[str] = None) -> dict[str, Any]:
@@ -422,22 +477,13 @@ def recognize_image(
             download and requiring 300+ DPI source images.
     """
     path = Path(image_path)
-
-    if not path.exists():
-        return {"error": f"File not found: {image_path}", "error_code": "FILE_NOT_FOUND"}
-
-    if path.suffix.lower() not in [".png", ".jpg", ".jpeg"]:
-        return {
-            "error": f"Unsupported format: {path.suffix}. Supported formats: PNG, JPEG",
-            "error_code": "UNSUPPORTED_FORMAT",
-        }
+    input_error = _input_error(path)
+    if input_error is not None:
+        return input_error
 
     run_fn = _ENGINE_RUNNERS.get(engine)
     if run_fn is None:
-        return {
-            "error": f"Unknown engine: {engine!r}. Supported engines: {sorted(_ENGINE_RUNNERS)}",
-            "error_code": "INVALID_PARAMETER",
-        }
+        return _unknown_engine_error(engine)
 
     warnings: list[str] = []
     check = _audiveris_precheck(str(path), engine)
@@ -453,17 +499,18 @@ def recognize_image(
     try:
         _check_canceled()
         logger.info(f"Starting OMR processing for: {path} (engine={engine})")
-        result_path = run_fn(str(path))
-        _check_canceled()
+        with _engine_workspace():
+            result_path = run_fn(str(path))
+            _check_canceled()
 
-        if not Path(result_path).exists():
-            return {
-                "error": f"OMR processing completed but output file not found: {result_path}",
-                "error_code": "PROCESSING_FAILED",
-            }
+            if not Path(result_path).exists():
+                return {
+                    "error": "OMR processing completed but produced no output file",
+                    "error_code": "PROCESSING_FAILED",
+                }
 
-        with open(result_path, "r", encoding="utf-8") as f:
-            musicxml_content = f.read()
+            with open(result_path, "r", encoding="utf-8") as f:
+                musicxml_content = f.read()
 
         processing_time_ms = int((time.time() - start_time) * 1000)
         xml_metadata = _extract_musicxml_metadata(musicxml_content)
@@ -508,34 +555,34 @@ def recognize_image(
             _cancel_context.event = previous_cancel
 
 
+# Path-free reason per page error code, for multi-page error messages and logs (OMR-7).
+_PAGE_FAILURE_REASONS = {
+    "FILE_NOT_FOUND": "file not found",
+    "UNSUPPORTED_FORMAT": "unsupported format (PNG or JPEG expected)",
+    "FILE_TOO_LARGE": "file too large",
+    "INVALID_INPUT": "image could not be read",
+    "INVALID_PARAMETER": "invalid parameter",
+    "PROCESSING_FAILED": "could not be recognized",
+}
+
+
+def _unknown_engine_error(engine: object) -> dict[str, Any]:
+    return error_payload(
+        f"Unknown engine: {engine!r}",
+        "INVALID_PARAMETER",
+        hint="Pass one of the listed engines.",
+        choices=sorted(_ENGINE_RUNNERS),
+    )
+
+
+def _merge_pages(musicxml_pages: list[str]) -> MergedScore:
+    """Merge per-page MusicXML into one score with the warnings the merge raised (page_merge)."""
+    return PageMerger().merge(musicxml_pages)
+
+
 def _merge_musicxml_pages(musicxml_pages: list[str]) -> str:
-    """Merge per-page MusicXML documents into a single score.
-
-    Appends the measures from each successive page into the matching parts of
-    the first page's document (matched by index). Measure numbers are
-    renumbered to continue sequentially across pages.
-    """
-    if len(musicxml_pages) == 1:
-        return musicxml_pages[0]
-
-    trees = [_fromstring(page) for page in musicxml_pages]
-    base = trees[0]
-    base_parts = list(base.findall("part"))
-
-    for page_tree in trees[1:]:
-        page_parts = list(page_tree.findall("part"))
-        for i, page_part in enumerate(page_parts):
-            if i >= len(base_parts):
-                break  # extra parts on this page — skip
-            base_part = base_parts[i]
-            existing = base_part.findall("measure")
-            last_num = max((int(m.get("number", 0)) for m in existing), default=0)
-            for measure in page_part.findall("measure"):
-                old_num = int(measure.get("number", 0))
-                measure.set("number", str(last_num + old_num))
-                base_part.append(measure)
-
-    return ET.tostring(base, encoding="unicode")
+    """Merge per-page MusicXML documents into a single score (text only; see ``_merge_pages``)."""
+    return _merge_pages(musicxml_pages).musicxml
 
 
 def recognize_images(
@@ -557,6 +604,9 @@ def recognize_images(
     """
     if not image_paths:
         return {"error": "No images provided", "error_code": "INVALID_PARAMETER"}
+    if engine not in _ENGINE_RUNNERS:
+        # Once, before any page: every page would fail the same way (OMR-7).
+        return _unknown_engine_error(engine)
 
     # Fail fast: refuse the whole batch before any page runs if one page is too
     # small for Audiveris, rather than spending minutes on the pages before it.
@@ -586,6 +636,9 @@ def recognize_images(
             )
         except RecognitionCanceled:
             raise
+        if "error" not in result and total > 1 and result["metadata"].get("staves_detected", 0) < 1:
+            # A page with no parts would add no measures to the merged score and vanish from it.
+            result = {"error": "No parts recognized", "error_code": "PROCESSING_FAILED"}
         if "error" in result:
             logger.warning(
                 "Recognition failed for page %s (%s, %s): %s",
@@ -594,10 +647,11 @@ def recognize_images(
                 path,
                 result["error"],
             )
+            code = result.get("error_code", "PROCESSING_FAILED")
             errors.append({
                 "index": i + 1,
-                "error": "Page could not be recognized.",
-                "error_code": result.get("error_code", "PROCESSING_FAILED"),
+                "error": _PAGE_FAILURE_REASONS.get(code, _PAGE_FAILURE_REASONS["PROCESSING_FAILED"]),
+                "error_code": code,
             })
         else:
             warnings.extend(f"Page {i + 1}: {w}" for w in result.pop("warnings", []))
@@ -610,14 +664,15 @@ def recognize_images(
             f"Page {error['index']}: {error['error']}"
             for error in errors
         )
+        # The first failing page's own code; the message names every page's reason, no path.
         return {
             "error": f"Failed to process {len(errors)} page(s): {details}",
-            "error_code": "PROCESSING_FAILED",
+            "error_code": errors[0]["error_code"],
         }
     if not page_results:
         return {
             "error": "No page produced a recognized score",
-            "error_code": "PROCESSING_FAILED",
+            "error_code": errors[0]["error_code"] if errors else "PROCESSING_FAILED",
         }
 
     pages = [
@@ -653,13 +708,13 @@ def recognize_images(
         result["metadata"]["page_count"] = len(image_paths)
         result["_pages"] = pages
         if errors:
+            # Page errors stay out of the plain-text notes, which the server reads as
+            # LOW_RESOLUTION; it reports them as PAGE_RECOGNITION_FAILED (OMR-9).
             result["_page_errors"] = errors
-            warnings.extend(
-                f"Page {error['index']}: {error['error']}" for error in errors
-            )
         return _with_warnings(result, warnings)
 
-    merged_xml = _merge_musicxml_pages([result["musicxml"] for _, result in page_results])
+    merged = _merge_pages([result["musicxml"] for _, result in page_results])
+    merged_xml = merged.musicxml
     xml_meta = _extract_musicxml_metadata(merged_xml)
     total_time = sum(result["metadata"]["processing_time_ms"] for _, result in page_results)
 
@@ -678,9 +733,11 @@ def recognize_images(
         # Internal: the server moves this into structuredContent and drops it from the text.
         "_pages": pages,
     }
+    if merged.warnings:
+        # Internal, already structured (MEASURE_COUNT_MISMATCH): the server adds them to warnings[].
+        completed["_merge_warnings"] = [dict(item) for item in merged.warnings]
     if errors:
-        completed["_page_errors"] = errors
-        warnings.extend(f"Page {error['index']}: {error['error']}" for error in errors)
+        completed["_page_errors"] = errors  # PAGE_RECOGNITION_FAILED, never a plain-text note
     return _with_warnings(completed, warnings)
 
 
@@ -705,22 +762,13 @@ def recognize_image_to_file(
         committer: publishes the file exclusively (core ``OutputCommitter``); injectable for tests.
     """
     path = Path(input_path)
-
-    if not path.exists():
-        return {"error": f"File not found: {input_path}", "error_code": "FILE_NOT_FOUND"}
-
-    if path.suffix.lower() not in [".png", ".jpg", ".jpeg"]:
-        return {
-            "error": f"Unsupported format: {path.suffix}. Supported formats: PNG, JPEG",
-            "error_code": "UNSUPPORTED_FORMAT",
-        }
+    input_error = _input_error(path)
+    if input_error is not None:
+        return input_error
 
     run_fn = _ENGINE_RUNNERS.get(engine)
     if run_fn is None:
-        return {
-            "error": f"Unknown engine: {engine!r}. Supported engines: {sorted(_ENGINE_RUNNERS)}",
-            "error_code": "INVALID_PARAMETER",
-        }
+        return _unknown_engine_error(engine)
 
     warnings: list[str] = []
     check = _audiveris_precheck(str(path), engine)
@@ -739,18 +787,19 @@ def recognize_image_to_file(
 
     try:
         logger.info(f"Starting OMR processing for: {path} (engine={engine})")
-        result_path = run_fn(str(path))
+        with _engine_workspace():
+            result_path = run_fn(str(path))
 
-        if not Path(result_path).exists():
-            return {
-                "error": f"OMR processing completed but output file not found: {result_path}",
-                "error_code": "PROCESSING_FAILED",
-            }
+            if not Path(result_path).exists():
+                return {
+                    "error": "OMR processing completed but produced no output file",
+                    "error_code": "PROCESSING_FAILED",
+                }
 
-        musicxml_bytes = Path(result_path).read_bytes()
+            musicxml_bytes = Path(result_path).read_bytes()
         # Decode first: output that is not UTF-8 must fail before a file is published.
         musicxml_content = musicxml_bytes.decode("utf-8")
-        (committer or _COMMITTER).commit_bytes(target, musicxml_bytes)
+        (committer or _COMMITTER).commit_bytes(target, encode_score(target, musicxml_bytes))
 
         processing_time_ms = int((time.time() - start_time) * 1000)
         xml_metadata = _extract_musicxml_metadata(musicxml_content)

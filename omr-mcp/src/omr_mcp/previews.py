@@ -8,6 +8,7 @@ No MCP imports.
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -72,14 +73,18 @@ def _on_white(image: Image.Image) -> Image.Image:
 class _Job:
     musicxml: str
     artifact_ids: list[str | None]
+    # The preview file of each page, so an artifact id the store dropped can be stored again.
+    previews: list[Path | None]
 
 
 class ReviewJobs:
     """Job ids to the recognised score and the stored preview of each page.
 
     The score lives here, not in ``structuredContent``, so it is not re-sent in results
-    (proposal 6.3). Jobs expire after ``ttl_seconds`` like the artifacts they point to, and the
-    oldest go first beyond ``max_jobs``; each holds a whole score, hence the small default.
+    (proposal 6.3). Jobs of immediate recognitions expire after ``ttl_seconds`` like the artifacts
+    they point to, and the oldest go first beyond ``max_jobs``; each holds a whole score, hence the
+    small default. A Studio recognition job registers with ``keep=True``: its entry stays until
+    ``discard``, because the job table decides how long a reported job lives (OMR-5).
     """
 
     def __init__(
@@ -91,6 +96,8 @@ class ReviewJobs:
         self._jobs: ExpiringTable[str, _Job] = ExpiringTable(
             ttl_seconds=ttl_seconds, max_entries=max_jobs, clock=clock
         )
+        self._kept: dict[str, _Job] = {}
+        self._kept_lock = threading.Lock()
 
     def register(
         self,
@@ -99,10 +106,20 @@ class ReviewJobs:
         previews: list[Path | None],
         *,
         job_id: str | None = None,
+        keep: bool = False,
     ) -> str:
-        """Store each preview, keep the score and return a new or supplied opaque job id."""
+        """Store each preview, keep the score and return a new or supplied opaque job id.
+
+        ``keep`` (with a ``job_id``): hold the entry until ``discard``, outside the bounded table.
+        """
         artifact_ids = [self._store_page(store, path) for path in previews]
-        job = _Job(musicxml, artifact_ids)
+        job = _Job(musicxml, artifact_ids, list(previews))
+        if keep:
+            if job_id is None:
+                raise ValueError("keep=True needs the owner's job_id")
+            with self._kept_lock:
+                self._kept[job_id] = job
+            return job_id
         if job_id is None:
             return self._jobs.put(job)
         self._jobs.set(job_id, job)
@@ -111,6 +128,18 @@ class ReviewJobs:
     def discard(self, job_id: object) -> None:
         """Remove a canceled or expired job's score and preview handles."""
         self._jobs.discard(job_id)
+        with self._kept_lock:
+            try:
+                self._kept.pop(job_id, None)  # type: ignore[call-overload]
+            except TypeError:  # an unhashable id from JSON arguments
+                pass
+
+    def has(self, job_id: object) -> bool:
+        try:
+            self._job(job_id)
+        except ProcessingError:
+            return False
+        return True
 
     def musicxml(self, job_id: object) -> str:
         """The recognised score of the job; INVALID_PARAMETER if the job is unknown or expired."""
@@ -120,9 +149,14 @@ class ReviewJobs:
         """Per page, whether a preview can be fetched."""
         return [artifact_id is not None for artifact_id in self._job(job_id).artifact_ids]
 
-    def artifact_id(self, job_id: object, page: object) -> str:
-        """The artifact holding page ``page`` (1-based) of the job; INVALID_PARAMETER if there is none."""
-        artifact_ids = self._job(job_id).artifact_ids
+    def artifact_id(self, job_id: object, page: object, store: ArtifactStore | None = None) -> str:
+        """The artifact holding page ``page`` (1-based) of the job; INVALID_PARAMETER if there is none.
+
+        With ``store``, an id the store has dropped meanwhile (its own TTL or size cap) is stored
+        again from the preview file, so a job that is still known keeps its previews.
+        """
+        job = self._job(job_id)
+        artifact_ids = job.artifact_ids
         # bool is an int subclass; True as a page number is a caller bug, not page 1.
         if not isinstance(page, int) or isinstance(page, bool) or not 1 <= page <= len(artifact_ids):
             raise ProcessingError(
@@ -131,9 +165,23 @@ class ReviewJobs:
         artifact_id = artifact_ids[page - 1]
         if artifact_id is None:
             raise ProcessingError(f"Page {page} has no preview", "INVALID_PARAMETER")
+        if store is not None:
+            try:
+                store.info(artifact_id)
+            except ProcessingError:
+                renewed = self._store_page(store, job.previews[page - 1])
+                if renewed is not None:
+                    artifact_ids[page - 1] = artifact_id = renewed
         return artifact_id
 
     def _job(self, job_id: object) -> _Job:
+        try:
+            with self._kept_lock:
+                kept = self._kept.get(job_id)  # type: ignore[call-overload]
+        except TypeError:
+            kept = None
+        if kept is not None:
+            return kept
         try:
             return self._jobs.get(job_id)
         except EntryNotFound:

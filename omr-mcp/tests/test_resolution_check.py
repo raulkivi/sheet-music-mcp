@@ -140,17 +140,16 @@ class TestRecognizeImagePrecheck:
         runner.assert_called_once()
         assert "warnings" not in result
 
-    def test_audiveris_unreadable_image_skips_check(self, tmp_path, monkeypatch):
-        # Pillow can't read it, so the pre-check stays out of the way and the
-        # engine reports the problem as before.
+    def test_audiveris_unreadable_image_fails_before_the_engine(self, tmp_path, monkeypatch):
+        # FR-5 (OMR-11): an image Pillow can't read is INVALID_INPUT before any engine runs.
         runner = _mock_runner(tmp_path, monkeypatch, "audiveris")
         image = tmp_path / "broken.png"
         image.write_bytes(b"not really a png")
 
         result = recognize_image(str(image), engine="audiveris")
 
-        runner.assert_called_once()
-        assert "warnings" not in result
+        runner.assert_not_called()
+        assert result["error_code"] == "INVALID_INPUT"
 
 
 # ---------------------------------------------------------------------------

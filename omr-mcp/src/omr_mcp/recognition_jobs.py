@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import secrets
 import threading
+import time
 from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -11,7 +13,6 @@ from typing import Any
 
 from sheet_music_mcp_core.artifacts import DEFAULT_TTL_SECONDS
 from sheet_music_mcp_core.errors import ProcessingError
-from sheet_music_mcp_core.expiring import EntryNotFound, ExpiringTable
 
 from .recognition_metadata import (
     public_recognition_error_code,
@@ -51,6 +52,99 @@ class _Job:
     page_sources: tuple[dict, ...] = ()
     active: bool = False
     cleaned: bool = False
+    # Clock time of the terminal transition; the job's time to live starts here (OMR-3).
+    finished_at: float | None = None
+
+    def finish_locked(self, state: str, clock: Callable[[], float]) -> None:
+        """Enter a terminal state; the caller holds ``lock``."""
+        self.state = state
+        if self.finished_at is None:
+            self.finished_at = clock()
+
+
+_BUSY_HINT = (
+    "Every recognition slot holds a queued or running job. Wait for one to finish "
+    "(poll get_recognition_job) or cancel one with cancel_recognition, then start again."
+)
+
+
+class _JobTable:
+    """Job ids to jobs. Queued and running jobs never expire and are never evicted (OMR-3, OMR-4).
+
+    A finished job expires ``ttl_seconds`` after its terminal transition. Past ``max_jobs`` the
+    oldest finished job is dropped; when every job is still active, ``add`` raises a busy
+    ``ProcessingError``. ``on_drop(job_id, job)`` runs outside the lock for each dropped job.
+    """
+
+    def __init__(
+        self,
+        *,
+        ttl_seconds: float,
+        max_jobs: int,
+        clock: Callable[[], float],
+        on_drop: Callable[[str, _Job], None],
+    ):
+        if not ttl_seconds > 0:
+            raise ValueError("ttl_seconds must be positive")
+        if max_jobs < 1:
+            raise ValueError("max_jobs must be at least 1")
+        self._ttl = ttl_seconds
+        self._max = max_jobs
+        self._clock = clock
+        self._on_drop = on_drop
+        self._jobs: dict[str, _Job] = {}
+        self._lock = threading.Lock()
+
+    def add(self, job: _Job) -> str:
+        job_id = secrets.token_urlsafe(24)
+        with self._lock:
+            dropped = self._purge()
+            if len(self._jobs) >= self._max:
+                finished = [
+                    (entry.finished_at, key)
+                    for key, entry in self._jobs.items()
+                    if entry.finished_at is not None
+                ]
+                if not finished:
+                    self._notify(dropped)
+                    raise ProcessingError(
+                        f"Too many recognition jobs are queued or running (limit {self._max}).",
+                        "PROCESSING_FAILED",
+                        hint=_BUSY_HINT,
+                    )
+                _, oldest = min(finished)
+                dropped.append((oldest, self._jobs.pop(oldest)))
+            self._jobs[job_id] = job
+        self._notify(dropped)
+        return job_id
+
+    def get(self, job_id: object) -> _Job:
+        with self._lock:
+            dropped = self._purge()
+            try:
+                job = self._jobs.get(job_id)  # type: ignore[call-overload]
+            except TypeError:  # an unhashable id from JSON arguments
+                job = None
+        self._notify(dropped)
+        if job is None:
+            raise KeyError(job_id)
+        return job
+
+    def _purge(self) -> list[tuple[str, _Job]]:
+        now = self._clock()
+        expired = [
+            key
+            for key, job in self._jobs.items()
+            if job.finished_at is not None and now - job.finished_at >= self._ttl
+        ]
+        return [(key, self._jobs.pop(key)) for key in expired]
+
+    def _notify(self, dropped: list[tuple[str, _Job]]) -> None:
+        for job_id, job in dropped:
+            try:
+                self._on_drop(job_id, job)
+            except Exception:
+                logger.exception("Recognition job drop hook failed")
 
 
 class RecognitionJobs:
@@ -71,6 +165,7 @@ class RecognitionJobs:
         max_jobs: int = 16,
         ttl_seconds: float = DEFAULT_TTL_SECONDS,
         audiveris_workers: int = 2,
+        clock: Callable[[], float] = time.monotonic,
     ):
         if audiveris_workers < 1:
             raise ValueError("audiveris_workers must be positive")
@@ -85,10 +180,12 @@ class RecognitionJobs:
             "audiveris": deque(),
         }
         self._queue_lock = threading.Lock()
-        self._jobs: ExpiringTable[str, _Job] = ExpiringTable(
+        self._clock = clock
+        self._jobs = _JobTable(
             ttl_seconds=ttl_seconds,
-            max_entries=max_jobs,
-            on_evict=self._evict,
+            max_jobs=max_jobs,
+            clock=clock,
+            on_drop=self._drop,
         )
 
     def start(
@@ -107,7 +204,7 @@ class RecognitionJobs:
             owned_paths=tuple(owned_paths),
             page_sources=tuple(page_sources),
         )
-        job_id = self._jobs.put(job)
+        job_id = self._jobs.add(job)  # raises the busy error when every slot is active
         self._enqueue(job_id, job)
         return job_id
 
@@ -133,7 +230,7 @@ class RecognitionJobs:
             if job.state not in _TERMINAL:
                 job.canceled.set()
                 queued = not job.active
-                job.state = "canceled"
+                job.finish_locked("canceled", self._clock)
                 job.message = "Recognition canceled; its result cannot be published."
                 self._discard(str(job_id))
             snapshot = self._snapshot_locked(job_id, job)
@@ -183,7 +280,7 @@ class RecognitionJobs:
                 with job.lock:
                     if job.state == "canceled":
                         return
-                    job.state = "failed"
+                    job.finish_locked("failed", self._clock)
                     logger.warning(
                         "Recognition job failed (%s, %s): %s",
                         job_id,
@@ -197,9 +294,8 @@ class RecognitionJobs:
                     job.message = job.error
                 return
             published = self._publisher(job_id, result)
-            partial = bool(
-                published.get("_page_errors") or published.get("warnings")
-            )
+            # partial means a page is missing from the score; warnings alone do not (OMR-10).
+            partial = bool(published.get("_page_errors"))
             if "metadata" in published:
                 published["metadata"] = public_recognition_metadata(
                     published["metadata"]
@@ -219,10 +315,10 @@ class RecognitionJobs:
                     self._discard(job_id)
                     return
                 job.result = published
-                job.state = "partial" if partial else "succeeded"
+                job.finish_locked("partial" if partial else "succeeded", self._clock)
                 job.progress = job.total
                 job.message = (
-                    "Recognition completed with warnings."
+                    "Recognition completed; some pages could not be recognized."
                     if job.state == "partial"
                     else "Recognition completed."
                 )
@@ -231,7 +327,7 @@ class RecognitionJobs:
             with job.lock:
                 if job.state == "canceled":
                     return
-                job.state = "failed"
+                job.finish_locked("failed", self._clock)
                 job.error = "Recognition failed."
                 job.error_code = "PROCESSING_FAILED"
                 job.message = job.error
@@ -288,24 +384,19 @@ class RecognitionJobs:
     def _job(self, job_id: object) -> _Job:
         try:
             return self._jobs.get(job_id)
-        except EntryNotFound:
+        except KeyError:
             raise ProcessingError(
                 "Unknown or expired recognition job_id",
                 "INVALID_PARAMETER",
-                hint="Recognition jobs are retained for one hour and do not survive a server restart.",
+                hint=(
+                    "Finished recognition jobs are kept for one hour and do not survive a "
+                    "server restart."
+                ),
             ) from None
 
-    def _evict(self, job_id: str, job: _Job) -> None:
-        queued = False
-        with job.lock:
-            if job.state not in _TERMINAL:
-                job.canceled.set()
-                queued = not job.active
-                job.state = "canceled"
-                job.message = "Recognition job expired."
-        if queued:
-            self._remove_pending(job_id, job)
-            self._cleanup_job(job)
+    def _drop(self, job_id: str, job: _Job) -> None:
+        """A finished job left the table (expired or made room): its published score goes too."""
+        self._cleanup_job(job)
         self._discard(job_id)
 
     def _discard(self, job_id: str) -> None:
