@@ -440,6 +440,41 @@ describe("the live socket", () => {
     await until(() => host.invokeSignal!.aborted);
   });
 
+  it("gives each live socket its own scope for its calls, and closes the scope with the socket (phase 4)", async () => {
+    const host = new StubHost();
+    const scopes: Array<{ calls: ToolCall[]; closed: boolean }> = [];
+    const scoped = Object.assign(host, {
+      openLiveScope() {
+        const scope = { calls: [] as ToolCall[], closed: false };
+        scopes.push(scope);
+        return {
+          invoke: async (call: ToolCall): Promise<InvokeOutcome> => {
+            scope.calls.push(call);
+            return { ok: true, state: "succeeded", data: {}, references: [] };
+          },
+          close: async () => {
+            scope.closed = true;
+          },
+        };
+      },
+    });
+    const server = await startStudioServer({ host: scoped, page: PAGE });
+    running.push(server);
+    const first = live(server);
+    const second = live(server);
+    await Promise.all([first.opened, second.opened]);
+    const call = { server: "pitch-mcp", tool: "list_sessions" };
+    first.socket.send(JSON.stringify({ type: "invoke", id: "c1", call }));
+    await until(() => first.messages.length > 0);
+    expect(scopes.map((scope) => scope.calls)).toEqual([[call], []]);
+    expect(host.calls).toEqual([]);
+    first.socket.close();
+    await until(() => scopes[0]!.closed);
+    expect(scopes[1]!.closed).toBe(false);
+    second.socket.close();
+    await until(() => scopes[1]!.closed);
+  });
+
   it("closes the socket on a malformed message", async () => {
     const { server } = await start();
     for (const message of ["not json", JSON.stringify({ type: "invoke", id: "bad id!", call: {} }), JSON.stringify({ type: "other" })]) {

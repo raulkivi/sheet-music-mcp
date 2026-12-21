@@ -235,6 +235,34 @@ describe("Studio coach startup", () => {
   });
 });
 
+describe("Studio coach without a server microphone (the local Studio host)", () => {
+  it("offers the browser microphone only", async () => {
+    const offered: boolean[] = [];
+    let browserAvailable: boolean | undefined;
+    const ui = {
+      bind: () => {},
+      setBrowserMicrophoneAvailable: (available: boolean) => (browserAvailable = available),
+      setServerMicrophoneAvailable: (available: boolean) => offered.push(available),
+      applyHostContext: () => {},
+      showMode: () => {},
+      showNotice: () => {},
+      showSession: () => {},
+      showHistory: () => {},
+      onReport: () => () => {},
+      onModeChange: () => () => {},
+      onFindingSelected: () => {},
+      microphoneSource: () => "browser",
+      setMicrophoneSource: () => {},
+    } as unknown as StudioCoachUi;
+    const scoreDom = { onResize: () => {} } as unknown as ScoreDom;
+    const capture = { supported: () => true, start: vi.fn(), stop: vi.fn(async () => {}) } satisfies BrowserAudioCapture;
+    const adapter = new StudioCoachAdapter(new FakeStudioHost(), ui, scoreDom, [], {} as StudioPracticeAdapter, capture, { serverMicrophone: false });
+    await adapter.start();
+    expect(offered).toEqual([false]);
+    expect(browserAvailable).toBe(true);
+  });
+});
+
 describe("Studio coach bar context", () => {
   afterEach(() => {
     vi.useRealTimers();

@@ -109,7 +109,7 @@ interface Harness {
   capture?: FakeCapture;
 }
 
-async function open(script: FakeScript & { tips?: TipsHandler; capture?: FakeCapture }, run = true): Promise<Harness> {
+async function open(script: FakeScript & { tips?: TipsHandler; capture?: FakeCapture; serverMicrophone?: boolean }, run = true): Promise<Harness> {
   const bridge = new FakeBridge(script);
   const ui = new FakeUi();
   const score = new FakeScore();
@@ -117,6 +117,7 @@ async function open(script: FakeScript & { tips?: TipsHandler; capture?: FakeCap
   const coach = new PracticeCoach(bridge, ui, score, (request) => (poller = new FakePoller(request)), {
     ...(script.tips ? { tips: script.tips } : {}),
     ...(script.capture ? { capture: script.capture } : {}),
+    ...(script.serverMicrophone === undefined ? {} : { serverMicrophone: script.serverMicrophone }),
   });
   if (run) {
     await coach.start();
@@ -444,6 +445,59 @@ describe("Start and Stop", () => {
     expect(h.bridge.calls.filter((call) => (call.params as { name?: string }).name === "start_monitoring").map((call) => call.params)).toEqual([
       { name: "start_monitoring", arguments: { session_id: "s1", source: "pushed" } },
       { name: "start_monitoring", arguments: { session_id: "s1" } },
+    ]);
+  });
+
+  it("with the server microphone off, a browser failure asks for the browser microphone and never starts the server's", async () => {
+    const capture = new FakeCapture();
+    capture.failure = new Error("denied");
+    const h = await open({
+      ...practiceScript({ list_sessions: json({ sessions: [{ session_id: "s1", state: "loaded" }] }) }),
+      capture,
+      serverMicrophone: false,
+    });
+
+    h.ui.source = "browser";
+    await h.coach.startListening();
+    expect(h.ui.source).toBe("browser");
+    expect(h.ui.mode).toBe("ready");
+    expect(h.ui.notice).toBe(NOTICES.browserOnly("capture"));
+    expect(h.bridge.calls.filter((call) => (call.params as { name?: string }).name === "start_monitoring").map((call) => call.params)).toEqual([
+      { name: "start_monitoring", arguments: { session_id: "s1", source: "pushed" } },
+    ]);
+  });
+
+  it("with the server microphone off, an interrupted browser stream stops listening instead of switching", async () => {
+    const capture = new FakeCapture();
+    const h = await open({
+      ...practiceScript({ list_sessions: json({ sessions: [{ session_id: "s1", state: "loaded" }] }) }),
+      capture,
+      serverMicrophone: false,
+    });
+    h.ui.source = "browser";
+    await h.coach.startListening();
+    capture.interrupt();
+    await h.coach.idle();
+
+    expect(h.ui.source).toBe("browser");
+    expect(h.ui.mode).toBe("ready");
+    expect(h.ui.notice).toBe(NOTICES.browserOnly("capture"));
+    expect(h.bridge.calls.filter((call) => (call.params as { name?: string }).name === "start_monitoring")).toHaveLength(1);
+  });
+
+  it("with the server microphone off, a server choice still listens through the browser", async () => {
+    const capture = new FakeCapture();
+    const h = await open({
+      ...practiceScript({ list_sessions: json({ sessions: [{ session_id: "s1", state: "loaded" }] }) }),
+      capture,
+      serverMicrophone: false,
+    });
+    h.ui.source = "server";
+    await h.coach.startListening();
+    expect(capture.starts).toBe(1);
+    expect(h.ui.mode).toBe("listening");
+    expect(h.bridge.calls.filter((call) => (call.params as { name?: string }).name === "start_monitoring").map((call) => call.params)).toEqual([
+      { name: "start_monitoring", arguments: { session_id: "s1", source: "pushed" } },
     ]);
   });
 

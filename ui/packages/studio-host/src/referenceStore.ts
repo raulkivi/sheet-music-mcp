@@ -13,6 +13,9 @@ import {
   type StudioReference,
 } from "@sheet-music-mcp/ui-kit/studio/references";
 
+/** The most content one run keeps, uploads and copied server results together. */
+export const DEFAULT_MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
+
 /** The store's folder inside the run folder. */
 export const REFERENCE_FOLDER = "references";
 
@@ -24,6 +27,14 @@ export interface NewReference {
   label?: string;
   /** The reference this product derives from; a product of the same kind continues its lineage. */
   continues?: StudioReference;
+  /** The server artifact the content was copied from; kept in memory, never shown to the page. */
+  artifact?: ServerArtifact;
+}
+
+/** A server's own artifact id, which a later call to the same server may need (get_score_xml). */
+export interface ServerArtifact {
+  server: string;
+  id: string;
 }
 
 function newReferenceId(): string {
@@ -39,21 +50,31 @@ export class ReferenceStore {
   readonly #newId: () => string;
   readonly #issued = new Map<string, StudioReference>();
   readonly #latest = new Map<string, number>();
+  readonly #artifacts = new Map<string, ServerArtifact>();
+  readonly #maxTotalBytes: number;
+  #totalBytes = 0;
 
-  private constructor(folder: string, newId: () => string) {
+  private constructor(folder: string, newId: () => string, maxTotalBytes: number) {
     this.folder = folder;
     this.#newId = newId;
+    this.#maxTotalBytes = maxTotalBytes;
   }
 
   /** Creates the store's own folder (mode 0700) in the run folder; refuses one that exists. */
-  static create(runFolder: string, newId: () => string = newReferenceId): ReferenceStore {
+  static create(runFolder: string, newId: () => string = newReferenceId, maxTotalBytes: number = DEFAULT_MAX_TOTAL_BYTES): ReferenceStore {
     const folder = join(runFolder, REFERENCE_FOLDER);
     mkdirSync(folder, { mode: 0o700 });
-    return new ReferenceStore(folder, newId);
+    return new ReferenceStore(folder, newId, maxTotalBytes);
+  }
+
+  /** True when the run's storage still takes this much content. Nothing is ever removed in a run. */
+  hasRoomFor(bytes: number): boolean {
+    return this.#totalBytes + bytes <= this.#maxTotalBytes;
   }
 
   /** Stores the content and issues its reference. Throws when the reference would not be opaque. */
   add(item: NewReference): StudioReference {
+    if (!this.hasRoomFor(item.bytes.length)) throw new Error("The reference store is full.");
     const id = this.#newId();
     const continues = item.continues !== undefined && item.continues.kind === item.kind ? this.find(item.continues) : undefined;
     const lineage = continues?.lineage ?? id;
@@ -70,7 +91,9 @@ export class ReferenceStore {
     if (!isStudioReference(reference) || this.#issued.has(id)) throw new Error("The host could not issue an opaque reference.");
     // "wx": never through a file or link that is already there.
     writeFileSync(join(this.folder, id), item.bytes, { mode: 0o600, flag: "wx" });
+    this.#totalBytes += item.bytes.length;
     this.#issued.set(id, reference);
+    if (item.artifact !== undefined) this.#artifacts.set(id, { ...item.artifact });
     this.#latest.set(lineage, Math.max(reference.version, this.#latest.get(lineage) ?? 0));
     return reference;
   }
@@ -81,6 +104,14 @@ export class ReferenceStore {
     const issued = this.#issued.get(value.id);
     if (issued === undefined) return undefined;
     return issued.lineage === value.lineage && issued.version === value.version && issued.kind === value.kind ? issued : undefined;
+  }
+
+  /** The issued reference with this id, when its content came from an artifact of this server. */
+  artifactReference(id: string, server: string): { reference: StudioReference; artifact: ServerArtifact } | undefined {
+    const artifact = this.#artifacts.get(id);
+    const reference = this.#issued.get(id);
+    if (artifact === undefined || reference === undefined || artifact.server !== server) return undefined;
+    return { reference, artifact: { ...artifact } };
   }
 
   /** True when a newer version of the reference's lineage exists. */

@@ -3,8 +3,12 @@
 //
 // health_check runs on every server (discovery and the Setup tab). Every other tool comes from the
 // Studio's action map (PHASE2_ACTIONS in the kit), for the workflows the host carries so far:
-// phase 3 carries View (save_score: render_page_svg) and the PDF export (get_pdf, read through
-// read_pdf_chunk). Later phases add their workflows here.
+// View (save_score: render_page_svg) and the PDF export (get_pdf, read through read_pdf_chunk) from
+// phase 3; Practice (synthesize, read through read_audio_chunk) and the Coach with the browser
+// microphone (start_monitoring, push_audio_chunk, stop_monitoring) from phase 4. ADAPTER_TOOLS adds
+// the few tools the Studio's Practice and Coach adapters call that the action map does not name.
+// Left out on purpose: start_practice (it opens the server microphone), get_current_position (it
+// only polls the server microphone) and starting_pitches (it writes a file and returns its path).
 
 import { outcomeOf, type ActionStep, type StudioActionId } from "@sheet-music-mcp/ui-kit/studio/capabilityMap";
 import { findTool, SERVER_IDS, type ServerId } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
@@ -17,10 +21,31 @@ export interface HostWorkflow {
   variant?: string;
 }
 
-/** The workflows whose tools the host calls (phase 3: View and the PDF export). */
+/** The workflows whose tools the host calls: View and the PDF export, Practice and the Coach. */
 export const HOST_WORKFLOWS: readonly HostWorkflow[] = Object.freeze([
   { action: "save_score" },
   { action: "prepare_export", variant: "pdf" },
+  { action: "set_playing", variant: "unprepared" },
+  { action: "toggle_coaching", variant: "start_monitoring" },
+  { action: "toggle_coaching", variant: "push_audio_chunk" },
+  { action: "toggle_coaching", variant: "stop_monitoring" },
+]);
+
+/** A tool a Studio adapter calls that the action map does not name, and the page source that calls it. */
+export interface AdapterTool {
+  server: ServerId;
+  tool: string;
+  /** Relative to ui/apps. */
+  calledFrom: string;
+}
+
+export const ADAPTER_TOOLS: readonly AdapterTool[] = Object.freeze([
+  // The Practice player draws the score its track was made from (audio_id is a host reference).
+  { server: "synth-mcp", tool: "get_score_xml", calledFrom: "practice-player/player.ts" },
+  // The Studio Coach opens its session with load_score, then the source is chosen separately.
+  { server: "pitch-mcp", tool: "load_score", calledFrom: "rehearsal-studio/coach.ts" },
+  { server: "pitch-mcp", tool: "list_sessions", calledFrom: "practice-coach/coach.ts" },
+  { server: "pitch-mcp", tool: "get_score_for_session", calledFrom: "practice-coach/coach.ts" },
 ]);
 
 function toolSteps(workflow: HostWorkflow): Array<{ server: ServerId; tool: string }> {
@@ -35,6 +60,7 @@ function buildAllowlist(): Readonly<Record<ServerId, ReadonlySet<string>>> {
   for (const workflow of HOST_WORKFLOWS) {
     for (const { server, tool } of toolSteps(workflow)) lists[server].add(tool);
   }
+  for (const { server, tool } of ADAPTER_TOOLS) lists[server].add(tool);
   return Object.freeze(lists);
 }
 

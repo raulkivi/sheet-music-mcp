@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SERVER_IDS, type ServerId } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { isStudioReference, type StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
+import type { ToolCall } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { stdioConnector, type Connector, type ServerConnection, type ToolCallResult } from "./connection.ts";
 import { CallLimiter } from "./callLimiter.ts";
 import { createStudioHost, LocalStudioHost } from "./host.ts";
@@ -328,6 +329,74 @@ function pdfTools(bytes: Buffer = PDF_BYTES) {
   };
 }
 
+const WAV_BYTES = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(2500, 3)]);
+
+/** synth-mcp's synthesize, read_audio_chunk (1000 bytes per chunk) and get_score_xml over WAV_BYTES. */
+function synthTools(bytes: Buffer = WAV_BYTES) {
+  return {
+    synthesize: () => ({
+      structuredContent: {
+        audio_id: "server-audio-3",
+        byte_length: bytes.length,
+        channels: 1,
+        count_in_seconds: 0,
+        duration_seconds: 1,
+        parts: [{ id: "P1", name: "Soprano", gain: 1 }],
+        sample_rate: 44100,
+        tempo_factor: 1,
+      },
+    }),
+    read_audio_chunk: (args: Record<string, unknown>) => {
+      const offset = args.offset as number;
+      const slice = bytes.subarray(offset, offset + 1000);
+      return {
+        structuredContent: {
+          artifact_id: args.audio_id,
+          offset,
+          length: slice.length,
+          byte_length: bytes.length,
+          eof: offset + slice.length >= bytes.length,
+          data_b64: slice.toString("base64"),
+        },
+      };
+    },
+    get_score_xml: (args: Record<string, unknown>) =>
+      args.audio_id === "server-audio-3"
+        ? { structuredContent: { audio_id: args.audio_id, musicxml: SCORE_TEXT } }
+        : { isError: true, structuredContent: { error: "Unknown or expired artifact id", error_code: "INVALID_PARAMETER" } },
+  };
+}
+
+/** pitch-mcp's session tools: one session, "pitch-s1" unless load_score is given another id. */
+function pitchTools() {
+  return {
+    load_score: (_args: Record<string, unknown>, session_id = "pitch-s1"): ToolCallResult => ({
+      structuredContent: { session_id, part_id: "P1", part_name: "Soprano", measure_count: 4, tempo_bpm: 120, duration_seconds: 8 },
+    }),
+    start_monitoring: (args: Record<string, unknown>): ToolCallResult => ({
+      content: [{ type: "text", text: JSON.stringify({ session_id: args.session_id, state: "monitoring", source: args.source }) }],
+    }),
+    push_audio_chunk: (args: Record<string, unknown>): ToolCallResult => ({
+      structuredContent: { session_id: args.session_id, measure: 1, beat: 1, expected_note: "C4", sung_pitch_hz: 261.6, accuracy_cents: 2, status: "on_pitch" },
+    }),
+    list_sessions: (): ToolCallResult => ({
+      content: [{
+        type: "text",
+        text: JSON.stringify({
+          idle_timeout_minutes: 10,
+          sessions: [
+            { session_id: "pitch-s0", part_id: "P2", part_name: "Alto", state: "monitoring", idle_seconds: 1 },
+            { session_id: "pitch-s1", part_id: "P1", part_name: "Soprano", state: "monitoring", idle_seconds: 0 },
+          ],
+        }),
+      }],
+    }),
+    stop_monitoring: (args: Record<string, unknown>): ToolCallResult => ({
+      content: [{ type: "text", text: JSON.stringify({ session_id: args.session_id, timed_out: false, summary: {} }) }],
+    }),
+  };
+}
+
 async function uploadedScore(host: LocalStudioHost, name = "Ave verum.musicxml", text = SCORE_TEXT): Promise<StudioReference> {
   const outcome = await host.importUpload({ kind: "score", name, bytes: Buffer.from(text) });
   if (!outcome.ok) throw new Error(outcome.error.error);
@@ -335,6 +404,18 @@ async function uploadedScore(host: LocalStudioHost, name = "Ave verum.musicxml",
 }
 
 describe("LocalStudioHost.importUpload (phase 3)", () => {
+  it("refuses an upload when the run's storage is full, and keeps what it has", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "studio-host-test-"));
+    folders.push(folder);
+    const store = ReferenceStore.create(folder, undefined, SCORE_TEXT.length + 10);
+    const host = hostWith(stubConnection({}), "render-mcp", store);
+    const first = await host.importUpload({ kind: "score", name: "a.musicxml", bytes: Buffer.from(SCORE_TEXT) });
+    expect(first.ok).toBe(true);
+    const second = await host.importUpload({ kind: "score", name: "b.musicxml", bytes: Buffer.from(SCORE_TEXT) });
+    expect(second).toMatchObject({ ok: false, error: { code: "FILE_TOO_LARGE", error: expect.stringMatching(/storage .* full/), recoverable: false } });
+    expect(readdirSync(store.folder)).toHaveLength(1);
+  });
+
   it("stores an uploaded score in its own folder under a name it chooses and returns an opaque reference", async () => {
     const store = newStore();
     const host = hostWith(stubConnection({}), "render-mcp", store);
@@ -396,6 +477,23 @@ describe("LocalStudioHost.invoke with references (phase 3)", () => {
     expect(calls).toEqual([]);
   });
 
+  it("fails an export whose copy does not fit the run's storage, without storing part of it", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "studio-host-test-"));
+    folders.push(folder);
+    const store = ReferenceStore.create(folder, undefined, SCORE_TEXT.length + PDF_BYTES.length - 1);
+    const { connection, calls } = scripted(pdfTools());
+    const host = hostWith(connection, "render-mcp", store);
+    const score = await uploadedScore(host);
+    expect(await host.invoke({ server: "render-mcp", tool: "get_pdf", parent: score, refs: { musicxml: score } })).toMatchObject({
+      ok: false,
+      state: "failed",
+      error: { code: "FILE_TOO_LARGE", error: expect.stringMatching(/storage .* full/) },
+    });
+    // The server said how large the file is, so the host does not read it first.
+    expect(calls.map((call) => call.name)).toEqual(["get_pdf"]);
+    expect(readdirSync(store.folder)).toEqual([score.id]);
+  });
+
   it("copies get_pdf's artifact through read_pdf_chunk and hands the page a PDF reference in place of the server's id", async () => {
     const { connection, calls } = scripted(pdfTools());
     const host = hostWith(connection);
@@ -443,6 +541,208 @@ describe("LocalStudioHost.invoke with references (phase 3)", () => {
     const outcome = await host.invoke({ server: "render-mcp", tool: "get_pdf", refs: { musicxml: score } }, { signal: controller.signal });
     expect(outcome).toMatchObject({ ok: false, state: "canceled", error: { code: "CANCELED" } });
     expect(readdirSync(store.folder)).toEqual([score.id]);
+  });
+});
+
+describe("LocalStudioHost Practice (phase 4)", () => {
+  it("copies synthesize's WAV through read_audio_chunk and hands the page an audio reference in place of the server's id", async () => {
+    const { connection, calls } = scripted(synthTools());
+    const host = hostWith(connection, "synth-mcp");
+    const score = await uploadedScore(host);
+    const outcome = await host.invoke({ server: "synth-mcp", tool: "synthesize", args: { preset: "learning", focus_part: "P1" }, parent: score, refs: { musicxml: score } });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    const [audio] = outcome.references;
+    expect(outcome.references).toHaveLength(1);
+    expect(audio).toMatchObject({ kind: "audio", mediaType: "audio/wav", version: 1, label: "Ave verum", provenance: { origin: "synth-mcp", tool: "synthesize", parent: score.id } });
+    expect(outcome.data).toMatchObject({ audio_id: audio!.id, byte_length: WAV_BYTES.length, sample_rate: 44100 });
+    expect(JSON.stringify(outcome)).not.toContain("server-audio-3");
+    expect(calls.map((call) => call.name)).toEqual(["synthesize", "read_audio_chunk", "read_audio_chunk", "read_audio_chunk"]);
+    expect(calls[0]!.args).toEqual({ preset: "learning", focus_part: "P1", musicxml: SCORE_TEXT });
+    expect(await host.read(audio!)).toEqual({
+      ok: true,
+      reference: audio,
+      mediaType: "audio/wav",
+      content: { encoding: "base64", base64: WAV_BYTES.toString("base64") },
+    });
+  });
+
+  it("answers get_score_xml for an audio reference it issued, sending the server its own id and never returning it", async () => {
+    const { connection, calls } = scripted(synthTools());
+    const host = hostWith(connection, "synth-mcp");
+    const score = await uploadedScore(host);
+    const made = await host.invoke({ server: "synth-mcp", tool: "synthesize", refs: { musicxml: score } });
+    if (!made.ok) throw new Error(made.error.error);
+    const audio = made.references[0]!;
+    const outcome = await host.invoke({ server: "synth-mcp", tool: "get_score_xml", args: { audio_id: audio.id } });
+    expect(outcome).toEqual({ ok: true, state: "succeeded", data: { audio_id: audio.id, musicxml: SCORE_TEXT }, references: [] });
+    expect(calls.at(-1)).toEqual({ name: "get_score_xml", args: { audio_id: "server-audio-3" } });
+  });
+
+  it("refuses get_score_xml for an id it did not issue, without calling the server", async () => {
+    const { connection, calls } = scripted(synthTools());
+    const host = hostWith(connection, "synth-mcp");
+    const score = await uploadedScore(host);
+    for (const audio_id of ["server-audio-3", score.id, "ref-00000000000000000000000000000000"]) {
+      expect(await host.invoke({ server: "synth-mcp", tool: "get_score_xml", args: { audio_id } }), audio_id).toMatchObject({
+        ok: false,
+        error: { code: "RESOURCE_NOT_FOUND" },
+      });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses the page a chunk read and starting_pitches, which writes a file", async () => {
+    const { connection, calls } = scripted(synthTools());
+    const host = hostWith(connection, "synth-mcp");
+    expect(await host.invoke({ server: "synth-mcp", tool: "read_audio_chunk", args: { audio_id: "server-audio-3", offset: 0, length: 10 } })).toMatchObject({
+      error: { code: "TOOL_UNAVAILABLE" },
+    });
+    expect(await host.invoke({ server: "synth-mcp", tool: "starting_pitches", args: { musicxml: SCORE_TEXT } })).toMatchObject({
+      error: { code: "TOOL_UNAVAILABLE" },
+    });
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("LocalStudioHost Coach (phase 4)", () => {
+  const PCM = Buffer.alloc(3_200).toString("base64");
+  const push = (session_id = "pitch-s1"): ToolCall => ({ server: "pitch-mcp", tool: "push_audio_chunk", args: { session_id, pcm_b64: PCM, sample_rate: 16_000 } });
+
+  async function coachHost(answers: Parameters<typeof scripted>[0] = pitchTools()) {
+    const { connection, calls } = scripted(answers);
+    const host = hostWith(connection, "pitch-mcp");
+    const score = await uploadedScore(host);
+    return { host, calls, score };
+  }
+
+  it("runs the Coach's session tools on a live socket only", async () => {
+    const { host, calls, score } = await coachHost();
+    const pageCalls: ToolCall[] = [
+      { server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } },
+      { server: "pitch-mcp", tool: "list_sessions" },
+      push(),
+    ];
+    for (const call of pageCalls) {
+      expect(await host.invoke(call), call.tool).toMatchObject({ ok: false, error: { code: "FEATURE_UNAVAILABLE" } });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("never turns on the server microphone from a page request", async () => {
+    const { host, calls, score } = await coachHost();
+    const live = host.openLiveScope();
+    await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } });
+    for (const args of [{ session_id: "pitch-s1" }, { session_id: "pitch-s1", source: "server_mic" }]) {
+      expect(await live.invoke({ server: "pitch-mcp", tool: "start_monitoring", args })).toMatchObject({ ok: false, error: { code: "FEATURE_UNAVAILABLE" } });
+    }
+    expect(await live.invoke({ server: "pitch-mcp", tool: "start_practice", args: { part: "P1" }, refs: { musicxml: score } })).toMatchObject({
+      error: { code: "TOOL_UNAVAILABLE" },
+    });
+    expect(await live.invoke({ server: "pitch-mcp", tool: "get_current_position", args: { session_id: "pitch-s1" } })).toMatchObject({
+      error: { code: "TOOL_UNAVAILABLE" },
+    });
+    expect(calls.map((call) => call.name)).toEqual(["load_score"]);
+    await live.close();
+  });
+
+  it("opens a session, forwards the pushes for it only, and stops it when the socket closes", async () => {
+    const { host, calls, score } = await coachHost();
+    const live = host.openLiveScope();
+    const opened = await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } });
+    expect(opened).toMatchObject({ ok: true, data: { session_id: "pitch-s1", part_name: "Soprano" } });
+    expect(await live.invoke({ server: "pitch-mcp", tool: "start_monitoring", args: { session_id: "pitch-s1", source: "pushed" } })).toMatchObject({ ok: true });
+    for (let index = 0; index < 3; index += 1) {
+      expect(await live.invoke(push())).toMatchObject({ ok: true, data: { session_id: "pitch-s1", status: "on_pitch" } });
+    }
+    expect(await live.invoke(push("pitch-s0"))).toMatchObject({ ok: false, error: { code: "SESSION_NOT_FOUND" } });
+    expect(await live.invoke({ server: "pitch-mcp", tool: "list_sessions" })).toMatchObject({
+      ok: true,
+      data: { sessions: [{ session_id: "pitch-s1", state: "monitoring" }] },
+    });
+    expect(calls.filter((call) => call.name === "push_audio_chunk")).toHaveLength(3);
+
+    await live.close();
+    expect(calls.at(-1)).toEqual({ name: "stop_monitoring", args: { session_id: "pitch-s1" } });
+    expect(await live.invoke(push())).toMatchObject({ ok: false, state: "canceled" });
+  });
+
+  it("keeps a socket from using another socket's session", async () => {
+    const { host, calls, score } = await coachHost();
+    const first = host.openLiveScope();
+    const second = host.openLiveScope();
+    await first.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } });
+    expect(await second.invoke(push())).toMatchObject({ ok: false, error: { code: "SESSION_NOT_FOUND" } });
+    expect(await second.invoke({ server: "pitch-mcp", tool: "stop_monitoring", args: { session_id: "pitch-s1" } })).toMatchObject({
+      ok: false,
+      error: { code: "SESSION_NOT_FOUND" },
+    });
+    expect(await second.invoke({ server: "pitch-mcp", tool: "list_sessions" })).toMatchObject({ ok: true, data: { sessions: [] } });
+    expect(calls.map((call) => call.name)).toEqual(["load_score", "list_sessions"]);
+    await first.close();
+    await second.close();
+  });
+
+  it("holds one session per socket: a new one stops the one before", async () => {
+    let next = 0;
+    const tools = pitchTools();
+    const { host, calls, score } = await coachHost({ ...tools, load_score: () => tools.load_score({}, `pitch-s${(next += 1)}`) });
+    const live = host.openLiveScope();
+    await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } });
+    await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P2" }, refs: { musicxml: score } });
+    expect(calls.map((call) => `${call.name} ${String(call.args.session_id ?? "")}`.trim())).toEqual(["load_score", "stop_monitoring pitch-s1", "load_score"]);
+    expect(await live.invoke(push("pitch-s1"))).toMatchObject({ ok: false, error: { code: "SESSION_NOT_FOUND" } });
+    expect(await live.invoke(push("pitch-s2"))).toMatchObject({ ok: true });
+    await live.close();
+    expect(calls.at(-1)).toEqual({ name: "stop_monitoring", args: { session_id: "pitch-s2" } });
+  });
+
+  it("stops a session that opens after its socket has closed", async () => {
+    let answer: (() => void) | undefined;
+    const tools = pitchTools();
+    const { host, calls, score } = await coachHost({
+      ...tools,
+      load_score: () => new Promise<ToolCallResult>((resolve) => (answer = () => resolve(tools.load_score({})))),
+    });
+    const live = host.openLiveScope();
+    const opening = live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } });
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    await live.close();
+    answer!();
+    expect(await opening).toMatchObject({ ok: false, state: "canceled" });
+    expect(calls.map((call) => call.name)).toEqual(["load_score", "stop_monitoring"]);
+  });
+
+  it("keeps a session whose stop failed, so closing the socket stops it", async () => {
+    let stops = 0;
+    const tools = pitchTools();
+    const { host, calls, score } = await coachHost({
+      ...tools,
+      stop_monitoring: (args) => {
+        stops += 1;
+        if (stops === 1) throw new Error("the server did not answer");
+        return tools.stop_monitoring(args);
+      },
+    });
+    const live = host.openLiveScope();
+    await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } });
+    expect(await live.invoke({ server: "pitch-mcp", tool: "stop_monitoring", args: { session_id: "pitch-s1" } })).toMatchObject({ ok: false });
+    await live.close();
+    expect(calls.map((call) => call.name)).toEqual(["load_score", "stop_monitoring", "stop_monitoring"]);
+  });
+
+  it("refuses a malformed push and forgets a session the page stopped, without calling the server for either", async () => {
+    const { host, calls, score } = await coachHost();
+    const live = host.openLiveScope();
+    await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } });
+    expect(await live.invoke({ server: "pitch-mcp", tool: "push_audio_chunk", args: { session_id: "pitch-s1", pcm_b64: "AAA", sample_rate: 16_000 } })).toMatchObject({
+      ok: false,
+      error: { code: "INVALID_INPUT" },
+    });
+    expect(await live.invoke({ server: "pitch-mcp", tool: "stop_monitoring", args: { session_id: "pitch-s1" } })).toMatchObject({ ok: true });
+    expect(await live.invoke(push())).toMatchObject({ ok: false, error: { code: "SESSION_NOT_FOUND" } });
+    await live.close();
+    expect(calls.map((call) => call.name)).toEqual(["load_score", "stop_monitoring"]);
   });
 });
 

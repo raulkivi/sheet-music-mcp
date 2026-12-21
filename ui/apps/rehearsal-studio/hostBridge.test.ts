@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { FakeStudioHost } from "@sheet-music-mcp/ui-kit/studio/FakeStudioHost";
 import type { ToolInput, ToolResult } from "@sheet-music-mcp/ui-kit/host/HostBridge";
+import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
+import { studioError, type InvokeOutcome, type ReadOutcome, type ToolCall } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { StudioHostBridge } from "./hostBridge.ts";
 
 describe("StudioHostBridge", () => {
@@ -81,5 +83,69 @@ describe("StudioHostBridge", () => {
 
     expect(bridge.modelContext()).toContain("loop on");
     expect(host.calls).toEqual([]);
+  });
+});
+
+describe("StudioHostBridge with a host that copies the audio (the local Studio host, phase 4)", () => {
+  const WAV = new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4, 5, 6]);
+  const audio: StudioReference = {
+    id: "ref-audio",
+    kind: "audio",
+    lineage: "ref-audio",
+    version: 1,
+    mediaType: "audio/wav",
+    provenance: { origin: "synth-mcp", tool: "synthesize" },
+  };
+
+  function copyingHost(readOk = true) {
+    const invoked: ToolCall[] = [];
+    let reads = 0;
+    const host = new FakeStudioHost();
+    host.invoke = async (call: ToolCall): Promise<InvokeOutcome> => {
+      invoked.push(call);
+      return { ok: true, state: "succeeded", data: { audio_id: audio.id, byte_length: WAV.length }, references: [audio] };
+    };
+    host.read = async (reference: StudioReference): Promise<ReadOutcome> => {
+      reads += 1;
+      if (!readOk) return { ok: false, error: studioError("RESOURCE_NOT_FOUND", "Not issued.") };
+      return { ok: true, reference, mediaType: "audio/wav", content: { encoding: "base64", base64: btoa(String.fromCharCode(...WAV)) } };
+    };
+    return { host, invoked, reads: () => reads };
+  }
+
+  it("reads the track's chunks through read, never through the server's chunk tool", async () => {
+    const { host, invoked, reads } = copyingHost();
+    const bridge = new StudioHostBridge(host, "synth-mcp");
+    await bridge.callTool("synthesize", {});
+    const first = await bridge.callTool("read_audio_chunk", { audio_id: audio.id, offset: 0, length: 4 });
+    const second = await bridge.callTool("read_audio_chunk", { audio_id: audio.id, offset: 4, length: 100 });
+
+    expect(first.structuredContent).toEqual({
+      artifact_id: audio.id,
+      offset: 0,
+      length: 4,
+      byte_length: WAV.length,
+      eof: false,
+      data_b64: btoa(String.fromCharCode(...WAV.subarray(0, 4))),
+    });
+    expect(second.structuredContent).toMatchObject({ offset: 4, length: 6, eof: true, data_b64: btoa(String.fromCharCode(...WAV.subarray(4))) });
+    expect(invoked.map((call) => call.tool)).toEqual(["synthesize"]);
+    expect(reads()).toBe(1);
+  });
+
+  it("answers a failed read as the tool's error envelope", async () => {
+    const { host } = copyingHost(false);
+    const bridge = new StudioHostBridge(host, "synth-mcp");
+    await bridge.callTool("synthesize", {});
+    const result = await bridge.callTool("read_audio_chunk", { audio_id: audio.id, offset: 0, length: 4 });
+    expect(result.isError).toBe(true);
+    expect(JSON.parse((result.content?.[0] as { text: string }).text)).toMatchObject({ error_code: "RESOURCE_NOT_FOUND" });
+  });
+
+  it("passes a chunk read for an id the host did not hand out as a reference on to the host, as before", async () => {
+    const { host, invoked } = copyingHost();
+    const bridge = new StudioHostBridge(host, "synth-mcp");
+    await bridge.callTool("read_audio_chunk", { audio_id: "server-audio-1", offset: 0, length: 4 });
+    expect(invoked.map((call) => call.tool)).toEqual(["read_audio_chunk"]);
   });
 });

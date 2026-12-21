@@ -80,6 +80,15 @@ export const PROXY_ENV: ReadonlySet<string> = new Set([
   "no_proxy",
 ]);
 
+/**
+ * Settings one server reads from its environment and the host passes to that server only: the
+ * soundfont synth-mcp renders with (a file path the user sets when starting the host; never a
+ * request). Without it synth-mcp cannot render practice audio.
+ */
+export const SERVER_ENV: Readonly<Partial<Record<ServerId, readonly string[]>>> = {
+  "synth-mcp": ["SYNTH_SOUNDFONT_PATH"],
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -145,7 +154,7 @@ export interface LaunchOptions {
 /** The fixed command for one server. The console script of every server is named like the server. */
 export function launchSpec(server: ServerId, source: LaunchSource, options: LaunchOptions): LaunchSpec {
   const env: Record<string, string> = {};
-  for (const name of INHERITED_ENV) {
+  for (const name of [...INHERITED_ENV, ...(SERVER_ENV[server] ?? [])]) {
     if (source.kind === "checkout" && PROXY_ENV.has(name)) continue;
     const value = options.env[name];
     if (value !== undefined) env[name] = value;

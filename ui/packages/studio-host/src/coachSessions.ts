@@ -1,0 +1,187 @@
+// The Coach's rules in the host (phase 4). pitch-mcp keeps live sessions, and the page pushes the
+// browser microphone's audio into one of them about ten times a second.
+//
+// - The server microphone stays off: start_monitoring is forwarded only with `source: "pushed"`,
+//   and start_practice (which opens the server microphone) is not on the allow-list at all.
+// - A push is checked before it is forwarded: 16-bit mono PCM as canonical base64, 8 to 48 kHz,
+//   at most 1.25 s (the same bounds pitch-mcp applies; the 64 KiB argument bound of callPlan.ts
+//   applies first, which at 16 kHz allows a full second).
+// - Each live socket holds at most one session (CoachScope). Only that socket may use it; one push
+//   runs at a time, at most 25 a second, and at most 30 minutes of audio go into one session.
+//   Opening a new session stops the previous one, and the session is stopped when the socket
+//   closes, so a closed tab leaves nothing running in pitch-mcp.
+// - Pushed audio passes through memory only; the host never writes it anywhere.
+
+import { studioError, type StudioError } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+
+export const COACH_LIMITS = Object.freeze({
+  minSampleRate: 8_000,
+  maxSampleRate: 48_000,
+  maxChunkSeconds: 1.25,
+  maxPushesPerSecond: 25,
+  /** The most audio one session takes: a long take, far beyond a rehearsal piece. */
+  maxTakeSeconds: 30 * 60,
+});
+
+/** pitch-mcp's tools that act on an open session and must name this socket's session. */
+const SESSION_TOOLS: ReadonlySet<string> = new Set(["start_monitoring", "push_audio_chunk", "stop_monitoring", "get_score_for_session"]);
+/** The tool that opens a session. */
+export const OPENING_TOOL = "load_score";
+/** The listing of open sessions, which the host narrows to this socket's session. */
+export const LISTING_TOOL = "list_sessions";
+
+/** True for the pitch-mcp tools that need a live socket's CoachScope. */
+export function needsScope(tool: string): boolean {
+  return SESSION_TOOLS.has(tool) || tool === OPENING_TOOL || tool === LISTING_TOOL;
+}
+
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const NO_SERVER_MICROPHONE = "The local Studio listens through this browser's microphone only.";
+const NO_SERVER_MICROPHONE_HINT = "Allow the microphone in the browser and start again.";
+
+function invalid(message: string): StudioError {
+  return studioError("INVALID_INPUT", message);
+}
+
+function decodedBytes(base64: string): number {
+  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+  return (base64.length / 4) * 3 - padding;
+}
+
+/** Why a push is not 16-bit mono PCM within the bounds, or undefined when it is. */
+export function checkPush(args: Record<string, unknown>): StudioError | undefined {
+  const rate = args.sample_rate;
+  if (typeof rate !== "number" || !Number.isInteger(rate) || rate < COACH_LIMITS.minSampleRate || rate > COACH_LIMITS.maxSampleRate) {
+    return invalid(`The sample rate must be a whole number from ${COACH_LIMITS.minSampleRate} to ${COACH_LIMITS.maxSampleRate} Hz.`);
+  }
+  const pcm = args.pcm_b64;
+  if (typeof pcm !== "string" || pcm.length === 0 || !BASE64.test(pcm)) return invalid("The audio must be base64 PCM.");
+  const bytes = decodedBytes(pcm);
+  if (bytes % 2 !== 0) return invalid("The audio must be 16-bit PCM.");
+  if (bytes > Math.floor(rate * COACH_LIMITS.maxChunkSeconds) * 2) {
+    return invalid(`One push carries at most ${COACH_LIMITS.maxChunkSeconds} s of audio.`);
+  }
+  return undefined;
+}
+
+/** The seconds of audio in a push that passed checkPush. */
+export function pushSeconds(args: Record<string, unknown>): number {
+  return decodedBytes(args.pcm_b64 as string) / 2 / (args.sample_rate as number);
+}
+
+/** Rules for every pitch-mcp call, with or without a live socket. */
+export function checkCoachCall(tool: string, args: Record<string, unknown>): StudioError | undefined {
+  if (tool === "start_monitoring" && args.source !== "pushed") {
+    return studioError("FEATURE_UNAVAILABLE", NO_SERVER_MICROPHONE, NO_SERVER_MICROPHONE_HINT);
+  }
+  if (tool === "push_audio_chunk") return checkPush(args);
+  return undefined;
+}
+
+export type Admission = { ok: true; release: () => void; previous?: string } | { ok: false; error: StudioError };
+
+export interface CoachScopeOptions {
+  /** Milliseconds, for the push rate. */
+  now?: () => number;
+}
+
+const NOT_OPEN = "This Coach session is not open in this page.";
+const BUSY = "The Coach is still busy with the last request. Try again in a moment.";
+const TOO_FAST = "Audio is arriving faster than the Coach takes it; some was skipped.";
+const RELEASED = () => {};
+
+/** One live socket's Coach session and its push accounting. */
+export class CoachScope {
+  readonly #now: () => number;
+  #session: string | undefined;
+  #opening = false;
+  #pushing = false;
+  #pushTimes: number[] = [];
+  #pushedSeconds = 0;
+  #closed = false;
+
+  constructor(options: CoachScopeOptions = {}) {
+    this.#now = options.now ?? (() => performance.now());
+  }
+
+  /** Whether `tool` with `args` may run now. Release the admission when the call settles. */
+  admit(tool: string, args: Record<string, unknown>): Admission {
+    if (this.#closed) return { ok: false, error: studioError("CANCELED", "The page has closed.") };
+    if (tool === OPENING_TOOL) {
+      if (this.#opening) return { ok: false, error: studioError("SERVER_UNAVAILABLE", BUSY) };
+      this.#opening = true;
+      const previous = this.#session;
+      this.#forget();
+      return {
+        ok: true,
+        release: () => {
+          this.#opening = false;
+        },
+        ...(previous === undefined ? {} : { previous }),
+      };
+    }
+    if (!SESSION_TOOLS.has(tool)) return { ok: true, release: RELEASED };
+    if (this.#session === undefined || args.session_id !== this.#session) {
+      return { ok: false, error: studioError("SESSION_NOT_FOUND", NOT_OPEN) };
+    }
+    if (tool !== "push_audio_chunk") return { ok: true, release: RELEASED };
+
+    if (this.#pushing) return { ok: false, error: studioError("SERVER_UNAVAILABLE", BUSY) };
+    const now = this.#now();
+    this.#pushTimes = this.#pushTimes.filter((time) => now - time < 1_000);
+    if (this.#pushTimes.length >= COACH_LIMITS.maxPushesPerSecond) return { ok: false, error: studioError("SERVER_UNAVAILABLE", TOO_FAST) };
+    const seconds = pushSeconds(args);
+    if (this.#pushedSeconds + seconds > COACH_LIMITS.maxTakeSeconds) {
+      return {
+        ok: false,
+        error: invalid(`One take holds at most ${COACH_LIMITS.maxTakeSeconds / 60} minutes of audio. Stop and start a new take.`),
+      };
+    }
+    this.#pushTimes.push(now);
+    this.#pushedSeconds += seconds;
+    this.#pushing = true;
+    return {
+      ok: true,
+      release: () => {
+        this.#pushing = false;
+      },
+    };
+  }
+
+  /** Records the session a load_score opened. False when the socket has closed: stop it at once. */
+  opened(sessionId: string): boolean {
+    if (this.#closed) return false;
+    this.#forget();
+    this.#session = sessionId;
+    return true;
+  }
+
+  /** Forgets a session that stop_monitoring ended. */
+  stopped(sessionId: string): void {
+    if (this.#session === sessionId) this.#forget();
+  }
+
+  /** A list_sessions result with this socket's session only. */
+  ownListing(data: Record<string, unknown>): Record<string, unknown> {
+    const sessions = Array.isArray(data.sessions) ? data.sessions : [];
+    const own = sessions.filter(
+      (row: unknown) => this.#session !== undefined && typeof row === "object" && row !== null && (row as { session_id?: unknown }).session_id === this.#session,
+    );
+    return { ...data, sessions: own };
+  }
+
+  /** Ends the scope; returns the session still open, which the host must stop. */
+  close(): string | undefined {
+    if (this.#closed) return undefined;
+    this.#closed = true;
+    const session = this.#session;
+    this.#forget();
+    return session;
+  }
+
+  #forget(): void {
+    this.#session = undefined;
+    this.#pushTimes = [];
+    this.#pushedSeconds = 0;
+  }
+}
