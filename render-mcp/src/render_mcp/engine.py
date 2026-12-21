@@ -31,6 +31,7 @@ from sheet_music_mcp_core.measures import select_measures
 from sheet_music_mcp_core.output_commit import OutputCommitter
 
 from .paper import fit_to_paper
+from .part_filter import keep_parts
 from .score_check import renderable_score
 from .score_header import with_header_credits
 from .smufl_text import to_system_text
@@ -160,6 +161,7 @@ def render_to_pdf(
     output_path: str,
     measures: Optional[Sequence[int]] = None,
     *,
+    parts: Optional[Sequence[str]] = None,
     page_size: str = DEFAULT_PAGE_SIZE,
     committer: Optional[OutputCommitter] = None,
 ) -> tuple[str, int]:
@@ -170,6 +172,7 @@ def render_to_pdf(
         output_path: Destination path for the PDF file; it must not exist.
         measures: Optional inclusive [start, end] printed measure numbers; only those bars
             are rendered (docs/conventions.md, Measure Ranges).
+        parts: Optional part IDs, names or voices to draw (``part_filter``); all parts when None.
         page_size: Paper size of every page, a key of ``PAGE_SIZES`` (default A4).
         committer: Publishes the file exclusively; the module default when omitted.
 
@@ -182,7 +185,7 @@ def render_to_pdf(
             (INVALID_PARAMETER), output_path exists by the time the file is published
             (INVALID_PARAMETER) or rendering fails.
     """
-    musicxml_str = select_measures(renderable_score(musicxml_str), measures)
+    musicxml_str = select_measures(keep_parts(renderable_score(musicxml_str), parts), measures)
     _require_backend()
     _, page_count = (committer or _COMMITTER).commit(
         output_path, lambda temporary: _render_pdf_verovio(musicxml_str, str(temporary), page_size=page_size)
@@ -258,6 +261,7 @@ def render_to_image(
     measures: Optional[Sequence[int]] = None,
     *,
     background: str = "white",
+    parts: Optional[Sequence[str]] = None,
     page_size: str = DEFAULT_PAGE_SIZE,
     committer: Optional[OutputCommitter] = None,
 ) -> dict:
@@ -272,6 +276,7 @@ def render_to_image(
         measures: Optional inclusive [start, end] printed measure numbers; only those bars
             are rendered, and ``page`` counts pages of the cut score.
         background: PNG page background, ``"white"`` (default) or ``"transparent"``.
+        parts: Optional parts to draw, as for ``render_to_pdf``.
         page_size: Paper size of the page layout, as for ``render_to_pdf``; ``dpi`` counts
             pixels per inch of that paper.
         committer: Publishes the file exclusively; the module default when omitted.
@@ -285,7 +290,7 @@ def render_to_image(
             unavailability, invalid measure range or page, an
             output_path that exists by the time the file is published, or render failure.
     """
-    musicxml_str = select_measures(renderable_score(musicxml_str), measures)
+    musicxml_str = select_measures(keep_parts(renderable_score(musicxml_str), parts), measures)
     _require_backend()
     result = (committer or _COMMITTER).commit(
         output_path,

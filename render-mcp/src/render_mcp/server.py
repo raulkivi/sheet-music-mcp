@@ -140,9 +140,22 @@ def _page_size_property(what: str) -> dict:
     }
 
 
+PARTS_PROPERTY = {
+    "parts": {
+        "type": "array",
+        "items": {"type": "string"},
+        "minItems": 1,
+        "description": (
+            "Parts to draw, each a part ID, name or voice (e.g. 'P1', 'Soprano', 'S'). "
+            "Default: all parts."
+        ),
+    }
+}
+
+
 def _layout_arguments(arguments: dict) -> dict:
-    """Engine keyword arguments for the layout options the caller gave (page_size, background)."""
-    return {name: arguments[name] for name in ("page_size", "background") if name in arguments}
+    """Engine keyword arguments for the options the caller gave (parts, page_size, background)."""
+    return {name: arguments[name] for name in ("parts", "page_size", "background") if name in arguments}
 
 
 def _layout_error(arguments: dict) -> CallToolResult | None:
@@ -182,6 +195,7 @@ async def list_tools():
                 "properties": {
                     **_score_properties(),
                     **MEASURES_PROPERTY,
+                    **PARTS_PROPERTY,
                     **_page_size_property("every page"),
                     "output_path": {
                         "type": "string",
@@ -205,6 +219,7 @@ async def list_tools():
                 "properties": {
                     **_score_properties(),
                     **MEASURES_PROPERTY,
+                    **PARTS_PROPERTY,
                     "page": {
                         "type": "integer",
                         "description": "Page number to render, 1-indexed (default: 1)",
