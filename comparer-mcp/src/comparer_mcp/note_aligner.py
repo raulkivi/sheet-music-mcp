@@ -1,16 +1,22 @@
-"""Edit-distance (Levenshtein-style) alignment of two note sequences.
+"""Edit-distance alignment of two note sequences (one voice of one measure), onset-aware.
 
-Per docs/architecture.md §3 (Layer 4): standard Wagner-Fischer dynamic
-programming, substitution cost 0 when note signatures match, 1 otherwise;
-insertion/deletion cost 1. Classifies each non-matching pair into
-PITCH_CHANGE, DURATION_CHANGE, or SUBSTITUTION based on which dimension(s)
-differ.
+Wagner-Fischer dynamic programming (docs/architecture.md §3, Layer 4). Leaving a note unpaired
+(insertion or deletion) costs 1. Pairing two notes costs what differs: nothing for equal notes,
+0.5 when only the pitch or only the duration differs, 1 when both do, plus 0.5 when they start
+at different onsets. So a transposed melody pairs note by note (eight pitch changes), instead of
+sliding one note sideways to match equal pitches at other onsets. Each pair is classified as
+MATCH, PITCH_CHANGE, DURATION_CHANGE or SUBSTITUTION by which dimension(s) differ.
 """
 
 from dataclasses import dataclass
 from typing import Optional
 
-from comparer_mcp.utils import note_signature
+from comparer_mcp.utils import as_event, note_signature
+
+INDEL_COST = 1.0
+_PARTIAL_COST = 0.5
+_ONSET_COST = 0.5
+_EPSILON = 1e-9
 
 
 @dataclass
@@ -35,49 +41,55 @@ def _classify(ref_note, tgt_note) -> str:
     return "SUBSTITUTION"
 
 
+def _pair_cost(ref_signature, tgt_signature, ref_onset: float, tgt_onset: float) -> float:
+    ref_pitches, ref_duration, _ = ref_signature
+    tgt_pitches, tgt_duration, _ = tgt_signature
+    differing = (ref_pitches != tgt_pitches) + (ref_duration != tgt_duration)
+    content = (0.0, _PARTIAL_COST, 1.0)[differing]
+    return content + (0.0 if abs(ref_onset - tgt_onset) < 1e-6 else _ONSET_COST)
+
+
 def align_notes(reference: list, target: list) -> list[AlignedNote]:
-    """Align two sequences of music21 notes/rests/chords via edit distance."""
+    """Align two sequences of note events (or music21 notes/rests/chords) via edit distance."""
     n, m = len(reference), len(target)
 
     signatures_ref = [note_signature(r) for r in reference]
     signatures_tgt = [note_signature(t) for t in target]
+    onsets_ref = [as_event(r).offset for r in reference]
+    onsets_tgt = [as_event(t).offset for t in target]
 
-    # dp[i][j] = edit distance between reference[:i] and target[:j]
-    dp = [[0] * (m + 1) for _ in range(n + 1)]
+    def cost(i: int, j: int) -> float:
+        return _pair_cost(signatures_ref[i], signatures_tgt[j], onsets_ref[i], onsets_tgt[j])
+
+    # dp[i][j] = cost of aligning reference[:i] with target[:j]
+    dp = [[0.0] * (m + 1) for _ in range(n + 1)]
     for i in range(1, n + 1):
-        dp[i][0] = i
+        dp[i][0] = i * INDEL_COST
     for j in range(1, m + 1):
-        dp[0][j] = j
+        dp[0][j] = j * INDEL_COST
 
     for i in range(1, n + 1):
         for j in range(1, m + 1):
-            sub_cost = 0 if signatures_ref[i - 1] == signatures_tgt[j - 1] else 1
             dp[i][j] = min(
-                dp[i - 1][j] + 1,  # deletion
-                dp[i][j - 1] + 1,  # insertion
-                dp[i - 1][j - 1] + sub_cost,  # match / substitution
+                dp[i - 1][j] + INDEL_COST,  # deletion
+                dp[i][j - 1] + INDEL_COST,  # insertion
+                dp[i - 1][j - 1] + cost(i - 1, j - 1),  # match / change
             )
 
     ops: list[AlignedNote] = []
     i, j = n, m
     while i > 0 or j > 0:
-        if i > 0 and j > 0:
-            sub_cost = 0 if signatures_ref[i - 1] == signatures_tgt[j - 1] else 1
-            if dp[i][j] == dp[i - 1][j - 1] + sub_cost:
-                kind = _classify(reference[i - 1], target[j - 1])
-                ops.append(AlignedNote(kind, reference[i - 1], target[j - 1]))
-                i -= 1
-                j -= 1
-                continue
-        if i > 0 and dp[i][j] == dp[i - 1][j] + 1:
+        if i > 0 and j > 0 and abs(dp[i][j] - (dp[i - 1][j - 1] + cost(i - 1, j - 1))) < _EPSILON:
+            kind = _classify(reference[i - 1], target[j - 1])
+            ops.append(AlignedNote(kind, reference[i - 1], target[j - 1]))
+            i -= 1
+            j -= 1
+        elif i > 0 and abs(dp[i][j] - (dp[i - 1][j] + INDEL_COST)) < _EPSILON:
             ops.append(AlignedNote("DELETION", reference[i - 1], None))
             i -= 1
-            continue
-        if j > 0 and dp[i][j] == dp[i][j - 1] + 1:
+        else:
             ops.append(AlignedNote("INSERTION", None, target[j - 1]))
             j -= 1
-            continue
-        break  # unreachable for a correctly filled DP table
 
     ops.reverse()
     return ops
