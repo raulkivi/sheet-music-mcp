@@ -12,6 +12,7 @@ import wave
 from pathlib import Path
 from typing import Optional
 
+from sheet_music_mcp_core.errors import public_message
 from sheet_music_mcp_core.parts import PartInfo, music21_part_infos, resolve_part
 from sheet_music_mcp_core.sounding import sounding_pitches
 from sheet_music_mcp_core.tempos import tempo_map
@@ -171,7 +172,7 @@ def extract_part_notes(
     try:
         score = music21.converter.parseData(musicxml_str, format="musicxml")
     except Exception as e:
-        raise ValueError(f"Failed to parse MusicXML: {e}")
+        raise ValueError(public_message(e, "Failed to parse MusicXML", logger=logger))
 
     all_parts = list(score.parts)
     if not all_parts:

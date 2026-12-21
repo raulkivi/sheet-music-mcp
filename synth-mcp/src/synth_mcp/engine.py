@@ -19,7 +19,7 @@ import wave
 from pathlib import Path
 from typing import Optional
 
-from sheet_music_mcp_core.errors import ProcessingError  # re-exported for server.py
+from sheet_music_mcp_core.errors import ProcessingError, public_message  # re-exported for server.py
 from sheet_music_mcp_core.measures import select_measures
 from sheet_music_mcp_core.parts import music21_part_infos, resolve_parts
 from sheet_music_mcp_core.sounding import sounding_pitches
@@ -69,7 +69,7 @@ def parse_parts(musicxml_str: str) -> list[dict]:
         import music21
         score = music21.converter.parseData(musicxml_str, format="musicxml")
     except Exception as e:
-        raise ProcessingError(f"Failed to parse MusicXML: {e}", "INVALID_INPUT")
+        raise ProcessingError(public_message(e, "Failed to parse MusicXML", logger=logger), "INVALID_INPUT")
 
     parts = list(score.parts)
     if not parts:
@@ -105,7 +105,7 @@ def resolve_part_ids(musicxml_str: str, requested: list[str]) -> list[str]:
     except ImportError as e:
         raise ProcessingError(f"music21 is not available: {e}", "PROCESSING_FAILED")
     except Exception as e:
-        raise ProcessingError(f"Failed to parse MusicXML: {e}", "INVALID_INPUT")
+        raise ProcessingError(public_message(e, "Failed to parse MusicXML", logger=logger), "INVALID_INPUT")
 
     return resolve_parts(requested, music21_part_infos(score.parts))
 
@@ -169,7 +169,7 @@ def extract_midi(
     try:
         score = music21.converter.parseData(musicxml_str, format="musicxml")
     except Exception as e:
-        raise ProcessingError(f"Failed to parse MusicXML: {e}", "INVALID_INPUT")
+        raise ProcessingError(public_message(e, "Failed to parse MusicXML", logger=logger), "INVALID_INPUT")
 
     all_parts = list(score.parts)
     if not all_parts:
@@ -228,7 +228,7 @@ def extract_midi(
     try:
         midi_file = music21.midi.translate.streamToMidiFile(new_score)
     except Exception as e:
-        raise ProcessingError(f"Failed to export MIDI: {e}", "PROCESSING_FAILED")
+        raise ProcessingError(public_message(e, "Failed to export MIDI", logger=logger), "PROCESSING_FAILED")
 
     if gains is not None or program is not None or clicks:
         tune_midi(
@@ -253,7 +253,7 @@ def extract_midi(
         finally:
             Path(tmp_path).unlink(missing_ok=True)
     except Exception as e:
-        raise ProcessingError(f"Failed to export MIDI: {e}", "PROCESSING_FAILED")
+        raise ProcessingError(public_message(e, "Failed to export MIDI", logger=logger), "PROCESSING_FAILED")
 
 
 def drop_chord_symbols(part) -> None:
@@ -529,7 +529,7 @@ def synthesize_midi(midi_bytes: bytes, output_path: str) -> float:
     except ProcessingError:
         raise
     except Exception as e:
-        raise ProcessingError(f"Synthesis failed: {e}", "PROCESSING_FAILED")
+        raise ProcessingError(public_message(e, "Synthesis failed", logger=logger), "PROCESSING_FAILED")
     finally:
         Path(tmp_midi).unlink(missing_ok=True)
 
@@ -567,7 +567,7 @@ def describe_mix(
     except ImportError as e:
         raise ProcessingError(f"music21 is not available: {e}", "PROCESSING_FAILED")
     except Exception as e:
-        raise ProcessingError(f"Failed to parse MusicXML: {e}", "INVALID_INPUT")
+        raise ProcessingError(public_message(e, "Failed to parse MusicXML", logger=logger), "INVALID_INPUT")
 
     infos = music21_part_infos(score.parts)
     wanted = {info.id for info in infos} if part_ids is None else set(resolve_parts(part_ids, infos))

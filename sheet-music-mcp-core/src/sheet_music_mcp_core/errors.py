@@ -1,9 +1,31 @@
 """The error envelope every server returns (docs/conventions.md, Error Response Format).
 
-No MCP imports: engines raise ``ProcessingError`` directly.
+No MCP imports: engines raise ``ProcessingError`` directly, with ``public_message`` for the text of
+an exception they wrap.
 """
 
 from __future__ import annotations
+
+import logging
+import re
+
+_logger = logging.getLogger(__name__)
+
+# A quoted string that starts like a path, then an unquoted absolute path, home path, Windows path
+# or file URI. "4/4", "and/or" and the path of an http URL are not preceded by a separator.
+_QUOTED_PATH = re.compile(r"""(['"])(?:file://|[A-Za-z]:[\\/]|\\\\|~[\\/]|/)[^'"\n]*\1""")
+# A bare path may hold spaces. After its first word it runs on over each following word that
+# holds a separator (a folder such as "My Scores/"), and then over up to three plain words when
+# the last one ends like a score, audio or image file ("Ave Maria.musicxml").
+_WORD = r"""[^\s'"<>|,;()\[\]]"""
+_PLAIN = r"""[^\s'"<>|,;()\[\]\\/]"""
+_FILE_END = r"(?:musicxml|mxl|xml|abc|mid|midi|wav|mp3|flac|ogg|sf2|pdf|png|jpe?g|svg|json|txt)\b"
+_BARE_PATH = re.compile(
+    r"""file://\S*|(?<![\w.:/\\~-])(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|/(?=[\w.~-]))"""
+    + _WORD + "*"
+    + "(?: " + _WORD + r"*[\\/]" + _WORD + "*)*"
+    + "(?:(?: " + _PLAIN + "+){0,2} " + _PLAIN + r"*\." + _FILE_END + ")?"
+)
 
 
 def error_payload(
@@ -40,3 +62,19 @@ class ProcessingError(Exception):
 
     def to_payload(self) -> dict:
         return error_payload(str(self), self.error_code, hint=self.hint, choices=self.choices)
+
+
+def public_message(error: BaseException, prefix: str | None = None, *, logger: logging.Logger | None = None) -> str:
+    """The text of ``error`` for a caller: ``"<prefix>: <detail>"`` without file-system paths.
+
+    Exception text from a library (music21, librosa, FluidSynth, the OS) often names files on the
+    server; each absolute, home or Windows path and each ``file://`` URI becomes ``<path>``. The
+    full detail, with the traceback, is logged to ``logger`` (default: this module's) at WARNING.
+    An empty detail gives the prefix alone, or the exception type without one. Error codes are the
+    caller's: this only builds the message.
+    """
+    (logger or _logger).warning("%s: %s", prefix or "Error", error, exc_info=error)
+    detail = _BARE_PATH.sub("<path>", _QUOTED_PATH.sub("<path>", str(error))).strip()
+    if prefix is None:
+        return detail or type(error).__name__
+    return f"{prefix}: {detail}" if detail else prefix

@@ -193,8 +193,8 @@ Standard error codes: `FILE_NOT_FOUND`, `FILE_TOO_LARGE`, `INVALID_INPUT`, `UNSU
 - 4 parts, 300 measures, every note different: about 2 seconds (beats are computed once per
   measure; the measure alignment is banded and skipped when every measure is equal)
 - Large orchestral score: best-effort, no hard timeout
-- Every comparison and annotation runs in a worker thread (`asyncio.to_thread`, one `_off_loop`
-  call site in `server.py`), so the server keeps answering during a slow one
+- Every comparison and annotation runs in a worker thread (the core's `run_blocking`, a shared
+  bounded pool; Core C6), so the server keeps answering during a slow one
 
 ### NFR-4: Test coverage
 

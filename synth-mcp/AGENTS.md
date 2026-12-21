@@ -156,7 +156,7 @@ Synthesis tests **skip automatically** when `SYNTH_SOUNDFONT_PATH` is unset.
 - **Written repeats are expanded in `extract_midi`** whenever there are any (SYN-10), after
   `repeats.align_repeats` copied the first repeating part's barlines to the others; parts that
   still grow by different amounts are INVALID_INPUT.
-- **Blocking work goes through `server._run_blocking`** (SYN-7, `asyncio.to_thread`). Tests that
+- **Blocking work goes through the core's `blocking.run_blocking`** (SYN-7, Core C6). Tests that
   replace `extract_midi` with a fake returning non-MIDI bytes must also replace
   `server.check_length` (it parses the MIDI).
 - **The count-in end is a MIDI marker** `music` on track 0 (SYN-9); `engine.count_in_seconds`

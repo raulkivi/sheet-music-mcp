@@ -26,7 +26,7 @@ import re
 from fractions import Fraction
 from typing import Optional, Sequence
 
-from sheet_music_mcp_core.errors import ProcessingError  # re-exported for server.py
+from sheet_music_mcp_core.errors import ProcessingError, public_message  # re-exported for server.py
 from sheet_music_mcp_core.measures import select_measures
 from sheet_music_mcp_core.parts import PartSelectionError, music21_part_infos, resolve_part, resolve_parts
 from sheet_music_mcp_core.tempos import DEFAULT_QUARTER_BPM, quarter_bpm
@@ -104,7 +104,7 @@ def musicxml_to_abc(
     try:
         score = music21.converter.parseData(musicxml_str, format="musicxml")
     except Exception as e:
-        raise ProcessingError(f"Failed to parse MusicXML: {e}", "INVALID_INPUT")
+        raise ProcessingError(public_message(e, "Failed to parse MusicXML", logger=logger), "INVALID_INPUT")
 
     all_parts = list(score.parts)
     if not all_parts:
@@ -164,7 +164,7 @@ def abc_to_musicxml(abc_str: str) -> dict:
         result = parse_abc(prepared.abc)
         overlay_streams = [(overlay, parse_abc(overlay.abc)) for overlay in prepared.overlays]
     except Exception as e:
-        raise ProcessingError(f"Failed to parse ABC: {e}", "INVALID_INPUT")
+        raise ProcessingError(public_message(e, "Failed to parse ABC", logger=logger), "INVALID_INPUT")
 
     # Handle both Score and Opus (multiple X: tunes)
     import music21.stream
@@ -193,7 +193,7 @@ def abc_to_musicxml(abc_str: str) -> dict:
     try:
         xml_str = _hidden_rests_as_forward(music21.converter.toData(result, fmt="musicxml"))
     except Exception as e:
-        raise ProcessingError(f"Failed to export MusicXML: {e}", "PROCESSING_FAILED")
+        raise ProcessingError(public_message(e, "Failed to export MusicXML", logger=logger), "PROCESSING_FAILED")
 
     return {"musicxml": xml_str, "warnings": []}
 

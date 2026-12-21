@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import NamedTuple, Optional
 
 from music21 import converter
-from sheet_music_mcp_core.errors import ProcessingError  # re-exported for server.py
+from sheet_music_mcp_core.errors import ProcessingError, public_message  # re-exported for server.py
 from sheet_music_mcp_core.measure_index import MeasureIndex, MeasureRef
 from sheet_music_mcp_core.measures import parse_range
 from sheet_music_mcp_core.params import aliased
@@ -102,7 +102,7 @@ def _parse_score_from_string(xml_str: str):
     try:
         return converter.parseData(xml_str, format="musicxml")
     except Exception as e:
-        raise ProcessingError(f"Failed to parse MusicXML: {e}", "INVALID_INPUT")
+        raise ProcessingError(public_message(e, "Failed to parse MusicXML"), "INVALID_INPUT")
 
 
 def _parse_score_from_path(path: Path):
@@ -112,7 +112,7 @@ def _parse_score_from_path(path: Path):
     try:
         return converter.parse(str(path))
     except Exception as e:
-        raise ProcessingError(f"Failed to parse MusicXML file: {e}", "INVALID_INPUT")
+        raise ProcessingError(public_message(e, "Failed to parse MusicXML file"), "INVALID_INPUT")
 
 
 def _interval_error(op) -> Optional[int]:
@@ -169,7 +169,7 @@ def _expand_repeats(score, label: str):
     try:
         expanded = score.expandRepeats()
     except Exception as e:
-        raise ProcessingError(f"Failed to expand repeats in {label} score: {e}", "PROCESSING_FAILED")
+        raise ProcessingError(public_message(e, f"Failed to expand repeats in {label} score"), "PROCESSING_FAILED")
     # expandRepeats() keeps each repeated measure's original number (e.g.
     # 1, 2, 1, 2), which would collide in _measure_map's number -> Measure
     # dict. Renumber sequentially so every unfolded measure survives.

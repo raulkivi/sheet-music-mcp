@@ -439,8 +439,7 @@ If `SYNTH_SOUNDFONT_PATH` is unset or points to a non-existent file, the server 
 - `audio.driver=file` mode + `fluid_player_join()` for file rendering (not raw PCM streaming)
 - Parts are identified by their MusicXML `<score-part id>` through core `music21_part_infos`, never
   by music21's `part.id` (see the Part Selection convention)
-- music21 and FluidSynth work runs off the event loop (`asyncio.to_thread`, one `_run_blocking`
-  call site in `server.py`; SYN-7)
+- music21 and FluidSynth work runs off the event loop (the core's `run_blocking`; SYN-7, Core C6)
 
 ---
 

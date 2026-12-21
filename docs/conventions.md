@@ -1,6 +1,6 @@
 # MCP Server Conventions
 
-**last changed:** 2026-12-20 · **source:** https://github.com/raulkivi/sheet-music-mcp
+**last changed:** 2026-12-21 · **source:** https://github.com/raulkivi/sheet-music-mcp
 
 Shared standards for all MCP servers in this project. Every server must follow these conventions
 so they compose cleanly in Phase 2 and are consistent for contributors.
@@ -217,6 +217,13 @@ Build errors with `sheet_music_mcp_core.errors.error_payload()` or
 `sheet_music_mcp_core.content.error_content()` (see [Shared core library](#shared-core-library)),
 never by hand.
 
+Never put the raw text of a caught exception into an error message (`f"Failed to parse: {e}"`,
+`str(e)`): library errors name files on the server. Use
+`errors.public_message(e, "Failed to parse MusicXML", logger=logger)`, which logs the full detail
+with its traceback and returns `"<prefix>: <detail>"` with every absolute, home or Windows path and
+`file://` URI replaced by `<path>`. The error code stays the caller's choice. `make_handlers` does
+the same for exceptions a tool did not handle.
+
 ---
 
 ## Warnings
@@ -398,8 +405,10 @@ MusicXML document between tools ([wave 2 plan](research/ux-wave2-plan.md)).
   (`FILE_TOO_LARGE`) and the defusedxml parse (`INVALID_INPUT`, entity declarations refused).
   `load_score()` applies them; a tool that takes inline MusicXML without `load_score()` calls
   `scores.check_score_text()`. Never parse untrusted MusicXML with `xml.etree` or `lxml` directly.
-- Both return the text without a byte-order mark or whitespace before the first tag, the same for
-  inline text and files; pass on the text they return, not the argument.
+- Both return the text without a byte-order mark or whitespace before the first tag, and with an
+  XML declaration that names another encoding (ISO-8859-1, UTF-16) rewritten to `UTF-8`, the
+  encoding the text is written in from then on; the same for inline text and files. Pass on the
+  text they return, not the argument.
 
 ### Read policy
 
@@ -421,7 +430,7 @@ it lies inside one of the **read roots**:
 | Suffix not allowed | `INVALID_PARAMETER` |
 | Missing or not a file | `FILE_NOT_FOUND` |
 | Larger than `SHEET_MUSIC_MAX_SCORE_BYTES` (default 16 MiB), or an `.mxl` member that would decompress beyond it | `FILE_TOO_LARGE` |
-| Not well-formed XML, not MusicXML, a bad `.mxl`, or a declared encoding other than UTF-8/16/32, ASCII, ISO-8859-x or windows-125x | `INVALID_INPUT` |
+| Not well-formed XML, not MusicXML (including a root element in an XML namespace), a bad `.mxl`, or a declared encoding other than UTF-8/16/32, ASCII, ISO-8859-x or windows-125x | `INVALID_INPUT` |
 
 The root check comes first, so a path outside the roots never reveals whether it exists. Error
 messages give a line and column at most and **never echo file contents**, so a misdirected read
@@ -444,7 +453,9 @@ In `path` mode a failed write is `PROCESSING_FAILED`, with a `hint` to set a wri
 
 ### Output files
 
-`confine_output_path()` checks that an `output_path` is free when the call starts; that is not
+`confine_output_path()` checks that an `output_path` is free when the call starts (a path it
+cannot resolve or check, such as `~nosuchuser/x.pdf`, a name too long for the file system or one
+with a NUL byte, is `INVALID_PARAMETER` "output_path is not a usable path"); that is not
 enough, because another call (or a planted symlink) can take the name before the file is written.
 Create every output file exclusively:
 
@@ -452,6 +463,12 @@ Create every output file exclusively:
   two calls in the same instant, never an existing file.
 - Published files keep mode 0600: only the account that runs the server can read them. Another
   local account or a tool running under one needs a copy or a changed mode.
+- Folders are private too. `new_output_path` creates every missing level (the output root
+  included) with mode 0700, one level at a time, and makes every existing level below the root
+  0700 (a store folder such as `scores/` left at 0777 is fixed on the next delivery); a level owned
+  by another user raises `PermissionError`. An existing output root keeps its mode, since it may be
+  a folder the user chose. `OutputCommitter` creates missing folders of a caller-chosen
+  `output_path` the same way (`paths.make_private_folders()`) and leaves existing ones alone.
 - Write through `output_commit.OutputCommitter().commit(target, write)`: `write(temporary)` fills
   a temporary file (mode 0600, same folder and suffix as the target), which is then published with
   a hard link that fails if the name exists and never follows a symlink there; where hard links are
@@ -535,27 +552,28 @@ code every server needs, so it is written and tested once.
 
 | Module | Purpose | Imports `mcp`? |
 |--------|---------|----------------|
-| `errors` | `ProcessingError` (with optional `hint` and `choices`), `error_payload()` dict | no |
-| `parts` | `PartInfo` (`id`, `name`, `abbreviation`, `score_part`), `music21_part_infos()`, `resolve_parts()`, `resolve_part()`, `resolve_one_part()`, `PartSelectionError` (music21 objects are duck-typed, not imported) | no |
+| `errors` | `ProcessingError` (with optional `hint` and `choices`), `error_payload()` dict, `public_message(error, prefix=None, *, logger=None)` (exception text without file-system paths; the detail is logged) | no |
+| `parts` | `PartInfo` (`id`, `name`, `abbreviation`, `score_part`), `music21_part_infos()`, `resolve_parts()`, `resolve_part()`, `resolve_one_part()`, `PartSelectionError` (also for a request that is not a string; music21 objects are duck-typed, not imported) | no |
 | `params` | `aliased()` for deprecated parameter names | no |
 | `annotations` | Annotation presets | no |
+| `blocking` | `run_blocking(function, *args, **kwargs)` (await it: the call on the shared bounded pool), `submit_background(function, *args, **kwargs) -> Future`, `DEFAULT_MAX_WORKERS`, `THREAD_NAME_PREFIX` (see [Blocking work](#blocking-work)); `wiring` re-exports `run_blocking` | no |
 | `content` | `error_content()`, `processing_error_content()`, `file_link()`, `png_block()`, `audio_block()` | yes |
 | `output_commit` | `OutputCommitter(link=os.link, copy=copy_exclusive)`: `commit(target, write)` and `commit_bytes(target, data)` publish an output file exclusively (see [Output files](#output-files)); `copy_exclusive()` is the fallback for file systems without hard links | no |
-| `paths` | Output root (`default_output_root()`: the per-user data folder), read roots, `confine_read_path()`, `confine_output_path()`, `new_output_path()`, `is_generated_output()` (whether `new_output_path` minted a path in this process; the artifact store owns only those), `output_retention_seconds()` (`SHEET_MUSIC_OUTPUT_RETENTION_DAYS` in seconds, default 30 days, None when 0 or less), `PathPolicyError` (see [Score References](#score-references)) | no |
+| `paths` | Output root (`default_output_root()`: the per-user data folder), read roots, `confine_read_path()`, `confine_output_path()`, `new_output_path()`, `make_private_folders()` (each missing level 0700), `is_generated_output()` (whether `new_output_path` minted a path in this process; the artifact store owns only those), `output_retention_seconds()` (`SHEET_MUSIC_OUTPUT_RETENTION_DAYS` in seconds, default 30 days, None when 0 or less), `PathPolicyError` (see [Score References](#score-references)) | no |
 | `scores` | `read_score_file()` (`.musicxml`, `.xml`, `.mxl`), `check_score_text()` (inline text), `parse_score()`, `describe_score()`, `score_summary()`, `first_pitches()`, `ScoreFormatError`; parses with `defusedxml`, not music21 | no |
 | `sounding` | `sounding_pitches(element) -> list[Pitch]`: new music21 pitches a note (one), chord (each) or rest (none) sounds, after the `<transpose>` in force at it (music21 keeps one `Instrument.transposition` per change, found through the element's context); nothing is applied when the enclosing part is already `atSoundingPitch`, and the input is never changed. `transposition_at(element)` returns that written-to-sounding interval or `None`. An octave clef alone needs no shift: MusicXML writes those notes at sounding octave. music21 objects are duck-typed, not imported | no |
 | `tempos` | `tempo_map(score_or_part) -> [(offset_ql, quarter_bpm), ...]`: tempo changes in offset order, starting at 0.0 with `DEFAULT_QUARTER_BPM` (120) until the first mark; marks repeated across parts count once and a mark that does not change the tempo adds no entry. `quarter_bpm(mark)` converts one `MetronomeMark`: `numberSounding` as is, else `number` times the referent's quarter length (dotted quarter = 60 is 90); a number music21 implies from text only ("Allegro") is ignored, so the tempo in force continues. music21 objects are duck-typed, not imported | no |
 | `measures` | `MEASURES_PROPERTY`, `parse_range()`, `printed_numbers()`, `select_measures(text, measures, *, run=None)`, `MeasureRangeError` (see [Measure Ranges](#measure-ranges)) | no |
 | `measure_index` | `MeasureIndex` (immutable; `from_measures()`, `from_score()`, `from_music21()`, `bars`, `runs`, `positions()`) and `MeasureRef(position, label, number, implicit, bar, run)`: measure identity for labels, pickups and numbering that restarts (see [Measure Ranges](#measure-ranges)) | no |
-| `artifacts` | Opaque ids for output files that an MCP App reads back in chunks (proposal §5.2, §6.3 rule 3): the `ArtifactStore` protocol (`put(path, kind) -> id`, `info(id) -> ArtifactInfo(artifact_id, kind, byte_length)`, `read_chunk(id, offset, length)`), `FileArtifactStore(output_root=None, ttl_seconds=3600, max_entries=64, clock=time.monotonic, wall_clock=time.time, deleter=None, auto_sweep=True, retention_seconds=None)`, `InMemoryArtifactStore` (tests; also `put_bytes`), `chunk_payload()` (`{artifact_id, offset, length, byte_length, eof, data_b64}`, the result of every app-only chunk tool), `MAX_CHUNK_BYTES` (1 MiB), `ArtifactError`. The producing tool calls `put` on a file it wrote inside the output root; symlinks anywhere in the path are refused. Ids are random (`secrets.token_urlsafe`), never paths, and live for a fixed TTL from `put` (reads do not extend it), oldest evicted past `max_entries`, all lost on restart. Each read reopens the file with `O_NOFOLLOW` and checks it is the same inode and size inside the root. Dropping an id (expiry, eviction) never deletes its file. The store owns a file only if `new_output_path` minted its name in this process (never a caller-chosen `output_path` or a file a user placed in the root) and lists it, with its creation time, in `<output root>/.sheet-music-artifacts.jsonl`. With `auto_sweep`, the first `put` per root and then at most one `put` per 24 hours sweep that ledger: the injectable `FileDeleter` (default `SafeFileDeleter`) deletes listed files older than the retention age if each is still the same regular file (device, inode, size) reached from the root without symlinks; nothing else is deleted. Retention is `SHEET_MUSIC_OUTPUT_RETENTION_DAYS` (default 30, fractions allowed; 0 or less disables deletion; an invalid value falls back to 30 with a warning), overridden by `retention_seconds`. A sweep reads at most 10,000 ledger lines, drops lines of deleted, vanished or replaced files and keeps the rest. Failed deletes are logged and skipped. Unknown, expired or no longer valid ids, a negative or non-integer `offset`/`length`, or `length` over the limit (named in the `hint`) are `INVALID_PARAMETER`; `put` of a missing or non-regular file is `FILE_NOT_FOUND`. Reading at or past the end returns no bytes. The id table is an `expiring.ExpiringTable` | no |
+| `artifacts` | Opaque ids for output files that an MCP App reads back in chunks (proposal §5.2, §6.3 rule 3): the `ArtifactStore` protocol (`put(path, kind) -> id`, `info(id) -> ArtifactInfo(artifact_id, kind, byte_length)`, `read_chunk(id, offset, length)`), `FileArtifactStore(output_root=None, ttl_seconds=3600, max_entries=64, clock=time.monotonic, wall_clock=time.time, deleter=None, auto_sweep=True, retention_seconds=None, background=None)`, `InMemoryArtifactStore` (tests; also `put_bytes`), `chunk_payload()` (`{artifact_id, offset, length, byte_length, eof, data_b64}`, the result of every app-only chunk tool), `MAX_CHUNK_BYTES` (1 MiB), `ArtifactError`. The producing tool calls `put` on a file it wrote inside the output root; symlinks anywhere in the path are refused. Ids are random (`secrets.token_urlsafe`), never paths, and live for a fixed TTL from `put` (reads do not extend it), oldest evicted past `max_entries`, all lost on restart. Each read reopens the file with `O_NOFOLLOW` and checks it is the same inode and size inside the root. Dropping an id (expiry, eviction) never deletes its file. The store owns a file only if `new_output_path` minted its name in this process (never a caller-chosen `output_path` or a file a user placed in the root) and lists it, with its creation time, in `<output root>/.sheet-music-artifacts.jsonl`. With `auto_sweep`, the first `put` per root and then at most one `put` per 24 hours start a sweep of that ledger, judged by the clocks at that `put` and run by `background(job)` (default `blocking.submit_background`, so `put` never waits; lines appended during a sweep are kept): the injectable `FileDeleter` (default `SafeFileDeleter`) deletes listed files older than the retention age if each is still the same regular file (device, inode, size) reached from the root without symlinks; nothing else is deleted. Retention is `SHEET_MUSIC_OUTPUT_RETENTION_DAYS` (default 30, fractions allowed; 0 or less disables deletion; an invalid value falls back to 30 with a warning), overridden by `retention_seconds`. A sweep reads at most 10,000 ledger lines, drops lines of deleted, vanished or replaced files and keeps the rest. Failed deletes are logged and skipped. Unknown, expired or no longer valid ids, a negative or non-integer `offset`/`length`, or `length` over the limit (named in the `hint`) are `INVALID_PARAMETER`; `put` of a missing or non-regular file is `FILE_NOT_FOUND`. Reading at or past the end returns no bytes. The id table is an `expiring.ExpiringTable` | no |
 | `expiring` | `ExpiringTable[K, V](*, ttl_seconds, max_entries, clock=time.monotonic, on_evict=None)`: a bounded, thread-safe map for server state an MCP App refers to by handle. `put(value) -> token` (`secrets.token_urlsafe(24)`), `set(key, value)` (replacing restarts the TTL), `get(key) -> value`, `discard(key)` (never raises), `len()`. The TTL is fixed at insert (reads do not extend it); past `max_entries` the oldest goes first. Every miss (never stored, expired, evicted, discarded, unhashable key) raises `EntryNotFound` (a `KeyError` that carries no key), which the caller maps to its own error, usually `INVALID_PARAMETER`. `on_evict(key, value)` runs for entries the table drops on its own (expiry, cap), not for `discard` or replacement, after the lock is released; its exceptions are logged, not raised | no |
 | `health` | The standard `health_check` report (see [Health Reports](#health-reports)): `HealthCheck(name, status, version=None, hint=None, fix_snippet=None, doc_url=None)` (frozen; `status` is `ok`, `warn` or `fail`, else `ValueError`; `to_dict()` omits unset fields), `health_report(checks) -> {status, checks}` (duplicate names are a `ValueError`), `HEALTH_OUTPUT_SCHEMA`, `setup_doctor_resource(server) -> UiResource` (`ui://<server>/setup-doctor`, asset `setup-doctor.html`, `permissions={"clipboardWrite": {}}`; imports `ui`, and so `mcp`, only when called) | no |
-| `references` | Score input schema helpers, `client_roots()`, `load_score()`, `deliver_score()`, the shared `describe_score` tool | yes |
-| `wiring` | `make_handlers()`: input-schema validation and error results for `Server(...)`; pass the server's own `logger=`. Schema failures (`INVALID_PARAMETER`) and exceptions a tool did not handle (`PROCESSING_FAILED`, or a `ProcessingError`'s own code, hint and choices) come back as `isError` results in the `{error, error_code}` envelope. `make_resource_handlers()` serves a resource provider (a `UiRegistry`) as `on_list_resources` / `on_read_resource`; a failed read is logged and raised as an `MCPError` whose `data` is the envelope plus `uri` (`RESOURCE_NOT_FOUND` as `-32602`, anything else as `-32603`). `on_list_tools` hides app-only tools from clients that do not advertise MCP Apps (`client_supports_ui`); `tools/call` still validates and runs them | yes |
+| `references` | Score input schema helpers, `client_roots()`, `load_score()` (reads and parses off the event loop), `deliver_score()`, the shared `describe_score` tool | yes |
+| `wiring` | `make_handlers()`: input-schema validation and error results for `Server(...)`; pass the server's own `logger=`. A tool name the server does not list (`INVALID_PARAMETER`, `Unknown tool: <name>`; the server's `call_tool` is not called), schema failures (`INVALID_PARAMETER`) and exceptions a tool did not handle (`PROCESSING_FAILED`, or a `ProcessingError`'s own code, hint and choices) come back as `isError` results in the `{error, error_code}` envelope. `make_resource_handlers()` serves a resource provider (a `UiRegistry`) as `on_list_resources` / `on_read_resource`; a failed read is logged and raised as an `MCPError` whose `data` is the envelope plus `uri` (`RESOURCE_NOT_FOUND` as `-32602`, anything else as `-32603`). `on_list_tools` hides app-only tools from clients that do not advertise MCP Apps (`client_supports_ui`); `tools/call` still validates and runs them | yes |
 | `ui` | MCP Apps UI resources: `UI_MIME`, `UI_EXTENSION`, `UiResource(uri, asset, name, description=None, permissions=None, csp=None)` (with `tool_meta(app_only=False)` and `resource_meta()`), `UiRegistry` (`meta_for(resource, app_only=False)`, `list_resources()`, `read()`), `is_app_only(tool)`, the `AssetSource` protocol with `PackageAssetSource` (built HTML under `<package>/ui/assets/`) and `InMemoryAssetSource` (tests), `UiAssetMissing`, `UiResourceNotFound`, `client_supports_ui()`. An app whose HTML is not packaged is hidden: `meta_for()` returns `None` and it is not listed. `app_only=True` adds `visibility: ["app"]` for tools only an app calls (proposal §6.5); without the HTML such a tool keeps the visibility but loses the link, so the model never sees it. `permissions` (`microphone`, `camera`, `geolocation`, `clipboardWrite`) and `csp` (`connectDomains`, `resourceDomains`, `frameDomains`, `baseUriDomains`) follow the ext-apps `McpUiResourceMeta`: pass the SDK's `mcp.server.apps.ResourcePermissions` / `ResourceCsp` or the same JSON as a mapping (unknown keys are a `ValueError`). The registry sends them as `_meta.ui` on both the `resources/list` entry and the `resources/read` contents; an app that declares neither gets no `_meta` | yes |
 | `testing` | Test support, not for runtime code: `score_digest(score, *, enharmonic=False, ignore_part_names=False, round_places=6)` (a music21 score or a path to a plain JSON-compatible digest), `diff_digests(expected, actual, *, limit=5)` (readable differences) and `assert_same_content(expected, actual, **options)` (raises `ScoreDigestMismatch`), plus `check_ui_contract(path, result, *, normalize=volatile_ids)` and `volatile_ids(data, *patterns)` for UI contract fixtures (below). See [Test Support](#test-support) | no |
 
-- Engines may import only the modules without `mcp` (`errors`, `parts`, `params`, `annotations`, `paths`, `output_commit`, `scores`, `measures`, `measure_index`, `sounding`, `tempos`, `artifacts`, `expiring`, `health`). This keeps `engine.py` free of MCP imports.
+- Engines may import only the modules without `mcp` (`errors`, `parts`, `params`, `annotations`, `blocking`, `paths`, `output_commit`, `scores`, `measures`, `measure_index`, `sounding`, `tempos`, `artifacts`, `expiring`, `health`). This keeps `engine.py` free of MCP imports.
 - Servers depend on `sheet-music-mcp-core>=X.Y,<X.(Y+1)` while the core is 0.x. For development,
   they point uv at the local copy, which `uv build` leaves out of published wheels:
 
@@ -575,7 +593,7 @@ code every server needs, so it is written and tested once.
 | Python version | 3.11+ (pin in `.python-version`) |
 | Package manager | `uv` — use `uv sync` to install, `uv run pytest` to test |
 | MCP transport | `stdio` — local deployment, compatible with Claude Desktop |
-| Async | All MCP tool handlers must be `async def` |
+| Async | All MCP tool handlers must be `async def`; blocking work in them goes through `blocking.run_blocking` (see [Blocking work](#blocking-work)) |
 | Logging | Use Python `logging` module; logger name = package name |
 
 ### MCP stdio startup and handler wiring
@@ -601,6 +619,25 @@ asyncio.run(_run())
 
 Tools that need progress or other request context accept a `ctx` argument. Pass
 `pass_context=True` when creating their shared handlers; `app.request_context` does not exist.
+
+### Blocking work
+
+Parsing, rendering, synthesis, analysis and file reads block for seconds to minutes, and a blocked
+event loop stops the server from answering anything else (a ping, a progress request, another
+tool). A handler awaits `sheet_music_mcp_core.blocking.run_blocking(function, *args, **kwargs)`
+instead of calling such work inline, and never `asyncio.to_thread` or its own executor:
+
+- One thread pool per process, shared by every caller, of `blocking.DEFAULT_MAX_WORKERS` threads
+  (`min(32, CPUs + 4)`, the size of the loop's default executor that `asyncio.to_thread` used); calls
+  beyond it wait for a free thread.
+- The function runs in a copy of the caller's `contextvars` context, as with `asyncio.to_thread`.
+  Canceling the await does not stop a call that already started.
+- A tool that must not run two calls at once (render: Verovio) adds its own `asyncio.Lock` around
+  `run_blocking`.
+- `load_score()` and the shared `describe_score` tool already read and parse off the loop; the
+  artifact store's retention sweep runs on the same pool (`blocking.submit_background`), so `put`
+  never waits for it.
+- Prove it with a test: a ticker task keeps running while a slow fake of the work executes.
 
 ### Common commands
 

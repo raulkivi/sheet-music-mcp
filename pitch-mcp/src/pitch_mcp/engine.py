@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Callable, Mapping, Optional, Protocol, Sequence, runtime_checkable
 
 import numpy as np
-from sheet_music_mcp_core.errors import ProcessingError  # re-exported for server.py
+from sheet_music_mcp_core.errors import ProcessingError, public_message  # re-exported for server.py
 from sheet_music_mcp_core.measures import select_measures
 
 from .follower import NoteFollower
@@ -87,7 +87,7 @@ def analyze_recording(
             raise ProcessingError(msg, "INVALID_PARAMETER")
         raise ProcessingError(msg, "INVALID_INPUT")
     except Exception as e:
-        raise ProcessingError(f"Failed to parse MusicXML: {e}", "INVALID_INPUT")
+        raise ProcessingError(public_message(e, "Failed to parse MusicXML", logger=logger), "INVALID_INPUT")
 
     if not note_sequence:
         raise ProcessingError(
@@ -100,7 +100,7 @@ def analyze_recording(
     except FileNotFoundError as e:
         raise ProcessingError(str(e), "FILE_NOT_FOUND")
     except Exception as e:
-        raise ProcessingError(f"Pitch detection failed: {e}", "PROCESSING_FAILED")
+        raise ProcessingError(public_message(e, "Pitch detection failed", logger=logger), "PROCESSING_FAILED")
 
     if not detected:
         raise ProcessingError(
@@ -115,7 +115,7 @@ def analyze_recording(
             octave_shift = detect_octave_shift(detected, note_sequence)
         note_results = align(detected, note_sequence, octave_shift)
     except Exception as e:
-        raise ProcessingError(f"Score alignment failed: {e}", "PROCESSING_FAILED")
+        raise ProcessingError(public_message(e, "Score alignment failed", logger=logger), "PROCESSING_FAILED")
 
     summary = summarize(note_results)
 
@@ -678,7 +678,7 @@ class ScoreSession:
                 raise ProcessingError(msg, "INVALID_PARAMETER")
             raise ProcessingError(msg, "INVALID_INPUT")
         except Exception as e:
-            raise ProcessingError(f"Failed to parse MusicXML: {e}", "INVALID_INPUT")
+            raise ProcessingError(public_message(e, "Failed to parse MusicXML", logger=logger), "INVALID_INPUT")
 
         if not self.note_sequence:
             raise ProcessingError(

@@ -8,7 +8,8 @@ token looked up in a per-process table, so a traversal-looking id is just an unk
 Dropping an id (expiry, eviction) never deletes its file. Files the store owns (named by
 ``paths.new_output_path`` in this process, stored inside its root) are listed in a ledger, and a
 sweep deletes listed files older than the retention age (``paths.output_retention_seconds``,
-default 30 days) on the first ``put`` per root and then at most once per 24 hours (remediation C3).
+default 30 days) on the first ``put`` per root and then at most once per 24 hours (remediation C3),
+in a worker thread so ``put`` never waits for it (C6).
 Nothing else is ever deleted.
 
 No MCP imports: engines may use it.
@@ -29,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Protocol, runtime_checkable
 
-from . import paths
+from . import blocking, paths
 from .errors import ProcessingError
 from .expiring import EntryNotFound, ExpiringTable
 
@@ -288,47 +289,78 @@ class _Ledger:
     during that rewrite is lost, which only means its file is never swept: the safe direction.
     """
 
+    # _lock is held only briefly: an append, the final swap and _sweeping. A sweep runs for as long
+    # as its deletes take, under _sweep_lock, so put() (which appends) never waits for it (C6):
+    # lines appended while a root is swept are kept in _sweeping[root] and written into the new
+    # ledger just before the swap.
     _lock = threading.Lock()
+    _sweep_lock = threading.Lock()
+    _sweeping: dict[Path, list[str]] = {}
 
     @classmethod
     def append(cls, root: Path, path: Path, identity: tuple[int, int, int], created: float) -> None:
         device, inode, size = identity
         relative = path.relative_to(root).as_posix()
         line = json.dumps({"path": relative, "dev": device, "ino": inode, "size": size, "created": created})
-        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
         with cls._lock:
-            fd = os.open(root / LEDGER_NAME, flags, 0o600)
-            try:
-                os.write(fd, (line + "\n").encode("utf-8"))
-            finally:
-                os.close(fd)
+            pending = cls._sweeping.get(root)
+            if pending is not None:
+                pending.append(line)
+                return
+            cls._append_lines(root / LEDGER_NAME, [line])
+
+    @staticmethod
+    def _append_lines(ledger: Path, lines: list[str]) -> None:
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+        fd = os.open(ledger, flags, 0o600)
+        try:
+            os.write(fd, "".join(line + "\n" for line in lines).encode("utf-8"))
+        finally:
+            os.close(fd)
 
     @classmethod
     def sweep(cls, root: Path, retention_seconds: float | None, now: float, deleter: FileDeleter) -> int:
         """Delete listed files older than ``retention_seconds`` (None: delete nothing, only compact)."""
         ledger = root / LEDGER_NAME
-        with cls._lock:
+        with cls._sweep_lock:
+            with cls._lock:
+                try:
+                    fd = os.open(ledger, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0))
+                except FileNotFoundError:
+                    return 0
+                cls._sweeping[root] = []
+            swapped = False
             try:
-                fd = os.open(ledger, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0))
-            except FileNotFoundError:
-                return 0
-            temporary = ledger.with_name(f"{ledger.name}.{os.getpid()}.tmp")
-            flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-            removed = 0
-            with os.fdopen(fd, "r", encoding="utf-8", errors="replace") as source, os.fdopen(
-                os.open(temporary, flags, 0o600), "w", encoding="utf-8"
-            ) as target:
-                for index, line in enumerate(_bounded_lines(source)):
-                    if line is None:
-                        continue  # overlong: never written by the store
-                    if index >= MAX_LEDGER_LINES_PER_SWEEP:
-                        target.write(line + "\n")  # left for the next sweep
-                        continue
-                    keep, deleted = cls._sweep_line(root, line, retention_seconds, now, deleter)
-                    removed += deleted
-                    if keep:
-                        target.write(line + "\n")
-            os.replace(temporary, ledger)
+                temporary = ledger.with_name(f"{ledger.name}.{os.getpid()}.tmp")
+                flags = (
+                    os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+                )
+                removed = 0
+                with os.fdopen(fd, "r", encoding="utf-8", errors="replace") as source, os.fdopen(
+                    os.open(temporary, flags, 0o600), "w", encoding="utf-8"
+                ) as target:
+                    for index, line in enumerate(_bounded_lines(source)):
+                        if line is None:
+                            continue  # overlong: never written by the store
+                        if index >= MAX_LEDGER_LINES_PER_SWEEP:
+                            target.write(line + "\n")  # left for the next sweep
+                            continue
+                        keep, deleted = cls._sweep_line(root, line, retention_seconds, now, deleter)
+                        removed += deleted
+                        if keep:
+                            target.write(line + "\n")
+                    with cls._lock:
+                        for line in cls._sweeping.pop(root):
+                            target.write(line + "\n")
+                        target.close()
+                        os.replace(temporary, ledger)
+                        swapped = True
+            finally:
+                if not swapped:
+                    with cls._lock:
+                        pending = cls._sweeping.pop(root, [])
+                        if pending:
+                            cls._append_lines(ledger, pending)  # keep them in the old ledger
         return removed
 
     @staticmethod
@@ -409,7 +441,10 @@ class FileArtifactStore(_BaseStore):
     user placed in the output root never are. Owned files are listed in ``<root>/LEDGER_NAME`` with
     their creation time. With ``auto_sweep``, the first ``put`` for a root and then at most one
     ``put`` per ``SWEEP_INTERVAL_SECONDS`` (by ``clock``) sweep the ledger: ``deleter`` removes
-    listed files older than the retention age (by ``wall_clock``) if each is still the same file.
+    listed files older than the retention age (by ``wall_clock`` at that ``put``) if each is still
+    the same file. The sweep runs off the caller: ``background(job)`` starts it, by default on the
+    shared blocking pool (``blocking.submit_background``, core C6), so ``put`` never waits for it;
+    tests pass a function that runs ``job`` at once.
     ``retention_seconds`` overrides ``SHEET_MUSIC_OUTPUT_RETENTION_DAYS`` (default 30 days); 0 or
     less disables deletion. A failed delete is logged and skipped; nothing else is ever deleted.
     """
@@ -425,6 +460,7 @@ class FileArtifactStore(_BaseStore):
         deleter: FileDeleter | None = None,
         auto_sweep: bool = True,
         retention_seconds: float | None = None,
+        background: Callable[[Callable[[], None]], object] | None = None,
     ):
         super().__init__(ttl_seconds, max_entries, clock)
         # None follows SHEET_MUSIC_OUTPUT_ROOT at each put, like paths.new_output_path does.
@@ -436,6 +472,7 @@ class FileArtifactStore(_BaseStore):
         self._retention_override = retention_seconds
         self._last_sweep: dict[Path, float] = {}
         self._sweep_lock = threading.Lock()
+        self._background = background if background is not None else blocking.submit_background
 
     def sweep(self) -> int:
         """Delete owned files under the output root older than the retention age; return how many."""
@@ -457,8 +494,16 @@ class FileArtifactStore(_BaseStore):
             if last is not None and now - last < SWEEP_INTERVAL_SECONDS:
                 return
             self._last_sweep[root] = now
+        # Judge ages as of this put, wherever and whenever the sweep runs.
+        retention, wall_now = self._retention(), self._wall_clock()
         try:
-            removed = _Ledger.sweep(root, self._retention(), self._wall_clock(), self._deleter)
+            self._background(lambda: self._sweep_logged(root, retention, wall_now))
+        except RuntimeError:
+            _logger.warning("Sweep of old generated files skipped: the process is shutting down")
+
+    def _sweep_logged(self, root: Path, retention: float | None, wall_now: float) -> None:
+        try:
+            removed = _Ledger.sweep(root, retention, wall_now, self._deleter)
         except Exception:
             _logger.exception("Sweep of old generated files failed")
             return

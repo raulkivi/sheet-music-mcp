@@ -168,6 +168,9 @@ Install dependencies: `uv sync --extra dev` (`--extra dev`, not `--group dev`).
   the letter, so both ABC 1.x and 2.1 readers get the right pitch (ABC-1).
 - **`X:` header required.** music21's ABC parser requires the tune-number header. It adds it
   automatically on output but may reject input that lacks it.
+- **Blocking work goes through the core's `blocking.run_blocking`** (Core C6): every engine call
+  in a handler (`musicxml_to_abc`, `abc_to_musicxml`, `validate_abc`, `apply_abc_edit`,
+  `health_check`). Route new engine calls through it.
 
 ---
 
