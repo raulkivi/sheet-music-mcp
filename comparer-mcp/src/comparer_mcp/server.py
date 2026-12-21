@@ -222,7 +222,7 @@ async def list_tools():
                 "Fast similarity check between two MusicXML strings: returns only the "
                 "0.0-1.0 similarity score and summary statistics, without per-note detail.",
             ),
-            input_schema=pair_schema(),
+            input_schema=pair_schema({"options": _OPTIONS_SCHEMA}),
         ),
         Tool(
             name="list_changes",
@@ -248,6 +248,7 @@ async def list_tools():
                         "maxItems": 2,
                         "description": "(Deprecated: use `measures`) [start, end] measure numbers, inclusive.",
                     },
+                    "options": _OPTIONS_SCHEMA,
                 }
             ),
         ),
@@ -487,7 +488,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
             return _processing_error(e)
 
         try:
-            result = await _off_loop(compare, reference_xml, target_xml)
+            result = await _off_loop(compare, reference_xml, target_xml, arguments.get("options"))
             payload = {
                 "similarity_score": result.similarity_score,
                 "summary": result.summary.to_dict(),
@@ -509,7 +510,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
             return _processing_error(e)
 
         try:
-            result = await _off_loop(compare, reference_xml, target_xml)
+            result = await _off_loop(compare, reference_xml, target_xml, arguments.get("options"))
             changes = _filter_changes(result, part, measures)
             payload = {"changes": changes, "count": len(changes)}
             return [TextContent(type="text", text=json.dumps(payload, indent=2))]
