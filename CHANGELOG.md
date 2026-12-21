@@ -20,6 +20,13 @@ Versions: `sheet-music-mcp-core` 0.3.6; `musicxml-abc-mcp` 0.4.0; `omr-mcp` 0.4.
   and delivered scores in `scores/` are never deleted. The core keeps a small ledger,
   `.sheet-music-artifacts.jsonl`, in the output root to know which files it may delete.
 
+- **Rehearsal Studio host, phase 1 (not released, no port opened).** A new package,
+  `ui/packages/studio-host`, starts the six servers as child processes from a checkout or from
+  published packages and reports which are reachable, their health and their tools
+  (`npm run studio-host` from `ui/`, Node 22.18 or later). It calls only `health_check`. The
+  design and its security model are in `ui/docs/rehearsal-studio-host-design.md`.
+- **`tools/check-fast`.** One command for the fast CI checks before pushing; see `AGENTS.md`.
+
 ### musicxml-abc-mcp 0.4.0 (ABC-1 to ABC-15)
 
 The round trip MusicXML -> ABC -> MusicXML now keeps the notes of every fixture score. Details

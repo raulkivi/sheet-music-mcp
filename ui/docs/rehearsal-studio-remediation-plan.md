@@ -2,7 +2,8 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** In progress: STU-1 and STU-2 done (2026-12-21). Index: [docs/remediation/README.md](../../docs/remediation/README.md).
+**Status:** In progress: STU-1 and STU-2 done (2026-12-21); STU-6 host design approved and its phase 1
+(host core: server launch and discovery, `ui/packages/studio-host`) done (2026-12-21). Index: [docs/remediation/README.md](../../docs/remediation/README.md).
 Design background: [rehearsal-studio-implementation-plan.md](../../docs/design/rehearsal-studio-implementation-plan.md)
 and [rehearsal-studio-ux-plan.md](../../docs/design/rehearsal-studio-ux-plan.md).
 
@@ -51,7 +52,8 @@ does not serve the main use (photo to practice track needs three servers).
 | STU-5 | P2 | The Studio inherits the defects of the pages it embeds. | Finish the P0 and P1 items of the MCP Apps plan before any production host. | The Studio e2e suite includes the path-input, repeat and re-run cases. |
 | STU-6 | P2 | The production host has no specification: transport, identity of the six servers, where the library and reference store live, how the assistant is reached. | Write the host specification as an architecture document before code, with the `StudioHost` interface as the contract. | Not a code item. Reviewed and merged document. |
 
-Host design proposal for STU-6: [rehearsal-studio-host-design.md](rehearsal-studio-host-design.md).
+Host design for STU-6 (approved, option C): [rehearsal-studio-host-design.md](rehearsal-studio-host-design.md).
+Phase 1 of its delivery plan is done; phases 2 to 7 remain.
 
 ## Dependencies
 
