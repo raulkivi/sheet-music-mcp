@@ -19,7 +19,7 @@ from sheet_music_mcp_core.output_commit import OutputCommitter
 
 from .onnx_compat import fix_negative_convtranspose_pads
 from .page_merge import MergedScore, PageMerger
-from .score_output import output_target
+from .score_output import encode_score, output_target
 from .utils import RESOLUTION_HINT, ResolutionCheck, check_resolution
 
 logger = logging.getLogger(__name__)
@@ -761,7 +761,7 @@ def recognize_image_to_file(
         musicxml_bytes = Path(result_path).read_bytes()
         # Decode first: output that is not UTF-8 must fail before a file is published.
         musicxml_content = musicxml_bytes.decode("utf-8")
-        (committer or _COMMITTER).commit_bytes(target, musicxml_bytes)
+        (committer or _COMMITTER).commit_bytes(target, encode_score(target, musicxml_bytes))
 
         processing_time_ms = int((time.time() - start_time) * 1000)
         xml_metadata = _extract_musicxml_metadata(musicxml_content)
