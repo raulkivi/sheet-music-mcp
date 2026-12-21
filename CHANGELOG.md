@@ -288,7 +288,7 @@ round trip; not checked with a human voice or a real microphone. Details per ite
   `health_check` reports `degraded` with the build command, and a line is logged at startup.
   Published wheels contain the pages; a source checkout without `cd ui && npm run build`
   now reports `degraded` where it used to report `ok`.
-- **Pages react to the host closing or cancelling them.** The kit bridge passes both events on;
+- **Pages react to the host closing or canceling them.** The kit bridge passes both events on;
   the Practice Coach stops its microphone and playback. Other pages do not use them yet.
 - **One sanitizing path for score SVG.** Every page puts notation into the document through one
   kit function.
