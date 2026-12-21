@@ -221,6 +221,7 @@ describe("Host and Origin checks (security 2)", () => {
     for (const host of ["evil.example", `evil.example:${server.port}`, `127.0.0.1:${server.port + 1}`, "127.0.0.1"]) {
       const page = await send(server, { headers: { host } });
       expect(page.status, host).toBe(403);
+      expect(JSON.parse(page.body), host).toMatchObject({ code: "UNAUTHORIZED" });
       expect(page.body).not.toContain(server.token);
       expect((await api(server, STUDIO_WIRE.paths.discover, {}, { host })).status, host).toBe(403);
       expect(await upgrade(server, { host }), host).toBe(403);
@@ -262,7 +263,9 @@ describe("the session token (security 3)", () => {
     const { server, host } = await start();
     const wrong = `${server.token.slice(0, -2)}xx`;
     for (const path of Object.values(STUDIO_WIRE.paths).filter((path) => path !== STUDIO_WIRE.paths.live)) {
-      expect((await api(server, path, {}, { [STUDIO_WIRE.tokenHeader]: "" })).status, path).toBe(401);
+      const missing = await api(server, path, {}, { [STUDIO_WIRE.tokenHeader]: "" });
+      expect(missing.status, path).toBe(401);
+      expect(JSON.parse(missing.body), path).toMatchObject({ code: "UNAUTHORIZED", recoverable: false });
       expect((await api(server, path, {}, { [STUDIO_WIRE.tokenHeader]: wrong })).status, path).toBe(401);
     }
     expect(await upgrade(server, { "sec-websocket-protocol": STUDIO_WIRE.protocol })).toBe(401);

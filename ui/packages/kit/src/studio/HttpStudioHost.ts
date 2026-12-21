@@ -334,7 +334,7 @@ export class HttpStudioHost implements StudioHost {
     } catch {
       parsed = undefined;
     }
-    if (response.status === 401) return { ok: false, error: studioError("SERVER_UNAVAILABLE", SESSION_ENDED) };
+    if (response.status === 401) return { ok: false, error: studioError("UNAUTHORIZED", SESSION_ENDED) };
     if (!response.ok) {
       if (!isStudioError(parsed)) return { ok: false, error: studioError("SERVER_UNAVAILABLE", UNREACHABLE) };
       const hint = typeof parsed.hint === "string" ? parsed.hint : undefined;

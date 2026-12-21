@@ -156,11 +156,20 @@ describe("HttpStudioHost over HTTP", () => {
     }
   });
 
-  it("shows the host's own error and explains a refused session", async () => {
-    const refused = host(() => json({ error: "Wrong token.", code: "SERVER_UNAVAILABLE", recoverable: false }, 401));
+  it("shows the host's own error and explains a refused session with its own code", async () => {
+    const refused = host(() => json({ error: "Wrong token.", code: "UNAUTHORIZED", recoverable: false }, 401));
     expect(await refused.studio.read(score)).toMatchObject({
       ok: false,
-      error: { code: "SERVER_UNAVAILABLE", error: expect.stringMatching(/session/i) },
+      error: { code: "UNAUTHORIZED", error: expect.stringMatching(/session/i), recoverable: false },
+    });
+    expect(await refused.studio.ask({ kind: "chat", text: "x", sessionId: "s", contextVersion: "v", history: [], context: {} })).toMatchObject({
+      ok: false,
+      error: { code: "UNAUTHORIZED" },
+    });
+    const forbidden = host(() => json({ error: "Requests from other web pages are refused.", code: "UNAUTHORIZED", recoverable: false }, 403));
+    expect(await forbidden.studio.read(score)).toMatchObject({
+      ok: false,
+      error: { code: "UNAUTHORIZED", error: "Requests from other web pages are refused." },
     });
     const reported = host(() => json({ error: "The request is larger than 256 KiB.", code: "FILE_TOO_LARGE", recoverable: false }, 413));
     expect(await reported.studio.read(score)).toMatchObject({

@@ -69,8 +69,8 @@ function pathOf(url: string | undefined): string {
 
 const STATUS_CODE: Readonly<Record<number, StudioErrorCode>> = {
   400: "INVALID_INPUT",
-  401: "SERVER_UNAVAILABLE",
-  403: "SERVER_UNAVAILABLE",
+  401: "UNAUTHORIZED",
+  403: "UNAUTHORIZED",
   404: "SERVER_UNAVAILABLE",
   405: "SERVER_UNAVAILABLE",
   413: "FILE_TOO_LARGE",
