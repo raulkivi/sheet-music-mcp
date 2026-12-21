@@ -42,7 +42,7 @@ def analyze_recording(
     measures: Optional[Sequence[int]] = None,
     octave_shift: Optional[int] = None,
 ) -> dict:
-    """Analyse a pre-recorded WAV file against a reference score.
+    """Analyze a pre-recorded WAV file against a reference score.
 
     Args:
         audio_path: Path to a 16-bit PCM WAV file.
@@ -472,7 +472,7 @@ class SoundDeviceSource:
         finally:
             if worker is not None:
                 worker.join(timeout=2.0)
-            self._queue = queue.Queue(maxsize=self._max_queued)  # drop blocks nobody analysed
+            self._queue = queue.Queue(maxsize=self._max_queued)  # drop blocks nobody analyzed
 
 
 # Pushed audio (proposal §7, memory exhaustion): a chunk holds at most about a second of audio
@@ -783,7 +783,7 @@ class ScoreSession:
         return 1.0
 
     def _feed(self, chunk: np.ndarray) -> None:
-        """The sink every source delivers to: analyse the chunk and update the position.
+        """The sink every source delivers to: analyze the chunk and update the position.
 
         A chunk with a voiced frame is singing: it counts as session activity (``on_singing``,
         set by the registry), so a take is not closed for want of polls (PIT-11). An exception

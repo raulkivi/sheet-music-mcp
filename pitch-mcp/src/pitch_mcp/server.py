@@ -73,11 +73,13 @@ INSTRUCTIONS = (
     "as an ID, name or voice such as 'Alto'; it loads the score and opens the microphone, like "
     "load_score then start_monitoring), get_current_position repeatedly, then stop_monitoring "
     "for the summary and its highlights (where the singer went flat or sharp). "
-    "measures: [start, end] (printed bar numbers) practises or analyses only those bars. "
+    "measures: [start, end] (printed bar numbers) practices or analyzes only those bars; "
+    "octave_shift (default 'auto') grades a part sung an octave away, such as a man singing the soprano line. "
     "Always call stop_monitoring when done: it closes the microphone. Idle sessions close after "
     "PITCH_SESSION_IDLE_MINUTES (default 10); stop_monitoring still returns their summary, and "
     "list_sessions shows the open ones. analyze_recording scores a recorded 16-bit WAV instead. "
-    "Real-time monitoring needs PortAudio; see health_check. "
+    "start_practice needs PortAudio on the server (see health_check); without it the Practice "
+    "Coach page uses the browser microphone: load_score, then start_monitoring with source 'pushed'. "
     "Prefer musicxml_path over inline musicxml and pass on the score paths other tools return; "
     "describe_score lists the part IDs cheaply."
 )
@@ -122,7 +124,7 @@ async def list_tools():
             title="Analyze a recording",
             annotations=ToolAnnotations(**READ_ONLY),
             description=(
-                "Analyse a pre-recorded WAV file against a reference score. "
+                "Analyze a pre-recorded WAV file against a reference score. "
                 "Returns per-note pitch accuracy, a summary histogram and highlights: the worst "
                 "runs of flat or sharp notes in plain words. With measures, the recording is "
                 "compared against those bars only."

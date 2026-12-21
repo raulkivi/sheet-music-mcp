@@ -27,7 +27,7 @@ EXPECTED = {
 # Phrases the instructions must contain: the routing knowledge the model needs up front.
 INSTRUCTION_PHRASES = (
     'load_score', 'stop_monitoring', 'microphone', 'PITCH_SESSION_IDLE_MINUTES', 'musicxml_path',
-    'describe_score', 'start_practice', 'measures',
+    'describe_score', 'start_practice', 'measures', "source 'pushed'", 'octave_shift',
 )
 
 

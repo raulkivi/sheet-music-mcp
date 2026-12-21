@@ -38,8 +38,9 @@ UI build the tools carry no `_meta.ui`):
 - **Practice Coach** (`ui://pitch/practice-coach`, linked from `start_practice`, `load_score` and
   `analyze_recording`): the score with a cursor, a cents meter and a status per note while the
   singer sings, Start and Stop, and a Report with a per-bar heat strip after Stop. "Ask Claude for
-  tips" sends a fixed-template message built from the page's own numbers. The page uses the server
-  microphone; the browser-microphone option is shown disabled.
+  tips" sends a fixed-template message built from the page's own numbers. The singer picks the server
+  microphone or, where the host allows capture, the browser microphone (pushed audio); when the
+  browser microphone cannot open, the page falls back to the server microphone and says so.
 - **Setup Doctor** (`ui://pitch/setup-doctor`, linked from `health_check`): shows the health report
   with a copyable fix for each problem.
 - **Rehearsal Studio** (not served by this server; the local Studio host serves it): composes the Practice Coach controller
