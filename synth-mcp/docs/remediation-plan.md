@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Proposed. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
+**Status:** Done (2026-12-21); see Outcome. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
 
 ## Scope
 
@@ -61,6 +61,33 @@ checked. Priorities and working rules are defined in the index.
 - Core C5 (sounding pitch, tempo map) for SYN-1, SYN-3 and SYN-4.
 - Core C4 (measure identity) for SYN-2.
 - Core C3 and C6 for SYN-13 and SYN-7.
+
+## Outcome
+
+FluidSynth 2.3.4 and TimGM6mb were available for this round, so results were also checked on
+rendered audio (`tests/test_remediation_audio.py`, integration).
+
+| ID | Outcome | Commit subject |
+|----|---------|----------------|
+| SYN-1 | Fixed. Parts play at sounding pitch (core `sounding_pitches`); satb08's tenor matches `starting_pitches`; a rendered octave-tenor A4 has its fundamental at A3. | synth: play transposing parts at sounding pitch (SYN-1) |
+| SYN-2 | Fixed. A cut plays its bars once in written order (repeats, endings, jumps removed). A cut that holds a whole repeat now plays it once too (was twice). | synth: play a measures cut once in written order (SYN-2) |
+| SYN-3 | Fixed. Quarter = 120 at the start when the first mark comes later; also restores the opening tempo on repeat passes. | synth: scale the tempo before the first mark (SYN-3) |
+| SYN-4 | Fixed, with a core change: every mark goes into the first part (a lower part's change was dropped even from the full score), and `select_measures` carries the score's tempo into a cut. | core: carry the score's tempo into a measure cut, whichever part set it; synth: play every tempo mark of the score for any part selection (SYN-4) |
+| SYN-5 | Fixed. `minItems: 1` on `parts` / `part_ids` (also in `starting_pitches`), INVALID_PARAMETER in the engine. On main the empty list crashed (PROCESSING_FAILED) or rendered silence. | synth: reject an empty part selection (SYN-5) |
+| SYN-6 | Fixed, with a core change (`PartInfo.score_part`, `resolve_one_part`). | core: select every staff of a multi-staff part by its part ID or name; synth: accept a multi-staff part's described ID and name (SYN-6) |
+| SYN-7 | Fixed. `asyncio.to_thread` at one call site; `SYNTH_MAX_AUDIO_SECONDS` (default 1200 s) checked on the MIDI before rendering. | synth: render off the event loop and bound the track length (SYN-7) |
+| SYN-8 | Fixed: `.wav` only (no MIDI output added). | synth: accept only a .wav output_path (SYN-8) |
+| SYN-9 | Fixed. Last count-in bar shortened by the pickup; `count_in_seconds` returned and used by the Practice Player. | synth: shorten the count-in before a pickup and report its length (SYN-9) |
+| SYN-10 | Fixed. Repeat barlines copied from the first repeating part; mismatched jumps or unexpandable repeats are INVALID_INPUT. | synth: keep parts in step when repeats are written in one part only (SYN-10) |
+| SYN-11 | Fixed. music21 exported chord symbols as full chords, not zero-length notes; they are removed. | synth: do not play chord symbols (SYN-11) |
+| SYN-12 | Fixed. Version through the binding's `fluid_version`. | synth: read the FluidSynth version from the library binding (SYN-12) |
+| SYN-13 | Not reproduced: the core artifact store (C3) already deletes generated WAVs after the retention age and never a caller's file; expiry of an `audio_id` alone deletes nothing, by the core's design, so this plan row's test does not apply. Pinned with tests. | synth: pin the retention of generated WAVs (SYN-13, not reproduced) |
+
+Improvements done: real-audio clipping check (four parts at gain 2.0: peak about 0.90 with
+TimGM6mb, 0.97 to 0.98 with FluidR3_GM, no clipping; no limiter added), the CC7 curve documented
+in decibels, `count_in_seconds` in the result (APP-8, partly: no tempo map), `part_ids` in
+`starting_pitches`, `starting_pitches` in FR-5a, the stale `part.id` constraint removed. Not done:
+real MIDI output, lifting the 15-part gain limit.
 
 ## Done when
 
