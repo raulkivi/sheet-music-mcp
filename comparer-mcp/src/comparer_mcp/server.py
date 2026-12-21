@@ -6,6 +6,7 @@ import mcp.server.stdio
 from mcp.server import Server
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from sheet_music_mcp_core.annotations import READ_ONLY, WRITES_FILE
+from sheet_music_mcp_core.blocking import run_blocking
 from sheet_music_mcp_core.content import error_content, processing_error_content
 from sheet_music_mcp_core.health import HEALTH_OUTPUT_SCHEMA, setup_doctor_resource
 from sheet_music_mcp_core.measures import MEASURES_PROPERTY, parse_range
@@ -363,14 +364,6 @@ def _filter_changes(result, part, measures) -> list[dict]:
     return changes
 
 
-async def _off_loop(function, *args):
-    """Run blocking engine work (parsing, comparing, annotating) in a worker thread.
-
-    One call site for every handler, so a shared executor (Core C6) replaces it in one place.
-    """
-    return await asyncio.to_thread(function, *args)
-
-
 def _error(message: str, code: str) -> CallToolResult:
     # isError, so clients skip output_schema validation of the absent structured content.
     return CallToolResult(content=error_content(message, code), is_error=True)
@@ -428,7 +421,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
             return _error(f"detail must be one of {', '.join(DETAILS)}.", "INVALID_PARAMETER")
 
         try:
-            result = await _off_loop(compare, reference_xml, target_xml, options)
+            result = await run_blocking(compare, reference_xml, target_xml, options)
             content, view = present_view(result, detail)
             if ui_registry.meta_for(DIFF_VIEWER) is not None:
                 # Only a build that can show the viewer needs the scores kept for it.
@@ -450,7 +443,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
             return _processing_error(e)
 
         try:
-            result = await _off_loop(compare, reference_xml, target_xml, options)
+            result = await run_blocking(compare, reference_xml, target_xml, options)
             return _result(present_comparison(result))
         except ProcessingError as e:
             return _processing_error(e)
@@ -472,7 +465,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
             # Same read policy as every score path (plan decision W2-2), then the text engine:
             # compare_files() gives the same result for the same content (.mxl included).
             reference_xml, target_xml = await load_pair(arguments, ctx)
-            result = await _off_loop(compare, reference_xml, target_xml, options)
+            result = await run_blocking(compare, reference_xml, target_xml, options)
             return _result(present_comparison(result))
         except ProcessingError as e:
             return _processing_error(e)
@@ -488,7 +481,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
             return _processing_error(e)
 
         try:
-            result = await _off_loop(compare, reference_xml, target_xml, arguments.get("options"))
+            result = await run_blocking(compare, reference_xml, target_xml, arguments.get("options"))
             payload = {
                 "similarity_score": result.similarity_score,
                 "summary": result.summary.to_dict(),
@@ -510,7 +503,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
             return _processing_error(e)
 
         try:
-            result = await _off_loop(compare, reference_xml, target_xml, arguments.get("options"))
+            result = await run_blocking(compare, reference_xml, target_xml, arguments.get("options"))
             changes = _filter_changes(result, part, measures)
             payload = {"changes": changes, "count": len(changes)}
             return [TextContent(type="text", text=json.dumps(payload, indent=2))]
@@ -529,7 +522,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
             return _processing_error(e)
 
         try:
-            result = await _off_loop(compare, reference_xml, target_xml, options)
+            result = await run_blocking(compare, reference_xml, target_xml, options)
             payload = {"report": generate_report(result), "similarity_score": result.similarity_score}
             return _result(present_report(payload))
         except ProcessingError as e:
@@ -547,7 +540,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
             return _processing_error(e)
 
         try:
-            payload = await _off_loop(annotate, reference_xml, target_xml, options)
+            payload = await run_blocking(annotate, reference_xml, target_xml, options)
             return deliver_score(
                 payload,
                 field=("reference_annotated_musicxml", "target_annotated_musicxml"),
@@ -564,7 +557,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
         try:
             diff_id = arguments.get("diff_id")
             record = diff_book.get(diff_id)
-            payload = await _off_loop(record.annotated, annotate)
+            payload = await run_blocking(record.annotated, annotate)
             return _result(
                 present_diff_scores(
                     {
@@ -584,7 +577,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
     elif name == "export_diff_scores":
         try:
             record = diff_book.get(arguments.get("diff_id"))
-            payload = await _off_loop(record.annotated, annotate)
+            payload = await run_blocking(record.annotated, annotate)
             content = deliver_score(
                 payload,
                 field=("reference_annotated_musicxml", "target_annotated_musicxml"),

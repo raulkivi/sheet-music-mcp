@@ -4,6 +4,7 @@ describe_score tool (docs/conventions.md, Score References)."""
 import asyncio
 import copy
 import json
+import time
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -368,6 +369,62 @@ class TestLoadScore:
             await load_score({"musicxml_path": 5}, None)
 
         assert info.value.error_code == "INVALID_PARAMETER"
+
+
+class TestLoadScoreOffTheEventLoop:
+    """Core C6: reading, unzipping and parsing a score never block the event loop."""
+
+    @staticmethod
+    async def _ticks_during(awaitable):
+        ticks = 0
+        stop = asyncio.Event()
+
+        async def ticker():
+            nonlocal ticks
+            while not stop.is_set():
+                ticks += 1
+                await asyncio.sleep(0.01)
+
+        task = asyncio.create_task(ticker())
+        try:
+            result = await awaitable
+        finally:
+            stop.set()
+            await task
+        return result, ticks
+
+    @staticmethod
+    def _slow(function):
+        def slow(*args, **kwargs):
+            time.sleep(0.3)
+            return function(*args, **kwargs)
+
+        return slow
+
+    async def test_a_path_is_read_off_the_loop(self, root, monkeypatch):
+        (root / "a.musicxml").write_text(SATB)
+        monkeypatch.setattr(references, "read_score_file", self._slow(references.read_score_file))
+
+        text, ticks = await self._ticks_during(load_score({"musicxml_path": "a.musicxml"}, None))
+
+        assert text == SATB
+        assert ticks >= 5
+
+    async def test_inline_text_is_checked_off_the_loop(self, root, monkeypatch):
+        monkeypatch.setattr(references, "check_score_text", self._slow(references.check_score_text))
+
+        text, ticks = await self._ticks_during(load_score({"musicxml": SATB}, None))
+
+        assert text == SATB
+        assert ticks >= 5
+
+    async def test_describe_score_runs_off_the_loop(self, root, monkeypatch):
+        monkeypatch.setattr(references, "describe_score", self._slow(references.describe_score))
+
+        content, ticks = await self._ticks_during(describe_score_tool({"musicxml": SATB}, None))
+
+        assert json.loads(content[0].text)["title"] == "Test Chorale"
+        assert ticks >= 5
 
 
 class TestEncodingDeclaration:

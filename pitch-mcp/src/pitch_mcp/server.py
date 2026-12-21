@@ -7,6 +7,7 @@ import mcp.server.stdio
 from mcp.server import Server
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from sheet_music_mcp_core.annotations import READ_ONLY, SESSION_STATE
+from sheet_music_mcp_core.blocking import run_blocking
 from sheet_music_mcp_core.content import error_content, processing_error_content
 from sheet_music_mcp_core.health import HEALTH_OUTPUT_SCHEMA, setup_doctor_resource
 from sheet_music_mcp_core.measures import MEASURES_PROPERTY
@@ -395,12 +396,6 @@ async def list_tools():
     ]
 
 
-async def _off_loop(call, *args, **kwargs):
-    """Run blocking engine work (pitch analysis, music21 parsing, closing a stream) in a worker
-    thread, so other requests are served meanwhile (PIT-7). One place to change the policy."""
-    return await asyncio.to_thread(call, *args, **kwargs)
-
-
 async def _reference_score(arguments: dict, ctx) -> str:
     """The score from `musicxml` or `musicxml_path`, checked like inline MusicXML always was.
 
@@ -485,7 +480,7 @@ async def _analyze_recording(arguments: dict, ctx) -> CallToolResult:
 
     try:
         options = {**_measures(arguments), **_octave_shift(arguments)}
-        result = await _off_loop(analyze_recording, audio_path, musicxml, part_id, **options)
+        result = await run_blocking(analyze_recording, audio_path, musicxml, part_id, **options)
         return _result(present_analysis(result))
     except ProcessingError as e:
         return _error(processing_error_content(e))
@@ -505,7 +500,7 @@ async def _load_score(arguments: dict, ctx) -> CallToolResult:
 
     try:
         options = {**_measures(arguments), **_octave_shift(arguments)}
-        result = await _off_loop(load_score, musicxml, part_id, **options)
+        result = await run_blocking(load_score, musicxml, part_id, **options)
         return _result(present_session(result, describe_session(result["session_id"])))
     except ProcessingError as e:
         return _error(processing_error_content(e))
@@ -525,7 +520,7 @@ async def _start_practice(arguments: dict, ctx) -> CallToolResult:
 
     try:
         options = {**_measures(arguments), **_octave_shift(arguments)}
-        result = await _off_loop(
+        result = await run_blocking(
             start_practice, musicxml, part_id, tempo_bpm=arguments.get("tempo_bpm"), **options
         )
         return _result(present_session(result, describe_session(result["session_id"])))
@@ -602,7 +597,7 @@ async def _stop_monitoring(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content(err, "INVALID_INPUT"))
 
     try:
-        return _result(present_stop(await _off_loop(stop_monitoring, session_id)))
+        return _result(present_stop(await run_blocking(stop_monitoring, session_id)))
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
@@ -638,7 +633,7 @@ async def _push_audio_chunk(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content(err, "INVALID_INPUT"))
 
     try:
-        position = await _off_loop(
+        position = await run_blocking(
             push_audio_chunk, session_id, arguments.get("pcm_b64", ""), arguments.get("sample_rate")
         )
         return _result(present_pushed_position(position))

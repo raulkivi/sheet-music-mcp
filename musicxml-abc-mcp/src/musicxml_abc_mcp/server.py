@@ -6,6 +6,7 @@ import mcp.server.stdio
 from mcp.server import Server
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from sheet_music_mcp_core.annotations import READ_ONLY, WRITES_FILE
+from sheet_music_mcp_core.blocking import run_blocking
 from sheet_music_mcp_core.content import error_content, processing_error_content
 from sheet_music_mcp_core.health import HEALTH_OUTPUT_SCHEMA, setup_doctor_resource
 from sheet_music_mcp_core.measures import MEASURES_PROPERTY
@@ -290,7 +291,7 @@ async def _musicxml_to_abc(arguments: dict, ctx) -> CallToolResult:
 
     try:
         part = aliased(arguments, "part", "part_id")  # optional
-        result = musicxml_to_abc(musicxml, part, arguments.get("measures"))
+        result = await run_blocking(musicxml_to_abc, musicxml, part, arguments.get("measures"))
         # Remembered for every client: the id is cheap, and only the app ever asks for it.
         return _result(present_abc(result, abc_store.put(result)))
     except ProcessingError as e:
@@ -308,7 +309,7 @@ async def _abc_to_musicxml(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content(err, "INVALID_INPUT"))
 
     try:
-        result = abc_to_musicxml(abc)
+        result = await run_blocking(abc_to_musicxml, abc)
         content = deliver_score(result, field="musicxml", mode=arguments.get("return"), stem="from-abc")
         return _result(present_conversion(content, result))
     except ProcessingError as e:
@@ -329,7 +330,9 @@ async def _apply_abc_edit(arguments: dict, ctx) -> CallToolResult:
 
     try:
         # The whole edit is built before anything is delivered, so an error never writes a file.
-        result = apply_abc_edit(musicxml, arguments["part"], arguments["measures"], arguments["abc"])
+        result = await run_blocking(
+            apply_abc_edit, musicxml, arguments["part"], arguments["measures"], arguments["abc"]
+        )
         content = deliver_score(result, field="musicxml", mode=arguments.get("return"), stem="abc-edit")
         return _result(present_edit(content, result))
     except ProcessingError as e:
@@ -342,7 +345,7 @@ async def _apply_abc_edit(arguments: dict, ctx) -> CallToolResult:
 async def _validate_abc(arguments: dict, ctx) -> CallToolResult:
     # validate_abc handles an empty string itself
     try:
-        return _result(present_validation(validate_abc(arguments.get("abc", ""))))
+        return _result(present_validation(await run_blocking(validate_abc, arguments.get("abc", ""))))
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
@@ -431,7 +434,7 @@ async def _plain_tool(name: str, arguments: dict, ctx) -> list:
 
     elif name == "health_check":
         try:
-            raw = health_check()
+            raw = await run_blocking(health_check)
             # structuredContent is derived from the raw dict; the text stays byte-identical.
             return CallToolResult(
                 content=[TextContent(type="text", text=json.dumps(raw, indent=2))],

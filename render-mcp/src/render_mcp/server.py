@@ -8,6 +8,7 @@ from mcp.server import Server
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from sheet_music_mcp_core.annotations import READ_ONLY, WRITES_FILE
 from sheet_music_mcp_core.artifacts import MAX_CHUNK_BYTES, FileArtifactStore, chunk_payload
+from sheet_music_mcp_core.blocking import run_blocking
 from sheet_music_mcp_core.content import error_content, processing_error_content
 from sheet_music_mcp_core.health import HEALTH_OUTPUT_SCHEMA, setup_doctor_resource
 from sheet_music_mcp_core.measures import MEASURES_PROPERTY
@@ -106,9 +107,9 @@ _render_lock = asyncio.Lock()
 
 
 async def _run_render(function, *args, **kwargs):
-    """``function(*args, **kwargs)`` in a worker thread, one render at a time."""
+    """``function(*args, **kwargs)`` on the core's blocking pool, one render at a time."""
     async with _render_lock:
-        return await asyncio.to_thread(function, *args, **kwargs)
+        return await run_blocking(function, *args, **kwargs)
 
 # PDFs the Score Viewer downloads: written inside the output root, read back by id in chunks.
 pdf_store = FileArtifactStore()

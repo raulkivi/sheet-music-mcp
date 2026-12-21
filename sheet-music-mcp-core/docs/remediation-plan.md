@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Proposed. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
+**Status:** Phases 1 to 3 (C1 to C13) done; the P3 improvements are open. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
 
 ## Scope
 
@@ -30,7 +30,7 @@ servers then adopt. Priorities and working rules are defined in the index.
 
 | ID | Problem | Change | First failing test |
 |----|---------|--------|--------------------|
-| C6 | Blocking work runs on the event loop. `load_score` reads, unzips and parses inline; synth, pitch and abc never use a thread (`references.py:129-158`). | Add `run_blocking()` in the wiring and use it for score loading and engine calls; document it in `docs/conventions.md`. | A ticker keeps running while a slow fake handler body executes. |
+| C6 | Fixed: blocking work ran on the event loop. `load_score` read, unzipped and parsed inline, the retention sweep ran inside `put`, abc never used a thread, and five servers each had their own `asyncio.to_thread` wrapper. | New MCP-free `blocking` module (`run_blocking()`, re-exported by `wiring`; `submit_background()`) on one shared pool of `min(32, CPUs + 4)` threads, the former default executor size. `load_score` and `describe_score` read and parse through it; the sweep is started on it and `put` no longer waits (ledger appends during a sweep are kept). All six servers use it; their wrappers are gone (render keeps its lock). Documented in `docs/conventions.md` (Blocking work). | A ticker keeps running while a slow fake handler body executes. |
 | C7 | Fixed: `load_score` returned inline text unchecked, so `SHEET_MUSIC_MAX_SCORE_BYTES` and the defusedxml parser applied to paths only. | New `scores.check_score_text()` applies the byte limit (`FILE_TOO_LARGE`) and `parse_score`; `load_score` runs it on inline text, naming the parameter in errors as for paths. | Inline over the limit is `FILE_TOO_LARGE` (counted in UTF-8 bytes); inline entity declarations, malformed XML and non-MusicXML give the same error as the same file. |
 | C8 | Fixed: `scores.py` decoded a score with any declared codec, so `punycode` took about 20 s on 600 KB and `undefined` raised an uncaught `UnicodeError`. | Declared encodings are allow-listed by canonical codec name (UTF-8/16/32, ASCII, ISO-8859-x, windows-125x); decode errors are caught. | `punycode`, `idna`, `utf-7`, `unicode_escape` and `undefined` return `INVALID_INPUT` in under 1 s; allowed encodings keep non-ASCII lyrics. |
 | C9 | Fixed: `confine_output_path` let `RuntimeError`, `OSError` and `ValueError` escape for `~nosuchuser`, a very long name or a NUL byte. | Resolving and the existence check are wrapped as `confine_read_path` does: `INVALID_PARAMETER` "output_path is not a usable path". | All three return `INVALID_PARAMETER`. |

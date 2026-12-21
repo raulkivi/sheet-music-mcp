@@ -415,7 +415,7 @@ failures → `INVALID_PARAMETER`.
 Units: a Verovio page unit is 0.1 mm, so 254 units make an inch. PDF uses `dpi=254` in cairosvg so
 an A4 page is 595 x 842 pt; PNG uses `scale = dpi / 254`.
 
-Renders run in a worker thread (`asyncio.to_thread`) one at a time (a lock), because Verovio's
+Renders run in a worker thread (the core's `run_blocking`) one at a time (a lock), because Verovio's
 font state is process-wide and one toolkit is not thread-safe (REN-4).
 
 ---

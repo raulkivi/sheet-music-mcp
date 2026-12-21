@@ -164,7 +164,7 @@ Gotchas (remediation, 2026-12):
   come from `measure_aligner.align_parts` (CMP-3).
 - The aligner and annotator work on `events.NoteEvent`s, not music21 notes: color `event.elements`.
 - Do not read `note.beat` (a context search per note, most of the old run time); use `beats.BeatClock`.
-- Blocking work in handlers goes through `server._off_loop` (one call site, Core C6 later).
+- Blocking work in handlers goes through the core's `blocking.run_blocking` (Core C6).
 - `compare_scores` caps changes at `comparison_view.MAX_CHANGES`; the deprecated aliases do not.
 - The similarity note term counts the notes of missing and extra measures and parts (CMP-2); an
   empty compared set scores 0 with `engine.NOTHING_COMPARED_WARNING`, never 1.0.

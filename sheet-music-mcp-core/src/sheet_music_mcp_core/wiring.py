@@ -27,6 +27,7 @@ from mcp.types import (
     Tool,
 )
 
+from .blocking import run_blocking  # noqa: F401  (handlers run blocking work through it, core C6)
 from .content import error_content, processing_error_content
 from .errors import ProcessingError, error_payload
 from .ui import client_supports_ui, is_app_only

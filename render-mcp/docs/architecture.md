@@ -79,7 +79,7 @@ MCP protocol layer. Contains no rendering logic.
 - Validates all parameters (via `utils.py`) before calling the engine; passes `measures`,
   `parts`, `page_size` and `background` on only when the caller gave them (`_measures_argument`,
   `_layout_arguments`), so default calls are unchanged
-- Runs every render through `_run_render`: `asyncio.to_thread` under one `asyncio.Lock`, so the
+- Runs every render through `_run_render`: the core's `run_blocking` (Core C6) under one `asyncio.Lock`, so the
   event loop stays free and renders take turns (Verovio's font state is process-wide and one
   toolkit is not thread-safe). Inline scores go through `_checked_inline` (core
   `check_score_text`), which returns the text without a leading BOM or blank lines
