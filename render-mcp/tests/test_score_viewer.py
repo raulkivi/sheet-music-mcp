@@ -152,8 +152,11 @@ class TestStructuredContent:
         )
 
         assert not result.is_error
-        assert result.structured_content == {"pdf_path": out, "page_count": 2, "backend": "verovio"}
-        assert json.loads(result.content[0].text) == result.structured_content
+        data = dict(result.structured_content)
+        # score_id is for the Score Viewer only (APP-1); the text stays what it always was.
+        assert isinstance(data.pop("score_id"), str)
+        assert data == {"pdf_path": out, "page_count": 2, "backend": "verovio"}
+        assert json.loads(result.content[0].text) == data
 
     def test_image_result_carries_structured_content(self, engines, output_root):
         out = str(output_root / "page.png")

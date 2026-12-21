@@ -7,7 +7,7 @@
 Renders MusicXML scores to PDF (for printing) or PNG (for display in web/mobile apps).
 Backend: Verovio (in-process Python) + cairosvg + pypdf, the only backend (MuseScore removed, REN-12).
 
-**Status:** Phase 1 + UX Waves 1–3 complete. MCP Apps pages built: Score Viewer (`ui://render/score-viewer`; SVG and PDF download, part filter and highlight; app-only `render_page_svg`, `get_pdf`, `read_pdf_chunk`) and Setup Doctor (`ui://render/setup-doctor`); the Rehearsal Studio page is not served here (STU-1). Remediation REN-1 to REN-13 done (`docs/remediation-plan.md`). 397 tests in the default run + 49 integration.
+**Status:** Phase 1 + UX Waves 1–3 complete. MCP Apps pages built: Score Viewer (`ui://render/score-viewer`; SVG and PDF download, part filter and highlight; app-only `render_page_svg`, `get_pdf`, `read_pdf_chunk`, `get_score_xml`) and Setup Doctor (`ui://render/setup-doctor`); the Rehearsal Studio page is not served here (STU-1). Remediation REN-1 to REN-13 done (`docs/remediation-plan.md`). 407 tests in the default run + 49 integration.
 
 Shared rules for all servers: [../AGENTS.md](../AGENTS.md).
 
@@ -40,6 +40,7 @@ render-mcp/
 │   ├── smufl_outlines.py    # text-font glyphs -> outline paths from Verovio's Leipzig data
 │   ├── cairo_output.py      # cairosvg PDF/PNG with the pen hook that places outlined glyphs
 │   ├── pdf_reuse.py         # get_pdf: same score, same pdf_id while the file is unchanged
+│   ├── rendered_scores.py   # score_id -> the score a render read, for get_score_xml (APP-1)
 │   ├── smufl_text.py        # pure: SMuFL text glyphs -> Unicode symbols (`text_font="system"`); table smufl-text-map.json
 │   ├── health.py            # health checks mapped to the shared report (core `health`)
 │   ├── utils.py             # parameter validation, path helpers
@@ -55,6 +56,7 @@ render-mcp/
 │   ├── test_page_svg.py, test_render_page_svg.py  # app-only render_page_svg
 │   ├── test_smufl_text.py   # glyph mapping; packaged table equals the kit's
 │   ├── test_get_pdf.py      # app-only get_pdf / read_pdf_chunk
+│   ├── test_score_xml.py    # score_id in render results, app-only get_score_xml
 │   ├── test_health_*.py     # health report mapping, health_check wiring, Setup Doctor link
 │   ├── test_score_check.py, test_part_filter.py, test_score_header.py, test_paper.py
 │   ├── test_smufl_outlines.py, test_event_loop.py, test_output_retention.py, test_backend_choice.py
@@ -81,6 +83,7 @@ MXL fixtures: `../tests/fixtures/scores/` (12 SATB files, original, generated).
 | `describe_score` | Shared (core) tool: parts with IDs, key, time, tempo, measures, duration — no rendering |
 | `render_page_svg` | App-only (`_meta.ui.visibility: ["app"]`): one page of inline MusicXML as SVG for the Score Viewer when the host blocks WebAssembly; optional `text_font` `embedded` (default) or `system` (tempo notes as Unicode symbols, no `data:` font); listed only for MCP Apps clients |
 | `get_pdf` / `read_pdf_chunk` | App-only: the Score Viewer's PDF download. `get_pdf(musicxml)` writes a PDF under the output root and returns an opaque `pdf_id`; `read_pdf_chunk(pdf_id, offset, length)` returns base64 chunks (core `artifacts`). No paths in or out |
+| `get_score_xml` | App-only: `get_score_xml(score_id)` returns the MusicXML a `render_to_pdf` / `render_to_image` call drew (its `measures` and `parts` applied), by the opaque `score_id` in that call's `structuredContent` (not in the text). Lets the Score Viewer show a score given by `musicxml_path`. 8 entries, 1 h, in memory |
 
 - **Generated files are kept 30 days.** Default-named `render_to_*` outputs and the PDFs `get_pdf` writes under `<output root>/pdf/` are deleted by the core artifact store's retention sweep once older than `SHEET_MUSIC_OUTPUT_RETENTION_DAYS` (default 30; 0 or less disables; an invalid value falls back to 30). Expiry of `pdf_id` does not delete the file. A caller's `output_path` is never swept. `get_pdf` returns the same `pdf_id` for the same score while the file is unchanged.
 - `render_to_pdf` and `render_to_image` link `ui://render/score-viewer` (`_meta.ui.resourceUri`) when the HTML is packaged, declare an `output_schema` and return `structuredContent`. Their `content` is unchanged (`tests/test_content_golden.py`).

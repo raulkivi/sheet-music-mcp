@@ -300,7 +300,8 @@ Output:
   page_sizes        list[string]   ["A4", "Letter"]
   output_formats    list[string]   ["pdf", "png", "svg"]
   tools             list[string]   every registered tool, health_check included
-  app_only_tools    list[string]   ["render_page_svg", "get_pdf", "read_pdf_chunk"]
+  app_only_tools    list[string]   ["render_page_svg", "get_pdf", "read_pdf_chunk",
+                                    "get_score_xml"]
   backend           string         active backend, e.g. "verovio"
   backend_version   string
   verovio_available boolean
@@ -326,7 +327,8 @@ Output:
 
 `render_to_pdf`, `render_to_image` and `render_page_svg` declare an `output_schema`
 (`presenter.py`) and return `structuredContent` that validates against it. For the two render
-tools it holds the same data as the JSON text in `content[0]`. Error results are `isError`, keep
+tools it holds the same data as the JSON text in `content[0]`, plus `score_id` (IR-9), which
+only the Score Viewer uses and which the text leaves out so text-only clients see no change. Error results are `isError`, keep
 the `{error, error_code}` content and carry no `structuredContent`, so clients do not validate
 them against the schema.
 
@@ -353,6 +355,22 @@ viewer cuts the score before the call (FR-7), and the PDF is on A4. Errors use t
 score over `SHEET_MUSIC_MAX_SCORE_BYTES` `FILE_TOO_LARGE`, an unknown, expired or malformed id
 `INVALID_PARAMETER`, a failed
 render `PROCESSING_FAILED`. Tests: `tests/test_get_pdf.py`.
+
+### IR-9 — Tool: `get_score_xml` (app-only)
+
+Behind the Score Viewer's path input (MCP Apps plan, APP-1, APP-9). Same visibility rules as
+IR-7. Title "Score of a render", preset `READ_ONLY`. Every successful `render_to_pdf` and
+`render_to_image` adds an opaque `score_id` to its `structuredContent`; the server keeps the score
+it read with the call's `measures` and `parts` (`rendered_scores.py`: 8 entries, 1 h from the
+render, in memory, lost on restart).
+
+```
+get_score_xml input (required, no other properties):  score_id  string
+  structuredContent: score_id, musicxml   (the score cut as the render drew it)
+```
+
+The id is random, never a path. An unknown, expired or non-string id is `INVALID_PARAMETER` with
+a hint to render again. Tests: `tests/test_score_xml.py`.
 
 ### IR-7 — Tool: `render_page_svg` (app-only)
 
