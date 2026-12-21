@@ -6,8 +6,8 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 
 ## Unreleased
 
-Versions: `sheet-music-mcp-core` 0.3.7; `musicxml-abc-mcp` 0.4.1; `omr-mcp` 0.4.1;
-`render-mcp` 0.4.1; `comparer-mcp` 0.4.1; `synth-mcp` 0.4.1; `pitch-mcp` 0.5.1. Every server
+Versions: `sheet-music-mcp-core` 0.3.7; `musicxml-abc-mcp` 0.5.0; `omr-mcp` 0.4.1;
+`render-mcp` 0.5.0; `comparer-mcp` 0.5.0; `synth-mcp` 0.4.1; `pitch-mcp` 0.5.2. Every server
 needs core 0.3.7 or later, so publish the core first.
 
 ### Added
@@ -248,6 +248,30 @@ round trip; not checked with a human voice or a real microphone. Details per ite
   file names; the full detail goes to the server log. Error
   codes are unchanged. Install hints, `health_check` details and messages that name the output
   root or echo the caller's own path are left as they were.
+
+### MCP Apps pages (APP-1 to APP-14); render 0.5.0, comparer 0.5.0, musicxml-abc 0.5.0, pitch 0.5.2
+
+- **Score Viewer.** A render called with a file path now shows the score in the page, with the
+  `page` and `measures` the call asked for; it showed a notice and no score. Render results carry
+  a `score_id` in their structured content, and the app-only `get_score_xml` returns that score.
+  Arrow keys no longer turn the page while a select has focus.
+- **Diff Viewer.** A `compare_scores` result of any detail level now loads its change list
+  through the app-only `get_diff_changes`. A failed later comparison clears the earlier one,
+  warnings are shown, a cut list reads "N of M changes shown", and the newer change kinds have
+  labels. Only `compare_scores` opens the page; the other comparer tools no longer do.
+- **ABC Workbench.** The page uses the export the model names: `musicxml_to_abc` text now shows
+  an `abc_id`, and `abc_to_musicxml` and `apply_abc_edit` accept it. Accepting an edit of one
+  part and a measure range puts the edited bars back into the whole score. The `apply_abc_edit`
+  schema now requires only `abc`; the handler checks the rest.
+- **Practice Player.** The playhead follows written repeats; play or pause during a mix
+  re-render is kept; after a failed render the mixer shows the mix that was rendered.
+- **Practice Coach.** Without WebAssembly the page says so. Browser-microphone audio is sent in
+  pushes of up to about 1 s, and past 4 s of backlog the oldest audio is dropped with a notice. A
+  failed server analysis stops the Coach with the summary so far; it used to read "Lost contact"
+  forever. The report says when a take was graded an octave away. `analyze_recording` no longer
+  opens the page.
+- **Recognition Review.** After a re-run, Accept names the re-run's file. A multi-page job has a
+  Page select for every page.
 
 ### Changed
 
