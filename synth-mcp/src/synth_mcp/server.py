@@ -49,10 +49,12 @@ from .presenter import (
     CHUNK_OUTPUT_SCHEMA,
     PARTS_OUTPUT_SCHEMA,
     SCORE_OUTPUT_SCHEMA,
+    STARTING_PITCHES_OUTPUT_SCHEMA,
     SYNTH_OUTPUT_SCHEMA,
     present_chunk,
     present_parts,
     present_score,
+    present_starting_pitches,
     present_track,
 )
 from .practice import MAX_COUNT_IN_BARS, MAX_GAIN, MAX_REPEAT, PRESETS, TIMBRES
@@ -243,7 +245,8 @@ async def list_tools():
             description=(
                 "Give each part's first note, as text ('S: D5, A: A4, T: F#4, B: D3') and as a "
                 "short piano clip: each note for 1 s, then the chord for 2 s. The clip is inline "
-                "audio when small, else a file link; without a soundfont the text comes alone."
+                "audio when small, else a file link, and its audio_id reads it with "
+                "read_audio_chunk; without a soundfont the text comes alone."
             ),
             input_schema={
                 "type": "object",
@@ -274,6 +277,7 @@ async def list_tools():
                 },
                 **exactly_one("musicxml", "musicxml_path"),
             },
+            output_schema=STARTING_PITCHES_OUTPUT_SCHEMA,
         ),
         Tool(
             name="list_capabilities",
@@ -310,12 +314,12 @@ async def list_tools():
             annotations=ToolAnnotations(**READ_ONLY),
             description=(
                 "For the Practice Player app only: a base64 slice of a synthesized WAV, by the "
-                "audio_id synthesize returned. Takes an id, never a path."
+                "audio_id synthesize or starting_pitches returned. Takes an id, never a path."
             ),
             input_schema={
                 "type": "object",
                 "properties": {
-                    "audio_id": {"type": "string", "description": "audio_id from synthesize"},
+                    "audio_id": {"type": "string", "description": "audio_id from synthesize or starting_pitches"},
                     "offset": {"type": "integer", "minimum": 0, "description": "First byte to read"},
                     "length": {
                         "type": "integer",
@@ -539,9 +543,92 @@ async def _health_check(arguments: dict, ctx) -> CallToolResult:
     )
 
 
+async def _starting_pitches(arguments: dict, ctx) -> CallToolResult:
+    """Each part's first note as text, plus a WAV clip when FluidSynth and a soundfont work.
+
+    No audio is not an error (decision W3-6): the result then has "audio_path": null and
+    "audio_unavailable" with the reason. A clip is also registered in the artifact store, so an app
+    or host that passes no paths reads it by "audio_id" with read_audio_chunk.
+    """
+    try:
+        musicxml = await load_score(arguments, ctx)
+    except ProcessingError as e:
+        return _error(processing_error_content(e))
+
+    try:
+        requested = aliased(arguments, "parts", "part_ids")  # None → all parts
+    except ProcessingError as e:
+        return _error(processing_error_content(e))
+    if requested is not None and not isinstance(requested, list):
+        return _error(error_content("parts must be a list of strings", "INVALID_PARAMETER"))
+
+    output_path = arguments.get("output_path")
+    if output_path:
+        try:
+            output_path = confine_output_path(output_path, (".wav",))
+        except ValueError as e:
+            return _error(error_content(str(e), "INVALID_PARAMETER"))
+
+    try:
+        entries = starting_pitches(musicxml, requested)
+    except ProcessingError as e:
+        return _error(processing_error_content(e))
+
+    payload = {
+        "text": pitches_text(entries),
+        "parts": [{key: e[key] for key in ("id", "name", "label", "pitch")} for e in entries],
+        "audio_path": None,
+        "duration_seconds": None,
+        "audio_id": None,
+        "byte_length": None,
+    }
+    numbers = [e["midi"] for e in entries if e["midi"] is not None]
+    if not numbers:
+        payload["audio_unavailable"] = "The selected parts have no notes."
+        return _result(present_starting_pitches(_json_content(payload), payload))
+
+    try:
+        audio_path, duration = await run_blocking(
+            render_clip, clip_midi(numbers), output_path or None, seconds=clip_seconds(len(numbers))
+        )
+    except ProcessingError as e:
+        payload["audio_unavailable"] = str(e)
+        return _result(present_starting_pitches(_json_content(payload), payload))
+
+    payload["audio_path"] = audio_path
+    payload["duration_seconds"] = round(duration, 2)
+    payload["audio_id"], payload["byte_length"] = _store_clip(audio_path)
+    audio = audio_block(audio_path)
+    content = [
+        *_json_content(payload),
+        *([audio] if audio is not None else []),
+        file_link(audio_path, "audio/wav"),
+    ]
+    return _result(present_starting_pitches(content, payload))
+
+
+def _store_clip(audio_path: str) -> tuple[str | None, int | None]:
+    """``(audio_id, byte_length)`` of the finished clip, or ``(None, None)`` if it cannot be stored.
+
+    The clip is complete and never written again, so it can be read back by id like a synthesize
+    track. A store failure leaves the path, the inline audio and the link as they were.
+    """
+    try:
+        audio_id = artifact_store.put(Path(audio_path), "audio/wav")
+        return audio_id, artifact_store.info(audio_id).byte_length
+    except Exception as e:
+        logger.warning("Starting-pitches clip not offered by id: %s", e)
+        return None, None
+
+
+def _json_content(payload: dict) -> list:
+    return [TextContent(type="text", text=json.dumps(payload, indent=2))]
+
+
 _RESULT_TOOLS = {
     "get_parts": _get_parts,
     "synthesize": _synthesize,
+    "starting_pitches": _starting_pitches,
     "read_audio_chunk": _read_audio_chunk,
     "get_score_xml": _get_score_xml,
     "health_check": _health_check,
@@ -561,10 +648,7 @@ async def call_tool_result(name: str, arguments: dict, ctx=None) -> CallToolResu
 
 
 async def _plain_tool(name: str, arguments: dict, ctx):
-    if name == "starting_pitches":
-        return await _starting_pitches(arguments, ctx)
-
-    elif name == "list_capabilities":
+    if name == "list_capabilities":
         soundfont_path = os.environ.get("SYNTH_SOUNDFONT_PATH", "")
         soundfont_loaded = bool(soundfont_path) and os.path.exists(soundfont_path)
 
@@ -601,65 +685,6 @@ async def _plain_tool(name: str, arguments: dict, ctx):
             return processing_error_content(e)
 
     raise ValueError(f"Unknown tool: {name}")
-
-
-async def _starting_pitches(arguments: dict, ctx):
-    """Each part's first note as text, plus a WAV clip when FluidSynth and a soundfont work.
-
-    No audio is not an error (decision W3-6): the result then has "audio_path": null and
-    "audio_unavailable" with the reason.
-    """
-    try:
-        musicxml = await load_score(arguments, ctx)
-    except ProcessingError as e:
-        return processing_error_content(e)
-
-    try:
-        requested = aliased(arguments, "parts", "part_ids")  # None → all parts
-    except ProcessingError as e:
-        return processing_error_content(e)
-    if requested is not None and not isinstance(requested, list):
-        return error_content("parts must be a list of strings", "INVALID_PARAMETER")
-
-    output_path = arguments.get("output_path")
-    if output_path:
-        try:
-            output_path = confine_output_path(output_path, (".wav",))
-        except ValueError as e:
-            return error_content(str(e), "INVALID_PARAMETER")
-
-    try:
-        entries = starting_pitches(musicxml, requested)
-    except ProcessingError as e:
-        return processing_error_content(e)
-
-    payload = {
-        "text": pitches_text(entries),
-        "parts": [{key: e[key] for key in ("id", "name", "label", "pitch")} for e in entries],
-        "audio_path": None,
-        "duration_seconds": None,
-    }
-    numbers = [e["midi"] for e in entries if e["midi"] is not None]
-    if not numbers:
-        payload["audio_unavailable"] = "The selected parts have no notes."
-        return [TextContent(type="text", text=json.dumps(payload, indent=2))]
-
-    try:
-        audio_path, duration = await run_blocking(
-            render_clip, clip_midi(numbers), output_path or None, seconds=clip_seconds(len(numbers))
-        )
-    except ProcessingError as e:
-        payload["audio_unavailable"] = str(e)
-        return [TextContent(type="text", text=json.dumps(payload, indent=2))]
-
-    payload["audio_path"] = audio_path
-    payload["duration_seconds"] = round(duration, 2)
-    audio = audio_block(audio_path)
-    return [
-        TextContent(type="text", text=json.dumps(payload, indent=2)),
-        *([audio] if audio is not None else []),
-        file_link(audio_path, "audio/wav"),
-    ]
 
 
 # pass_context: load_score asks the client for its MCP roots (the allowed read folders).

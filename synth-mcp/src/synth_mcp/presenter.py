@@ -42,6 +42,34 @@ SYNTH_OUTPUT_SCHEMA = {
     "required": ["audio_id", "duration_seconds", "sample_rate", "channels", "byte_length", "parts", "tempo_factor"],
 }
 
+STARTING_PITCHES_OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "text": {"type": "string", "description": "Each part's first note, e.g. 'S: D5, A: A4'"},
+        "parts": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "name": {"type": ["string", "null"]},
+                    "label": {"type": "string"},
+                    "pitch": {"type": ["string", "null"]},
+                },
+                "required": ["id", "name", "label", "pitch"],
+            },
+        },
+        "duration_seconds": {"type": ["number", "null"], "minimum": 0},
+        "audio_id": {
+            "type": "string",
+            "description": "Opaque handle of the clip; read the WAV with read_audio_chunk. Absent without a clip",
+        },
+        "byte_length": {"type": "integer", "minimum": 0, "description": "Size of the WAV clip"},
+        "audio_unavailable": {"type": "string", "description": "Why there is no clip"},
+    },
+    "required": ["text", "parts", "duration_seconds"],
+}
+
 PARTS_OUTPUT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -104,6 +132,22 @@ def present_track(content: list, *, audio_id: str, duration: float, wav_format: 
         "tempo_factor": float(tempo_factor),
         "count_in_seconds": round(count_in_seconds, 3),
     }
+
+
+def present_starting_pitches(content: list, payload: dict) -> tuple[list, dict]:
+    """``(content, structured_content)`` for starting_pitches; ``content`` passes through unchanged.
+
+    The structured side never carries ``audio_path``: a host that passes no paths reads the clip
+    by ``audio_id``. Without a clip, ``audio_id`` and ``byte_length`` are left out (the text has
+    them as null, like ``audio_path``).
+    """
+    structured = {key: payload[key] for key in ("text", "parts", "duration_seconds")}
+    if payload.get("audio_id") is not None:
+        structured["audio_id"] = payload["audio_id"]
+        structured["byte_length"] = payload["byte_length"]
+    if "audio_unavailable" in payload:
+        structured["audio_unavailable"] = payload["audio_unavailable"]
+    return content, structured
 
 
 def present_chunk(chunk: dict) -> tuple[list, dict]:
