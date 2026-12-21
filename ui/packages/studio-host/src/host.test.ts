@@ -67,7 +67,7 @@ describe("LocalStudioHost.discover with real child processes", () => {
       server: "render-mcp",
       availability: "reachable",
       readiness: "ready",
-      tools: ["render_page_svg", "health_check"],
+      tools: ["render_page_svg", "get_pdf", "read_pdf_chunk", "health_check"],
     });
     expect(snapshot.servers["synth-mcp"]).toEqual({ server: "synth-mcp", availability: "not_configured", tools: [] });
     expect(snapshot.servers["pitch-mcp"]).toEqual({ server: "pitch-mcp", availability: "unreachable", tools: [] });
@@ -87,6 +87,30 @@ describe("LocalStudioHost.discover with real child processes", () => {
     expect(pids).toHaveLength(SERVER_IDS.length);
     await host.stop();
     for (const pid of pids) expect(isRunning(pid)).toBe(false);
+  });
+
+  it("copies a PDF from the fake server through its chunk tool, as the browser View and Export specs need", async () => {
+    const pool = new ServerPool({
+      resolve: (server) => (server === "render-mcp" ? fakeSpec("ok") : undefined),
+      connect: stdioConnector({ startTimeoutMs: 5_000 }),
+    });
+    pools.push(pool);
+    const host = new LocalStudioHost({ pool, clock: CLOCK, store: newStore() });
+    const score = await uploadedScore(host);
+    const svg = await host.invoke({
+      server: "render-mcp",
+      tool: "render_page_svg",
+      refs: { musicxml: score },
+      args: { page: 1, width_px: 800, zoom: 1 },
+    });
+    expect(svg).toMatchObject({ ok: true, data: { page: 1, page_count: 1, svg: expect.stringContaining("<svg") } });
+    const pdf = await host.invoke({ server: "render-mcp", tool: "get_pdf", parent: score, refs: { musicxml: score } });
+    expect(pdf).toMatchObject({ ok: true, references: [{ kind: "pdf", mediaType: "application/pdf" }] });
+    if (!pdf.ok) return;
+    const read = await host.read(pdf.references[0]!);
+    expect(read).toMatchObject({ ok: true, content: { encoding: "base64" } });
+    if (!read.ok || read.content.encoding !== "base64") return;
+    expect(Buffer.from(read.content.base64, "base64").subarray(0, 5).toString("latin1")).toBe("%PDF-");
   });
 });
 

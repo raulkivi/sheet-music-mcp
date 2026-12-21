@@ -29,7 +29,7 @@ describe("stdioConnector", () => {
     const connection = await connect(fakeSpec("ok"));
     try {
       expect(connection.pid).toBeGreaterThan(0);
-      expect(await connection.listTools()).toEqual(["render_page_svg", "health_check"]);
+      expect(await connection.listTools()).toEqual(["render_page_svg", "get_pdf", "read_pdf_chunk", "health_check"]);
       const result = await connection.callTool("health_check", {});
       expect(result.structuredContent).toEqual({ status: "ready", checks: [{ name: "fake engine", status: "ok" }] });
     } finally {

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // A stand-in MCP server for studio-host tests: newline-delimited JSON-RPC over stdio, no Python.
 // Usage: node fake-mcp-server.mjs <mode>
-//   ok          lists render_page_svg and health_check; health_check reports "ready". Like the
-//               real servers, it lists the app-only render_page_svg only to a client that declares
-//               MCP Apps support in its initialize capabilities.
+//   ok          lists health_check, and render_page_svg, get_pdf and read_pdf_chunk; health_check
+//               reports "ready", render_page_svg answers a one-page SVG and get_pdf a small PDF
+//               read through read_pdf_chunk. Like the real servers, it lists the app-only tools
+//               only to a client that declares MCP Apps support in its initialize capabilities.
 //   crash       exits with status 3 before answering anything
 //   silent      never answers, stays alive until killed
 //   stubborn    like ok, but ignores SIGTERM and the end of stdin (only SIGKILL stops it)
@@ -39,8 +40,43 @@ function send(message) {
   process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 
-function toolResult(id, name) {
+function structured(id, body) {
+  send({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body } });
+}
+
+// A tiny stand-in for a rendered PDF: the page and the e2e specs check only its first bytes.
+const PDF = Buffer.from("%PDF-1.4\n% fake-mcp-server\n%%EOF\n", "latin1");
+const PDF_ID = "fake-pdf-1";
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="200" viewBox="0 0 800 200"><text x="10" y="20">fake</text></svg>';
+
+function appToolResult(id, name, args) {
+  if (name === "render_page_svg") {
+    structured(id, { page: 1, page_count: 1, svg: SVG });
+    return true;
+  }
+  if (name === "get_pdf") {
+    structured(id, { pdf_id: PDF_ID, byte_length: PDF.length, page_count: 1, backend: "fake" });
+    return true;
+  }
+  if (name === "read_pdf_chunk" && args?.pdf_id === PDF_ID) {
+    const offset = Number(args.offset ?? 0);
+    const slice = PDF.subarray(offset, offset + Number(args.length ?? PDF.length));
+    structured(id, {
+      artifact_id: PDF_ID,
+      offset,
+      length: slice.length,
+      byte_length: PDF.length,
+      eof: offset + slice.length >= PDF.length,
+      data_b64: slice.toString("base64"),
+    });
+    return true;
+  }
+  return false;
+}
+
+function toolResult(id, name, args) {
   if (mode === "die-on-call") process.exit(4);
+  if (clientSupportsApps && appToolResult(id, name, args)) return;
   if (name !== "health_check") {
     send({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "unknown tool" }], isError: true } });
     return;
@@ -91,14 +127,16 @@ lines.on("line", (line) => {
         id: message.id,
         result: {
           tools: [
-            ...(clientSupportsApps ? [{ name: "render_page_svg", inputSchema: { type: "object" } }] : []),
+            ...(clientSupportsApps
+              ? ["render_page_svg", "get_pdf", "read_pdf_chunk"].map((name) => ({ name, inputSchema: { type: "object" } }))
+              : []),
             { name: "health_check", inputSchema: { type: "object" } },
           ],
         },
       });
       return;
     case "tools/call":
-      toolResult(message.id, message.params.name);
+      toolResult(message.id, message.params.name, message.params.arguments);
       return;
     case "ping":
       send({ jsonrpc: "2.0", id: message.id, result: {} });
