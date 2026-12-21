@@ -266,6 +266,23 @@ describe("polling a take", () => {
     expect(h.ui.notice).toBeUndefined();
   });
 
+  it("stops with the summary so far when the server's live analysis broke", async () => {
+    let state = "monitoring";
+    const h = await open(practiceScript({
+      get_current_position: () => {
+        state = "failed";
+        return failure("PROCESSING_FAILED");
+      },
+      list_sessions: () => json({ sessions: [{ session_id: "s1", part: "Alto", state, idle_seconds: 0 }] }),
+    }));
+    await h.poller().request();
+    await h.coach.idle();
+    expect(h.ui.mode).toBe("report");
+    expect(h.poller().running).toBe(false);
+    expect(h.bridge.calls.some((call) => (call.params as { name?: string }).name === "stop_monitoring")).toBe(true);
+    expect(h.ui.notice).toBe(NOTICES.analysisFailed);
+  });
+
   it("treats a thrown call (host gone) as a failure, not a crash", async () => {
     const h = await open(practiceScript());
     h.bridge.callTool = async () => {

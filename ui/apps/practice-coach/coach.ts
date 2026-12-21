@@ -490,7 +490,7 @@ export class PracticeCoach {
         this.show(read.position);
       } else if (read.kind === "error" && read.code === "SESSION_NOT_FOUND") {
         await this.handleClosedSession();
-      } else {
+      } else if (!(read.kind === "error" && await this.analysisBroke(captured.sessionId, read.code))) {
         this.pollFailed();
       }
     }
@@ -508,9 +508,28 @@ export class PracticeCoach {
       await this.handleClosedSession();
       return;
     }
+    if (read.kind === "error" && await this.analysisBroke(session.sessionId, read.code)) return;
     if (read.kind !== "position") return this.pollFailed();
     this.pollSucceeded();
     this.show(read.position);
+  }
+
+  /**
+   * True, after stopping with the summary so far, when the server's live analysis broke: the
+   * session reports state "failed" and every position read fails until it is restarted. Other
+   * failures stay "lost contact", which retries.
+   */
+  private async analysisBroke(sessionId: string, code: string): Promise<boolean> {
+    if (code !== "PROCESSING_FAILED") return false;
+    if (readSessionState(await this.call("list_sessions", {}), sessionId) !== "failed") return false;
+    if (this.session?.sessionId !== sessionId || !this.listening) return true;
+    this.poller?.stop();
+    await this.options.capture?.stop();
+    this.pushQueue.clear();
+    this.listening = false;
+    await this.stop(false);
+    this.ui.showNotice(NOTICES.analysisFailed);
+    return true;
   }
 
   private async handleClosedSession(): Promise<void> {

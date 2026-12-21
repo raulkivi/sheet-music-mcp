@@ -10,7 +10,7 @@ import { applyDeviceCapabilities } from "@sheet-music-mcp/ui-kit/device";
 import type { CoachUi, Mode, Reading, ReportView } from "./coach.ts";
 import type { BarSummary } from "./history.ts";
 import { METER_RANGE_CENTS, needleAt, shouldRefreshText } from "./meter.ts";
-import type { SessionInfo } from "./messages.ts";
+import { octaveText, type SessionInfo } from "./messages.ts";
 import { statusView, type Tone } from "./status.ts";
 
 export interface Controls {
@@ -188,6 +188,13 @@ export class DomUi implements CoachUi {
       report.avgCents === null ? "Nothing was graded in this take." : `Average deviation: ${report.avgCents} cents, over ${report.measuresCovered} bars.`;
     el["report-timeout"]!.hidden = !report.timedOut;
     el["report-timeout"]!.textContent = "The session closed after sitting idle; this is the summary kept then.";
+    // Optional: the Rehearsal Studio reuses this class with its own markup, which may lack it.
+    const octaveLine = this.doc.getElementById(`${this.prefix}report-octave`);
+    const octave = octaveText(report.octaveShift);
+    if (octaveLine) {
+      octaveLine.hidden = octave === undefined;
+      octaveLine.textContent = octave ?? "";
+    }
     el.heat!.replaceChildren(
       ...view.bars.map((bar) => {
         const status = statusView(bar.status, bar.avgCents);

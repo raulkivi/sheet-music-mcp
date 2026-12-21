@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ToolResult } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import {
+  octaveText,
   NOTICES,
   practiceAgainArgs,
   readPosition,
@@ -196,5 +197,21 @@ describe("practiceAgainArgs", () => {
     expect(practiceAgainArgs({ part: "Alto" })).toBeUndefined();
     expect(practiceAgainArgs({ musicxml: "<x/>" })).toBeUndefined();
     expect(practiceAgainArgs({ session_id: "s" })).toBeUndefined();
+  });
+});
+
+describe("the octave a take was graded at", () => {
+  const summary = { measures_covered: 2, avg_accuracy_cents: 5, accuracy_histogram: {}, highlights: [] };
+
+  it("reads octave_shift from the summary", () => {
+    const read = readSummary(text({ session_id: "s1", summary: { ...summary, octave_shift: -1 }, timed_out: false }));
+    expect(read.kind === "summary" && read.report.octaveShift).toBe(-1);
+  });
+
+  it("says when the take was graded away from the written octave, and nothing otherwise", () => {
+    expect(octaveText(-1)).toBe("Graded one octave below the written notes, where you sang them.");
+    expect(octaveText(2)).toBe("Graded 2 octaves above the written notes, where you sang them.");
+    expect(octaveText(0)).toBeUndefined();
+    expect(octaveText(undefined)).toBeUndefined();
   });
 });

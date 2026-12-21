@@ -49,6 +49,8 @@ export interface SummaryReport {
   notes?: SummaryNote[];
   /** The session closed by the idle timeout before the singer stopped it. */
   timedOut: boolean;
+  /** Octaves the take was graded at (-1: sung an octave down); absent from older servers. */
+  octaveShift?: number;
 }
 
 export type SummaryRead = { kind: "summary"; report: SummaryReport } | { kind: "error"; code: string } | { kind: "none" };
@@ -58,6 +60,7 @@ export const NOTICES = {
   noSession: "No practice session is open. Ask Claude to start one: name the score and your part.",
   sessionClosed: "This practice session has closed. Showing the summary kept when it did.",
   serverLost: "Lost contact with the server. Still trying.",
+  analysisFailed: "Pitch analysis stopped working on the server. This is the summary so far; start again to keep practicing.",
   audioSkipped: "The server is answering slower than you sing, so some audio was skipped.",
   stopFailed: (code: string) => `The summary could not be read (${code}).`,
   startFailed: (code: string) => `Listening could not start (${code}).`,
@@ -173,7 +176,16 @@ export function readSummary(result: ToolResult): SummaryRead {
     timedOut: data?.timed_out === true,
   };
   if (Array.isArray(s.notes)) report.notes = s.notes.flatMap(readNote);
+  if (isNumber(s.octave_shift)) report.octaveShift = s.octave_shift;
   return { kind: "summary", report };
+}
+
+/** Said under the report when pitch-mcp graded the take in another octave than written. */
+export function octaveText(shift: number | undefined): string | undefined {
+  if (shift === undefined || shift === 0) return undefined;
+  const size = Math.abs(shift);
+  const octaves = size === 1 ? "one octave" : `${size} octaves`;
+  return `Graded ${octaves} ${shift < 0 ? "below" : "above"} the written notes, where you sang them.`;
 }
 
 export function readScoreXml(result: ToolResult): string | undefined {
