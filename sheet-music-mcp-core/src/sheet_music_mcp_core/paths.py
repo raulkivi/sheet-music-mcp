@@ -1,8 +1,10 @@
 """Read and write confinement for paths the model chooses (docs/conventions.md, Score References).
 
-No MCP imports: engines may use it. Other input kinds (images, PDFs, audio) are read through
-``open_confined_input``: the root check of ``confine_input_path`` and the open as one step, so a
-symlink swapped in after the check is not followed. Callers keep their own type and size checks.
+No MCP imports: engines may use it. Inputs are read through ``open_confined_input``: the root
+check of ``confine_input_path`` and the open as one step, so a symlink swapped in after the check
+is not followed. Score files use ``open_confined_read``, which adds the suffix and size checks of
+``confine_read_path`` and enforces the size limit while reading; other input kinds (images, PDFs,
+audio) keep their own type and size checks.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ __all__ = [
     "confine_input_path",
     "open_confined_input",
     "confine_read_path",
+    "open_confined_read",
     "confine_output_path",
     "new_output_path",
     "make_private_folders",
@@ -307,22 +310,126 @@ def confine_read_path(
     wrong suffix is INVALID_PARAMETER; missing or not a file is FILE_NOT_FOUND; larger than
     ``max_bytes`` is FILE_TOO_LARGE. The root check comes first, so a path outside the roots never
     reveals whether it exists. ``param`` names the parameter in the messages, which never include
-    file contents.
+    file contents. The check alone: to read the file, use ``open_confined_read``, which makes the
+    same checks and opens it in one step.
     """
-    resolved = confine_input_path(path, roots=roots, param=param)
-    if resolved.suffix.lower() not in suffixes:
-        raise PathPolicyError(f"{param} must end with one of {', '.join(suffixes)}", "INVALID_PARAMETER")
+    resolved = _confine_suffix(path, roots, suffixes, param)
     try:
         size = resolved.stat().st_size
     except OSError:
         size = None
     if size is None or not resolved.is_file():
         raise PathPolicyError(f"{param} does not exist or is not a file: {resolved}", "FILE_NOT_FOUND")
+    _check_size(size, max_bytes, param)
+    return resolved
+
+
+def open_confined_read(
+    path: str | os.PathLike,
+    *,
+    roots: Sequence[str | os.PathLike],
+    suffixes: Sequence[str],
+    max_bytes: int,
+    param: str,
+) -> BinaryIO:
+    """Open a score file read-only after the checks of ``confine_read_path``; the caller closes it.
+
+    The same checks, in the same order and with the same codes and messages, but the file is
+    opened once through ``open_confined_input`` (no symlink followed, the open file verified against
+    the checked path; a swap is the INVALID_PARAMETER of an outside path), and the size is taken
+    from the open file. Reads past ``max_bytes`` raise PathPolicyError FILE_TOO_LARGE ("<param> is
+    larger than the limit of ..."), so a file that grows after the open is never read beyond the
+    limit. When the open fails for a missing, non-regular or unreadable file, the error is the one
+    the check by name gives (``confine_read_path``), or, for a file that exists but cannot be
+    opened, FILE_NOT_FOUND "Score file does not exist or cannot be read: <path>", as the read used
+    to report it. The object is seekable (``.mxl`` archives) and its ``name`` is the resolved path.
+    """
+    resolved = _confine_suffix(path, roots, suffixes, param)
+    try:
+        source = open_confined_input(path, roots=roots, param=param)
+    except PathPolicyError as error:
+        if error.error_code != "FILE_NOT_FOUND":
+            raise
+        confine_read_path(path, roots=roots, suffixes=suffixes, max_bytes=max_bytes, param=param)
+        raise PathPolicyError(
+            f"Score file does not exist or cannot be read: {resolved}", "FILE_NOT_FOUND"
+        ) from None
+    raw = source.detach()
+    try:
+        _check_size(os.fstat(raw.fileno()).st_size, max_bytes, param)
+        return io.BufferedReader(_LimitedReader(raw, max_bytes, param))
+    except BaseException:
+        raw.close()
+        raise
+
+
+def _confine_suffix(path, roots, suffixes: Sequence[str], param: str) -> Path:
+    resolved = confine_input_path(path, roots=roots, param=param)
+    if resolved.suffix.lower() not in suffixes:
+        raise PathPolicyError(f"{param} must end with one of {', '.join(suffixes)}", "INVALID_PARAMETER")
+    return resolved
+
+
+def _check_size(size: int, max_bytes: int, param: str) -> None:
     if size > max_bytes:
         raise PathPolicyError(
             f"{param} is {size} bytes, larger than the limit of {max_bytes} bytes", "FILE_TOO_LARGE"
         )
-    return resolved
+
+
+class _LimitedReader(io.RawIOBase):
+    """A seekable read-only view of ``raw`` that never reads a byte past offset ``max_bytes``.
+
+    Asking for data beyond the limit reads at most one byte past it, to tell a file that ends at
+    the limit from one that goes on, and then raises PathPolicyError FILE_TOO_LARGE.
+    """
+
+    def __init__(self, raw: io.FileIO, max_bytes: int, param: str):
+        super().__init__()
+        self._raw = raw
+        self._max_bytes = max_bytes
+        self._param = param
+
+    @property
+    def name(self) -> str:
+        return self._raw.name
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def fileno(self) -> int:
+        return self._raw.fileno()
+
+    def tell(self) -> int:
+        return self._raw.tell()
+
+    def seek(self, offset: int, whence: int = os.SEEK_SET) -> int:
+        return self._raw.seek(offset, whence)
+
+    def readinto(self, buffer) -> int:
+        position = self._raw.tell()
+        allowed = self._max_bytes + 1 - position
+        if allowed <= 0:
+            raise self._too_large()
+        view = memoryview(buffer).cast("B")
+        count = self._raw.readinto(view[: min(len(view), allowed)]) or 0
+        if position + count > self._max_bytes:
+            raise self._too_large()
+        return count
+
+    def close(self) -> None:
+        try:
+            self._raw.close()
+        finally:
+            super().close()
+
+    def _too_large(self) -> PathPolicyError:
+        return PathPolicyError(
+            f"{self._param} is larger than the limit of {self._max_bytes} bytes", "FILE_TOO_LARGE"
+        )
 
 
 def confine_output_path(output_path: str, suffixes: tuple[str, ...]) -> str:
