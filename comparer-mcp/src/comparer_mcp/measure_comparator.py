@@ -172,6 +172,16 @@ def measure_voices(measure) -> dict:
     return result
 
 
+def voice_ordinals(voice_ids) -> dict[str, int]:
+    """A whole number for every voice ID: numbers keep their value, names ("a", "alto") follow the
+    highest number in sorted order, so the same IDs always get the same numbers."""
+    ids = sorted({str(voice_id) for voice_id in voice_ids})
+    numeric = {voice_id: int(voice_id) for voice_id in ids if voice_id.isdigit()}
+    named = [voice_id for voice_id in ids if voice_id not in numeric]
+    start = max(numeric.values(), default=0)
+    return {**numeric, **{voice_id: start + rank for rank, voice_id in enumerate(named, 1)}}
+
+
 def match_voices(ref_voices: dict, tgt_voices: dict) -> list[tuple]:
     """Pair up voices between a reference and target measure.
 

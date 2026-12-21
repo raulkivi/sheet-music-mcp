@@ -30,6 +30,7 @@ from comparer_mcp.measure_comparator import (
     match_voices,
     measure_content,
     measure_events,
+    voice_ordinals,
 )
 from comparer_mcp.measure_aligner import MeasurePair, align_parts
 from comparer_mcp.measure_selection import MeasureRange
@@ -205,7 +206,9 @@ def _compare_measure(
     tgt_voices = measure_events(tgt_measure)
 
     note_diffs = []
-    for voice_number, ref_notes, tgt_notes in match_voices(ref_voices, tgt_voices):
+    ordinals = voice_ordinals([*ref_voices, *tgt_voices])
+    for voice_id, ref_notes, tgt_notes in match_voices(ref_voices, tgt_voices):
+        voice_number = ordinals[str(voice_id)]
         aligned = align_notes(ref_notes, tgt_notes)
         for op in aligned:
             ref_info = (
