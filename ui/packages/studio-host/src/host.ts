@@ -36,6 +36,7 @@ import { stdioConnector, type Connector, type ServerConnection, type StdioConnec
 import { launchSpec, type HostConfig } from "./launchConfig.ts";
 import { ServerPool } from "./pool.ts";
 import { publicMessage } from "./publicMessage.ts";
+import { isRecord, resultData, resultError } from "./toolResults.ts";
 
 /** The largest `args` object a call may carry, as JSON. */
 export const MAX_ARGS_BYTES = 64 * 1024;
@@ -43,44 +44,6 @@ export const MAX_ARGS_BYTES = 64 * 1024;
 const NOT_YET = "This Studio host does not carry this workflow yet.";
 const NO_ASSISTANT = "No assistant is configured for this Studio.";
 const READINESS: ReadonlySet<string> = new Set(["ready", "degraded", "not_ready"]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** The result's structured content, or the first text block that parses as a JSON object. */
-function resultData(result: ToolCallResult): Record<string, unknown> | undefined {
-  if (isRecord(result.structuredContent)) return result.structuredContent;
-  for (const block of result.content ?? []) {
-    if (isRecord(block) && block.type === "text" && typeof block.text === "string") {
-      try {
-        const parsed: unknown = JSON.parse(block.text);
-        if (isRecord(parsed)) return parsed;
-      } catch {
-        // Not JSON: plain text carries no structured data.
-      }
-    }
-  }
-  return undefined;
-}
-
-function firstText(result: ToolCallResult): string | undefined {
-  for (const block of result.content ?? []) {
-    if (isRecord(block) && block.type === "text" && typeof block.text === "string") return block.text;
-  }
-  return undefined;
-}
-
-/** The server's `{error, error_code}` as a StudioError, or undefined for a success. */
-function resultError(result: ToolCallResult, data: Record<string, unknown> | undefined): StudioError | undefined {
-  const reported = data !== undefined && typeof data.error === "string" && typeof data.error_code === "string";
-  if (result.isError !== true && !reported) return undefined;
-  const code = SERVER_ERROR_CODES.includes(data?.error_code as ServerErrorCode)
-    ? (data?.error_code as ServerErrorCode)
-    : "UNKNOWN_ERROR";
-  const message = typeof data?.error === "string" ? data.error : (firstText(result) ?? "The server reported an error.");
-  return studioError(code, publicMessage(message));
-}
 
 function failed(error: StudioError): InvokeOutcome {
   return { ok: false, state: "failed", error };
