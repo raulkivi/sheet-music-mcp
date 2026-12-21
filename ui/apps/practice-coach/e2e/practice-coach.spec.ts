@@ -83,11 +83,11 @@ test.describe("render, empty and error states", () => {
     expect(await coach.toolCalls()).toEqual([]);
   });
 
-  test("with no engine for the score (spec CSP, no WebAssembly) the server pages stand in and pitch feedback still works", async ({ page }) => {
+  test("with no engine for the score (spec CSP, no WebAssembly) pitch feedback still works and the page asks pitch-mcp for no page it lacks", async ({ page }) => {
     const coach = await CoachFrame.open(page, { csp: "spec" });
-    await expect(coach.content.locator("#score svg[data-server-page]")).toBeVisible();
     await expect(coach.status()).toHaveText("On pitch");
-    expect((await coach.toolCalls()).some((c) => c.name === "render_page_svg")).toBe(true);
+    await expect(coach.content.locator("#score svg")).toHaveCount(0);
+    expect((await coach.toolCalls()).some((c) => c.name === "render_page_svg")).toBe(false);
   });
 });
 

@@ -3,7 +3,7 @@
 
 import { createExtAppsBridge } from "@sheet-music-mcp/ui-kit/host/ExtAppsBridge";
 import { ScoreView } from "@sheet-music-mcp/ui-kit/score/ScoreView";
-import { ServerScoreRenderer } from "@sheet-music-mcp/ui-kit/score/ServerScoreRenderer";
+import { serverRendererFactory } from "@sheet-music-mcp/ui-kit/score/serverRenderer";
 import { PracticeCoach } from "./coach.ts";
 import { DomUi } from "./dom.ts";
 import { PollScheduler } from "./polling.ts";
@@ -18,8 +18,8 @@ import "./style.css";
 const bridge = createExtAppsBridge({ name: "sheet-music-practice-coach", version: "0.1.0", displayModes: ["inline"] });
 const ui = new DomUi(document);
 const scoreDom = new ScoreDom(document);
-// Verovio WASM first; hosts whose CSP refuses WebAssembly get pages from render_page_svg.
-const stage = new ScoreStage([() => ScoreView.create(), async () => new ServerScoreRenderer(bridge)], scoreDom);
+// Verovio WASM first; pitch-mcp has no render_page_svg, so a host that refuses WebAssembly gets no score (APP-4).
+const stage = new ScoreStage([() => ScoreView.create(), serverRendererFactory(bridge, "pitch-mcp")], scoreDom);
 const capture = new AudioWorkletCapture();
 ui.setBrowserMicrophoneAvailable(capture.supported());
 
