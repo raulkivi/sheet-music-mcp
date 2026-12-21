@@ -262,9 +262,9 @@ def _yin_pitch(buf: np.ndarray, sr: int) -> tuple[float, float]:
     confidence = 1.0 - float(np.min(cmnd[first:last]))
     tau_est = float(tau)
     if tau + 1 < half:
-        # Parabolic interpolation through the minimum and its neighbours
-        left, centre, right = d[tau - 1], d[tau], d[tau + 1]
-        curvature = left - 2 * centre + right
+        # Parabolic interpolation through the minimum and its neighbors
+        left, center, right = d[tau - 1], d[tau], d[tau + 1]
+        curvature = left - 2 * center + right
         if curvature > 0:
             tau_est = tau + (left - right) / (2 * curvature)
     if tau_est < 2:

@@ -348,7 +348,7 @@ async def list_tools():
             title="Score of a practice session",
             annotations=ToolAnnotations(**READ_ONLY),
             description=(
-                "For the Practice Coach app only: the MusicXML an open session practises, so the "
+                "For the Practice Coach app only: the MusicXML an open session practices, so the "
                 "app can draw it. Takes a session_id, never a path."
             ),
             input_schema={

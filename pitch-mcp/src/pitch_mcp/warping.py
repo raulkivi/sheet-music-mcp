@@ -79,7 +79,7 @@ def monotonic_assignment(
     skip_cost: float = SKIP_COST,
     extra_cost: Optional[Callable[[int], np.ndarray]] = None,
 ) -> np.ndarray:
-    """The note of each frame: never decreasing, minimising each frame's capped pitch distance
+    """The note of each frame: never decreasing, minimizing each frame's capped pitch distance
     (plus ``extra_cost(frame)`` per note, when given) and ``skip_cost`` per note left without
     frames before the last note reached.
 
