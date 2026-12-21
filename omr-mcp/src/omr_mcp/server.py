@@ -766,6 +766,9 @@ async def _start_recognition(arguments: dict, ctx) -> CallToolResult:
             owned_paths=getattr(images, "owned_paths", ()),
             page_sources=getattr(images, "page_sources", ()),
         )
+    except ProcessingError as e:  # every job slot is queued or running (OMR-4)
+        _cleanup_owned_paths(getattr(images, "owned_paths", ()))
+        return _error(processing_error_content(e))
     except Exception:
         _cleanup_owned_paths(getattr(images, "owned_paths", ()))
         raise
