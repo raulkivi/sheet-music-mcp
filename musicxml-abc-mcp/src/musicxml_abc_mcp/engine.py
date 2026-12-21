@@ -150,6 +150,9 @@ def abc_to_musicxml(abc_str: str) -> dict:
     for overlay, stream in overlay_streams:
         _hide_spacers(stream, overlay.spacers)
     _place_overlays(tunes, overlay_streams)
+    for tune in tunes:
+        for part in tune.parts:
+            _number_measures(part)
     if isinstance(result, music21.stream.Opus):
         # Merge all scores into one
         if not tunes:
@@ -278,6 +281,26 @@ def _end_voices_together(measure) -> None:
     bar = measure.barDuration.quarterLength - measure.paddingLeft
     if longest < bar:
         measure.paddingRight = bar - longest
+
+
+def _number_measures(part) -> None:
+    """Number the bars 1, 2, 3, ... or 0, 1, 2, ... when the first bar is a pickup (shorter than
+    its meter). music21 numbers some fully barred tunes from 0."""
+    measures = list(part.getElementsByClass("Measure"))
+    if not measures:
+        return
+    first = 0 if _is_pickup(measures[0]) else 1
+    for position, measure in enumerate(measures):
+        measure.number = first + position
+
+
+def _is_pickup(measure) -> bool:
+    if measure.paddingLeft > 0:
+        return True
+    try:
+        return measure.highestTime < measure.barDuration.quarterLength
+    except Exception:  # no meter in force: nothing to compare with
+        return False
 
 
 def _measures(part) -> list:

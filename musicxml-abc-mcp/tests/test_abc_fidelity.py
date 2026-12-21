@@ -209,3 +209,36 @@ class TestPartsStartTogether:
         score = _score(abc_to_musicxml(_tunes("c8 | d8 |]", "G8 | A8 |]"))["musicxml"])
         assert [len(part.getElementsByClass("Measure")) for part in score.parts] == [2, 2]
         assert [part.offset for part in score.parts] == [0.0, 0.0]
+
+
+def _numbers(musicxml: str, part: int = 0) -> list[int]:
+    return [m.number for m in _score(musicxml).parts[part].getElementsByClass("Measure")]
+
+
+class TestBarNumbers:
+    """ABC-4: ABC with three or more bars was numbered from 0."""
+
+    def test_full_first_bar_is_measure_one(self):
+        assert _numbers(abc_to_musicxml(_abc("C8 | D8 | E8 |]"))["musicxml"]) == [1, 2, 3]
+
+    def test_pickup_stays_measure_zero(self):
+        assert _numbers(abc_to_musicxml(_abc("C2 | D8 | E8 |]"))["musicxml"]) == [0, 1, 2]
+
+    def test_pickup_in_three_four(self):
+        assert _numbers(abc_to_musicxml(_abc("C2 | D6 | E6 | F6 |]", meter="3/4"))["musicxml"]) == [0, 1, 2, 3]
+
+    def test_every_part_is_numbered(self):
+        xml = abc_to_musicxml(_tunes("c8 | d8 | e8 |]", "G8 | A8 | B8 |]"))["musicxml"]
+        assert [_numbers(xml, 0), _numbers(xml, 1)] == [[1, 2, 3], [1, 2, 3]]
+
+    def test_round_trip_keeps_bar_numbers(self):
+        xml = _bar_xml(0, [("C", 4, None)] * 4).replace(
+            "</measure></part>",
+            "</measure>" + "".join(
+                f'<measure number="{n}"><note><pitch><step>D</step><octave>4</octave></pitch>'
+                "<duration>4</duration><type>whole</type></note></measure>"
+                for n in (2, 3)
+            ) + "</part>",
+        )
+        back = abc_to_musicxml(musicxml_to_abc(xml)["abc"])["musicxml"]
+        assert _numbers(back) == [1, 2, 3]
