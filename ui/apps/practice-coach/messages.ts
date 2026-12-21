@@ -58,6 +58,7 @@ export const NOTICES = {
   noSession: "No practice session is open. Ask Claude to start one: name the score and your part.",
   sessionClosed: "This practice session has closed. Showing the summary kept when it did.",
   serverLost: "Lost contact with the server. Still trying.",
+  audioSkipped: "The server is answering slower than you sing, so some audio was skipped.",
   stopFailed: (code: string) => `The summary could not be read (${code}).`,
   startFailed: (code: string) => `Listening could not start (${code}).`,
   browserFallback: (reason: string) => reason === "unsupported"
