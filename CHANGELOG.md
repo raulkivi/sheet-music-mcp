@@ -6,10 +6,9 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 
 ## Unreleased
 
-Versions: `sheet-music-mcp-core` 0.3.10; `musicxml-abc-mcp` 0.5.1; `omr-mcp` 0.5.1;
-`render-mcp` 0.5.2; `comparer-mcp` 0.5.1; `synth-mcp` 0.5.1; `pitch-mcp` 0.6.1. Every server
-requires core 0.3.8 or later, and `omr-mcp` and `pitch-mcp` require core 0.3.10, so publish the
-core first.
+Versions: `sheet-music-mcp-core` 0.3.10; `musicxml-abc-mcp` 0.5.2; `omr-mcp` 0.5.1;
+`render-mcp` 0.5.3; `comparer-mcp` 0.5.2; `synth-mcp` 0.5.2; `pitch-mcp` 0.6.1. Every server
+requires core 0.3.10 or later, so publish the core first.
 
 ### Added
 
@@ -395,6 +394,14 @@ round trip; not checked with a human voice or a real microphone. Details per ite
   now `FILE_NOT_FOUND` (it was `UNSUPPORTED_FORMAT`), and the wording of the unsupported-format
   and file-too-large messages changed; the codes are the same. On Windows a short window
   remains, described in `docs/conventions.md`.
+
+- **Score files are opened once (core 0.3.10; all six servers 0.x patch releases).** Score files
+  read by path (`musicxml_path`, `reference_path`, `target_path`) are opened a single time
+  without following a symlink swapped in after the folder check, and the size limit is enforced
+  while reading. A swap is refused like a path outside the allowed folders; all other error
+  codes and messages are unchanged. Core: new `paths.open_confined_read()`;
+  `scores.read_score_file()` also accepts an open binary file. `render-mcp` 0.5.3, `synth-mcp`
+  0.5.2, `comparer-mcp` 0.5.2 and `musicxml-abc-mcp` 0.5.2 change only in requiring this core.
 
 - **pitch-mcp 0.6.0: recordings only from the allowed folders.** `analyze_recording` now reads
   `audio_path` only from the output folder, the folders the MCP client shares as roots, and the
