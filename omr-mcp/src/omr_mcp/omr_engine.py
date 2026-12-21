@@ -3,7 +3,6 @@ import signal
 import threading
 import time
 import re
-import shutil
 import subprocess
 import urllib.request
 import zipfile
@@ -15,10 +14,12 @@ import logging
 from collections.abc import Callable
 from typing import Any, Optional
 
-from sheet_music_mcp_core.errors import error_payload
+from sheet_music_mcp_core.errors import ProcessingError, error_payload
+from sheet_music_mcp_core.output_commit import OutputCommitter
 
 from .onnx_compat import fix_negative_convtranspose_pads
-from .utils import RESOLUTION_HINT, ResolutionCheck, check_resolution, confine_output_path
+from .score_output import output_target
+from .utils import RESOLUTION_HINT, ResolutionCheck, check_resolution
 
 logger = logging.getLogger(__name__)
 
@@ -683,13 +684,25 @@ def recognize_images(
     return _with_warnings(completed, warnings)
 
 
-def recognize_image_to_file(input_path: str, output_path: Optional[str] = None, engine: str = "oemer") -> dict[str, Any]:
+_COMMITTER = OutputCommitter()
+
+
+def recognize_image_to_file(
+    input_path: str,
+    output_path: Optional[str] = None,
+    engine: str = "oemer",
+    *,
+    committer: Optional[OutputCommitter] = None,
+) -> dict[str, Any]:
     """Process sheet music image and save MusicXML to file.
 
     Args:
         input_path: Path to a PNG/JPEG image.
-        output_path: Path for output MusicXML file (auto-generated if omitted).
+        output_path: Path for the new MusicXML file inside the output root. Omitted: a new
+            ``<output root>/scores/<input stem>-<timestamp>.musicxml``. Checked before
+            recognition starts; an existing file is never replaced.
         engine: "oemer" (default) or "audiveris" — see recognize_image().
+        committer: publishes the file exclusively (core ``OutputCommitter``); injectable for tests.
     """
     path = Path(input_path)
 
@@ -716,14 +729,11 @@ def recognize_image_to_file(input_path: str, output_path: Optional[str] = None, 
     if check is not None and check.verdict == "low" and check.message:
         warnings.append(check.message)
 
-    # Determine output path
-    if output_path is None:
-        output_path = str(path.with_suffix(".musicxml"))
-    else:
-        try:
-            output_path = confine_output_path(output_path, (".musicxml", ".xml", ".mxl"))
-        except ValueError as e:
-            return {"error": str(e), "error_code": "INVALID_PARAMETER"}
+    # Before recognition, which can take minutes: a bad output_path fails fast.
+    try:
+        target = output_target(path, output_path)
+    except ProcessingError as e:
+        return e.to_payload()
 
     start_time = time.time()
 
@@ -737,13 +747,9 @@ def recognize_image_to_file(input_path: str, output_path: Optional[str] = None, 
                 "error_code": "PROCESSING_FAILED",
             }
 
-        # Copy to output path if different
-        if str(Path(result_path).resolve()) != str(Path(output_path).resolve()):
-            shutil.copy2(result_path, output_path)
-
-        # Read content for metadata extraction
-        with open(output_path, "r", encoding="utf-8") as f:
-            musicxml_content = f.read()
+        musicxml_bytes = Path(result_path).read_bytes()
+        (committer or _COMMITTER).commit_bytes(target, musicxml_bytes)
+        musicxml_content = musicxml_bytes.decode("utf-8")
 
         processing_time_ms = int((time.time() - start_time) * 1000)
         xml_metadata = _extract_musicxml_metadata(musicxml_content)
@@ -751,7 +757,7 @@ def recognize_image_to_file(input_path: str, output_path: Optional[str] = None, 
         logger.info(f"OMR processing completed successfully in {processing_time_ms}ms")
 
         return _with_warnings({
-            "output_path": output_path,
+            "output_path": str(target),
             "metadata": {
                 "source": str(path),
                 "staves_detected": xml_metadata["staves_detected"],
@@ -761,6 +767,9 @@ def recognize_image_to_file(input_path: str, output_path: Optional[str] = None, 
             }
         }, warnings)
 
+    except ProcessingError as e:
+        # The committer: the target was taken meanwhile, or its folder cannot be written.
+        return e.to_payload()
     except ImportError as e:
         hint = "Please install with: pip install oemer" if engine == "oemer" else str(e)
         return {

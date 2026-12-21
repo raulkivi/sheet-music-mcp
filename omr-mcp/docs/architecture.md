@@ -115,7 +115,7 @@ Core processing logic. No MCP imports.
 | Function | Description |
 |----------|-------------|
 | `recognize_image(image_path, engine="oemer")` | Run the selected engine on a single image; return MusicXML string + metadata |
-| `recognize_image_to_file(input_path, output_path, engine="oemer")` | Same as above but write MusicXML to disk |
+| `recognize_image_to_file(input_path, output_path, engine="oemer", *, committer=None)` | Same as above but write MusicXML to disk: the target comes from `score_output.output_target()` before recognition, and the file is published through the core `OutputCommitter` |
 | `recognize_images(image_paths, engine="oemer")` | Process multiple pages with the selected engine; merge into one MusicXML document |
 | `_run_oemer(image_path)` | Call `oemer.ete.extract()` in-process; return path to output MusicXML file |
 | `_run_audiveris(image_path)` | Invoke the Audiveris subprocess (`-batch -export`), unzip its `.mxl` output, return path to the extracted MusicXML |
@@ -362,6 +362,7 @@ omr-mcp/
 │       ├── omr_engine.py    ← Business logic (oemer, merge)
 │       ├── presenter.py     ← content + structuredContent, output schemas (MCP Apps)
 │       ├── previews.py      ← source-preview JPEG and job-id table
+│       ├── score_output.py  ← target file of recognize_sheet_to_file (default name, checks)
 │       ├── staff_estimate.py ← staves per system from the image
 │       ├── recognition_warnings.py ← structured warnings[]
 │       ├── health.py        ← health_check report
@@ -385,7 +386,8 @@ omr-mcp/
 | Module | Role |
 |---|---|
 | `presenter.py` | `present_recognition` / `present_score` / `present_preview`: `content` plus `structuredContent`; the output schemas |
-| `previews.py` | `write_source_preview()` (JPEG of at most 1600 px into the output root) and `ReviewJobs` (job id to the score and per-page artifact ids; a core `ExpiringTable`: bounded, with a TTL) |
+| `score_output.py` | `output_target(input_path, output_path)`: without `output_path` a new `<output root>/scores/<input stem>-<timestamp>.musicxml` (core `new_output_path`); with it, the path confined to the output root, free (no symlink either), in an existing writable folder, else `PathPolicyError` (`INVALID_PARAMETER`, with a hint). No MCP imports |
+| `previews.py` | `write_source_preview()` (JPEG of at most 1600 px into the output root, created through the core `OutputCommitter`) and `ReviewJobs` (job id to the score and per-page artifact ids; a core `ExpiringTable`: bounded, with a TTL) |
 | `staff_estimate.py` | `estimate_staves()`: staves in the largest system of the image, with numpy; no engine run (see below) |
 | `server.py` | `ui_registry`, `artifact_store`, `review_jobs`; `call_tool_result` returns `CallToolResult` |
 
