@@ -7,7 +7,7 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 ## Unreleased
 
 Versions: `sheet-music-mcp-core` 0.3.5; `musicxml-abc-mcp` 0.4.0; `omr-mcp` 0.4.0;
-`render-mcp` 0.4.0 (needs core 0.3.5). The other servers pick the core
+`render-mcp` 0.4.0 (needs core 0.3.5); `comparer-mcp` 0.4.0. The other servers pick the core
 up through their existing bound.
 
 ### Added
@@ -106,6 +106,41 @@ in `render-mcp/docs/remediation-plan.md`.
 - **More tempo units.** Breve and 16th to 128th notes in tempo marks.
 - **Known limits.** A score with its own partial credits (a title only) gets no added composer.
   A shrunk system is not reported. `get_pdf` is always A4 and takes no `parts` or `measures`.
+
+### comparer-mcp 0.4.0 (CMP-1, CMP-3 to CMP-14)
+
+Checked with real comparisons of fixture scores against known edits. CMP-2 (what
+`similarity_score` counts) is not included; it waits for an owner decision. Details per item are
+in `comparer-mcp/docs/remediation-plan.md`.
+
+- **Measure alignment.** Measures are aligned by content, not by number: one inserted or deleted
+  bar is reported as one added or missing measure, where every later bar used to be "different".
+  Results carry both the position and the printed label (`measure_label`,
+  `target_measure_number`, `target_measure_label`, `reference_position`, `target_position`,
+  `measures_missing_labels`, `measures_extra_labels`). A `measures` range that spans two numbering
+  runs is `INVALID_PARAMETER`.
+- **More differences reported.** New operations `LYRIC_CHANGE`, `TIE_CHANGE`,
+  `ARTICULATION_CHANGE`, `SPELLING` and `REST_CHANGE`, with summary counters. Key and time
+  signature changes that exist only in the target are reported.
+- **Fewer false differences.** A key no longer differs because one side has no mode. Chord
+  symbols are not compared as notes. `<forward>` gaps compare the same as rests.
+- **Percussion.** Unpitched notes used to crash every comparison; they now compare.
+- **`interval_error`.** Signed (target minus reference, in semitones) and computed across the
+  whole chord. The report says "transposed" only when at least three pitch changes share one
+  interval.
+- **Part matching.** By name, then voice role, then ID, then pitch range, then position; a match
+  made by pitch range or position comes with a warning. `parts` uses the shared resolver. Results
+  have a `warnings` list.
+- **Bounded output.** `compare_scores` returns at most 500 changes, with `total_changes`,
+  `truncated` and a warning when cut. The deprecated aliases are not bounded.
+- **Timewise input.** Score-timewise MusicXML is rejected with `UNSUPPORTED_FORMAT` and a hint; it
+  used to give wrong results.
+- **`voice`** is always a whole number. `quick_similarity` and `list_changes` honor `options`.
+- **Speed.** Comparisons run off the event loop; a 300-bar SATB pair went from about 13 s to
+  about 2 s.
+- **Known limits.** `similarity_score` still ignores notes in missing parts and measures (CMP-2).
+  Unrelated scores with the same rhythm score about 0.65. With a `measures` filter the reference
+  bar decides whether a pair is in range. The UI labels do not yet know the new operations.
 
 ### Changed
 

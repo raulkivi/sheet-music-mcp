@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** In progress. Done so far: Core C1 to C5, C7 and C8; omr OMR-1 to OMR-14; render REN-1 to REN-13; release Q1 and Q2; Studio STU-1 and STU-2; musicxml-abc ABC-1 to ABC-15. See [CHANGELOG.md](../../CHANGELOG.md).
+**Status:** In progress. Done so far: Core C1 to C5, C7 and C8; omr OMR-1 to OMR-14; render REN-1 to REN-13; release Q1 and Q2; Studio STU-1 and STU-2; musicxml-abc ABC-1 to ABC-15; comparer CMP-1 and CMP-3 to CMP-14. See [CHANGELOG.md](../../CHANGELOG.md).
 
 ## Purpose
 

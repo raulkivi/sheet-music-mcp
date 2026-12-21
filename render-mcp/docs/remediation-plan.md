@@ -86,3 +86,4 @@ Verovio 6.4.1, without MuseScore. Priorities and working rules are defined in th
 | P3 capabilities | Done: every tool, the app-only ones, render parameters and paper sizes. | render: list every tool and render parameter in list_capabilities (P3) |
 | P3 `os.getuid` | Not reproduced: no longer called (removed with core C2). | - |
 | P3 deferred | `measures` for `get_pdf` (the viewer cuts the score itself), orientation, staff size and margin parameters, all-pages PNG, and APP-1 (MCP Apps plan). | - |
+| Follow-up: error text | Open: the catch-all in `_render_pdf` and `_render_image` returns the raw exception text, which can hold a path; log it and return a fixed message. Found by the security review of the 0.4.0 pull request | - |
