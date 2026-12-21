@@ -88,20 +88,15 @@ def _match(request: str, available: Sequence[PartInfo]) -> list[PartInfo]:
     if exact:
         return exact
 
-    normalised = _normalise(request)
-    if normalised:
-        # Tier 2: name, abbreviation, ID or score-part ID after normalising.
-        named = [
-            p
-            for p in available
-            if normalised
-            in (_normalise(p.name), _normalise(p.abbreviation), _normalise(p.id), _normalise(p.score_part))
-        ]
+    key = _normalise(request)
+    if key:
+        # Tier 2: name, abbreviation, ID or score-part ID after normalizing.
+        named = [p for p in available if key in _keys(p)]
         if named:
             return named
 
         # Tier 3: voice role, optionally with a divisi number.
-        wanted = _role(normalised)
+        wanted = _role(key)
         if wanted is not None:
             role, number = wanted
             by_role = [
@@ -173,6 +168,11 @@ def _musicxml_part_id(part) -> str | None:
     instrument = get_instrument(returnDefault=False) if get_instrument else None
     part_id = getattr(instrument, "partId", None)
     return part_id if isinstance(part_id, str) and part_id else None
+
+
+def _keys(part: PartInfo) -> tuple[str, ...]:
+    """The normalized texts tier 2 matches: name, abbreviation, ID and score-part ID."""
+    return tuple(_normalise(text) for text in (part.name, part.abbreviation, part.id, part.score_part))
 
 
 def _normalise(text: str) -> str:
