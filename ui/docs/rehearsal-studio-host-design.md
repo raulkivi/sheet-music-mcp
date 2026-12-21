@@ -2,7 +2,8 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Approved by the owner on 2026-12-21 (option C). Phase 0 is done; phase 1 has not started.
+**Status:** Approved by the owner on 2026-12-21 (option C). Phases 0 and 1 are done; phase 2 has not
+started. Phase 1 is in `ui/packages/studio-host` (sections 7 and 8).
 
 This document closes the design part of STU-6 in the
 [Rehearsal Studio remediation plan](rehearsal-studio-remediation-plan.md). It proposes how to
@@ -275,8 +276,8 @@ What would change the recommendation:
 
 ## 5. Delivery plan for option C
 
-Each phase is one pull request (or a small group), test first. Phase 0 is in progress; the
-decisions in section 6 unblock phase 1.
+Each phase is one pull request (or a small group), test first. Phases 0 and 1 are done; the
+Status column says what each phase holds today.
 
 ```mermaid
 flowchart LR
@@ -290,16 +291,35 @@ flowchart LR
   p6 --> p7
 ```
 
-| Phase | Increment | First failing test | Done when | Closes |
-|-------|-----------|--------------------|-----------|--------|
-| 0 | `UnavailableStudioHost` settles with outcomes; stop shipping the page in the six wheels (remove it from `apps.config.mjs` targets and the six `rehearsal_studio_resource` registrations); keep building it in `ui/`. | Vitest: each `UnavailableStudioHost` method resolves with `SERVER_UNAVAILABLE` or `ASSISTANT_UNAVAILABLE`. Packaging test: no wheel contains `rehearsal-studio.html`. | Page still passes its e2e suite with the test host; README and `ui/README.md` record the decision. | STU-1, STU-2; part of UIP-8 for this page |
-| 1 | `ui/packages/studio-host`: launch config (one entry per server: command, args, cwd, env, output root), child launcher over stdio, `discover` from `list_tools` and `health_check`. | Node test with a fake stdio server script: `discover` reports it `reachable` with its tools; a missing command reports `not_configured`; a crashed child reports `unreachable`. | Real render-mcp discovered in an integration test (skipped by default, like `mcp-relay.ts`). | Part of STU-6 (spec becomes code) |
-| 2 | Loopback HTTP server that serves the production page with a host CSP; `HttpStudioHost` in the kit; WebSocket for progress, cancel and pushes; launch token, Origin and Host checks. | Vitest: `HttpStudioHost` maps each method to the wire format and settles every failure as an outcome. Node test: a request without the token, with a foreign Origin or a rebinding Host header is refused. | Playwright opens the page from the real host process and the Setup tab shows the fake servers. | STU-3 (microphone and clipboard declared by the host page) |
-| 3 | `invoke` with a tool allowlist derived from `PHASE2_ACTIONS`; reference store and version graph; `read` through chunk tools; `deliver` as a browser download; `importFiles` as browser upload into the library. | Node test: `invoke` of a tool not in the allowlist fails `TOOL_UNAVAILABLE`; a call whose `args` carry a path input fails `PATH_REJECTED`; an outdated `parent` fails `STALE_REFERENCE`. | Contract fixtures from the Python presenters (UIP-2) replay through the host; View and Export work with real render-mcp in Playwright. | STU-4, uses UIP-2 |
-| 4 | Practice (synth audio) and Coach (pushed microphone) end to end. | Node test with a fake pitch server: 100 pushes of 100 ms keep the host's added round trip under the agreed budget at the 95th percentile, and no PCM is written to disk. | Playwright with fake microphone input and real pitch-mcp grades a sung tone; latency recorded. | Part of STU-5 (needs APP-3, APP-7, APP-11, UIP-5 fixed first) |
-| 5 | Import and recognition (long jobs, progress, cancel), Edit, Compare. | Node test: aborting a recognition calls `cancel_recognition` and discards the late result. | Studio e2e covers path-free import, repeat and re-run cases. | Rest of STU-5 |
-| 6 | Assistant per decision 4 (first release: `not_configured`, shown as such). | Vitest: with no assistant configured, `discover` reports `assistant: "not_configured"` and Kratt shows the reason. | Proposal flow tested against the chosen endpoint, or recorded as not configured. | none |
-| 7 | Release: package and start command, docs, one complete workflow in the real host recorded as release evidence. | Release-evidence check fails while no recorded run exists. | `rehearsal-studio-remediation-plan.md` "Done when" met. | STU-6 fully |
+| Phase | Increment | First failing test | Done when | Closes | Status |
+|-------|-----------|--------------------|-----------|--------|--------|
+| 0 | `UnavailableStudioHost` settles with outcomes; stop shipping the page in the six wheels (remove it from `apps.config.mjs` targets and the six `rehearsal_studio_resource` registrations); keep building it in `ui/`. | Vitest: each `UnavailableStudioHost` method resolves with `SERVER_UNAVAILABLE` or `ASSISTANT_UNAVAILABLE`. Packaging test: no wheel contains `rehearsal-studio.html`. | Page still passes its e2e suite with the test host; README and `ui/README.md` record the decision. | STU-1, STU-2; part of UIP-8 for this page | Done |
+| 1 | `ui/packages/studio-host`: launch config (one entry per server: command, args, cwd, env, output root), child launcher over stdio, `discover` from `list_tools` and `health_check`. | Node test with a fake stdio server script: `discover` reports it `reachable` with its tools; a missing command reports `not_configured`; a crashed child reports `unreachable`. | Real render-mcp discovered in an integration test (skipped by default, like `mcp-relay.ts`). | Part of STU-6 (spec becomes code) | Done 2026-12-21; see the notes below the table |
+| 2 | Loopback HTTP server that serves the production page with a host CSP; `HttpStudioHost` in the kit; WebSocket for progress, cancel and pushes; launch token, Origin and Host checks. | Vitest: `HttpStudioHost` maps each method to the wire format and settles every failure as an outcome. Node test: a request without the token, with a foreign Origin or a rebinding Host header is refused. | Playwright opens the page from the real host process and the Setup tab shows the fake servers. | STU-3 (microphone and clipboard declared by the host page) | Not started |
+| 3 | `invoke` with a tool allowlist derived from `PHASE2_ACTIONS`; reference store and version graph; `read` through chunk tools; `deliver` as a browser download; `importFiles` as browser upload into the library. | Node test: `invoke` of a tool not in the allowlist fails `TOOL_UNAVAILABLE`; a call whose `args` carry a path input fails `PATH_REJECTED`; an outdated `parent` fails `STALE_REFERENCE`. | Contract fixtures from the Python presenters (UIP-2) replay through the host; View and Export work with real render-mcp in Playwright. | STU-4, uses UIP-2 | Not started |
+| 4 | Practice (synth audio) and Coach (pushed microphone) end to end. | Node test with a fake pitch server: 100 pushes of 100 ms keep the host's added round trip under the agreed budget at the 95th percentile, and no PCM is written to disk. | Playwright with fake microphone input and real pitch-mcp grades a sung tone; latency recorded. | Part of STU-5 (needs APP-3, APP-7, APP-11, UIP-5 fixed first) | Not started |
+| 5 | Import and recognition (long jobs, progress, cancel), Edit, Compare. | Node test: aborting a recognition calls `cancel_recognition` and discards the late result. | Studio e2e covers path-free import, repeat and re-run cases. | Rest of STU-5 | Not started |
+| 6 | Assistant per decision 4 (first release: `not_configured`, shown as such). | Vitest: with no assistant configured, `discover` reports `assistant: "not_configured"` and Kratt shows the reason. | Proposal flow tested against the chosen endpoint, or recorded as not configured. | none | Not started (phase 1 already reports `not_configured`) |
+| 7 | Release: package and start command, docs, one complete workflow in the real host recorded as release evidence. | Release-evidence check fails while no recorded run exists. | `rehearsal-studio-remediation-plan.md` "Done when" met. | STU-6 fully | Not started |
+
+Phase 1 as built (2026-12-21), and where it differs from the row above:
+
+- The launch config names only where a server comes from (`uvx` with an optional version, or a
+  checkout folder), not a command, arguments or environment. The command and arguments are fixed
+  templates in `launchConfig.ts`, so neither a config file nor a request can start anything else
+  (section 8). The output root is per run; each server writes under `<output root>/<server>`.
+- The host declares MCP Apps support in `initialize`. Without it the servers hide their app-only
+  tools (`sheet-music-mcp-core/src/sheet_music_mcp_core/wiring.py:68-76`), and discovery would
+  report `render_page_svg`, `read_audio_chunk` and the other Studio tools as missing.
+- `discover` reads `list_tools` and `health_check`. `readiness` is the report's status, or
+  `unavailable` when the report is an error or cannot be read (the published render-mcp on PyPI
+  still answers `health_check` with plain text). `features` stays unset (unknown) until phase 5
+  maps omr-mcp's health rows to `pdf` and `engine:audiveris`.
+- `invoke` exists for `health_check` only, which the Setup tab calls through `invoke`
+  (`apps/rehearsal-studio/setup.ts`). Everything else in `invoke`, and `read`, `deliver`,
+  `importFiles` and `ask`, settles with the documented unavailable outcomes.
+- No port is opened yet: the checkout script runs discovery once and stops (section 7). The page
+  server, `HttpStudioHost` and the token, Host and Origin checks are phase 2.
 
 Dependencies outside this plan: Core C3 cleanup for generated files
 (`sheet-music-mcp-core/docs/remediation-plan.md:25`) and the MCP Apps plan phases 1 and 2
@@ -323,7 +343,74 @@ the suggested default was taken; the owner may revise those.
 | 9 | Network exposure | Loopback only; LAN access would need its own security review | Owner |
 | 10 | Microphone source in Coach | Browser microphone pushed through the host; pitch-mcp's server microphone as the fallback the Practice Coach already has (`pitch-mcp/docs/requirements.md:67-69`) | Default taken, owner may revise |
 
-## 7. What this document could not verify
+## 7. Run it
+
+Phase 1 ships a checkout script. From `ui/`, after `npm ci` (Node 22.18 or later, which runs the
+TypeScript source directly; `uv` on `PATH`):
+
+```bash
+npm run studio-host                                   # all six servers from this checkout
+npm run studio-host -- --config studio-host.json      # per server: uvx or a checkout folder
+npm run studio-host -- --server-logs                  # also show the servers' own logs
+```
+
+A config file names only the source of each server it lists; a server it leaves out is not
+configured. Checkout folders are relative to the config file:
+
+```json
+{
+  "servers": {
+    "render-mcp": { "source": "checkout", "directory": "../render-mcp" },
+    "synth-mcp": { "source": "uvx", "version": "0.4.0" }
+  }
+}
+```
+
+The script starts the servers (a first start can take minutes while uv installs them), prints one
+row per server and stops them all:
+
+```text
+Starting 6 servers. A first start can take minutes while uv installs them. Press Ctrl+C to stop.
+
+Server            Availability  Health     Tools
+omr-mcp           reachable     degraded   11
+render-mcp        reachable     ready      8
+synth-mcp         reachable     not ready  8
+musicxml-abc-mcp  reachable     ready      8
+pitch-mcp         reachable     degraded   12
+comparer-mcp      reachable     ready      12
+Assistant: not configured (no assistant in this release)
+Stopped all servers.
+```
+
+The health column is each server's own `health_check` status on this computer; the server's
+Setup Doctor report says why a server is degraded or not ready. Ctrl+C at any point stops every server, including ones still starting, and exits
+with status 130. Server output goes to a new temporary folder that is removed afterwards, unless
+`--output-root` names one.
+
+## 8. Security model
+
+The host runs on the user's computer and reaches only that computer. What phase 1 enforces, each
+with its test in `ui/packages/studio-host/src/`:
+
+| Measure | Test |
+|---------|------|
+| Only the six known servers start, each with a fixed command and argument list (`uv run --frozen --directory <folder> <server>` or `uvx <server>[==<version>]`), never through a shell. A config with another server name, a `command`, `args` or any other field, or a version that is not a plain version string, is refused. | `launchConfig.test.ts`; `host.test.ts` "builds launches from the config" |
+| Children receive a fixed set of environment variables (path, home, locale, temporary folder, uv cache and proxy settings) plus their own output root; nothing else from the host's environment, and no `VIRTUAL_ENV`. | `launchConfig.test.ts` "passes only a fixed set of variables" |
+| The host calls only tools on a per-server allow-list (phase 1: `health_check`). An unknown server, a tool outside the list, references and parents are refused before any server is started or called. | `allowlist.test.ts`; `host.test.ts` "refuses an unknown server", "refuses a tool outside the allow-list", "refuses references and parents" |
+| Tool arguments are bounded to 64 KiB; a single message from a server to 32 MiB. | `host.test.ts` "refuses arguments larger than the request bound" |
+| Errors returned to the page carry no absolute path (POSIX, home, Windows, UNC or `file:` URL) and at most 500 characters. | `publicMessage.test.ts`; `host.test.ts` "strips absolute paths" (server error and transport failure) |
+| Children stop when the host stops, on SIGINT and on SIGTERM: stdin is closed, then SIGTERM, then SIGKILL; a start still in flight is aborted. | `connection.test.ts` (stubborn child, aborted start, timeout), `pool.test.ts`, `host.test.ts` "stops every child", `shutdown.test.ts` (both signals), `smoke.integration.test.ts` (uv and the Python server it starts are gone) |
+| No network use beyond what `uv` and `uvx` do to install a server; no secrets are read or stored. | Review: the package imports no HTTP client |
+
+Phase 2 adds the listener and with it these measures, each with a test, before any port opens:
+bind to 127.0.0.1 or ::1 only; refuse a `Host` header that is not a loopback name with the bound
+port and an `Origin` that is present and not the host's own; a random per-run session token,
+handed to the page in its first load from the loopback origin, required on every API and WebSocket
+request, compared in constant time and never logged or put in a URL; request bodies and imported
+files bounded, with a clear error.
+
+## 9. What this document could not verify
 
 - The current ext-apps specification text on cross-server calls, on receiving other tool results,
   and on default CSP. The repository's own summaries were used instead.
