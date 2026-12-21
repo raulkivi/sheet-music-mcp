@@ -199,6 +199,7 @@ def extract_midi(
     for part in selected:
         new_score.append(copy.deepcopy(part))
     for part in new_score.parts:
+        drop_chord_symbols(part)
         to_sounding_pitch(part)
     if measures is not None:
         # A cut plays its bars once, as written: it may split a repeat or keep a jump without
@@ -253,6 +254,18 @@ def extract_midi(
             Path(tmp_path).unlink(missing_ok=True)
     except Exception as e:
         raise ProcessingError(f"Failed to export MIDI: {e}", "PROCESSING_FAILED")
+
+
+def drop_chord_symbols(part) -> None:
+    """Remove chord symbols (MusicXML ``<harmony>``) from a (copied) part, in place.
+
+    music21 exports them as notes on the part's channel, so a lead sheet's "C" or "G7" sounded
+    as an extra chord under the melody (SYN-11). A practice track plays only the written notes.
+    """
+    import music21.harmony
+
+    for symbol in list(part.recurse().getElementsByClass(music21.harmony.Harmony)):
+        symbol.activeSite.remove(symbol)
 
 
 def to_sounding_pitch(part) -> None:
