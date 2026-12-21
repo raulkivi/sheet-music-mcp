@@ -454,7 +454,8 @@ export class PracticePlayer {
       }
       this.notice = undefined;
       await this.swapIn(old, parsed.track, wanted.countInBars);
-      this.snapshot();
+      // What was rendered, not what the controls show now: they may have changed meanwhile (APP-14).
+      this.snapshot(wanted);
       this.deps.ui.announce("Mix updated");
       this.tellModel();
       return true;
@@ -498,8 +499,10 @@ export class PracticePlayer {
     this.updatePosition(true);
   }
 
-  private snapshot(): void {
-    this.applied = { mixer: this.mixer, preset: this.preset, focus: this.focus, countInBars: this.countInBars, timbre: this.timbre };
+  private snapshot(
+    rendered: Applied = { mixer: this.mixer, preset: this.preset, focus: this.focus, countInBars: this.countInBars, timbre: this.timbre },
+  ): void {
+    this.applied = rendered;
   }
 
   private restore(): void {

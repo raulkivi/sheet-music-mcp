@@ -656,6 +656,42 @@ describe("transport during a re-render (APP-7)", () => {
   });
 });
 
+describe("the mixer after a failed render (APP-14)", () => {
+  it("shows the last mix that was rendered, not a change made while it rendered", async () => {
+    const failed: ToolResult = {
+      isError: true,
+      content: [{ type: "text", text: JSON.stringify({ error: "No soundfont", error_code: "PROCESSING_FAILED" }) }],
+    };
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let renders = 0;
+    let firstStarted!: () => void;
+    const started = new Promise<void>((resolve) => (firstStarted = resolve));
+    const { player, ui } = await open({
+      answers: {
+        synthesize: async () => {
+          renders++;
+          if (renders === 1) {
+            firstStarted();
+            await gate;
+            return track({ audio_id: "a2" });
+          }
+          return failed;
+        },
+      },
+    });
+    player.toggleMute("P1");
+    await started;
+    player.toggleMute("P2"); // changed while P1's mute renders; its own render then fails
+    release();
+    await player.idle();
+    const muted = (id: string) => ui.view.parts.find((part) => part.id === id)?.muted;
+    expect(muted("P1")).toBe(true);
+    expect(muted("P2")).toBe(false);
+    expect(ui.view.notice).toContain("PROCESSING_FAILED");
+  });
+});
+
 describe("count-in and timbre", () => {
   it("count-in off renders with 0 bars", async () => {
     const { player, args, ui } = await open();
