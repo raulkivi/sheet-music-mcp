@@ -62,7 +62,8 @@ export interface RecognitionView {
 
 export interface RecognitionUi {
   showRecognitionSources(sources: readonly StudioReference[]): void;
-  showRecognitionStatus(status: string): void;
+  /** `active` is true while a job is being prepared, queued or running, so it can be canceled. */
+  showRecognitionStatus(status: string, active?: boolean): void;
   showRecognitionResult(result: RecognitionView): void;
   showRecognitionPhoto(photo: string | undefined): void;
   showRecognitionAccepted(): void;
@@ -162,7 +163,7 @@ export class StudioRecognition {
     const previousJob = this.jobId;
     const previousState = this.jobState;
     this.clearReview();
-    this.status(preparing(sources));
+    this.status(preparing(sources), true);
     const operation = this.run(generation, sources, engine, previousJob, previousState);
     this.work = operation.catch(() => {});
     return this.work;
@@ -342,7 +343,7 @@ export class StudioRecognition {
       this.notify(previousJob, "canceled");
     }
     if (generation !== this.generation) return;
-    this.status(preparing(sources));
+    this.status(preparing(sources), true);
     // The pages go by reference: the host sends their bytes to omr-mcp, so the page never reads
     // them back or names a file.
     const outcome = await this.host.invoke(
@@ -350,7 +351,7 @@ export class StudioRecognition {
       {
         onProgress: (event) => {
           if (generation === this.generation) {
-            this.status(event.message ?? `Recognition ${event.state}.`);
+            this.status(event.message ?? `Recognition ${event.state}.`, true);
           }
         },
       },
@@ -366,7 +367,7 @@ export class StudioRecognition {
     this.jobState = state;
     this.notify(jobId, state);
     this.options.store.save({ jobId, sources: [...sources], engine });
-    this.status(state === "queued" ? "Recognition queued." : "Recognition running.");
+    this.status(state === "queued" ? "Recognition queued." : "Recognition running.", true);
     await this.poll(generation);
   }
 
@@ -405,6 +406,7 @@ export class StudioRecognition {
           typeof outcome.data.message === "string"
             ? `${outcome.data.message} ${progress}/${total}${current === undefined ? "" : ` (${current})`}`.trim()
             : `Recognition ${state}.`,
+          true,
         );
         await this.wait();
         continue;
@@ -619,8 +621,8 @@ export class StudioRecognition {
     this.ui.showRecognitionResult(result);
   }
 
-  private status(message: string): void {
-    this.ui.showRecognitionStatus(message);
+  private status(message: string, active = false): void {
+    this.ui.showRecognitionStatus(message, active);
   }
 
   private notify(jobId: string, state: JobState): void {

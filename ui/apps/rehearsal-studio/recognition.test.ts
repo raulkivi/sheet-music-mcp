@@ -29,6 +29,7 @@ class MemorySessionStore implements RecognitionSessionStore {
 
 class MemoryRecognitionUi implements RecognitionUi {
   status: string[] = [];
+  active: boolean[] = [];
   sources = 0;
   issues = 0;
   accept = false;
@@ -41,8 +42,9 @@ class MemoryRecognitionUi implements RecognitionUi {
   showRecognitionSources(sources: readonly StudioReference[]): void {
     this.sources = sources.length;
   }
-  showRecognitionStatus(status: string): void {
+  showRecognitionStatus(status: string, active = false): void {
     this.status.push(status);
+    this.active.push(active);
   }
   showRecognitionResult(result: RecognitionView): void {
     this.issues = result.issues.length;
@@ -386,6 +388,29 @@ describe("Studio recognition workflow", () => {
 
       expect(ui.status).toContain("Recognizing page images. 0/3 (Page 1 of handout.pdf)");
       expect(ui.status).toContain("Recognizing page images. 2/3 (Page 3 of handout.pdf)");
+    });
+
+    it("marks a queued or running job active whatever omr-mcp's message says, so it can be canceled", async () => {
+      const done = fixtureFor("omr-mcp", "get_recognition_job");
+      if (done === undefined) throw new Error("fixture missing");
+      // omr-mcp's own messages while a job runs.
+      const running = (message: string): StudioFixture => ({
+        ...done,
+        data: { job_id: "job-1", state: "running", progress: 1, total: 2, message },
+      });
+      const steps = [running("Recognition started."), running("Processed 1 of 2 pages."), done];
+      let calls = 0;
+      const scripted = new FakeStudioHost({
+        answers: { "omr-mcp/get_recognition_job": () => steps[Math.min(calls++, steps.length - 1)] as StudioFixture },
+      });
+      const { recognition, ui } = controller(scripted);
+
+      await recognition.start([handout(scripted)], "oemer");
+
+      const shown = (text: string) => ui.active[ui.status.findIndex((status) => status.startsWith(text))];
+      expect(shown("Recognition started.")).toBe(true);
+      expect(shown("Processed 1 of 2 pages.")).toBe(true);
+      expect(ui.active.at(-1)).toBe(false);
     });
 
     it("matches several inline PDFs to the imported names by order", async () => {
