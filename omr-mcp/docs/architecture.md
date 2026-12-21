@@ -136,7 +136,7 @@ Core processing logic. No MCP imports.
 | `recognize_image_to_file(input_path, output_path, engine="oemer", *, committer=None)` | Same as above but write MusicXML to disk: the target comes from `score_output.output_target()` before recognition, and the file is published through the core `OutputCommitter` |
 | `recognize_images(image_paths, engine="oemer")` | Process multiple pages with the selected engine; merge into one MusicXML document |
 | `_run_oemer(image_path)` | Call `oemer.ete.extract()` in-process; return path to output MusicXML file |
-| `_run_audiveris(image_path)` | Invoke the Audiveris subprocess (`-batch -export`), unzip its `.mxl` output, return path to the extracted MusicXML |
+| `_run_audiveris(image_path)` | Invoke the Audiveris subprocess (`-batch -export`), unpack its `.mxl` output within the score size limit (core `read_score_file`), return path to the extracted MusicXML |
 | `_ensure_audiveris_installed()` | Lazily download + extract Audiveris (`dpkg-deb -x`, no root) into `~/.cache/omr-mcp/audiveris/` on first use |
 | `_ENGINE_RUNNERS` | `{"oemer": _run_oemer, "audiveris": _run_audiveris}` — dispatch table `recognize_image*` looks up `engine` in; an unknown key returns `INVALID_PARAMETER` |
 | `_merge_pages(pages)` / `_merge_musicxml_pages(pages)` | Merge per-page MusicXML through `page_merge.PageMerger` (with or without its warnings) |
