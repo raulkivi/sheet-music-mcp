@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Proposed. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
+**Status:** PIT-1 to PIT-15 done (see Outcome); some P3 items open. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
 Open work that predates the audit stays in [todo.md](todo.md).
 
 ## Scope
@@ -69,3 +69,37 @@ working rules are defined in the index.
   note, late start) runs in the default suite for both the live and the offline path.
 - The real-microphone evidence is recorded.
 - `docs/requirements.md`, `docs/architecture.md`, `AGENTS.md` and `todo.md` are updated.
+
+## Outcome (2026-12-21)
+
+Every item's first failing test was written and seen failing before the fix. "Synthesized" means
+verified on numpy harmonic tones fed through the real detector (pYIN offline, YIN live); "fake"
+means verified with a fake collaborator only.
+
+| Item | Outcome | Commit subject |
+|------|---------|----------------|
+| PIT-1 | Fixed, synthesized: ordered assignment plus time warp replaces the DTW; lead-in, breath, 80% and 120% tempo, early stop all `on_pitch`, a wrong note still caught | pitch: grade offline takes in warped time, not raw recording time (PIT-1) |
+| PIT-2 | Fixed, synthesized: `NoteFollower`; ties merged at extraction; repeated notes graded separately | pitch: follow repeated and tied notes in the live tracker (PIT-2) |
+| PIT-3 | Fixed by the PIT-2 follower (clock from the first matching frame, mismatch fallback, back re-acquisition to notes without frames); tests seen failing on the pre-PIT-2 code | pitch: pin late start, scoops and wrong notes in the live tracker (PIT-3, PIT-4) |
+| PIT-4 | Fixed by the PIT-2 follower (skip cost, skipped notes `no_signal`); same commit as PIT-3 | pitch: pin late start, scoops and wrong notes in the live tracker (PIT-3, PIT-4) |
+| PIT-5 | Fixed: core `tempos.tempo_map`, quarter notes per minute | pitch: time notes by the core quarter-note tempo map (PIT-5) |
+| PIT-6 | Fixed, synthesized: old source released first, take and position cleared | pitch: start a restarted take from a clean history and position (PIT-6) |
+| PIT-7 | Fixed, fake (slow fakes, ticker): `asyncio.to_thread` at the call sites | pitch: run blocking engine work off the event loop (PIT-7) |
+| PIT-8 | Fixed: repeats expanded, one voice, grace notes skipped, sounding pitch from the core `sounding` helper (pitch-mcp had no transposition code of its own) | pitch: extract the line a singer sings: repeats, one voice, sounding pitch (PIT-8) |
+| PIT-9 | Fixed, synthesized offline and live: `octave_shift` `auto` / -1 / 0 / 1, reported in results | pitch: detect and grade a take sung a whole octave away (PIT-9) |
+| PIT-10 | Fixed, synthesized: noisy tone `uncertain`, quiet hum gated at -50 dBFS, quiet singer still graded; a loud hum is still graded (see risks) | pitch: give live frames a real confidence and a level gate (PIT-10) |
+| PIT-11 | Fixed, synthesized: voiced audio counts as activity, silence does not | pitch: count singing as session activity (PIT-11) |
+| PIT-12 | Fixed: schema and engine bounds 20..400 | pitch: bound tempo_bpm to 20-400 quarter notes per minute (PIT-12) |
+| PIT-13 | Fixed, fake device: failed state surfaced, bounded queue, per-note history (4096 frames per note) | pitch: surface audio-path failures and bound live memory (PIT-13) |
+| PIT-14 | Fixed, fake 48 kHz device only; not run on hardware | pitch: open the server microphone at the device rate when 22050 Hz fails (PIT-14) |
+| PIT-15 | Fixed: WAV header and bit depth checked | pitch: read the WAV header to accept 16-bit PCM only (PIT-15) |
+| P3 summary | Done: live summary counts notes and lists unsung notes as `no_signal` | pitch: live summary counts notes and lists unsung ones (P3) |
+| P3 instructions | Done: server instructions name the browser-microphone flow; README claim fixed | pitch: instructions name the browser-microphone flow and octave_shift (P3) |
+| P3 entry point | Open: the follower still starts from the first note of the selection (use `measures`) | - |
+| P3 APP-5 | Open: `analyze_recording` returns no session reference | - |
+| P3 human voice | Open: needs a consent-cleared recording and the real-microphone evidence | - |
+
+Remaining risks: a loud mains hum (above the 50 Hz floor and the level gate) is graded; the live
+`auto` octave shift is fixed by the first 6 confirming frames; under 20% matching frames the
+offline warp falls back to the written timing; dropped device blocks shift live timing;
+`dtaidistance` is still declared but unused.

@@ -1,10 +1,11 @@
 # pitch-mcp — Open Work
 
-**Last changed:** 2026-11-29
+**Last changed:** 2026-12-21
 
 Phase A and Phase B are complete. The simulated-singer grading defects, synth-to-pitch
-round trip, DTW alignment, audio-driven position tracking, and pushed-audio server path are
-implemented and covered by tests. Their history remains in git and in
+round trip, offline alignment, audio-driven position tracking, and pushed-audio server path are
+implemented and covered by tests. The 2026-12 remediation (PIT-1..PIT-15) is in
+[remediation-plan.md](remediation-plan.md); its open P3 items are listed there. Their history remains in git and in
 `docs/HANDOVER.md`.
 
 ## Release blockers
@@ -22,6 +23,7 @@ implemented and covered by tests. Their history remains in git and in
   - The server-side `start_monitoring(source="pushed")` and `push_audio_chunk` contract already exists.
 - [ ] Replace the synthetic vocal fixture with a consent-cleared human recording if one becomes
   available. The current sine-tone fixture and the synth round trip remain useful deterministic tests.
+- [ ] Drop the unused `dtaidistance` dependency (needs a lock update).
 - [ ] Consider `content` trimming for UI clients (proposal P7) without changing `structuredContent`.
 
 ## Evidence and test locations

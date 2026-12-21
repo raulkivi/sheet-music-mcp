@@ -19,14 +19,14 @@ Supports both offline analysis of pre-recorded audio and real-time microphone in
 
 | Tool | Description |
 |------|-------------|
-| `analyze_recording` | Offline: analyse a WAV file against a reference MusicXML score; returns per-note accuracy and `highlights` ("flat on E5 in m.12–14 (-35 cents avg)") |
+| `analyze_recording` | Offline: analyze a 16-bit PCM WAV file against a reference MusicXML score; returns per-note accuracy and `highlights` ("flat on E5 in m.12–14 (-35 cents avg)") |
 | `start_practice` | Load a score and open the microphone in one call; returns a `session_id` |
 | `load_score` | Load a MusicXML score into a named session; returns a `session_id` |
 | `describe_score` | Summarize a score cheaply: title, key, tempo, parts with IDs and ranges |
 | `start_monitoring` | Open the microphone and begin real-time pitch detection |
 | `get_current_position` | Poll the current score position and pitch accuracy |
 | `stop_monitoring` | Stop the microphone and return a session summary with `highlights` |
-| `list_sessions` | List open practice sessions with their part, state (`loaded` / `monitoring`) and idle time |
+| `list_sessions` | List open practice sessions with their part, state (`loaded` / `monitoring` / `failed`) and idle time |
 | `list_capabilities` | Return server metadata: pitch backend, microphone availability |
 | `health_check` | Check that runtime dependencies (librosa, sounddevice/portaudio) are available |
 
@@ -169,5 +169,5 @@ WAV data; none require real audio hardware or pre-recorded fixtures. The other 1
 
 | Phase | Status |
 |-------|--------|
-| Phase A — offline analysis | Complete. DTW-based alignment (`dtaidistance`); covered by the unit tests plus 4 `-m integration` tests against a committed fixture pair (`tests/fixtures/`) |
-| Phase B — real-time monitoring | Complete. Position tracking is audio-driven (matches detected pitch, not just elapsed time); `tempo_bpm` override supported. Covered by unit tests with mocked `sounddevice`; full-lifecycle `-m manual` tests exist for real-microphone verification but require real hardware to run |
+| Phase A - offline analysis | Complete. Frames are assigned to notes in order and graded in warped time, so a lead-in, breaths, tempo drift or an early stop do not mark sung notes `no_signal`; `octave_shift` (default `auto`) grades a take sung an octave away. Covered by unit tests on synthesized takes plus 16 `-m integration` tests (fixture pair and the synth-to-pitch round trip) |
+| Phase B - real-time monitoring | Complete. A pitch-driven note follower (repeated notes, ties, late starts, wrong notes, skipped notes); `tempo_bpm` override in quarter notes per minute (20-400). Covered by unit tests on synthesized audio with in-memory sources and a fake `sounddevice`; full-lifecycle `-m manual` tests exist for real-microphone verification but require real hardware to run |
