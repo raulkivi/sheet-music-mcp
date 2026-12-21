@@ -100,4 +100,20 @@ describe("launchSpec", () => {
       SHEET_MUSIC_OUTPUT_ROOT: "/out/pitch-mcp",
     });
   });
+
+  it("passes proxy settings to published packages only, never to checkout servers", () => {
+    const proxies = {
+      PATH: "/usr/bin",
+      HTTP_PROXY: "http://proxy:3128",
+      HTTPS_PROXY: "http://proxy:3128",
+      NO_PROXY: "localhost",
+      http_proxy: "http://proxy:3128",
+      https_proxy: "http://proxy:3128",
+      no_proxy: "localhost",
+    };
+    const published = launchSpec("synth-mcp", { kind: "uvx" }, { outputRoot: "/out", env: proxies });
+    expect(published.env).toEqual({ ...proxies, SHEET_MUSIC_OUTPUT_ROOT: "/out/synth-mcp" });
+    const checkout = launchSpec("synth-mcp", { kind: "checkout", directory: "/repo/synth-mcp" }, { outputRoot: "/out", env: proxies });
+    expect(checkout.env).toEqual({ PATH: "/usr/bin", SHEET_MUSIC_OUTPUT_ROOT: "/out/synth-mcp" });
+  });
 });
