@@ -663,10 +663,9 @@ def recognize_images(
         result["metadata"]["page_count"] = len(image_paths)
         result["_pages"] = pages
         if errors:
+            # Page errors stay out of the plain-text notes, which the server reads as
+            # LOW_RESOLUTION; it reports them as PAGE_RECOGNITION_FAILED (OMR-9).
             result["_page_errors"] = errors
-            warnings.extend(
-                f"Page {error['index']}: {error['error']}" for error in errors
-            )
         return _with_warnings(result, warnings)
 
     merged = _merge_pages([result["musicxml"] for _, result in page_results])
@@ -693,8 +692,7 @@ def recognize_images(
         # Internal, already structured (MEASURE_COUNT_MISMATCH): the server adds them to warnings[].
         completed["_merge_warnings"] = [dict(item) for item in merged.warnings]
     if errors:
-        completed["_page_errors"] = errors
-        warnings.extend(f"Page {error['index']}: {error['error']}" for error in errors)
+        completed["_page_errors"] = errors  # PAGE_RECOGNITION_FAILED, never a plain-text note
     return _with_warnings(completed, warnings)
 
 
