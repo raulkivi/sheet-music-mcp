@@ -18,7 +18,7 @@ DEFAULT_DETAIL = "summary"
 
 # The kinds a change can have: NoteDiff.operation without MATCH, which is not a change.
 CHANGE_KINDS = [
-    "PITCH_CHANGE", "DURATION_CHANGE", "SUBSTITUTION", "INSERTION", "DELETION",
+    "PITCH_CHANGE", "DURATION_CHANGE", "SUBSTITUTION", "REST_CHANGE", "INSERTION", "DELETION",
     "LYRIC_CHANGE", "TIE_CHANGE", "ARTICULATION_CHANGE", "SPELLING",
 ]
 

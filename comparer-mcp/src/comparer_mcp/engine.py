@@ -50,7 +50,8 @@ from comparer_mcp.note_attributes import (
     attribute_changes,
 )
 from comparer_mcp.part_matcher import match_parts
-from comparer_mcp.utils import note_to_info, validate_musicxml
+from comparer_mcp.pitches import pitch_keys
+from comparer_mcp.utils import as_event, note_to_info, validate_musicxml
 
 # Note-diff operations that count as "partial matches" in the note-score term
 # of the similarity formula (docs/architecture.md §5): right on one axis,
@@ -92,12 +93,22 @@ def _parse_score_from_path(path: Path):
         raise ProcessingError(f"Failed to parse MusicXML file: {e}", "INVALID_INPUT")
 
 
-def _interval_error(ref_info, tgt_info) -> Optional[int]:
-    if ref_info is None or tgt_info is None:
+def _interval_error(op) -> Optional[int]:
+    """Signed semitones from reference to target (+2: the target is a whole tone higher).
+
+    For chords, every note must have moved by the same interval; otherwise, and for rests and
+    unpitched notes, None.
+    """
+    if op.reference is None or op.target is None:
         return None
-    if ref_info.midi is None or tgt_info.midi is None:
+    ref_keys = pitch_keys(as_event(op.reference).first) if not as_event(op.reference).is_rest else ()
+    tgt_keys = pitch_keys(as_event(op.target).first) if not as_event(op.target).is_rest else ()
+    if not ref_keys or len(ref_keys) != len(tgt_keys):
         return None
-    return abs(tgt_info.midi - ref_info.midi)
+    if any(kind != 0 for kind, _, _ in (*ref_keys, *tgt_keys)):
+        return None  # unpitched
+    shifts = {tgt[1] - ref[1] for ref, tgt in zip(ref_keys, tgt_keys)}
+    return shifts.pop() if len(shifts) == 1 else None
 
 
 def _validate_part_filter(part_filter) -> None:
@@ -215,7 +226,7 @@ def _compare_measure(
                 operation=operation,
                 reference=ref_info,
                 target=tgt_info,
-                interval_error=_interval_error(ref_info, tgt_info),
+                interval_error=_interval_error(op),
                 measure_label=ref_id.label,
                 target_measure_number=tgt_id.bar,
                 target_measure_label=tgt_id.label,
@@ -245,13 +256,24 @@ def _compare_measure(
     )
 
 
+def _credit(note_diff: NoteDiff) -> float:
+    """How much one aligned pair counts towards the note score (docs/architecture.md §5)."""
+    operation = note_diff.operation
+    if operation == "MATCH":
+        return 1.0
+    if operation in ATTRIBUTE_OPERATIONS:
+        return _ATTRIBUTE_CHANGE_CREDIT
+    if operation in _PARTIAL_MATCH_OPS:
+        return _PARTIAL_MATCH_CREDIT
+    if operation == "REST_CHANGE" and note_diff.reference.duration == note_diff.target.duration:
+        return _PARTIAL_MATCH_CREDIT  # the rhythm is right, as for a pitch change
+    return 0.0
+
+
 def _note_score(note_diffs: list) -> float:
     if not note_diffs:
         return 1.0
-    identical = sum(1 for nd in note_diffs if nd.operation == "MATCH")
-    partial = sum(1 for nd in note_diffs if nd.operation in _PARTIAL_MATCH_OPS)
-    notation = sum(1 for nd in note_diffs if nd.operation in ATTRIBUTE_OPERATIONS)
-    return (identical + _PARTIAL_MATCH_CREDIT * partial + _ATTRIBUTE_CHANGE_CREDIT * notation) / len(note_diffs)
+    return sum(_credit(nd) for nd in note_diffs) / len(note_diffs)
 
 
 def _compare_part(
@@ -374,6 +396,7 @@ def _build_summary(match_result, part_diffs: list, info_of: dict) -> ComparisonS
         notes_tie_changed=_count(TIE_CHANGE),
         notes_articulation_changed=_count(ARTICULATION_CHANGE),
         notes_spelling_changed=_count(SPELLING),
+        notes_rest_changed=_count("REST_CHANGE"),
     )
 
 

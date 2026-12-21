@@ -37,12 +37,13 @@ class NoteDiff:
     measure_number: int
     beat: float  # beat position within measure
     voice: int
-    # MATCH | PITCH_CHANGE | DURATION_CHANGE | SUBSTITUTION | INSERTION | DELETION, or for notes equal
+    # MATCH | PITCH_CHANGE | DURATION_CHANGE | SUBSTITUTION | REST_CHANGE | INSERTION | DELETION, or for notes equal
     # in pitch and duration LYRIC_CHANGE | TIE_CHANGE | ARTICULATION_CHANGE | SPELLING
     operation: str
     reference: Optional[NoteInfo]  # None for INSERTION
     target: Optional[NoteInfo]  # None for DELETION
-    interval_error: Optional[int] = None  # semitones, for pitch differences
+    # Signed semitones from reference to target, when every note moved by the same interval
+    interval_error: Optional[int] = None
     measure_label: str = ""
     target_measure_number: Optional[int] = None
     target_measure_label: Optional[str] = None
@@ -135,6 +136,7 @@ class ComparisonSummary:
     notes_tie_changed: int = 0
     notes_articulation_changed: int = 0
     notes_spelling_changed: int = 0
+    notes_rest_changed: int = 0  # a note replaced by a rest or a rest by a note (CMP-10)
 
     def to_dict(self) -> dict:
         return asdict(self)

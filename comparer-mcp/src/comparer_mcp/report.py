@@ -3,10 +3,10 @@
 Pure function of ComparisonResult (docs/PLAN.md Phase 4): no MCP SDK
 imports, no music21 imports — same isolation level as models.py. Groups
 consecutive same-operation NoteDiffs per part into measure-range runs and
-describes each run in plain English. When every PITCH_CHANGE in a run
-shares the same interval_error (already computed per-note by engine.py),
-it's reported as a transposition by N semitones rather than a generic
-count — a claim grounded in data already on the NoteDiff, not inferred.
+describes each run in plain English. When at least three PITCH_CHANGEs in a
+run all share the same signed interval_error (already computed per note by
+engine.py), the run is reported as "transposed up/down N semitones" rather
+than a count: a claim grounded in data already on the NoteDiff, not inferred.
 
 Deliberately does not attempt deeper semantic analysis (e.g. detecting
 "added a descant") — see docs/PLAN.md "Changed decisions".
@@ -14,12 +14,26 @@ Deliberately does not attempt deeper semantic analysis (e.g. detecting
 
 from comparer_mcp.models import ComparisonResult, PartDiff
 
+# (singular, plural) wording of each operation's count.
 _OP_LABELS = {
-    "DURATION_CHANGE": "rhythm change",
-    "SUBSTITUTION": "note substituted",
-    "INSERTION": "note added",
-    "DELETION": "note removed",
+    "PITCH_CHANGE": ("pitch change", "pitch changes"),
+    "DURATION_CHANGE": ("rhythm change", "rhythm changes"),
+    "SUBSTITUTION": ("note substituted", "notes substituted"),
+    "INSERTION": ("note added", "notes added"),
+    "DELETION": ("note removed", "notes removed"),
+    "LYRIC_CHANGE": ("lyric change", "lyric changes"),
+    "TIE_CHANGE": ("tie change", "tie changes"),
+    "ARTICULATION_CHANGE": ("articulation change", "articulation changes"),
+    "SPELLING": ("spelling change", "spelling changes"),
 }
+_REST_LABELS = {
+    "note": ("note replaced by a rest", "notes replaced by rests"),
+    "rest": ("rest replaced by a note", "rests replaced by notes"),
+    "mixed": ("note or rest replaced", "notes and rests replaced"),
+}
+_GENERIC = ("change", "changes")
+# A run is called a transposition only when this many pitch changes share one signed interval.
+MIN_TRANSPOSED_NOTES = 3
 
 
 def _headline(result: ComparisonResult) -> str:
@@ -44,8 +58,22 @@ def _label(note_diff) -> str:
     return note_diff.measure_label or str(note_diff.measure_number)
 
 
-def _plural(count: int, singular: str) -> str:
-    return singular if count == 1 else f"{singular}s"
+def _counted(count: int, forms: tuple[str, str]) -> str:
+    return f"{count} {forms[0] if count == 1 else forms[1]}"
+
+
+def _transposition(items: list):
+    """The shared signed interval of a run of pitch changes, if it reads as a transposition."""
+    errors = {nd.interval_error for nd in items}
+    if len(items) < MIN_TRANSPOSED_NOTES or len(errors) != 1:
+        return None
+    (semitones,) = errors
+    return semitones or None
+
+
+def _rest_forms(items: list) -> tuple[str, str]:
+    kinds = {"rest" if nd.reference.is_rest else "note" for nd in items}
+    return _REST_LABELS[kinds.pop() if len(kinds) == 1 else "mixed"]
 
 
 def _describe_run(operation: str, items: list) -> str:
@@ -53,15 +81,15 @@ def _describe_run(operation: str, items: list) -> str:
     span = _span(_label(items[0]), _label(items[-1]))
 
     if operation == "PITCH_CHANGE":
-        errors = {nd.interval_error for nd in items if nd.interval_error is not None}
-        if len(errors) == 1:
-            (semitones,) = errors
-            if semitones:
-                return f"transposed by {semitones} {_plural(semitones, 'semitone')} in {span}"
-        return f"{count} {_plural(count, 'pitch change')} in {span}"
+        semitones = _transposition(items)
+        if semitones is not None:
+            direction = "up" if semitones > 0 else "down"
+            size = abs(semitones)
+            return f"transposed {direction} {_counted(size, ('semitone', 'semitones'))} in {span}"
+    if operation == "REST_CHANGE":
+        return f"{_counted(count, _rest_forms(items))} in {span}"
 
-    label = _OP_LABELS.get(operation, "change")
-    return f"{count} {_plural(count, label)} in {span}"
+    return f"{_counted(count, _OP_LABELS.get(operation, _GENERIC))} in {span}"
 
 
 def _group_runs(measure_diffs: list) -> list:

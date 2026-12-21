@@ -23,15 +23,18 @@ _EPSILON = 1e-9
 class AlignedNote:
     """One step of the alignment between a reference and target note sequence."""
 
-    operation: str  # MATCH | PITCH_CHANGE | DURATION_CHANGE | SUBSTITUTION | INSERTION | DELETION
-    reference: Optional[object]  # music21 note/rest/chord, or None for INSERTION
-    target: Optional[object]  # music21 note/rest/chord, or None for DELETION
+    # MATCH | PITCH_CHANGE | DURATION_CHANGE | SUBSTITUTION | REST_CHANGE | INSERTION | DELETION
+    operation: str
+    reference: Optional[object]  # note event (or music21 note/rest/chord), None for INSERTION
+    target: Optional[object]  # note event (or music21 note/rest/chord), None for DELETION
 
 
 def _classify(ref_note, tgt_note) -> str:
-    ref_pitches, ref_duration, _ = note_signature(ref_note)
-    tgt_pitches, tgt_duration, _ = note_signature(tgt_note)
+    ref_pitches, ref_duration, ref_rest = note_signature(ref_note)
+    tgt_pitches, tgt_duration, tgt_rest = note_signature(tgt_note)
 
+    if ref_rest != tgt_rest:
+        return "REST_CHANGE"  # a note replaced by a rest, or a rest by a note
     if ref_pitches == tgt_pitches and ref_duration == tgt_duration:
         return "MATCH"
     if ref_pitches == tgt_pitches:

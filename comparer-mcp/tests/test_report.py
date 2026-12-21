@@ -145,7 +145,8 @@ class TestNoteDiffGrouping:
             similarity_score=0.0,
             voice_count_reference=1,
             voice_count_target=1,
-            note_diffs=[_pitch_change(17, 3), _pitch_change(18, 3)],
+            # Three or more pitch changes with one signed interval read as a transposition (CMP-10).
+            note_diffs=[_pitch_change(17, 3), _pitch_change(17, 3), _pitch_change(17, 3)],
         )
         part_diff = PartDiff(
             part_name="Bass",
@@ -156,8 +157,7 @@ class TestNoteDiffGrouping:
         )
         result = ComparisonResult(similarity_score=0.5, summary=_summary(), part_diffs=[part_diff])
         report = generate_report(result)
-        assert "transposed" in report.lower()
-        assert "3 semitone" in report
+        assert "transposed up 3 semitones" in report
 
     def test_varying_interval_error_falls_back_to_generic_count(self):
         measure_diff = MeasureDiff(
