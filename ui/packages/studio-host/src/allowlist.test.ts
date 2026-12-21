@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { outcomeOf } from "@sheet-music-mcp/ui-kit/studio/capabilityMap";
 import { findTool, requiresPath, SERVER_IDS } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { ADAPTER_TOOLS, HOST_TOOL_ALLOWLIST, HOST_WORKFLOWS, isAllowedTool, isKnownServer, isPageCallable } from "./allowlist.ts";
+import { forcesInlineReturn, scoreFields } from "./toolRules.ts";
 
 describe("allowlist", () => {
   it("knows exactly the six servers", () => {
@@ -13,7 +14,7 @@ describe("allowlist", () => {
     }
   });
 
-  it("allows health_check on every server, View and PDF export on render-mcp, Practice on synth-mcp and Coach on pitch-mcp", () => {
+  it("allows health_check on every server, View and PDF export on render-mcp, Practice on synth-mcp, Coach on pitch-mcp, Edit and Compare", () => {
     expect([...HOST_TOOL_ALLOWLIST["render-mcp"]].sort()).toEqual(["get_pdf", "health_check", "read_pdf_chunk", "render_page_svg"]);
     expect([...HOST_TOOL_ALLOWLIST["synth-mcp"]].sort()).toEqual(["get_score_xml", "health_check", "read_audio_chunk", "synthesize"]);
     expect([...HOST_TOOL_ALLOWLIST["pitch-mcp"]].sort()).toEqual([
@@ -25,9 +26,8 @@ describe("allowlist", () => {
       "start_monitoring",
       "stop_monitoring",
     ]);
-    for (const server of SERVER_IDS.filter((server) => !["render-mcp", "synth-mcp", "pitch-mcp"].includes(server))) {
-      expect([...HOST_TOOL_ALLOWLIST[server]], server).toEqual(["health_check"]);
-    }
+    expect([...HOST_TOOL_ALLOWLIST["musicxml-abc-mcp"]].sort()).toEqual(["apply_abc_edit", "health_check", "musicxml_to_abc", "validate_abc"]);
+    expect([...HOST_TOOL_ALLOWLIST["comparer-mcp"]].sort()).toEqual(["compare_scores", "get_diff_scores", "health_check"]);
     for (const server of SERVER_IDS) {
       expect(isAllowedTool(server, "health_check")).toBe(true);
       expect(isAllowedTool(server, "__proto__")).toBe(false);
@@ -52,6 +52,9 @@ describe("allowlist", () => {
       { action: "toggle_coaching", variant: "start_monitoring" },
       { action: "toggle_coaching", variant: "push_audio_chunk" },
       { action: "toggle_coaching", variant: "stop_monitoring" },
+      { action: "apply_edit" },
+      { action: "open_report" },
+      { action: "prepare_export", variant: "annotated" },
     ]);
     const fromMap = new Set<string>();
     for (const { action, variant } of HOST_WORKFLOWS) {
@@ -76,8 +79,14 @@ describe("allowlist", () => {
       for (const name of HOST_TOOL_ALLOWLIST[server]) {
         const tool = findTool(server, name);
         expect(tool, `${server}/${name}`).toBeDefined();
-        expect(["file", "score"]).not.toContain(tool!.delivery.kind);
+        expect(tool!.delivery.kind, `${server}/${name}`).not.toBe("file");
         expect(requiresPath(tool!), `${server}/${name}`).toBe(false);
+        // A tool that hands back a score writes a file unless asked for it inline: the host keeps
+        // the score as a reference, and asks for "inline" wherever the tool has a return mode.
+        if (tool!.delivery.kind === "score") {
+          expect(scoreFields(server, name), `${server}/${name}`).not.toEqual([]);
+          expect(forcesInlineReturn(server, name), `${server}/${name}`).toBe(tool!.optional.includes("return"));
+        }
       }
     }
   });

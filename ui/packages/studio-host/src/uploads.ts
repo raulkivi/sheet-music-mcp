@@ -20,8 +20,8 @@ export interface StudioUploads {
   importUpload(file: UploadedFile, options?: RequestOptions): Promise<ImportOutcome>;
 }
 
-/** The kinds the upload takes (phase 3: MusicXML scores; images and PDF come with recognition). */
-export const UPLOAD_KINDS: readonly ReferenceKind[] = Object.freeze(["score"]);
+/** The kinds the upload takes: MusicXML scores (phase 3), and page images and PDFs to recognize (phase 5). */
+export const UPLOAD_KINDS: readonly ReferenceKind[] = Object.freeze(["score", "source-image", "pdf"]);
 
 const MAX_LABEL_CHARS = 100;
 // Control characters and invisible formatting (bidirectional overrides, zero-width marks).
@@ -107,8 +107,37 @@ function checkScore(bytes: Uint8Array): StudioError | undefined {
   return undefined;
 }
 
+/** Undefined when the text is a MusicXML score the host keeps; otherwise why not. */
+export function checkScoreText(bytes: Uint8Array): StudioError | undefined {
+  return checkScore(bytes);
+}
+
+// The page formats omr-mcp reads, told by their first bytes only. Nothing else is taken: not SVG
+// or HTML (which a browser would run), nor other image formats.
+const SOURCE_MAGIC: ReadonlyArray<{ mediaType: string; magic: readonly number[] }> = [
+  { mediaType: "image/png", magic: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
+  { mediaType: "image/jpeg", magic: [0xff, 0xd8, 0xff] },
+  { mediaType: "application/pdf", magic: [0x25, 0x50, 0x44, 0x46, 0x2d] },
+];
+
+/** The media type of a page image or PDF by its first bytes, or undefined for anything else. */
+export function sourceMediaType(bytes: Uint8Array): string | undefined {
+  return SOURCE_MAGIC.find(({ magic }) => bytes.length > magic.length && magic.every((byte, index) => bytes[index] === byte))?.mediaType;
+}
+
+/** The data URL omr-mcp takes for a page image or PDF, or undefined for anything else. */
+export function dataUrl(bytes: Uint8Array): string | undefined {
+  const mediaType = sourceMediaType(bytes);
+  return mediaType === undefined ? undefined : `data:${mediaType};base64,${Buffer.from(bytes).toString("base64")}`;
+}
+
 /** Undefined when the bytes may be imported as this kind; otherwise why not. */
 export function checkUpload(kind: string, bytes: Uint8Array): StudioError | undefined {
-  if (!(UPLOAD_KINDS as readonly string[]).includes(kind)) return unsupported("This Studio host imports MusicXML scores only.");
-  return checkScore(bytes);
+  if (kind === "score") return checkScore(bytes);
+  const mediaType = sourceMediaType(bytes);
+  if (kind === "source-image") {
+    return mediaType === "image/png" || mediaType === "image/jpeg" ? undefined : unsupported("The file is not a PNG or JPEG image.");
+  }
+  if (kind === "pdf") return mediaType === "application/pdf" ? undefined : unsupported("The file is not a PDF.");
+  return unsupported("This Studio host imports MusicXML scores, PNG or JPEG page images and PDFs only.");
 }

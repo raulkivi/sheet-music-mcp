@@ -40,7 +40,8 @@ import { publicMessage } from "./publicMessage.ts";
 import { ReferenceStore } from "./referenceStore.ts";
 import { sizeText } from "./sizeText.ts";
 import { resultData, resultError } from "./toolResults.ts";
-import { checkUpload, DEFAULT_MAX_UPLOAD_BYTES, uploadLabel, type StudioUploads, type UploadedFile } from "./uploads.ts";
+import { droppedResults, idResult, keepsScoreText, scoreFields } from "./toolRules.ts";
+import { checkScoreText, checkUpload, DEFAULT_MAX_UPLOAD_BYTES, sourceMediaType, uploadLabel, type StudioUploads, type UploadedFile } from "./uploads.ts";
 
 export { DEFAULT_MAX_UPLOAD_BYTES, MAX_ARGS_BYTES, type StudioUploads, type UploadedFile };
 
@@ -51,6 +52,8 @@ const READINESS: ReadonlySet<string> = new Set(["ready", "degraded", "not_ready"
 const TEXT_KINDS: ReadonlySet<ReferenceKind> = new Set(["score", "svg", "comparison"]);
 /** The reference kind of an artifact's media type. */
 const ARTIFACT_KINDS: Readonly<Record<string, ReferenceKind>> = { "application/pdf": "pdf", "audio/wav": "audio" };
+
+const NOT_A_SCORE = studioError("PROCESSING_FAILED", "The server's answer did not carry a MusicXML score the Studio host could keep.");
 
 function failed(error: StudioError): InvokeOutcome {
   return { ok: false, state: "failed", error };
@@ -109,6 +112,8 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
   readonly #limiter: CallLimiter;
   readonly #maxArtifactBytes: number;
   readonly #maxUploadBytes: number;
+  /** Score references already issued for a server result, so asking again stores nothing twice. */
+  readonly #issuedScores = new Map<string, StudioReference[]>();
   /** Live Coach sessions across every socket (MAX_LIVE_COACH_SESSIONS). */
   readonly #coachCap = new CoachSessionCap();
 
@@ -260,7 +265,16 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
    * The outcome of a call that succeeded. An artifact the tool produced is copied into the store
    * and its server id replaced by the new reference's id; other results pass as they are.
    */
-  async #products(plan: CallPlan, connection: ServerConnection, data: Record<string, unknown>, signal?: AbortSignal): Promise<InvokeOutcome> {
+  async #products(plan: CallPlan, connection: ServerConnection, answered: Record<string, unknown>, signal?: AbortSignal): Promise<InvokeOutcome> {
+    const data = { ...answered };
+    for (const key of droppedResults(plan.server, plan.tool.name)) delete data[key];
+    const fields = scoreFields(plan.server, plan.tool.name);
+    if (fields.length > 0) {
+      const cacheKey = plan.artifacts[0] === undefined ? undefined : `${plan.server}/${plan.tool.name}/${plan.artifacts[0].referenceId}`;
+      return this.#scoreProducts(plan, data, fields, cacheKey, signal);
+    }
+    const idProduct = idResult(plan.server, plan.tool.name);
+    if (idProduct !== undefined) return this.#idProduct(plan, data, idProduct.idKey, idProduct.kind, signal);
     const delivery = plan.tool.delivery;
     if (delivery.kind !== "artifact" || !Object.hasOwn(data, delivery.idKey)) {
       // A result that names the artifact it was asked about gets the page's id back.
@@ -299,6 +313,73 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
       ...(plan.parent === undefined ? {} : { continues: plan.parent }),
     });
     return { ok: true, state: "succeeded", data: { ...data, [delivery.idKey]: reference.id }, references: [reference] };
+  }
+
+  #staleParent(plan: CallPlan): InvokeOutcome | undefined {
+    if (plan.parent === undefined || !this.#store.isStale(plan.parent)) return undefined;
+    return failed(studioError("STALE_REFERENCE", `Version ${plan.parent.version} of ${plan.parent.label ?? plan.parent.kind} has been superseded.`, "Reload the latest version and try again."));
+  }
+
+  /**
+   * Scores a server answered as text (an accepted edit, a recognized score, annotated comparison
+   * scores) become score references. Each must be MusicXML within the upload bound; a result that
+   * names a file instead is refused. A product of a call with a parent continues its lineage.
+   * With a cache key, asking again for the same result answers the references issued before.
+   * Used by #products and by the recognition jobs.
+   */
+  #scoreProducts(plan: CallPlan, data: Record<string, unknown>, fields: readonly string[], cacheKey: string | undefined, signal?: AbortSignal): InvokeOutcome {
+    if (isAborted(signal)) return CANCELED;
+    const shown = { ...data };
+    for (const { input, referenceId, serverId } of plan.artifacts) if (shown[input] === serverId) shown[input] = referenceId;
+    if (!keepsScoreText(plan.server, plan.tool.name)) for (const field of fields) delete shown[field];
+    const cached = cacheKey === undefined ? undefined : this.#issuedScores.get(cacheKey);
+    if (cached !== undefined) return { ok: true, state: "succeeded", data: shown, references: [...cached] };
+    if (Object.keys(data).some((key) => key.endsWith("_path"))) return failed(NOT_A_SCORE);
+    const texts: Buffer[] = [];
+    for (const field of fields) {
+      const text = data[field];
+      if (typeof text !== "string") return failed(NOT_A_SCORE);
+      const bytes = Buffer.from(text, "utf8");
+      if (bytes.length > this.#maxUploadBytes || checkScoreText(bytes) !== undefined) return failed(NOT_A_SCORE);
+      texts.push(bytes);
+    }
+    const stale = this.#staleParent(plan);
+    if (stale !== undefined) return stale;
+    if (!this.#store.hasRoomFor(texts.reduce((sum, bytes) => sum + bytes.length, 0))) return failed(STORAGE_FULL);
+    const derivedFrom = plan.parent?.id ?? plan.artifacts[0]?.referenceId;
+    const label = fields.length === 1 ? (plan.parent?.label ?? plan.source?.label) : undefined;
+    const references = texts.map((bytes) =>
+      this.#store.add({
+        kind: "score",
+        mediaType: REFERENCE_MEDIA_TYPES.score,
+        bytes,
+        provenance: { origin: plan.server, tool: plan.tool.name, ...(derivedFrom === undefined ? {} : { parent: derivedFrom }) },
+        ...(label === undefined ? {} : { label }),
+        ...(plan.parent === undefined ? {} : { continues: plan.parent }),
+      }),
+    );
+    if (cacheKey !== undefined) this.#issuedScores.set(cacheKey, references);
+    return { ok: true, state: "succeeded", data: shown, references };
+  }
+
+  /** A server id that names a stored result (comparer-mcp's diff_id) becomes a reference holding the result. */
+  #idProduct(plan: CallPlan, data: Record<string, unknown>, idKey: string, kind: ReferenceKind, signal?: AbortSignal): InvokeOutcome {
+    if (isAborted(signal)) return CANCELED;
+    const serverId = data[idKey];
+    if (typeof serverId !== "string") return failed(studioError("PROCESSING_FAILED", "The server's result could not be read."));
+    const stale = this.#staleParent(plan);
+    if (stale !== undefined) return stale;
+    const { [idKey]: _dropped, ...kept } = data;
+    const bytes = Buffer.from(JSON.stringify(kept), "utf8");
+    if (!this.#store.hasRoomFor(bytes.length)) return failed(STORAGE_FULL);
+    const reference = this.#store.add({
+      kind,
+      mediaType: REFERENCE_MEDIA_TYPES[kind],
+      bytes,
+      provenance: { origin: plan.server, tool: plan.tool.name, ...(plan.parent === undefined ? {} : { parent: plan.parent.id }) },
+      artifact: { server: plan.server, id: serverId },
+    });
+    return { ok: true, state: "succeeded", data: { ...kept, [idKey]: reference.id }, references: [reference] };
   }
 
   async read(reference: StudioReference, options?: RequestOptions): Promise<ReadOutcome> {
@@ -340,7 +421,7 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
     const label = uploadLabel(file.name);
     const reference = this.#store.add({
       kind,
-      mediaType: REFERENCE_MEDIA_TYPES[kind],
+      mediaType: kind === "source-image" ? (sourceMediaType(file.bytes) ?? REFERENCE_MEDIA_TYPES[kind]) : REFERENCE_MEDIA_TYPES[kind],
       bytes: file.bytes,
       provenance: { origin: "host" },
       ...(label === undefined ? {} : { label }),

@@ -29,6 +29,11 @@ export const HOST_WORKFLOWS: readonly HostWorkflow[] = Object.freeze([
   { action: "toggle_coaching", variant: "start_monitoring" },
   { action: "toggle_coaching", variant: "push_audio_chunk" },
   { action: "toggle_coaching", variant: "stop_monitoring" },
+  // Phase 5: Edit (musicxml_to_abc, validate_abc, apply_abc_edit) and Compare (compare_scores, and
+  // get_diff_scores for the annotated scores).
+  { action: "apply_edit" },
+  { action: "open_report" },
+  { action: "prepare_export", variant: "annotated" },
 ]);
 
 /** A tool a Studio adapter calls that the action map does not name, and the page source that calls it. */
