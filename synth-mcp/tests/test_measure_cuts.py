@@ -43,9 +43,9 @@ def _played(text, **practice):
     """(pitches in onset order, quarter length from the first note-on to the last note-off)."""
     tpq, tracks = read_midi(extract_midi(text, None, 1.0, **practice))
     (track,) = melodic_tracks(tracks)
-    ons = track.of("note_on")
+    onsets = track.of("note_on")
     end = max(e.tick for e in track.of("note_off"))
-    return [e.value for e in sorted(ons, key=lambda e: e.tick)], (end - ons[0].tick) / tpq
+    return [e.value for e in sorted(onsets, key=lambda e: e.tick)], (end - onsets[0].tick) / tpq
 
 
 class TestRepeatSplitByCut:

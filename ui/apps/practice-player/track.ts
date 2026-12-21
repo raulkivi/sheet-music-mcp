@@ -45,7 +45,7 @@ export function readTrack(result: ToolResult): TrackResult {
   if (typeof data.audio_id !== "string" || data.audio_id === "" || parts.length === 0) {
     return { ok: false, kind: "empty" };
   }
-  const countIn = data.count_in_seconds;
+  const reported = data.count_in_seconds;
   return {
     ok: true,
     track: {
@@ -53,7 +53,7 @@ export function readTrack(result: ToolResult): TrackResult {
       duration: typeof data.duration_seconds === "number" ? data.duration_seconds : 0,
       tempoFactor: typeof data.tempo_factor === "number" ? data.tempo_factor : 1,
       parts,
-      ...(typeof countIn === "number" && Number.isFinite(countIn) && countIn >= 0 ? { countInSeconds: countIn } : {}),
+      ...(typeof reported === "number" && Number.isFinite(reported) && reported >= 0 ? { countInSeconds: reported } : {}),
     },
   };
 }
