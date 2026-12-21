@@ -317,6 +317,13 @@ class TestLoadScore:
         assert str(inline.value) == str(from_file.value).replace("musicxml_path: ", "musicxml: ", 1)
         assert "secret" not in str(inline.value) and "passwd" not in str(inline.value)
 
+    @pytest.mark.parametrize("prefix", ["\ufeff", "\n", "\ufeff\r\n  \t\n"], ids=["bom", "newline", "both"])
+    async def test_leading_bom_and_whitespace_are_dropped_inline_as_from_a_file(self, root, prefix):
+        (root / "lead.musicxml").write_text(prefix + SATB, encoding="utf-8")
+
+        assert await load_score({"musicxml": prefix + SATB}, None) == SATB
+        assert await load_score({"musicxml_path": "lead.musicxml"}, None) == SATB
+
     async def test_inline_with_custom_parameter_name_is_named_in_the_error(self, root):
         with pytest.raises(ProcessingError) as info:
             await load_score({"reference_xml": "<html/>"}, None, inline="reference_xml", path="reference_path")

@@ -282,6 +282,9 @@ class TestParseScore:
 
         assert parse_score(text).tag == "score-partwise"
 
+    def test_blank_lines_before_the_declaration_are_allowed(self):
+        assert parse_score("\r\n  \n" + SATB).tag == "score-partwise"
+
     def test_musicxml_doctype_is_allowed(self):
         assert "<!DOCTYPE score-partwise PUBLIC" in SATB
         assert parse_score(SATB) is not None
