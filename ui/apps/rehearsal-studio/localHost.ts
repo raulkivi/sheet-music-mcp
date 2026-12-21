@@ -5,7 +5,7 @@
 // Without a token (the same build opened anywhere else) the page keeps UnavailableStudioHost.
 
 import type { DisplayMode, HostBridge, HostContext, Size, ToolInput, ToolResult, Unsubscribe } from "@sheet-music-mcp/ui-kit/host/HostBridge";
-import { HttpStudioHost, takeSessionToken } from "@sheet-music-mcp/ui-kit/studio/HttpStudioHost";
+import { HttpStudioHost, takeSessionToken, type StudioFiles } from "@sheet-music-mcp/ui-kit/studio/HttpStudioHost";
 import type { StudioHost } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 
 interface MediaQuery {
@@ -96,12 +96,19 @@ export class StandaloneBridge implements HostBridge {
   }
 }
 
-/** The local host's connection when the page was served by it, otherwise undefined. */
+/**
+ * The local host's connection when the page was served by it, otherwise undefined. `files` is the
+ * browser's picker and download (browserFiles.ts), which import and export need.
+ */
 export function localStudioConnection(
   doc: Parameters<typeof takeSessionToken>[0],
   win: StandaloneWindow,
+  files?: StudioFiles,
 ): { host: StudioHost; bridge: HostBridge } | undefined {
   const token = takeSessionToken(doc);
   if (token === undefined) return undefined;
-  return { host: new HttpStudioHost({ origin: win.location.origin, token }), bridge: new StandaloneBridge(win) };
+  return {
+    host: new HttpStudioHost({ origin: win.location.origin, token, ...(files === undefined ? {} : { files }) }),
+    bridge: new StandaloneBridge(win),
+  };
 }

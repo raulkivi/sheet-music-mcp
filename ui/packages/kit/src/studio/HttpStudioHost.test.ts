@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SERVER_IDS } from "./serverInventory.ts";
 import type { StudioReference } from "./references.ts";
 import type { CapabilitySnapshot, InvokeOutcome, ProgressEvent } from "./StudioHost.ts";
-import { HttpStudioHost, STUDIO_WIRE, takeSessionToken, type LiveSocket } from "./HttpStudioHost.ts";
+import { HttpStudioHost, STUDIO_WIRE, takeSessionToken, type LiveSocket, type PickedFile, type StudioFiles } from "./HttpStudioHost.ts";
 
 const ORIGIN = "http://127.0.0.1:4180";
 const TOKEN = "t0ken_AbC-123";
@@ -80,10 +80,28 @@ class FakeSocket implements LiveSocket {
   }
 }
 
-function host(answer: Parameters<typeof fakeFetch>[0] = () => json({})) {
+/** A scripted picker and download: `picked` is what the next pick returns; `saved` records downloads. */
+function fakeFiles(picked: readonly PickedFile[] = []) {
+  const picks: Array<{ accept: readonly string[]; multiple: boolean }> = [];
+  const saved: Array<{ name: string; mediaType: string; text: string }> = [];
+  const files: StudioFiles = {
+    async pick(accept, multiple) {
+      picks.push({ accept, multiple });
+      return picked;
+    },
+    save(name, mediaType, bytes) {
+      saved.push({ name, mediaType, text: new TextDecoder().decode(bytes) });
+    },
+  };
+  return { files, picks, saved };
+}
+
+const picked = (name: string, text: string): PickedFile => ({ name, arrayBuffer: async () => new TextEncoder().encode(text).buffer as ArrayBuffer });
+
+function host(answer: Parameters<typeof fakeFetch>[0] = () => json({}), files?: StudioFiles) {
   FakeSocket.instances = [];
   const network = fakeFetch(answer);
-  const studio = new HttpStudioHost({ origin: ORIGIN, token: TOKEN, fetch: network.fetch, WebSocket: FakeSocket });
+  const studio = new HttpStudioHost({ origin: ORIGIN, token: TOKEN, fetch: network.fetch, WebSocket: FakeSocket, ...(files === undefined ? {} : { files }) });
   return { studio, calls: network.calls };
 }
 
@@ -113,25 +131,48 @@ describe("HttpStudioHost over HTTP", () => {
     expect(call!.init.cache).toBe("no-store");
   });
 
-  it("maps read, deliver, importFiles and ask to their paths and bodies", async () => {
+  it("maps read, deliver and ask to their paths and bodies, and deliver offers the content as a download", async () => {
     const outcomes: Record<string, unknown> = {
-      [STUDIO_WIRE.paths.read]: { ok: true, reference: score, mediaType: "text/plain", content: { encoding: "text", text: "x" } },
-      [STUDIO_WIRE.paths.deliver]: { ok: true, receipt: { referenceId: "score-1", name: "a.musicxml", mediaType: "x" } },
-      [STUDIO_WIRE.paths.importFiles]: { ok: true, references: [score] },
+      [STUDIO_WIRE.paths.read]: { ok: true, reference: score, mediaType: "text/plain", content: { encoding: "text", text: "<score-partwise/>" } },
+      [STUDIO_WIRE.paths.deliver]: { ok: true, receipt: { referenceId: "score-1", name: "a.musicxml", mediaType: "application/vnd.recordare.musicxml+xml" } },
       [STUDIO_WIRE.paths.ask]: { ok: true, reply: "hi", proposals: [] },
     };
-    const { studio, calls } = host((url) => json(outcomes[new URL(url).pathname]));
+    const files = fakeFiles();
+    const { studio, calls } = host((url) => json(outcomes[new URL(url).pathname]), files.files);
     const request = { kind: "chat" as const, text: "Hi", sessionId: "s", contextVersion: "v", history: [], context: {} };
     expect(await studio.read(score)).toEqual(outcomes[STUDIO_WIRE.paths.read]);
     expect(await studio.deliver({ reference: score, name: "a" })).toEqual(outcomes[STUDIO_WIRE.paths.deliver]);
-    expect(await studio.importFiles({ accept: ["score"] })).toEqual(outcomes[STUDIO_WIRE.paths.importFiles]);
     expect(await studio.ask(request)).toEqual(outcomes[STUDIO_WIRE.paths.ask]);
     expect(calls.map((call) => [new URL(call.url).pathname, JSON.parse(String(call.init.body))])).toEqual([
       [STUDIO_WIRE.paths.read, { reference: score }],
       [STUDIO_WIRE.paths.deliver, { request: { reference: score, name: "a" } }],
-      [STUDIO_WIRE.paths.importFiles, { request: { accept: ["score"] } }],
+      [STUDIO_WIRE.paths.read, { reference: score }],
       [STUDIO_WIRE.paths.ask, { request }],
     ]);
+    expect(files.saved).toEqual([{ name: "a.musicxml", mediaType: "application/vnd.recordare.musicxml+xml", text: "<score-partwise/>" }]);
+  });
+
+  it("decodes base64 content for the download and reports a download the browser refused", async () => {
+    const pdf = { ...score, id: "pdf-1", kind: "pdf" as const, lineage: "pdf-1", mediaType: "application/pdf" };
+    const outcomes: Record<string, unknown> = {
+      [STUDIO_WIRE.paths.read]: { ok: true, reference: pdf, mediaType: "application/pdf", content: { encoding: "base64", base64: btoa("%PDF-1.7") } },
+      [STUDIO_WIRE.paths.deliver]: { ok: true, receipt: { referenceId: "pdf-1", name: "a.pdf", mediaType: "application/pdf" } },
+    };
+    const files = fakeFiles();
+    const { studio } = host((url) => json(outcomes[new URL(url).pathname]), files.files);
+    expect(await studio.deliver({ reference: pdf })).toMatchObject({ ok: true });
+    expect(files.saved).toEqual([{ name: "a.pdf", mediaType: "application/pdf", text: "%PDF-1.7" }]);
+
+    const refusing: StudioFiles = { pick: async () => [], save: () => { throw new Error("blocked"); } };
+    const blocked = host((url) => json(outcomes[new URL(url).pathname]), refusing);
+    expect(await blocked.studio.deliver({ reference: pdf })).toMatchObject({ ok: false, error: { code: "UNKNOWN_ERROR" } });
+  });
+
+  it("never reports a delivery it cannot offer: without a way to save files, deliver fails before any request", async () => {
+    const { studio, calls } = host(() => json({ ok: true, receipt: { referenceId: "score-1", name: "a", mediaType: "x" } }));
+    expect(await studio.deliver({ reference: score })).toMatchObject({ ok: false, error: { code: "FEATURE_UNAVAILABLE" } });
+    expect(await studio.importFiles({ accept: ["score"] })).toMatchObject({ ok: false, error: { code: "FEATURE_UNAVAILABLE" } });
+    expect(calls).toEqual([]);
   });
 
   it("settles every transport failure as an outcome instead of throwing", async () => {
@@ -142,11 +183,12 @@ describe("HttpStudioHost over HTTP", () => {
       () => new Response("", { status: 502 }),
     ];
     for (const failure of failures) {
-      const { studio } = host(failure);
+      const { studio } = host(failure, fakeFiles([picked("a.musicxml", "<score-partwise/>")]).files);
+      expect(await studio.importFiles({ accept: ["score"] })).toMatchObject({ ok: false, error: { code: "SERVER_UNAVAILABLE" } });
       expect(await studio.read(score)).toMatchObject({ ok: false, error: { code: "SERVER_UNAVAILABLE" } });
       expect(await studio.deliver({ reference: score })).toMatchObject({ ok: false, error: { code: "SERVER_UNAVAILABLE" } });
-      expect(await studio.importFiles({ accept: ["score"] })).toMatchObject({ ok: false, error: { code: "SERVER_UNAVAILABLE" } });
       expect(
+
         await studio.ask({ kind: "chat", text: "x", sessionId: "s", contextVersion: "v", history: [], context: {} }),
       ).toMatchObject({ ok: false, error: { code: "ASSISTANT_UNAVAILABLE" } });
       const snapshot = await studio.discover();
@@ -183,6 +225,56 @@ describe("HttpStudioHost over HTTP", () => {
     const controller = new AbortController();
     controller.abort();
     expect(await studio.read(score, { signal: controller.signal })).toMatchObject({ ok: false, error: { code: "CANCELED" } });
+  });
+});
+
+describe("HttpStudioHost importFiles: the browser's picker, then one upload per file", () => {
+  it("uploads each picked file's bytes with its kind and encoded name, the token in a header", async () => {
+    const second = { ...score, id: "score-2", lineage: "score-2" };
+    const answers = [score, second];
+    const files = fakeFiles([picked("Ave verum.musicxml", "<score-partwise>1</score-partwise>"), picked("K\u00fcrie.xml", "<score-partwise>2</score-partwise>")]);
+    const { studio, calls } = host(() => json({ ok: true, references: [answers.shift()] }), files.files);
+    expect(await studio.importFiles({ accept: ["score"], multiple: true })).toEqual({ ok: true, references: [score, second] });
+    expect(files.picks).toEqual([{ accept: ["score"], multiple: true }]);
+    expect(calls).toHaveLength(2);
+    const [first] = calls;
+    expect(first!.url).toBe(`${ORIGIN}${STUDIO_WIRE.paths.importFiles}`);
+    expect(first!.url).not.toContain(TOKEN);
+    expect(first!.init.method).toBe("POST");
+    expect(first!.init.headers).toEqual({
+      "content-type": "application/octet-stream",
+      [STUDIO_WIRE.tokenHeader]: TOKEN,
+      [STUDIO_WIRE.fileKindHeader]: "score",
+      [STUDIO_WIRE.fileNameHeader]: "Ave%20verum.musicxml",
+    });
+    expect(new TextDecoder().decode(first!.init.body as Uint8Array)).toBe("<score-partwise>1</score-partwise>");
+    expect((calls[1]!.init.headers as Record<string, string>)[STUDIO_WIRE.fileNameHeader]).toBe("K%C3%BCrie.xml");
+  });
+
+  it("takes one file unless several are asked for, and settles a dismissed picker as canceled", async () => {
+    const files = fakeFiles([picked("a.musicxml", "<a/>"), picked("b.musicxml", "<b/>")]);
+    const { studio, calls } = host(() => json({ ok: true, references: [score] }), files.files);
+    expect(await studio.importFiles({ accept: ["score"] })).toEqual({ ok: true, references: [score] });
+    expect(calls).toHaveLength(1);
+    const dismissed = host(() => json({}), fakeFiles([]).files);
+    expect(await dismissed.studio.importFiles({ accept: ["score"] })).toMatchObject({ ok: false, error: { code: "CANCELED" } });
+    expect(dismissed.calls).toEqual([]);
+  });
+
+  it("stops at the first refused file and shows the host's reason", async () => {
+    const files = fakeFiles([picked("a.mxl", "PK"), picked("b.musicxml", "<b/>")]);
+    const refusal = { ok: false, error: { error: "Compressed MusicXML (.mxl) cannot be imported yet.", code: "UNSUPPORTED_FORMAT", recoverable: false } };
+    const { studio, calls } = host(() => json(refusal), files.files);
+    expect(await studio.importFiles({ accept: ["score"], multiple: true })).toEqual(refusal);
+    expect(calls).toHaveLength(1);
+    const tooLarge = host(() => json({ error: "The file is larger than 16 MiB.", code: "FILE_TOO_LARGE", recoverable: false }, 413), fakeFiles([picked("a.musicxml", "<a/>")]).files);
+    expect(await tooLarge.studio.importFiles({ accept: ["score"] })).toMatchObject({ ok: false, error: { code: "FILE_TOO_LARGE", error: "The file is larger than 16 MiB." } });
+  });
+
+  it("refuses an answer whose references are not opaque references", async () => {
+    const files = fakeFiles([picked("a.musicxml", "<a/>")]);
+    const { studio } = host(() => json({ ok: true, references: [{ id: "/home/singer/a.musicxml" }] }), files.files);
+    expect(await studio.importFiles({ accept: ["score"] })).toMatchObject({ ok: false, error: { code: "SERVER_UNAVAILABLE" } });
   });
 });
 
