@@ -26,6 +26,7 @@ from sheet_music_mcp_core.errors import ProcessingError  # re-exported for serve
 from sheet_music_mcp_core.measures import select_measures
 
 from .follower import NoteFollower
+from .take import MAX_FRAMES_PER_NOTE, TakeHistory  # noqa: F401  (MAX_FRAMES_PER_NOTE re-exported)
 
 logger = logging.getLogger(__name__)
 
@@ -314,20 +315,45 @@ class PitchFrames:
         return frames
 
 
+# Blocks the server microphone may queue while the analysis catches up: about 3 s of audio.
+# Past that the newest blocks are dropped (and counted), so a stalled analysis cannot grow
+# memory without bound (PIT-13).
+MAX_QUEUED_BLOCKS = 128
+
+
 class SoundDeviceSource:
     """The server host's microphone through sounddevice / PortAudio (Practice Coach option A).
 
     The PortAudio callback only queues a copy of each block: no analysis, no locks. A daemon
-    worker hands the blocks to the sink, where the pitch analysis runs.
+    worker hands the blocks to the sink, where the pitch analysis runs. The queue is bounded
+    (``max_queued_blocks``); an exception in the sink is logged and kept as ``error``, and the
+    worker stops instead of dying silently.
     """
 
-    def __init__(self, sample_rate: int = TRACKER_SAMPLE_RATE, block_size: int = HOP_SIZE):
+    def __init__(
+        self,
+        sample_rate: int = TRACKER_SAMPLE_RATE,
+        block_size: int = HOP_SIZE,
+        max_queued_blocks: int = MAX_QUEUED_BLOCKS,
+    ):
         self._sample_rate = sample_rate
         self._block_size = block_size
+        self._max_queued = max_queued_blocks
         self._stream = None
         self._worker: Optional[threading.Thread] = None
-        self._queue: queue.Queue = queue.Queue()
+        self._queue: queue.Queue = queue.Queue(maxsize=max_queued_blocks)
         self._stop_event = threading.Event()
+        self._dropped = 0
+        self.error: Optional[Exception] = None
+
+    @property
+    def queued_blocks(self) -> int:
+        return self._queue.qsize()
+
+    @property
+    def dropped_blocks(self) -> int:
+        """Blocks dropped because the queue was full."""
+        return self._dropped
 
     def start(self, sink: AudioSink) -> None:
         try:
@@ -339,14 +365,19 @@ class SoundDeviceSource:
                 "PROCESSING_FAILED",
             )
 
-        self._queue = queue.Queue()
+        self._queue = queue.Queue(maxsize=self._max_queued)
         self._stop_event.clear()
+        self._dropped = 0
+        self.error = None
 
         def _audio_callback(indata, frames, time_info, status):
             if status:
                 logger.warning("sounddevice status: %s", status)
-            # Copy audio data to queue (non-blocking)
-            self._queue.put(indata[:, 0].copy() if indata.ndim > 1 else indata.copy())
+            # Copy audio data to queue (non-blocking); a full queue drops the block.
+            try:
+                self._queue.put_nowait(indata[:, 0].copy() if indata.ndim > 1 else indata.copy())
+            except queue.Full:
+                self._dropped += 1
 
         try:
             self._stream = sd.InputStream(
@@ -368,12 +399,21 @@ class SoundDeviceSource:
         self._worker.start()
 
     def _pump(self, sink: AudioSink) -> None:
+        reported = 0
         while not self._stop_event.is_set():
             try:
                 chunk = self._queue.get(timeout=0.1)
             except queue.Empty:
                 continue
-            sink(chunk)
+            if self._dropped > reported:
+                logger.warning("Analysis fell behind; dropped %d audio blocks.", self._dropped - reported)
+                reported = self._dropped
+            try:
+                sink(chunk)
+            except Exception as e:
+                logger.exception("Audio sink failed; the microphone worker stops.")
+                self.error = e
+                return
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -390,7 +430,7 @@ class SoundDeviceSource:
         finally:
             if worker is not None:
                 worker.join(timeout=2.0)
-            self._queue = queue.Queue()  # drop blocks nobody analysed
+            self._queue = queue.Queue(maxsize=self._max_queued)  # drop blocks nobody analysed
 
 
 # Pushed audio (proposal §7, memory exhaustion): a chunk holds at most about a second of audio
@@ -618,7 +658,9 @@ class ScoreSession:
 
         # Current position state (updated by worker thread)
         self._current_position: Optional[dict] = None
-        self._history: list[dict] = []  # one graded entry per voiced frame (and skipped note)
+        self._take = TakeHistory()  # the voiced frames per note (PIT-13)
+        self._last_index = 0  # the note of the last stored frame
+        self._failure: Optional[Exception] = None  # set when the analysis broke (PIT-13)
         self._tempo_bpm: Optional[int] = None  # set by start(); overrides score tempo
         self._octave_shift = octave_shift  # None: detected at the start of each take (PIT-9)
         # Called from the audio worker when a chunk holds singing; the registry counts it as
@@ -639,6 +681,13 @@ class ScoreSession:
     def is_monitoring(self) -> bool:
         """True while an audio source is feeding the session."""
         return self._stream is not None
+
+    @property
+    def state(self) -> str:
+        """"failed" when the live analysis broke, else "monitoring" or "loaded"."""
+        if self._failure is not None:
+            return "failed"
+        return "monitoring" if self.is_monitoring else "loaded"
 
     @property
     def audio_source(self) -> Optional[AudioSource]:
@@ -677,7 +726,9 @@ class ScoreSession:
             self._tempo_bpm = tempo_bpm
             self._follower = NoteFollower(self.note_sequence, self._tempo_ratio(), self._octave_shift)
             self._frames = PitchFrames()
-            self._history = []
+            self._take = TakeHistory()
+            self._last_index = 0
+            self._failure = None
             self._current_position = None
         source.start(self._feed)
         with self._lock:
@@ -693,12 +744,22 @@ class ScoreSession:
         """The sink every source delivers to: analyse the chunk and update the position.
 
         A chunk with a voiced frame is singing: it counts as session activity (``on_singing``,
-        set by the registry), so a take is not closed for want of polls (PIT-11).
+        set by the registry), so a take is not closed for want of polls (PIT-11). An exception
+        in the analysis marks the session failed (``state``) instead of killing the caller.
         """
+        if self._failure is not None:
+            return
         heard = False
-        for freq, confidence, elapsed_sec in self._frames.feed(chunk):
-            self._process_pitch_frame(freq, confidence, elapsed_sec)
-            heard = heard or freq > 0
+        try:
+            for freq, confidence, elapsed_sec in self._frames.feed(chunk):
+                self._process_pitch_frame(freq, confidence, elapsed_sec)
+                heard = heard or freq > 0
+        except Exception as e:
+            # A broken analysis must not vanish with the audio thread (PIT-13): the session
+            # reports it, and what was graded before stays available to stop().
+            logger.exception("Live pitch analysis failed for session %s", self.session_id)
+            self._failure = e
+            return
         if heard:
             self.on_singing()
 
@@ -719,21 +780,22 @@ class ScoreSession:
             return
 
         step = self._follower.voiced(elapsed_sec, freq_hz)
-        entry = self._graded(step.index, freq_hz, confidence)
         with self._lock:
+            for skipped in step.skipped:
+                self._take.skip(skipped)
             if step.reassign:
-                moved = self._history[len(self._history) - step.reassign:]
-                del self._history[len(self._history) - step.reassign:]
-                self._history.extend(_unvoiced_entry(self.note_sequence, i) for i in step.skipped)
-                self._history.extend(self._graded(step.index, e["sung_pitch_hz"], e["confidence"]) for e in moved)
-            else:
-                self._history.extend(_unvoiced_entry(self.note_sequence, i) for i in step.skipped)
-            self._history.append(entry)
-            self._current_position = _public(entry)
+                self._take.move_last(self._last_index, step.index, step.reassign)
+            self._take.add(step.index, freq_hz, confidence)
+            self._last_index = step.index
+            self._current_position = _public(self._graded(step.index, freq_hz, confidence))
+
+    def stored_frames(self) -> int:
+        """How many voiced frames the take holds (bounded per note)."""
+        with self._lock:
+            return self._take.stored_frames()
 
     def _graded(self, index: int, freq_hz: float, confidence: float) -> dict:
-        """A history entry: the frame graded against note ``index`` (with the note's index and
-        the frame's confidence, kept so the frame can be graded again against another note)."""
+        """A frame graded against note ``index``, with the note's index for the summary."""
         from .aligner import _hz_to_cents_deviation, frame_status
 
         note = self.note_sequence[index]
@@ -748,7 +810,6 @@ class ScoreSession:
             "accuracy_cents": None if status == "uncertain" else cents,
             "status": status,
             "note_index": index,
-            "confidence": confidence,
         }
 
     @property
@@ -757,7 +818,16 @@ class ScoreSession:
         return self._follower.index
 
     def get_position(self) -> dict:
-        """Return the most recent position/accuracy snapshot."""
+        """Return the most recent position/accuracy snapshot.
+
+        Raises ProcessingError (PROCESSING_FAILED) when the live analysis broke.
+        """
+        if self._failure is not None:
+            raise ProcessingError(
+                f"Live pitch analysis failed: {self._failure}",
+                "PROCESSING_FAILED",
+                hint="Call stop_monitoring for the summary so far, then start_monitoring to try again.",
+            )
         with self._lock:
             if self._current_position is None:
                 # Before any singing: the first note (a session always has one).
@@ -789,10 +859,10 @@ class ScoreSession:
             self._frames = PitchFrames()
 
         with self._lock:
-            history = list(self._history)
+            entries = self._take.entries(self._graded, lambda i: _unvoiced_entry(self.note_sequence, i))
 
-        # An empty history gives zero counts and no highlights.
-        summary = {**summarize(_by_note(history)), "octave_shift": self._follower.octave_shift}
+        # An empty take gives zero counts and no highlights.
+        summary = {**summarize(entries), "octave_shift": self._follower.octave_shift}
         return {"session_id": self.session_id, "summary": summary}
 
 
@@ -817,25 +887,15 @@ def _unvoiced_entry(note_sequence: list[dict], index: int) -> dict:
         "accuracy_cents": None,
         "status": "no_signal",
         "note_index": index,
-        "confidence": 0.0,
     }
 
 
-_INTERNAL_KEYS = ("note_index", "confidence")
+_INTERNAL_KEYS = ("note_index",)
 
 
 def _public(entry: dict) -> dict:
     """A history entry as a position snapshot shows it."""
     return {k: v for k, v in entry.items() if k not in _INTERNAL_KEYS}
-
-
-def _by_note(history: list[dict]) -> list[dict]:
-    """The history in score order, one block per note (a note re-acquired later is merged with
-    its earlier frames), without the no_signal placeholder of a note that has real frames.
-    Entries keep ``note_index``, which the summary groups by."""
-    voiced = {e["note_index"] for e in history if e["sung_pitch_hz"] is not None}
-    kept = [e for e in history if e["sung_pitch_hz"] is not None or e["note_index"] not in voiced]
-    return sorted(kept, key=lambda e: e["note_index"])
 
 
 # ---------------------------------------------------------------------------
@@ -950,7 +1010,7 @@ class SessionRegistry:
                     "session_id": session_id,
                     "part_id": session.part_id,
                     "part_name": session.part_name,
-                    "state": "monitoring" if session.is_monitoring else "loaded",
+                    "state": session.state,
                     "idle_seconds": round(max(0.0, now - self._last_active[session_id]), 1),
                 }
                 for session_id, session in self._sessions.items()

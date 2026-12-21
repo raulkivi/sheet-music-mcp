@@ -273,7 +273,7 @@ class TestProcessPitchFrame:
     def test_no_signal_frame_does_not_raise_or_populate_history(self):
         session = self._make_session()
         session._process_pitch_frame(0.0, 0.0, 0.1)
-        assert session._history == []
+        assert session.stored_frames() == 0
 
     def test_valid_frame_populates_history(self):
         """See docs/todo.md: `_history` was never appended to, so
@@ -281,8 +281,8 @@ class TestProcessPitchFrame:
         was actually sung."""
         session = self._make_session()
         session._process_pitch_frame(note_name_to_hz("C4"), 0.9, 0.1)
-        assert len(session._history) == 1
-        assert session._history[0]["status"] == "on_pitch"
+        assert session.stored_frames() == 1
+        assert session.get_position()["status"] == "on_pitch"
 
         summary = session.stop()["summary"]
         assert summary["accuracy_histogram"]["on_pitch"] == 1

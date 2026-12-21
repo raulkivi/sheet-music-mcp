@@ -330,8 +330,9 @@ async def list_tools():
             title="Practice sessions",
             annotations=ToolAnnotations(**READ_ONLY),
             description=(
-                "List the open practice sessions: session_id, part, state ('loaded' or "
-                "'monitoring' when the microphone is on) and idle_seconds. Sessions close after "
+                "List the open practice sessions: session_id, part, state ('loaded', "
+                "'monitoring' when the microphone is on, or 'failed' when the live analysis broke) "
+                "and idle_seconds. Sessions close after "
                 "PITCH_SESSION_IDLE_MINUTES idle (default 10, shown as idle_timeout_minutes; 0 = never)."
             ),
             input_schema={
