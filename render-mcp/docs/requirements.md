@@ -102,12 +102,12 @@ rules as FR-5) and link it from `health_check` (`_meta.ui.resourceUri`). The pag
 `clipboardWrite`. `health_check` declares `HEALTH_OUTPUT_SCHEMA` and returns the report as
 `structuredContent`; its text `content` is unchanged.
 
-### FR-9 — Rehearsal Studio UI resource (MCP Apps)
+### FR-9 — Rehearsal Studio integration
 
-The server MUST serve the shared Rehearsal Studio page as
-`ui://render/rehearsal-studio` from `render_mcp/ui/assets/rehearsal-studio.html`.
-`resources/list` and `resources/read` use the same packaged-asset and `UI_ASSET_MISSING`
-behavior as FR-5; this server remains independently deployable. The Studio page's score pane
+The server MUST NOT serve or list the Rehearsal Studio page (`ui://render/rehearsal-studio`),
+even when a stale `rehearsal-studio.html` sits in its package assets (STU-1). The page needs
+tools of several servers at once, so the local Studio host serves it
+([design](../../ui/docs/rehearsal-studio-host-design.md)). The Studio page's score pane
 MUST reuse the Score Viewer renderer contract, paging, zoom, part filtering and server-rendered
 fallback without embedding the Score Viewer page. PDF export MUST use the app-only
 `get_pdf`/`read_pdf_chunk` capability chain and delivery MUST receive only an opaque Studio

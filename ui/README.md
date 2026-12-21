@@ -29,9 +29,11 @@ Verovio WASM inlined; no network references). See
 
 The Rehearsal Studio workflows from Tasks 3-9, including proposals, capability degradation and
 responsive/accessibility behavior, are implemented behind `StudioHost`. The separate production cross-server host is
-unfinished, so `main.ts` intentionally constructs `UnavailableStudioHost`. Production remains
-explicitly degraded; Playwright fixtures and the test host are not bundled into that entry and do
-not imply release readiness.
+unfinished, so `main.ts` intentionally constructs `UnavailableStudioHost`, whose methods settle
+with unavailable outcomes (STU-2). The page is built and tested here but copied into no server
+wheel (STU-1, `unshipped` in `apps.config.mjs`); the planned local Studio host will serve it
+([docs/rehearsal-studio-host-design.md](docs/rehearsal-studio-host-design.md)). Playwright fixtures
+and the test host are not bundled into the production entry and do not imply release readiness.
 
 Node 20 or later. Dependency versions are exact and locked in `package-lock.json`.
 
@@ -81,11 +83,13 @@ the file, a server serves text-only tools.
    ```
 
    A page for several servers lists several targets (Setup Doctor: one entry, six targets).
+   A page that no single server can serve has `targets: []` and an `unshipped` reason (Rehearsal
+   Studio): it is built and tested, and `copy-assets` copies it nowhere.
 
 Setup Doctor is that case: `apps.config.mjs` lists all six servers, so `copy-assets` puts the one built page in each server's own package. Nothing else changes: `vite.config.ts`, `build.mjs`, `check-html.mjs`, `copy-assets.mjs`, the mock
 host and the release workflow all read the registry. `test/apps-registry.test.ts` fails if a name is
-not a safe file name, a target repeats, or an entry has no `apps/<name>/index.html` or points at a
-server package that does not exist.
+not a safe file name, a target repeats, an entry has no targets without an `unshipped` reason, or
+an entry has no `apps/<name>/index.html` or points at a server package that does not exist.
 
 ## Two render paths
 

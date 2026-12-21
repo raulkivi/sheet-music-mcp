@@ -23,7 +23,6 @@ from sheet_music_mcp_core.ui import (
     PackageAssetSource,
     UiRegistry,
     UiResource,
-    rehearsal_studio_resource,
 )
 from sheet_music_mcp_core.wiring import make_handlers, make_resource_handlers
 
@@ -73,12 +72,11 @@ ABC_WORKBENCH = UiResource(
 
 # The Setup Doctor renders health_check's structuredContent (docs/conventions.md: Health Reports).
 SETUP_DOCTOR = setup_doctor_resource("abc")
-REHEARSAL_STUDIO = rehearsal_studio_resource("abc")
 
 # Reads the HTML packaged under musicxml_abc_mcp/ui/assets/; tests replace ui_registry with
 # in-memory assets. Without a UI build the apps are hidden and the tools carry no _meta.ui.
 DEFAULT_UI_REGISTRY = UiRegistry(
-    [ABC_WORKBENCH, REHEARSAL_STUDIO, SETUP_DOCTOR],
+    [ABC_WORKBENCH, SETUP_DOCTOR],
     PackageAssetSource("musicxml_abc_mcp"),
 )
 ui_registry = DEFAULT_UI_REGISTRY

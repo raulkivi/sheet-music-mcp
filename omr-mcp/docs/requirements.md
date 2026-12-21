@@ -158,12 +158,12 @@ both tools may write a file, they use the `WRITES_FILE_DOWNLOADS` annotation pre
 W2-5). The server takes no score input, so it has no `musicxml_path` parameters and no
 `describe_score` tool.
 
-### FR-8 — Rehearsal Studio UI resource (MCP Apps)
+### FR-8 — Rehearsal Studio page not served
 
-The server MUST serve the shared Rehearsal Studio page as
-`ui://omr/rehearsal-studio` from `omr_mcp/ui/assets/rehearsal-studio.html`.
-`resources/list` and `resources/read` use the same packaged-asset and
-`UI_ASSET_MISSING` behavior as the other UI resources, with no cross-server dependency.
+The server MUST NOT serve or list the Rehearsal Studio page (`ui://omr/rehearsal-studio`),
+even when a stale `rehearsal-studio.html` sits in its package assets (STU-1). The page needs
+tools of several servers at once, so the local Studio host serves it
+([design](../../ui/docs/rehearsal-studio-host-design.md)).
 
 ### FR-9 — Rehearsal Studio recognition jobs
 

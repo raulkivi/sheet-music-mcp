@@ -12,11 +12,10 @@ def registry(*, packaged: bool) -> UiRegistry:
     """The server's UI registry over in-memory assets, with or without the built apps."""
     assets = {
         server.SCORE_VIEWER.asset: VIEWER_HTML,
-        server.REHEARSAL_STUDIO.asset: REHEARSAL_HTML,
         server.SETUP_DOCTOR.asset: SETUP_DOCTOR_HTML,
     } if packaged else {}
     return UiRegistry(
-        [server.SCORE_VIEWER, server.REHEARSAL_STUDIO, server.SETUP_DOCTOR],
+        [server.SCORE_VIEWER, server.SETUP_DOCTOR],
         InMemoryAssetSource(assets),
     )
 

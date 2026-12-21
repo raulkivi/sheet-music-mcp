@@ -18,6 +18,14 @@ Versions: `sheet-music-mcp-core` 0.3.4. The servers pick it up through their exi
   and delivered scores in `scores/` are never deleted. The core keeps a small ledger,
   `.sheet-music-artifacts.jsonl`, in the output root to know which files it may delete.
 
+### Changed
+
+- **Rehearsal Studio (STU-1, STU-2).** The six server wheels no longer contain the Rehearsal
+  Studio page and the servers no longer list `ui://<server>/rehearsal-studio`; the page shipped
+  disabled before, because one page cannot call several servers. It will be served by a local
+  Studio host instead (see `ui/docs/rehearsal-studio-host-design.md`). The core keeps
+  `rehearsal_studio_resource` for servers already published.
+
 ### Fixed
 
 - omr: `recognize_sheet_to_file` decodes the engine output before publishing it, so output that

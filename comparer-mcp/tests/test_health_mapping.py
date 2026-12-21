@@ -131,7 +131,6 @@ class TestServerWiring:
         registry = server.ui_registry
 
         assert registry.meta_for(server.DIFF_VIEWER) is None
-        assert registry.meta_for(server.REHEARSAL_STUDIO) is None
         assert registry.meta_for(server.SETUP_DOCTOR) is None
 
     async def test_call_tool_result_keeps_the_text_and_adds_the_report(self, monkeypatch):

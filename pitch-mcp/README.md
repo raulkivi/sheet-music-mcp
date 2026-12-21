@@ -42,7 +42,7 @@ UI build the tools carry no `_meta.ui`):
   microphone; the browser-microphone option is shown disabled.
 - **Setup Doctor** (`ui://pitch/setup-doctor`, linked from `health_check`): shows the health report
   with a copyable fix for each problem.
-- **Rehearsal Studio** (`ui://pitch/rehearsal-studio`): composes the Practice Coach controller
+- **Rehearsal Studio** (not served by this server; the local Studio host serves it): composes the Practice Coach controller
   through `StudioHost`, including browser/server capture fallback, hidden-tab handling, stale
   analysis rejection and structured part/bar findings.
 

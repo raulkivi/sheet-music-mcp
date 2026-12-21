@@ -29,14 +29,13 @@ def registry(*, packaged: bool) -> UiRegistry:
     assets = (
         {
             server.RECOGNITION_REVIEW.asset: REVIEW_HTML,
-            server.REHEARSAL_STUDIO.asset: REHEARSAL_HTML,
             server.SETUP_DOCTOR.asset: SETUP_HTML,
         }
         if packaged
         else {}
     )
     return UiRegistry(
-        [server.RECOGNITION_REVIEW, server.REHEARSAL_STUDIO, server.SETUP_DOCTOR],
+        [server.RECOGNITION_REVIEW, server.SETUP_DOCTOR],
         InMemoryAssetSource(assets),
     )
 

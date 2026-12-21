@@ -14,7 +14,6 @@ from sheet_music_mcp_core.ui import (
     UiRegistry,
     UiResource,
     client_supports_ui,
-    rehearsal_studio_resource,
 )
 from sheet_music_mcp_core.wiring import make_handlers, make_resource_handlers
 import asyncio
@@ -80,12 +79,11 @@ RECOGNITION_REVIEW = UiResource(
 )
 
 SETUP_DOCTOR = setup_doctor_resource("omr")
-REHEARSAL_STUDIO = rehearsal_studio_resource("omr")
 
 # Reads the HTML packaged under omr_mcp/ui/assets/; tests replace ui_registry with in-memory
 # assets. Without a UI build the app is hidden and the tools carry no _meta.ui.
 DEFAULT_UI_REGISTRY = UiRegistry(
-    [RECOGNITION_REVIEW, REHEARSAL_STUDIO, SETUP_DOCTOR],
+    [RECOGNITION_REVIEW, SETUP_DOCTOR],
     PackageAssetSource("omr_mcp"),
 )
 ui_registry = DEFAULT_UI_REGISTRY

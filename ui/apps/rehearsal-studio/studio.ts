@@ -1,11 +1,24 @@
 import type {
+  AssistantOutcome,
+  AssistantRequest,
   CapabilitySnapshot,
+  DeliveryOutcome,
+  DeliveryRequest,
+  ImportOutcome,
+  ImportRequest,
+  InvokeOptions,
+  InvokeOutcome,
   ProposedAction,
+  ReadOutcome,
+  RequestOptions,
+  ServerStatus,
   StudioHost,
+  ToolCall,
 } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { studioError } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { listParts } from "@sheet-music-mcp/ui-kit/score/parts";
 import { resolveCapability } from "@sheet-music-mcp/ui-kit/studio/capabilityMap";
+import { SERVER_IDS } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import {
   StudioExportCoordinator,
@@ -1862,32 +1875,44 @@ function fingerprint(value: string): string {
   return `${(first >>> 0).toString(36)}${(second >>> 0).toString(36)}`;
 }
 
-const unavailable = async (): Promise<never> => {
-  throw new Error("Studio workflows are not connected to a host in this shell build.");
-};
+const NOT_CONNECTED = "Studio workflows are not connected to a host in this shell build.";
+const NO_ASSISTANT = "No assistant is configured for this Studio.";
 
+/**
+ * The host of a build with no cross-server host: every method settles with the documented
+ * unavailable outcome instead of throwing, as the StudioHost contract requires (STU-2).
+ */
 export class UnavailableStudioHost implements StudioHost {
-  discover(): Promise<never> {
-    return unavailable();
+  async discover(_options?: RequestOptions): Promise<CapabilitySnapshot> {
+    return {
+      servers: Object.fromEntries(
+        SERVER_IDS.map((server): [string, ServerStatus] => [
+          server,
+          { server, availability: "not_configured", tools: [] },
+        ]),
+      ) as CapabilitySnapshot["servers"],
+      assistant: "not_configured",
+      observedAt: new Date().toISOString(),
+    };
   }
 
-  invoke(): Promise<never> {
-    return unavailable();
+  async invoke(_call: ToolCall, _options?: InvokeOptions): Promise<InvokeOutcome> {
+    return { ok: false, state: "failed", error: studioError("SERVER_UNAVAILABLE", NOT_CONNECTED) };
   }
 
-  read(): Promise<never> {
-    return unavailable();
+  async read(_reference: StudioReference, _options?: RequestOptions): Promise<ReadOutcome> {
+    return { ok: false, error: studioError("SERVER_UNAVAILABLE", NOT_CONNECTED) };
   }
 
-  deliver(): Promise<never> {
-    return unavailable();
+  async deliver(_request: DeliveryRequest, _options?: RequestOptions): Promise<DeliveryOutcome> {
+    return { ok: false, error: studioError("SERVER_UNAVAILABLE", NOT_CONNECTED) };
   }
 
-  importFiles(): Promise<never> {
-    return unavailable();
+  async importFiles(_request: ImportRequest, _options?: RequestOptions): Promise<ImportOutcome> {
+    return { ok: false, error: studioError("SERVER_UNAVAILABLE", NOT_CONNECTED) };
   }
 
-  ask(): Promise<never> {
-    return unavailable();
+  async ask(_request: AssistantRequest, _options?: RequestOptions): Promise<AssistantOutcome> {
+    return { ok: false, error: studioError("ASSISTANT_UNAVAILABLE", NO_ASSISTANT) };
   }
 }

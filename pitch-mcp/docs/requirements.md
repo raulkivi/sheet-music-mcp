@@ -106,12 +106,12 @@ The server MUST serve the Setup Doctor as `ui://pitch/setup-doctor`
 `clipboardWrite`. `health_check` declares `HEALTH_OUTPUT_SCHEMA` and returns the report as
 `structuredContent`; its text `content` is unchanged.
 
-### FR-14 — Rehearsal Studio UI resource (MCP Apps)
+### FR-14 — Rehearsal Studio integration
 
-The server MUST serve the shared Rehearsal Studio page as
-`ui://pitch/rehearsal-studio` from `pitch_mcp/ui/assets/rehearsal-studio.html`.
-`resources/list` and `resources/read` apply the standard packaged-asset and
-`UI_ASSET_MISSING` behavior while the server remains independently deployable. The Studio
+The server MUST NOT serve or list the Rehearsal Studio page (`ui://pitch/rehearsal-studio`),
+even when a stale `rehearsal-studio.html` sits in its package assets (STU-1). The page needs
+tools of several servers at once, so the local Studio host serves it
+([design](../../ui/docs/rehearsal-studio-host-design.md)). The Studio
 composes the Practice Coach controller through `StudioHost`: it uses `load_score` for an
 opaque score reference, `start_monitoring` / pushed chunks for capture, and the structured
 `stop_monitoring` summary for part/bar findings. It never embeds the focused Practice Coach page.

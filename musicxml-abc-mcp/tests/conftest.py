@@ -14,11 +14,10 @@ def registry(*, packaged: bool) -> UiRegistry:
     """The server's UI registry over in-memory assets, with or without a UI build."""
     assets = {
         server.ABC_WORKBENCH.asset: WORKBENCH_HTML,
-        server.REHEARSAL_STUDIO.asset: REHEARSAL_HTML,
         server.SETUP_DOCTOR.asset: SETUP_DOCTOR_HTML,
     } if packaged else {}
     return UiRegistry(
-        [server.ABC_WORKBENCH, server.REHEARSAL_STUDIO, server.SETUP_DOCTOR],
+        [server.ABC_WORKBENCH, server.SETUP_DOCTOR],
         InMemoryAssetSource(assets),
     )
 

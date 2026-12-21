@@ -109,12 +109,12 @@ The server MUST expose a tool that returns:
 - ABC standard version (2.1)
 - List of available tools
 
-### FR-5 — Rehearsal Studio UI resource (MCP Apps)
+### FR-5 — Rehearsal Studio integration
 
-The server MUST serve the shared Rehearsal Studio page as
-`ui://abc/rehearsal-studio` from `musicxml_abc_mcp/ui/assets/rehearsal-studio.html`.
-`resources/list` and `resources/read` apply the standard packaged-asset and
-`UI_ASSET_MISSING` behavior without depending on another MCP server.
+The server MUST NOT serve or list the Rehearsal Studio page (`ui://abc/rehearsal-studio`),
+even when a stale `rehearsal-studio.html` sits in its package assets (STU-1). The page needs
+tools of several servers at once, so the local Studio host serves it
+([design](../../ui/docs/rehearsal-studio-host-design.md)).
 
 The Studio Edit workflow MUST reuse the ABC Workbench's hunk selection, full-text editor and live
 `validate_abc` state. It MUST load the selected part and inclusive bar range with

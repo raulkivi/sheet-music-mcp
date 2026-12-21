@@ -174,12 +174,12 @@ present, two score panes that both scroll to the selected change's bar (AC-C3), 
 "Open in Score Viewer", which posts one fixed `ui/message` naming the saved files so the model
 chains to render-mcp (an app cannot call another server).
 
-### MCP Apps: Rehearsal Studio
+### Rehearsal Studio integration
 
-The server MUST serve the shared page as `ui://comparer/rehearsal-studio` from
-`comparer_mcp/ui/assets/rehearsal-studio.html`. `resources/list` and `resources/read`
-apply the standard packaged-asset and `UI_ASSET_MISSING` behavior; the server has no dependency
-on another MCP server. The Studio annotated-comparison export MUST run `compare_scores` and
+The server MUST NOT serve or list the Rehearsal Studio page (`ui://comparer/rehearsal-studio`),
+even when a stale `rehearsal-studio.html` sits in its package assets (STU-1). The page needs
+tools of several servers at once, so the local Studio host serves it
+([design](../../ui/docs/rehearsal-studio-host-design.md)). The Studio annotated-comparison export MUST run `compare_scores` and
 `get_diff_scores`, retain the resulting opaque score references, and deliver those references
 through the host. The UI MUST NOT expose `diff_id`, generated paths or inline tool output as a
 download location.

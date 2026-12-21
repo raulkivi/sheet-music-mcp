@@ -122,12 +122,12 @@ The server MUST serve the Setup Doctor as `ui://synth/setup-doctor`
 `clipboardWrite`. `health_check` declares `HEALTH_OUTPUT_SCHEMA` and returns the report as
 `structuredContent`; its text `content` is unchanged.
 
-### FR-8 — Rehearsal Studio UI resource (MCP Apps)
+### FR-8 — Rehearsal Studio integration
 
-The server MUST serve the shared Rehearsal Studio page as
-`ui://synth/rehearsal-studio` from `synth_mcp/ui/assets/rehearsal-studio.html`.
-`resources/list` and `resources/read` apply the existing packaged-asset and
-`UI_ASSET_MISSING` behavior without depending on another MCP server. The Studio's
+The server MUST NOT serve or list the Rehearsal Studio page (`ui://synth/rehearsal-studio`),
+even when a stale `rehearsal-studio.html` sits in its package assets (STU-1). The page needs
+tools of several servers at once, so the local Studio host serves it
+([design](../../ui/docs/rehearsal-studio-host-design.md)). The Studio's
 playback adapter and audio export use the opaque score reference with `synthesize`, then
 page `read_audio_chunk` for playback or deliver the returned audio reference for export.
 The Studio MUST never expose a local output path or report export success without a

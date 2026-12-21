@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Proposed. No item is implemented yet.
+**Status:** In progress. Done so far: Core C1 to C5, C7 and C8; omr OMR-6; render REN-8; release Q1 and Q2; Studio STU-1 and STU-2. See [CHANGELOG.md](../../CHANGELOG.md).
 
 ## Purpose
 
@@ -22,7 +22,7 @@ indexes one plan per component, so each can be scheduled, reviewed and released 
 | sheet-music-mcp-core | [sheet-music-mcp-core/docs/remediation-plan.md](../../sheet-music-mcp-core/docs/remediation-plan.md) | 13 | Generated files are never cleaned up |
 | MCP Apps pages | [ui/docs/mcp-apps-remediation-plan.md](../../ui/docs/mcp-apps-remediation-plan.md) | 14 | Pages cannot read the results of the tools that open them |
 | UI platform (kit, build, tests) | [ui/docs/ui-platform-remediation-plan.md](../../ui/docs/ui-platform-remediation-plan.md) | 9 | Mock host hides gaps a real host would expose |
-| Rehearsal Studio | [ui/docs/rehearsal-studio-remediation-plan.md](../../ui/docs/rehearsal-studio-remediation-plan.md) | 6 | Production page ships disabled in every wheel |
+| Rehearsal Studio | [ui/docs/rehearsal-studio-remediation-plan.md](../../ui/docs/rehearsal-studio-remediation-plan.md) | 6 | No production host yet; the page runs only against test hosts (STU-1, STU-2 done) |
 | Release, CI, tests and docs | [release-and-quality-plan.md](release-and-quality-plan.md) | 10 | Unit suites pass while engines are mocked |
 
 ## How to read a plan

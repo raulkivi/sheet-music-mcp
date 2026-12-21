@@ -41,6 +41,13 @@ describe("the registry", () => {
     ]);
   });
 
+  // STU-1: the Studio needs several servers at once, so no single server may ship it.
+  it("builds the Rehearsal Studio in ui/ but ships it in no server wheel", () => {
+    expect(appNames(APPS)).toContain("rehearsal-studio");
+    expect(apps["rehearsal-studio"]?.targets).toEqual([]);
+    expect(plan(APPS).filter((copy) => copy.from === distFile("rehearsal-studio"))).toEqual([]);
+  });
+
   it("has an apps/<name>/index.html for every entry", () => {
     for (const name of appNames(APPS) as string[]) {
       expect(existsSync(new URL(`../apps/${name}/index.html`, import.meta.url)), name).toBe(true);
@@ -63,9 +70,18 @@ describe("validateRegistry", () => {
   });
 
   it("rejects an app without targets or with a malformed target", () => {
+    expect(validate({ a: {} })).toEqual([expect.stringContaining("at least one target")]);
     expect(validate({ a: { targets: [] } })).toEqual([expect.stringContaining("at least one target")]);
     expect(validate({ a: { targets: [{ server: "render-mcp" }] } })).toHaveLength(1);
     expect(validate({ a: { targets: [{ server: "x/../y", pkg: "p" }] } })).toHaveLength(1);
+  });
+
+  it("accepts no targets only for a page that says why it is not shipped", () => {
+    expect(validate({ a: { targets: [], unshipped: "Needs several servers." } })).toEqual([]);
+    expect(validate({ a: { targets: [], unshipped: "" } })).toEqual([expect.stringContaining("at least one target")]);
+    expect(validate({ a: { ...viewer, unshipped: "Needs several servers." } })).toEqual([
+      expect.stringContaining("unshipped"),
+    ]);
   });
 
   it("rejects two targets that write the same file", () => {

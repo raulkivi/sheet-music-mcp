@@ -15,10 +15,9 @@ def registry(*, packaged: bool) -> UiRegistry:
     assets = {}
     if packaged:
         assets[server.PRACTICE_COACH.asset] = COACH_HTML
-        assets[server.REHEARSAL_STUDIO.asset] = REHEARSAL_HTML
         assets[server.SETUP_DOCTOR.asset] = DOCTOR_HTML
     return UiRegistry(
-        [server.PRACTICE_COACH, server.REHEARSAL_STUDIO, server.SETUP_DOCTOR],
+        [server.PRACTICE_COACH, server.SETUP_DOCTOR],
         InMemoryAssetSource(assets),
     )
 

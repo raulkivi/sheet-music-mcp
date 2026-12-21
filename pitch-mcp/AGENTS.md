@@ -16,7 +16,6 @@ complete, plus:
   `structuredContent`, app-only `get_score_for_session`; page in `ui/apps/practice-coach/`,
   see requirements IR-5b).
 - Setup Doctor (`ui://pitch/setup-doctor`, `health_check`).
-- Rehearsal Studio (`ui://pitch/rehearsal-studio`, shared shell).
 - Browser-microphone mode (`start_monitoring` `source: "pushed"`, app-only
   `push_audio_chunk`, the `AudioSource` refactor). The page captures 16 kHz mono PCM through an
   AudioWorklet and pushes roughly 100 ms chunks; permission failure falls back to the server mic.
