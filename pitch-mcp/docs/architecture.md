@@ -469,6 +469,7 @@ queues chunks. The reaper takes the registry lock briefly and stops sessions out
 |----------|------|
 | Audio file not found ("audio_path: file not found"; the path only in the server log) | `FILE_NOT_FOUND` |
 | Audio that is not 16-bit PCM WAV (by header), or cannot be read ("audio_path: the file could not be read") | `UNSUPPORTED_FORMAT` |
+| Recording over `PITCH_MAX_AUDIO_BYTES` (size by `stat`) or `PITCH_MAX_AUDIO_SECONDS` (WAV header), checked before any sample is read (`utils.check_audio_limits`) | `FILE_TOO_LARGE` |
 | `tempo_bpm` outside 20..400, bad `octave_shift` | `INVALID_PARAMETER` |
 | Audio processing failed in a live session | `PROCESSING_FAILED` |
 | MusicXML parse failure | `INVALID_INPUT` |

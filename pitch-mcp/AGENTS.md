@@ -197,7 +197,10 @@ MXL test fixtures are in `../tests/fixtures/scores/` (12 SATB files, original, g
   cases are in `tests/test_audio_roots.py`. Engine functions (`analyze_recording`,
   `detect_pitches`) do not confine: call them only with a confined path.
 - **`analyze_recording` accepts 16-bit PCM WAV only**, judged by the header (`wave` module), not the
-  extension. Tests that only need an accepted path write one with `tests/wav_files.pcm_wav`.
+  extension. Then `utils.check_audio_limits` refuses (`FILE_TOO_LARGE`) a file over
+  `PITCH_MAX_AUDIO_BYTES` (default 200 MiB, by `stat`) or longer than `PITCH_MAX_AUDIO_SECONDS`
+  (default 1800, from the header), read per call; invalid values fall back with a warning, like
+  `PITCH_SESSION_IDLE_MINUTES`. Errors name `audio_path`, never the path (logged instead). Tests that only need an accepted path write one with `tests/wav_files.pcm_wav`.
 - **`measures` cuts the score in the engine** (`_select` / `ScoreSession.__init__`: core
   `select_measures(text, measures)` before `extract_part_notes`). The timeline starts at
   0 s at `start`; measures keep printed numbers; `measure_count` counts from `start` (bar 1 without

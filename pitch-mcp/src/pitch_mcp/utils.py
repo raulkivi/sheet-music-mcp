@@ -10,9 +10,9 @@ import math
 import os
 import wave
 from pathlib import Path
-from typing import Optional
+from typing import BinaryIO, Mapping, Optional, Union
 
-from sheet_music_mcp_core.errors import public_message
+from sheet_music_mcp_core.errors import ProcessingError, public_message
 from sheet_music_mcp_core.parts import PartInfo, music21_part_infos, resolve_part
 from sheet_music_mcp_core.sounding import sounding_pitches
 from sheet_music_mcp_core.tempos import tempo_map
@@ -65,6 +65,108 @@ def _wav_format_problem(path: Path) -> str:
     if width != 2:
         return f"{8 * width}-bit PCM"
     return ""
+
+
+MAX_AUDIO_BYTES_ENV = "PITCH_MAX_AUDIO_BYTES"
+MAX_AUDIO_SECONDS_ENV = "PITCH_MAX_AUDIO_SECONDS"
+DEFAULT_MAX_AUDIO_BYTES = 200 * 1024 * 1024
+DEFAULT_MAX_AUDIO_SECONDS = 30 * 60
+
+
+def max_audio_bytes(environ: Optional[Mapping[str, str]] = None) -> int:
+    """``PITCH_MAX_AUDIO_BYTES``: the largest recording ``analyze_recording`` reads, in bytes.
+
+    200 MiB when unset or empty. Anything that is not a whole number above 0 logs a warning and
+    gives the default too, so a typo never lifts the limit.
+    """
+    raw = _limit_text(MAX_AUDIO_BYTES_ENV, environ)
+    if not raw:
+        return DEFAULT_MAX_AUDIO_BYTES
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value <= 0:
+        logger.warning(
+            "%s=%r is not a whole number of bytes above 0; using the default %d.",
+            MAX_AUDIO_BYTES_ENV, raw, DEFAULT_MAX_AUDIO_BYTES,
+        )
+        return DEFAULT_MAX_AUDIO_BYTES
+    return value
+
+
+def max_audio_seconds(environ: Optional[Mapping[str, str]] = None) -> float:
+    """``PITCH_MAX_AUDIO_SECONDS``: the longest recording ``analyze_recording`` reads.
+
+    30 minutes when unset or empty; fractions are allowed. Anything that is not a finite number
+    above 0 logs a warning and gives the default too.
+    """
+    raw = _limit_text(MAX_AUDIO_SECONDS_ENV, environ)
+    if not raw:
+        return DEFAULT_MAX_AUDIO_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value <= 0:
+        logger.warning(
+            "%s=%r is not a number of seconds above 0; using the default %d.",
+            MAX_AUDIO_SECONDS_ENV, raw, DEFAULT_MAX_AUDIO_SECONDS,
+        )
+        return DEFAULT_MAX_AUDIO_SECONDS
+    return value
+
+
+def _limit_text(name: str, environ: Optional[Mapping[str, str]]) -> str:
+    environ = os.environ if environ is None else environ
+    return environ.get(name, "").strip()
+
+
+AudioSource = Union[str, "os.PathLike[str]", BinaryIO]
+
+
+def check_audio_limits(source: AudioSource, environ: Optional[Mapping[str, str]] = None) -> None:
+    """Refuse a recording over ``max_audio_bytes()`` or ``max_audio_seconds()``.
+
+    ``source`` is a path or an open binary file of a 16-bit PCM WAV (already checked by
+    ``validate_audio_path``). The size comes from ``stat``, the duration from the WAV header; no
+    sample is read. Raises ProcessingError FILE_TOO_LARGE with the limit and the variable that
+    sets it, never the path. An open file is left at its start.
+    """
+    limit = max_audio_bytes(environ)
+    if _audio_size(source) > limit:
+        raise ProcessingError(
+            f"audio_path is larger than the limit of {limit} bytes",
+            "FILE_TOO_LARGE",
+            hint=f"Use a shorter recording, or raise {MAX_AUDIO_BYTES_ENV} in the server configuration.",
+        )
+    seconds = max_audio_seconds(environ)
+    if _audio_seconds(source) > seconds:
+        raise ProcessingError(
+            f"audio_path is longer than the limit of {seconds:g} seconds",
+            "FILE_TOO_LARGE",
+            hint=f"Use a shorter recording, or raise {MAX_AUDIO_SECONDS_ENV} in the server configuration.",
+        )
+
+
+def _audio_size(source: AudioSource) -> int:
+    if hasattr(source, "fileno"):
+        return os.fstat(source.fileno()).st_size
+    return os.stat(source).st_size
+
+
+def _audio_seconds(source: AudioSource) -> float:
+    opened = source if hasattr(source, "read") else os.fspath(source)
+    if hasattr(opened, "seek"):
+        opened.seek(0)
+    try:
+        with wave.open(opened, "rb") as wav:
+            rate = wav.getframerate()
+            frames = wav.getnframes()
+    finally:
+        if hasattr(opened, "seek"):
+            opened.seek(0)
+    return frames / rate if rate > 0 else 0.0
 
 
 def validate_musicxml(musicxml: str) -> tuple[bool, str]:

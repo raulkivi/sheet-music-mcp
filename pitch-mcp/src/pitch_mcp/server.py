@@ -65,7 +65,13 @@ from .presenter import (
     present_session,
     present_stop,
 )
-from .utils import validate_audio_path, validate_musicxml, validate_session_id
+from .utils import (
+    AUDIO_UNREADABLE,
+    check_audio_limits,
+    validate_audio_path,
+    validate_musicxml,
+    validate_session_id,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -490,6 +496,13 @@ async def _analyze_recording(arguments: dict, ctx) -> CallToolResult:
     if not ok:
         code = "FILE_NOT_FOUND" if "not found" in err else "UNSUPPORTED_FORMAT"
         return _error(error_content(err, code))
+    try:
+        await run_blocking(check_audio_limits, audio_path)
+    except ProcessingError as e:
+        return _error(processing_error_content(e))
+    except (OSError, EOFError) as e:
+        logger.warning("Audio file %s could not be read: %s", audio_path, e)
+        return _error(error_content(AUDIO_UNREADABLE, "UNSUPPORTED_FORMAT"))
 
     try:
         musicxml = await _reference_score(arguments, ctx)

@@ -199,6 +199,13 @@ error text: a missing file is "audio_path: file not found" (`FILE_NOT_FOUND`), a
 be read is "audio_path: the file could not be read" (`UNSUPPORTED_FORMAT`). The detail (resolved
 path, reason) is logged at warning level on the server.
 
+A recording MUST be refused with `FILE_TOO_LARGE`, after the folder and format checks and before
+any sample is read, when its file size (by `stat`) exceeds `PITCH_MAX_AUDIO_BYTES` (default 200
+MiB) or its duration (frames / rate from the WAV header) exceeds `PITCH_MAX_AUDIO_SECONDS`
+(default 1800, 30 minutes; fractions allowed). The message states the limit and the `hint` names
+the variable; neither names the path. An unset or empty variable gives the default; an invalid or
+non-positive value gives the default with a logged warning.
+
 The server MUST expose the shared `describe_score` tool (title, composer, key, time, tempo,
 parts with IDs, names, clefs and ranges, measures, lyrics, duration) so a client can learn the
 part IDs without loading the score into a session.
@@ -614,7 +621,7 @@ folders, `os.pathsep`-separated) and `SHEET_MUSIC_MAX_SCORE_BYTES` (default 16 M
 | Code | Condition |
 |------|-----------|
 | `FILE_NOT_FOUND` | `audio_path` inside the read roots does not exist; `musicxml_path` inside the read roots does not exist |
-| `FILE_TOO_LARGE` | `musicxml_path` (or an `.mxl` member) is larger than `SHEET_MUSIC_MAX_SCORE_BYTES` |
+| `FILE_TOO_LARGE` | `musicxml_path` (or an `.mxl` member) is larger than `SHEET_MUSIC_MAX_SCORE_BYTES`; the `audio_path` recording is larger than `PITCH_MAX_AUDIO_BYTES` or longer than `PITCH_MAX_AUDIO_SECONDS` |
 | `UNSUPPORTED_FORMAT` | Audio file is not 16-bit PCM WAV |
 | `INVALID_INPUT` | MusicXML cannot be parsed (inline or from `musicxml_path`) |
 | `INVALID_PARAMETER` | Part name not found in score; both or neither of `musicxml` / `musicxml_path`; `audio_path` outside the read roots; `musicxml_path` outside the read roots or with a wrong suffix; `measures` reversed, malformed or outside the score (with a `hint` naming its first and last bars) |
