@@ -292,16 +292,21 @@ def _notes(note_results: list[dict]) -> list[tuple[int, str, Optional[float]]]:
 
 
 def _note_groups(note_results: list[dict]) -> list[tuple[tuple, list[dict]]]:
-    """Consecutive entries of one note (same measure, beat and expected pitch), grouped."""
+    """Consecutive entries of one note (same measure, beat and expected pitch), grouped.
+
+    Entries that carry a ``note_index`` (the live history) are grouped by it as well, so a bar
+    sung twice through a repeat stays two notes even where both share measure, beat and pitch.
+    """
     groups: list[tuple[tuple, list[dict]]] = []
     for entry in note_results:
         pitch = entry.get("expected", entry.get("expected_note"))
         key = (entry.get("measure"), entry.get("beat"), pitch)
-        if groups and groups[-1][0] == key:
+        identity = (entry.get("note_index"), key)
+        if groups and groups[-1][2] == identity:
             groups[-1][1].append(entry)
         else:
-            groups.append((key, [entry]))
-    return groups
+            groups.append((key, [entry], identity))
+    return [(key, entries) for key, entries, _ in groups]
 
 
 def _graded_cents(entries: list[dict]) -> list[int]:

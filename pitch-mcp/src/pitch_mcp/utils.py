@@ -4,13 +4,18 @@ Input validation and music theory helpers for pitch-mcp.
 No MCP SDK imports and no business logic here.
 """
 
+import copy
+import logging
 import math
 import os
 from pathlib import Path
 from typing import Optional
 
 from sheet_music_mcp_core.parts import PartInfo, music21_part_infos, resolve_part
+from sheet_music_mcp_core.sounding import sounding_pitches
 from sheet_music_mcp_core.tempos import tempo_map
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -104,13 +109,23 @@ def extract_note_sequence(musicxml_str: str, part_id: str) -> list[dict]:
     return extract_part_notes(musicxml_str, part_id)[1]
 
 
-def extract_part_notes(musicxml_str: str, part_id: str) -> tuple[PartInfo, list[dict]]:
-    """Resolve one part and extract its notes as a time-stamped sequence.
+def extract_part_notes(
+    musicxml_str: str, part_id: str, voice: Optional[str] = None
+) -> tuple[PartInfo, list[dict]]:
+    """Resolve one part and extract the notes a singer sings, as a time-stamped sequence.
+
+    The sequence follows the performance (PIT-8): repeats and endings are expanded (measures keep
+    their printed numbers, so a repeated bar appears twice), only one voice of a part written in
+    several voices is kept, grace notes are left out (they take no time), tied notes are one note,
+    and pitches are sounding pitches (a tenor in treble clef with an octave ``<transpose>``
+    sounds an octave lower; core ``sounding``). A chord gives its highest pitch.
 
     Args:
         musicxml_str: MusicXML document as a string.
         part_id: The part to extract: ID, name or voice (e.g. 'P1', 'Soprano', 'S'). Parts are
             selected by position against stable MusicXML part IDs, never music21's part.id.
+        voice: The MusicXML voice to keep where a measure has several, e.g. "2"; default the
+            first voice of each such measure (usually the upper line).
 
     Returns:
         (PartInfo of the resolved part, list of dicts):
@@ -147,24 +162,23 @@ def extract_part_notes(musicxml_str: str, part_id: str) -> tuple[PartInfo, list[
 
     infos = music21_part_infos(all_parts)
     chosen = resolve_part(part_id, infos)
-    part, info = next((p, i) for p, i in zip(all_parts, infos) if i.id == chosen)
+    position, info = next((i, inf) for i, inf in enumerate(infos) if inf.id == chosen)
+
+    score = _expand_repeats(score)
+    part = _one_voice(score.parts[position], voice)
 
     # Build a MetronomeMap so we can convert offsets to seconds
     metronome_map = _build_metronome_map(score)
 
     result: list[dict] = []
     # A tied note is one sung note: stripTies merges each chain into its first note (PIT-2).
-    for elem in part.stripTies().flatten().notesAndRests:
-        if isinstance(elem, music21.note.Rest):
+    for elem in part.stripTies().flatten().notes:
+        if elem.duration.isGrace:
             continue
-
-        # Handle chords: take the highest pitch (melody note)
-        if hasattr(elem, "pitches"):
-            pitch = elem.pitches[-1]  # highest pitch in chord
-        elif hasattr(elem, "pitch"):
-            pitch = elem.pitch
-        else:
+        pitches = sounding_pitches(elem)
+        if not pitches:
             continue
+        pitch = max(pitches, key=lambda p: p.ps)  # a chord: its highest (melody) pitch
 
         offset_ql = float(elem.offset)  # offset in quarter lengths from score start
         dur_ql = float(elem.quarterLength)
@@ -192,6 +206,42 @@ def extract_part_notes(musicxml_str: str, part_id: str) -> tuple[PartInfo, list[
         )
 
     return info, result
+
+
+def _expand_repeats(score):
+    """The score with its repeats and endings written out, or unchanged when it has none.
+
+    music21 refuses repeats it cannot resolve (a backward repeat without its pair across parts,
+    for instance); the score is then used as written and a warning is logged, so the take is
+    graded against the bars as printed rather than failing.
+    """
+    has_repeats = any(True for _ in score.recurse().getElementsByClass("Repeat")) or any(
+        True for _ in score.recurse().getElementsByClass("RepeatBracket")
+    )
+    if not has_repeats:
+        return score
+    try:
+        return score.expandRepeats()
+    except Exception as e:  # music21 raises its own ExpanderException and others
+        logger.warning("Could not expand the repeats (%s); using the score as written.", e)
+        return score
+
+
+def _one_voice(part, voice: Optional[str]):
+    """``part`` with one voice per measure: ``voice`` where a measure has it, else the first."""
+    measures = list(part.getElementsByClass("Measure"))
+    if not any(len(m.voices) > 1 for m in measures):
+        return part
+    part = copy.deepcopy(part)
+    for measure in part.getElementsByClass("Measure"):
+        voices = list(measure.voices)
+        if len(voices) <= 1:
+            continue
+        keep = next((v for v in voices if str(v.id) == str(voice)), voices[0]) if voice else voices[0]
+        for v in voices:
+            if v is not keep:
+                measure.remove(v)
+    return part
 
 
 # ---------------------------------------------------------------------------

@@ -726,10 +726,11 @@ def _public(entry: dict) -> dict:
 
 def _by_note(history: list[dict]) -> list[dict]:
     """The history in score order, one block per note (a note re-acquired later is merged with
-    its earlier frames), without the no_signal placeholder of a note that has real frames."""
+    its earlier frames), without the no_signal placeholder of a note that has real frames.
+    Entries keep ``note_index``, which the summary groups by."""
     voiced = {e["note_index"] for e in history if e["sung_pitch_hz"] is not None}
     kept = [e for e in history if e["sung_pitch_hz"] is not None or e["note_index"] not in voiced]
-    return [_public(e) for e in sorted(kept, key=lambda e: e["note_index"])]
+    return sorted(kept, key=lambda e: e["note_index"])
 
 
 # ---------------------------------------------------------------------------
