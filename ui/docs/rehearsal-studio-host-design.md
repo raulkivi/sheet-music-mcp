@@ -410,6 +410,11 @@ handed to the page in its first load from the loopback origin, required on every
 request, compared in constant time and never logged or put in a URL; request bodies and imported
 files bounded, with a clear error.
 
+Phase 2 also closes one gap in stopping servers: a checkout server runs as `uv` with the Python
+server as its child, and a forced kill reaches only `uv`. Before a port opens, a server that
+ignores the polite stop must be ended together with its child processes, with a test that uses a
+real two-level process tree.
+
 ## 9. What this document could not verify
 
 - The current ext-apps specification text on cross-server calls, on receiving other tool results,
