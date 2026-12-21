@@ -166,6 +166,17 @@ jobs:
       - name: Build
         working-directory: ${{ steps.tag.outputs.server }}
         run: uv build
+      # Q5: what is about to go to PyPI holds its pages and installs and starts with no local
+      # sources. Core comes from PyPI here, which the core-bound job has just proven exists.
+      - name: Check the wheel installs from a clean environment
+        env:
+          SERVER: ${{ steps.tag.outputs.server }}
+        run: |
+          pages=()
+          if [ "$SERVER" != "sheet-music-mcp-core" ]; then
+            for page in $(node ui/scripts/server-pages.mjs "$SERVER"); do pages+=(--page "$page"); done
+            uv run --project tools/release-evidence --frozen --no-dev release-evidence check-wheel "$SERVER"/dist/*.whl "$SERVER" "${pages[@]}" --install
+          fi
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:

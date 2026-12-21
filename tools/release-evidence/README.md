@@ -14,6 +14,12 @@ that uses only the standard library. It is not published to PyPI.
 Separately, `release-evidence core-bound PACKAGE` (job `core-bound` in `publish.yml`) fails a server tag while the
 server's `sheet-music-mcp-core>=X` minimum is not on PyPI, so the core is always tagged first.
 
+`release-evidence check-wheel WHEEL SERVER --page NAME ... [--install]` checks a built server wheel: the package,
+entry point and one built page per name `ui/scripts/server-pages.mjs SERVER` lists, no Rehearsal Studio page and no
+tests. `--install` also installs it into a clean environment (core from PyPI), imports `<package>.server`, starts it
+over stdio and lists its tools and `ui://` resources. `wheels.yml` runs the contents check on every pull request;
+`publish.yml` runs the install check before upload.
+
 ## How it works
 
 - A run writes a **schema-1 JSON record** with these fields: `schema`, `suite`, `commit` (full SHA of HEAD when the run started), `dirty`, `versions`, `environment` (`platform` and an input-device *type*), `tests` (`title`, `state`, `skipReason`), `ranAt` and `notes`.
