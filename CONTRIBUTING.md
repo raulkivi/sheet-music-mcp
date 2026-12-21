@@ -46,7 +46,8 @@ Rules of thumb:
    the approach before you invest time.
 2. Fork the repo and create a branch from `main`.
 3. Write a failing test, then the code that makes it pass.
-4. Run the tests for every server you touched.
+4. Run the tests for every server you touched, then `tools/check-fast` (the fast CI checks:
+   spelling, diagrams, lock files, versions) before you push.
 5. Update the relevant README, `SETUP.md` or `docs/` page if behavior changes.
 6. Open a pull request using the template and describe what changed and why.
 

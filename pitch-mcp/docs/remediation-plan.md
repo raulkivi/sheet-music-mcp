@@ -98,6 +98,7 @@ means verified with a fake collaborator only.
 | P3 entry point | Open: the follower still starts from the first note of the selection (use `measures`) | - |
 | P3 APP-5 | Open: `analyze_recording` returns no session reference | - |
 | P3 human voice | Open: needs a consent-cleared recording and the real-microphone evidence | - |
+| Follow-up: inputs and bounds | Open: `audio_path` is not confined to configured folders, and its errors tell a missing file from an unreadable one; `analyze_recording` has no size or duration limit; two error messages echo the library's exception text; live sessions and repeat expansion have no upper bound. Found by the security review of the pitch pull request; all rated low. | - |
 
 Remaining risks: a loud mains hum (above the 50 Hz floor and the level gate) is graded; the live
 `auto` octave shift is fixed by the first 6 confirming frames; under 20% matching frames the
