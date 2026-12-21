@@ -221,7 +221,8 @@ async function startingPitches(page: Page): Promise<void> {
   await page.getByRole("tab", { name: "Practice" }).click();
   await expect(page.locator("#practice-pitches")).toBeEnabled({ timeout: 90_000 });
   await page.locator("#practice-pitches").click();
-  await expect(page.locator("#practice-pitches-text")).toBeVisible();
+  // A real synth-mcp renders the clip first, which can take longer than the default wait.
+  await expect(page.locator("#practice-pitches-text")).toBeVisible({ timeout: 60_000 });
   await expect(page.locator("#practice-pitches-text")).toContainText("Starting pitch");
   await expect(page.locator("#practice-clip")).toHaveAttribute("src", /^data:audio\/wav;base64,UklGR/, { timeout: 30_000 });
 }
