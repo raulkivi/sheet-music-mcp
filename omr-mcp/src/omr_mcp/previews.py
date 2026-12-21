@@ -16,7 +16,7 @@ from typing import Callable
 
 from PIL import Image, ImageOps
 from sheet_music_mcp_core.artifacts import DEFAULT_TTL_SECONDS, ArtifactStore
-from sheet_music_mcp_core.errors import ProcessingError
+from sheet_music_mcp_core.errors import ProcessingError, public_message
 from sheet_music_mcp_core.expiring import EntryNotFound, ExpiringTable
 from sheet_music_mcp_core.output_commit import OutputCommitter
 from sheet_music_mcp_core.paths import new_output_path
@@ -50,14 +50,15 @@ def write_source_preview(image_path: str | Path, *, committer: OutputCommitter |
             image = _on_white(image)
             image.thumbnail((MAX_PREVIEW_SIDE, MAX_PREVIEW_SIDE))
     except (OSError, ValueError, Image.DecompressionBombError) as e:
-        raise ProcessingError(f"Cannot make a preview of the image: {e}", "INVALID_INPUT") from e
+        message = public_message(e, "Cannot make a preview of the image", logger=logger)
+        raise ProcessingError(message, "INVALID_INPUT") from e
     target = new_output_path("source-preview", ".jpg", subdir="previews")
     try:
         (committer or _COMMITTER).commit(
             target, lambda temporary: image.save(temporary, "JPEG", quality=_JPEG_QUALITY)
         )
     except OSError as e:  # The JPEG encoder; the committer raises ProcessingError itself.
-        raise ProcessingError(f"Cannot write the preview: {e}", "PROCESSING_FAILED") from e
+        raise ProcessingError(public_message(e, "Cannot write the preview", logger=logger), "PROCESSING_FAILED") from e
     return target
 
 

@@ -11,6 +11,7 @@ from sheet_music_mcp_core.annotations import READ_ONLY, WRITES_FILE
 from sheet_music_mcp_core.artifacts import MAX_CHUNK_BYTES, FileArtifactStore, chunk_payload
 from sheet_music_mcp_core.blocking import run_blocking
 from sheet_music_mcp_core.content import audio_block, error_content, file_link, processing_error_content
+from sheet_music_mcp_core.errors import public_message
 from sheet_music_mcp_core.health import HEALTH_OUTPUT_SCHEMA, setup_doctor_resource
 from sheet_music_mcp_core.measures import MEASURES_PROPERTY, select_measures
 from sheet_music_mcp_core.output_commit import OutputCommitter
@@ -372,8 +373,7 @@ async def _get_parts(arguments: dict, ctx) -> CallToolResult:
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
-        logger.error("get_parts unexpected error: %s", e)
-        return _error(error_content(f"Unexpected error: {e}", "PROCESSING_FAILED"))
+        return _error(error_content(public_message(e, "Unexpected error", logger=logger), "PROCESSING_FAILED"))
 
 
 _COMMITTER = OutputCommitter()
@@ -437,8 +437,7 @@ async def _synthesize(arguments: dict, ctx) -> CallToolResult:
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
-        logger.error("extract_midi unexpected error: %s", e)
-        return _error(error_content(f"MIDI extraction failed: {e}", "PROCESSING_FAILED"))
+        return _error(error_content(public_message(e, "MIDI extraction failed", logger=logger), "PROCESSING_FAILED"))
 
     try:
         duration = await run_blocking(_render_to_new_file, midi_bytes, resolved_output)
@@ -448,8 +447,7 @@ async def _synthesize(arguments: dict, ctx) -> CallToolResult:
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
-        logger.error("synthesize_midi unexpected error: %s", e)
-        return _error(error_content(f"Synthesis failed: {e}", "PROCESSING_FAILED"))
+        return _error(error_content(public_message(e, "Synthesis failed", logger=logger), "PROCESSING_FAILED"))
 
     # Resolve the list of included part IDs for the response
     if part_ids is not None:
@@ -496,8 +494,7 @@ async def _synthesize(arguments: dict, ctx) -> CallToolResult:
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
-        logger.error("synthesize result unexpected error: %s", e)
-        return _error(error_content(f"Unexpected error: {e}", "PROCESSING_FAILED"))
+        return _error(error_content(public_message(e, "Unexpected error", logger=logger), "PROCESSING_FAILED"))
 
     return _result(
         present_track(
@@ -521,8 +518,7 @@ async def _read_audio_chunk(arguments: dict, ctx) -> CallToolResult:
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
-        logger.error("read_audio_chunk unexpected error: %s", e)
-        return _error(error_content(f"Unexpected error: {e}", "PROCESSING_FAILED"))
+        return _error(error_content(public_message(e, "Unexpected error", logger=logger), "PROCESSING_FAILED"))
     return _result(present_chunk(chunk))
 
 

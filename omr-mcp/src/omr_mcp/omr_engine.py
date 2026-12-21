@@ -16,7 +16,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from typing import Any, Optional
 
-from sheet_music_mcp_core.errors import ProcessingError, error_payload
+from sheet_music_mcp_core.errors import ProcessingError, error_payload, public_message
 from sheet_music_mcp_core.output_commit import OutputCommitter
 
 from .onnx_compat import fix_negative_convtranspose_pads
@@ -540,7 +540,7 @@ def recognize_image(
         processing_time_ms = int((time.time() - start_time) * 1000)
         logger.error(f"OMR processing failed after {processing_time_ms}ms: {str(e)}")
         return {
-            "error": f"OMR processing failed: {str(e)}",
+            "error": public_message(e, "OMR processing failed", logger=logger),
             "error_code": "PROCESSING_FAILED",
             "metadata": {
                 "source": str(path),
@@ -830,7 +830,7 @@ def recognize_image_to_file(
         processing_time_ms = int((time.time() - start_time) * 1000)
         logger.error(f"OMR processing failed after {processing_time_ms}ms: {str(e)}")
         return {
-            "error": f"OMR processing failed: {str(e)}",
+            "error": public_message(e, "OMR processing failed", logger=logger),
             "error_code": "PROCESSING_FAILED",
             "metadata": {
                 "source": str(path),

@@ -48,6 +48,8 @@ async def _call_tool(name, arguments):
     if name == "echo":
         if arguments["word"] == "boom":
             raise RuntimeError("exploded")
+        if arguments["word"] == "leak":
+            raise OSError("cannot open '/home/alice/private/take.wav'")
         if arguments["word"] == "typed":
             raise ProcessingError("Part 'X' not found.", "INVALID_PARAMETER", hint="h", choices=["Alto (P2)"])
         return [TextContent(type="text", text=arguments["word"])]
@@ -117,6 +119,16 @@ def test_tool_exception_becomes_error_result():
     # docs/conventions.md: every error uses the {error, error_code} envelope
     assert result.is_error
     assert json.loads(result.content[0].text) == {"error": "exploded", "error_code": "PROCESSING_FAILED"}
+
+
+def test_an_unhandled_exception_never_shows_a_file_path():
+    result = _with_client(_server(), lambda c: c.call_tool("echo", {"word": "leak"}))
+
+    assert result.is_error
+    assert json.loads(result.content[0].text) == {
+        "error": "cannot open <path>",
+        "error_code": "PROCESSING_FAILED",
+    }
 
 
 def test_escaped_processing_error_keeps_its_code_hint_and_choices():

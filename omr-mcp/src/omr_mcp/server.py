@@ -5,7 +5,7 @@ from sheet_music_mcp_core.annotations import READ_ONLY, SESSION_STATE, WRITES_FI
 from sheet_music_mcp_core.artifacts import MAX_CHUNK_BYTES, FileArtifactStore, chunk_payload
 from sheet_music_mcp_core.blocking import run_blocking
 from sheet_music_mcp_core.content import error_content, file_link, processing_error_content
-from sheet_music_mcp_core.errors import ProcessingError
+from sheet_music_mcp_core.errors import ProcessingError, public_message
 from sheet_music_mcp_core.health import HEALTH_OUTPUT_SCHEMA, setup_doctor_resource
 from sheet_music_mcp_core.paths import max_score_bytes
 from sheet_music_mcp_core.references import RETURN_PROPERTY, SCORE_MIME_TYPE, deliver_score
@@ -621,8 +621,7 @@ async def _recognize_sheet(arguments: dict, ctx) -> CallToolResult:
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
-        logger.error(f"Error processing image: {str(e)}")
-        return _error(error_content(f"Failed to process image: {str(e)}", "PROCESSING_FAILED"))
+        return _error(error_content(public_message(e, "Failed to process image", logger=logger), "PROCESSING_FAILED"))
     finally:
         _cleanup_owned_paths(resolved.owned_paths)
 
@@ -654,8 +653,7 @@ async def _recognize_sheet_to_file(arguments: dict, ctx) -> CallToolResult:
             content.append(file_link(written, MUSICXML_MIME_TYPE))
         return CallToolResult(content=content, is_error=failed)
     except Exception as e:
-        logger.error(f"Error processing image: {str(e)}")
-        return _error(error_content(f"Failed to process image: {str(e)}", "PROCESSING_FAILED"))
+        return _error(error_content(public_message(e, "Failed to process image", logger=logger), "PROCESSING_FAILED"))
 
 
 async def _recognize_sheets(arguments: dict, ctx) -> CallToolResult:
@@ -682,8 +680,7 @@ async def _recognize_sheets(arguments: dict, ctx) -> CallToolResult:
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
-        logger.error(f"Error processing images: {str(e)}")
-        return _error(error_content(f"Failed to process images: {str(e)}", "PROCESSING_FAILED"))
+        return _error(error_content(public_message(e, "Failed to process images", logger=logger), "PROCESSING_FAILED"))
     finally:
         _cleanup_owned_paths(resolved_paths.owned_paths)
 

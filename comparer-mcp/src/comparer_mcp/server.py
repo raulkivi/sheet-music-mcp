@@ -8,6 +8,7 @@ from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from sheet_music_mcp_core.annotations import READ_ONLY, WRITES_FILE
 from sheet_music_mcp_core.blocking import run_blocking
 from sheet_music_mcp_core.content import error_content, processing_error_content
+from sheet_music_mcp_core.errors import public_message
 from sheet_music_mcp_core.health import HEALTH_OUTPUT_SCHEMA, setup_doctor_resource
 from sheet_music_mcp_core.measures import MEASURES_PROPERTY, parse_range
 from sheet_music_mcp_core.params import aliased
@@ -431,8 +432,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
         except ProcessingError as e:
             return _processing_error(e)
         except Exception as e:
-            logger.error("compare_scores unexpected error: %s", e)
-            return _error(f"Unexpected error: {e}", "PROCESSING_FAILED")
+            return _error(public_message(e, "Unexpected error", logger=logger), "PROCESSING_FAILED")
 
     elif name == "compare_musicxml":
         options = arguments.get("options")
@@ -448,8 +448,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
         except ProcessingError as e:
             return _processing_error(e)
         except Exception as e:
-            logger.error("compare_musicxml unexpected error: %s", e)
-            return _error(f"Unexpected error: {e}", "PROCESSING_FAILED")
+            return _error(public_message(e, "Unexpected error", logger=logger), "PROCESSING_FAILED")
 
     elif name == "compare_musicxml_files":
         reference_path = arguments.get("reference_path", "")
@@ -470,8 +469,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
         except ProcessingError as e:
             return _processing_error(e)
         except Exception as e:
-            logger.error("compare_musicxml_files unexpected error: %s", e)
-            return _error(f"Unexpected error: {e}", "PROCESSING_FAILED")
+            return _error(public_message(e, "Unexpected error", logger=logger), "PROCESSING_FAILED")
 
     elif name == "quick_similarity":
 
@@ -490,8 +488,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
         except ProcessingError as e:
             return _processing_error(e)
         except Exception as e:
-            logger.error("quick_similarity unexpected error: %s", e)
-            return _error(f"Unexpected error: {e}", "PROCESSING_FAILED")
+            return _error(public_message(e, "Unexpected error", logger=logger), "PROCESSING_FAILED")
 
     elif name == "list_changes":
         part = arguments.get("part")
@@ -510,8 +507,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
         except ProcessingError as e:
             return _processing_error(e)
         except Exception as e:
-            logger.error("list_changes unexpected error: %s", e)
-            return _error(f"Unexpected error: {e}", "PROCESSING_FAILED")
+            return _error(public_message(e, "Unexpected error", logger=logger), "PROCESSING_FAILED")
 
     elif name == "generate_comparison_report":
         options = arguments.get("options")
@@ -528,8 +524,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
         except ProcessingError as e:
             return _processing_error(e)
         except Exception as e:
-            logger.error("generate_comparison_report unexpected error: %s", e)
-            return _error(f"Unexpected error: {e}", "PROCESSING_FAILED")
+            return _error(public_message(e, "Unexpected error", logger=logger), "PROCESSING_FAILED")
 
     elif name == "export_annotated_musicxml":
         options = arguments.get("options")
@@ -550,8 +545,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
         except ProcessingError as e:
             return _processing_error(e)
         except Exception as e:
-            logger.error("export_annotated_musicxml unexpected error: %s", e)
-            return _error(f"Unexpected error: {e}", "PROCESSING_FAILED")
+            return _error(public_message(e, "Unexpected error", logger=logger), "PROCESSING_FAILED")
 
     elif name == "get_diff_scores":
         try:
@@ -571,8 +565,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
         except ProcessingError as e:
             return _processing_error(e)
         except Exception as e:
-            logger.error("get_diff_scores unexpected error: %s", e)
-            return _error(f"Unexpected error: {e}", "PROCESSING_FAILED")
+            return _error(public_message(e, "Unexpected error", logger=logger), "PROCESSING_FAILED")
 
     elif name == "export_diff_scores":
         try:
@@ -588,8 +581,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
         except ProcessingError as e:
             return _processing_error(e)
         except Exception as e:
-            logger.error("export_diff_scores unexpected error: %s", e)
-            return _error(f"Unexpected error: {e}", "PROCESSING_FAILED")
+            return _error(public_message(e, "Unexpected error", logger=logger), "PROCESSING_FAILED")
 
     elif name == "list_capabilities":
         backend_version = "unknown"
@@ -639,8 +631,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
                 structured_content=build_health_report(raw),
             )
         except Exception as e:
-            logger.error("health_check unexpected error: %s", e)
-            return _error(f"Unexpected error: {e}", "PROCESSING_FAILED")
+            return _error(public_message(e, "Unexpected error", logger=logger), "PROCESSING_FAILED")
 
     raise ValueError(f"Unknown tool: {name}")
 

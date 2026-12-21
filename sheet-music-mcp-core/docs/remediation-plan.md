@@ -44,6 +44,14 @@ servers then adopt. Priorities and working rules are defined in the index.
 | C12 | Fixed: `load_score` returned text with a stale encoding declaration, and `deliver_score` wrote it as UTF-8, so the next read decoded it wrongly. | `read_score_file` and `check_score_text` rewrite a declared encoding other than UTF-8 to `UTF-8` (a UTF-8 declaration in any spelling is left as written). | An ISO-8859-1 file with a non-ASCII part name survives load, deliver and load. |
 | C13 | Fixed: namespaced MusicXML passed `parse_score`, but `describe_score` returned no parts and no measures without an error (and music21 refuses such a score). | `parse_score` returns `INVALID_INPUT` for a root element in an XML namespace, with a hint to remove the `xmlns` declaration; MusicXML defines no namespace. | A namespaced score describes its parts, or is rejected. |
 
+## Follow-up (done with Phase 3)
+
+- Error messages no longer carry raw exception text with server paths: the new
+  `errors.public_message()` logs the detail and returns it with paths replaced by `<path>`. It is
+  used by `make_handlers`, the catch-all handlers of every server and the engine sites that wrap a
+  library exception (parse, export, synthesis, detection, alignment, rendering, OMR, previews).
+  Error codes are unchanged.
+
 ## Improvements (P3)
 
 - Resolve a part ID or name that covers all staves of a multi-staff part (needed by SYN-6 and

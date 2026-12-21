@@ -215,6 +215,13 @@ Build errors with `sheet_music_mcp_core.errors.error_payload()` or
 `sheet_music_mcp_core.content.error_content()` (see [Shared core library](#shared-core-library)),
 never by hand.
 
+Never put the raw text of a caught exception into an error message (`f"Failed to parse: {e}"`,
+`str(e)`): library errors name files on the server. Use
+`errors.public_message(e, "Failed to parse MusicXML", logger=logger)`, which logs the full detail
+with its traceback and returns `"<prefix>: <detail>"` with every absolute, home or Windows path and
+`file://` URI replaced by `<path>`. The error code stays the caller's choice. `make_handlers` does
+the same for exceptions a tool did not handle.
+
 ---
 
 ## Warnings
@@ -543,7 +550,7 @@ code every server needs, so it is written and tested once.
 
 | Module | Purpose | Imports `mcp`? |
 |--------|---------|----------------|
-| `errors` | `ProcessingError` (with optional `hint` and `choices`), `error_payload()` dict | no |
+| `errors` | `ProcessingError` (with optional `hint` and `choices`), `error_payload()` dict, `public_message(error, prefix=None, *, logger=None)` (exception text without file-system paths; the detail is logged) | no |
 | `parts` | `PartInfo` (`id`, `name`, `abbreviation`, `score_part`), `music21_part_infos()`, `resolve_parts()`, `resolve_part()`, `resolve_one_part()`, `PartSelectionError` (also for a request that is not a string; music21 objects are duck-typed, not imported) | no |
 | `params` | `aliased()` for deprecated parameter names | no |
 | `annotations` | Annotation presets | no |
