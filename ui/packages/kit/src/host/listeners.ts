@@ -18,3 +18,18 @@ export class Listeners<T> {
     for (const listener of [...this.set]) listener(value);
   }
 }
+
+/** Cleanups to run when the host closes the page; all of them run, and a failing one stops none. */
+export class Cleanups {
+  private readonly set = new Set<() => void | Promise<void>>();
+
+  add(cleanup: () => void | Promise<void>): Unsubscribe {
+    this.set.add(cleanup);
+    return () => this.set.delete(cleanup);
+  }
+
+  /** Resolves when every cleanup has finished, whether it succeeded or not. */
+  async runAll(): Promise<void> {
+    await Promise.allSettled([...this.set].map(async (cleanup) => cleanup()));
+  }
+}

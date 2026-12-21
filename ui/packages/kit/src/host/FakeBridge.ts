@@ -6,11 +6,12 @@ import type {
   HostBridge,
   HostContext,
   Size,
+  ToolCancellation,
   ToolInput,
   ToolResult,
   Unsubscribe,
 } from "./HostBridge.ts";
-import { Listeners } from "./listeners.ts";
+import { Cleanups, Listeners } from "./listeners.ts";
 
 /** A fixed result, or one computed from the call's arguments (paging through a score). */
 export type ToolAnswer = ToolResult | ((args: Record<string, unknown>) => ToolResult | Promise<ToolResult>);
@@ -34,6 +35,8 @@ export class FakeBridge implements HostBridge {
   private readonly toolInputs = new Listeners<ToolInput>();
   private readonly toolResults = new Listeners<ToolResult>();
   private readonly contexts = new Listeners<HostContext>();
+  private readonly cancellations = new Listeners<ToolCancellation>(true);
+  private readonly teardowns = new Cleanups();
 
   constructor(private readonly script: FakeScript) {
     this.context = { ...(script.context ?? {}) };
@@ -58,6 +61,24 @@ export class FakeBridge implements HostBridge {
   changeHostContext(change: HostContext): void {
     this.context = { ...this.context, ...change };
     this.contexts.emit({ ...this.context });
+  }
+
+  /** The host cancels the opening tool call. */
+  cancelTool(reason?: string): void {
+    this.cancellations.emit(reason === undefined ? {} : { reason });
+  }
+
+  /** The host closes the page; resolves when every cleanup has finished. */
+  teardown(): Promise<void> {
+    return this.teardowns.runAll();
+  }
+
+  onToolCancelled(listener: (event: ToolCancellation) => void): Unsubscribe {
+    return this.cancellations.add(listener);
+  }
+
+  onTeardown(cleanup: () => void | Promise<void>): Unsubscribe {
+    return this.teardowns.add(cleanup);
   }
 
   onToolInput(listener: (input: ToolInput) => void): Unsubscribe {

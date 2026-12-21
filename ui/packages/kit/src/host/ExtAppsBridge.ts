@@ -7,13 +7,14 @@ import type {
   HostBridge,
   HostContext,
   Size,
+  ToolCancellation,
   ToolInput,
   ToolResult,
   Unsubscribe,
 } from "./HostBridge.ts";
-import { Listeners } from "./listeners.ts";
+import { Cleanups, Listeners } from "./listeners.ts";
 
-export type AppEvent = "toolinput" | "toolresult" | "hostcontextchanged";
+export type AppEvent = "toolinput" | "toolresult" | "toolcancelled" | "hostcontextchanged";
 
 interface TextBlock {
   type: "text";
@@ -31,6 +32,8 @@ export interface AppLike {
   openLink(params: { url: string }): Promise<{ isError?: boolean }>;
   sendSizeChanged(params: Size): Promise<void>;
   requestDisplayMode(params: { mode: DisplayMode }): Promise<{ mode: DisplayMode }>;
+  /** The SDK's teardown handler: the host's `ui/resource-teardown` request waits for its answer. */
+  onteardown: (() => Promise<object>) | undefined;
 }
 
 export interface AppInfo {
@@ -56,6 +59,8 @@ export class ExtAppsBridge implements HostBridge {
   private readonly toolInputs = new Listeners<ToolInput>(true);
   private readonly toolResults = new Listeners<ToolResult>(true);
   private readonly contexts = new Listeners<HostContext>();
+  private readonly cancellations = new Listeners<ToolCancellation>(true);
+  private readonly teardowns = new Cleanups();
 
   constructor(private readonly app: AppLike) {
     // Registered before connect(): hosts may send tool-input right after ui/notifications/initialized.
@@ -65,6 +70,13 @@ export class ExtAppsBridge implements HostBridge {
     app.addEventListener("toolresult", ((params: ToolResult) => {
       this.toolResults.emit(params);
     }) as (p: never) => void);
+    app.addEventListener("toolcancelled", ((params: ToolCancellation) => {
+      this.cancellations.emit(params ?? {});
+    }) as (p: never) => void);
+    app.onteardown = async () => {
+      await this.teardowns.runAll();
+      return {};
+    };
     app.addEventListener("hostcontextchanged", ((params: HostContext) => {
       this.context = { ...this.context, ...params };
       this.contexts.emit({ ...this.context });
@@ -83,6 +95,14 @@ export class ExtAppsBridge implements HostBridge {
 
   onToolResult(listener: (result: ToolResult) => void): Unsubscribe {
     return this.toolResults.add(listener);
+  }
+
+  onToolCancelled(listener: (event: ToolCancellation) => void): Unsubscribe {
+    return this.cancellations.add(listener);
+  }
+
+  onTeardown(cleanup: () => void | Promise<void>): Unsubscribe {
+    return this.teardowns.add(cleanup);
   }
 
   onHostContext(listener: (context: HostContext) => void): Unsubscribe {

@@ -15,6 +15,7 @@ class MockApp implements AppLike {
   openLink = vi.fn(async (_p: { url: string }): Promise<{ isError?: boolean }> => ({}));
   sendSizeChanged = vi.fn(async (_p: unknown) => {});
   requestDisplayMode = vi.fn(async (p: { mode: DisplayMode }) => ({ mode: p.mode }));
+  onteardown: (() => Promise<object>) | undefined;
 
   addEventListener(event: AppEvent, handler: (p: never) => void): void {
     this.listeners.set(event, [...(this.listeners.get(event) ?? []), handler]);
@@ -31,7 +32,7 @@ describe("ExtAppsBridge", () => {
   it("registers its SDK listeners before connecting, so early notifications are not lost", async () => {
     const app = new MockApp();
     new ExtAppsBridge(app);
-    expect([...app.listeners.keys()].sort()).toEqual(["hostcontextchanged", "toolinput", "toolresult"]);
+    expect([...app.listeners.keys()].sort()).toEqual(["hostcontextchanged", "toolcancelled", "toolinput", "toolresult"]);
     expect(app.connect).not.toHaveBeenCalled();
   });
 
@@ -53,6 +54,42 @@ describe("ExtAppsBridge", () => {
     app.emit("toolresult", { content: [], structuredContent: { page_count: 1 } });
     expect(inputs).toEqual([{ arguments: { musicxml: "<x/>" } }]);
     expect(results).toEqual([{ content: [], structuredContent: { page_count: 1 } }]);
+  });
+
+  it("forwards a tool cancellation with its reason", () => {
+    const app = new MockApp();
+    const bridge = new ExtAppsBridge(app);
+    const seen: unknown[] = [];
+    bridge.onToolCancelled((event) => seen.push(event));
+    app.emit("toolcancelled", { reason: "user action" });
+    app.emit("toolcancelled", {});
+    expect(seen).toEqual([{ reason: "user action" }, {}]);
+  });
+
+  it("answers the host's teardown only after every cleanup has finished", async () => {
+    const app = new MockApp();
+    const bridge = new ExtAppsBridge(app);
+    const done: string[] = [];
+    bridge.onTeardown(async () => {
+      await Promise.resolve();
+      done.push("stop session");
+    });
+    bridge.onTeardown(() => {
+      throw new Error("a failing cleanup must not stop the others");
+    });
+    bridge.onTeardown(() => void done.push("close audio"));
+    await expect(app.onteardown!()).resolves.toEqual({});
+    expect(done.sort()).toEqual(["close audio", "stop session"]);
+  });
+
+  it("answers a teardown with no cleanup registered, and not after unsubscribe", async () => {
+    const app = new MockApp();
+    const bridge = new ExtAppsBridge(app);
+    await expect(app.onteardown!()).resolves.toEqual({});
+    let calls = 0;
+    bridge.onTeardown(() => void calls++)();
+    await app.onteardown!();
+    expect(calls).toBe(0);
   });
 
   it("replays a notification that arrived before anyone subscribed", () => {

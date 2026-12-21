@@ -39,6 +39,11 @@ export interface Size {
   height?: number;
 }
 
+/** The host canceled the tool call that opened the app (`ui/notifications/tool-cancelled`). */
+export interface ToolCancellation {
+  reason?: string;
+}
+
 export type Unsubscribe = () => void;
 
 export interface HostBridge {
@@ -48,6 +53,16 @@ export interface HostBridge {
   onToolResult(listener: (result: ToolResult) => void): Unsubscribe;
   /** Called with the full, merged context after every host change. */
   onHostContext(listener: (context: HostContext) => void): Unsubscribe;
+  /**
+   * The host canceled the call that opened the app: no result will come, so the page leaves its
+   * loading state. Replays the last cancellation to a late subscriber.
+   */
+  onToolCancelled(listener: (event: ToolCancellation) => void): Unsubscribe;
+  /**
+   * The host is closing the page (`ui/resource-teardown`). Release what the page holds, such as
+   * a server microphone session; the host waits for the returned promises before it answers.
+   */
+  onTeardown(cleanup: () => void | Promise<void>): Unsubscribe;
   /** Calls a tool on the app's own server through the host. */
   callTool(name: string, args: Record<string, unknown>): Promise<ToolResult>;
   /** Posts a user chat message. Callers pass fixed templates only, never score text. */

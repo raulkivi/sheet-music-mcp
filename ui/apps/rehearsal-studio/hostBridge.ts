@@ -74,6 +74,15 @@ export class StudioHostBridge implements HostBridge {
     return this.context;
   }
 
+  // No host closes or cancels an embedded controller: the Studio shell owns its lifetime.
+  onToolCancelled(): Unsubscribe {
+    return () => {};
+  }
+
+  onTeardown(): Unsubscribe {
+    return () => {};
+  }
+
   onToolInput(listener: (input: ToolInput) => void): Unsubscribe {
     this.inputListeners.add(listener);
     return () => this.inputListeners.delete(listener);

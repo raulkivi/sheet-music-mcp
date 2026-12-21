@@ -142,6 +142,9 @@ export class PracticeCoach {
     this.bridge.onToolInput((input) => this.onToolInput(input));
     this.bridge.onToolResult((result) => this.enqueue(() => this.onToolResult(result)));
     this.bridge.onHostContext((context) => this.ui.applyHostContext(context));
+    // The host closing the page must close the server microphone: stop_monitoring ends the session.
+    this.bridge.onTeardown(() => this.discard());
+    this.bridge.onToolCancelled(() => this.onCancelled());
     this.ui.applyHostContext(await this.bridge.connect());
   }
 
@@ -277,6 +280,13 @@ export class PracticeCoach {
     } finally {
       this.tipsInFlight = false;
     }
+  }
+
+  /** No result will come; a page that is still waiting for one stops waiting. A session in progress is not affected. */
+  private onCancelled(): void {
+    if (this.session) return;
+    this.ui.showMode("empty");
+    this.ui.showNotice(NOTICES.cancelled);
   }
 
   private onToolInput(input: ToolInput): void {
