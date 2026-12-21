@@ -14,7 +14,14 @@ export interface LibraryItem {
   sizeBytes: number;
 }
 
-/** The library's contents, or that this run keeps nothing (`available: false`). */
+/**
+ * Why a run that would keep scores keeps nothing: "in_use" when another Studio on this computer
+ * holds the library. A run with no library at all gives no reason.
+ */
+export const LIBRARY_UNAVAILABLE_REASONS = ["in_use"] as const;
+export type LibraryUnavailableReason = (typeof LIBRARY_UNAVAILABLE_REASONS)[number];
+
+/** The library's contents, or that this run keeps nothing (`available: false`, maybe with why). */
 export type LibraryListing =
   | {
       ok: true;
@@ -26,7 +33,7 @@ export type LibraryListing =
       /** True when a further score may not fit: the free room is below the largest score. */
       full: boolean;
     }
-  | { ok: true; available: false }
+  | { ok: true; available: false; reason?: LibraryUnavailableReason }
   | { ok: false; error: StudioError };
 
 export interface LibraryDeleteRequest {
@@ -65,7 +72,9 @@ export function isLibraryItem(value: unknown): value is LibraryItem {
 /** True for a successful listing of either form. */
 export function isLibraryListing(value: unknown): value is Extract<LibraryListing, { ok: true }> {
   if (!isRecord(value) || value.ok !== true) return false;
-  if (value.available === false) return true;
+  if (value.available === false) {
+    return value.reason === undefined || (LIBRARY_UNAVAILABLE_REASONS as readonly unknown[]).includes(value.reason);
+  }
   return (
     value.available === true &&
     Array.isArray(value.items) &&

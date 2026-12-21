@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { CapabilitySnapshot } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { SERVER_IDS } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { createStudioHost } from "./host.ts";
+import type { LibraryUnavailableReason } from "@sheet-music-mcp/ui-kit/studio/StudioLibrary";
 import { ScoreLibrary } from "./library.ts";
 import { defaultLibraryFolder } from "./libraryLocation.ts";
 import { startStudioServer } from "./http/server.ts";
@@ -194,28 +195,44 @@ export function defaultDeps(): MainDeps {
   };
 }
 
+/** The console line of a run whose library another Studio holds: not an error, the run goes on. */
+export const LIBRARY_IN_USE_LINE = "Library: in use by another Studio on this computer; scores are not kept after this run.";
+const LIBRARY_OFF_LINE = "Library: off (scores are not kept after this run)";
+
+/** The run's library, or why the launch's library is not used (the page is told the reason). */
+interface RunLibrary {
+  library?: ScoreLibrary;
+  unavailable?: LibraryUnavailableReason;
+}
+
 /**
- * Opens the run's library: undefined when the launch keeps nothing, `false` when a folder the
- * launch named cannot be used (the start stops). The folder is printed on the console only.
+ * Opens the run's library: no library when the launch keeps nothing or another Studio holds the
+ * folder (both runs go on), `false` when a folder the launch named cannot be used (the start
+ * stops). The folder is printed on the console only.
  */
-function openLibrary(choice: LibraryChoice, deps: MainDeps): ScoreLibrary | undefined | false {
+function openLibrary(choice: LibraryChoice, deps: MainDeps): RunLibrary | false {
   const folder = choice.kind === "folder" ? resolve(choice.folder) : choice.kind === "default" ? deps.libraryFolder : undefined;
   if (folder === undefined) {
-    deps.stdout.write("Library: off (scores are not kept after this run)\n");
-    return undefined;
+    deps.stdout.write(`${LIBRARY_OFF_LINE}\n`);
+    return {};
   }
   const opened = ScoreLibrary.open(folder, { maxItemBytes: DEFAULT_MAX_UPLOAD_BYTES });
   for (const note of opened.notes) deps.stderr.write(`${note}\n`);
+  if (opened.unavailable === "in_use") {
+    deps.stdout.write(`${LIBRARY_IN_USE_LINE}\n`);
+    return { unavailable: "in_use" };
+  }
   if (opened.library === undefined) {
-    if (choice.kind === "folder") {
+    // A lock path that is not a plain file is not the folder's fault: the run goes on (note above).
+    if (choice.kind === "folder" && opened.unavailable === undefined) {
       deps.stderr.write(`The library folder ${folder} cannot be used. Name another folder with --library, or use --no-library.\n`);
       return false;
     }
-    deps.stdout.write("Library: off (scores are not kept after this run)\n");
-    return undefined;
+    deps.stdout.write(`${LIBRARY_OFF_LINE}\n`);
+    return {};
   }
   deps.stdout.write(`Library: ${folder}\n`);
-  return opened.library;
+  return { library: opened.library };
 }
 
 /** Runs the script; resolves with the exit status (130 or 143 after Ctrl+C or SIGTERM). */
@@ -250,9 +267,10 @@ export async function main(argv: readonly string[], deps: MainDeps = defaultDeps
   for (const line of [...checked.problems, ...checked.notes]) deps.stderr.write(`${line}\n`);
   if (checked.problems.length > 0) return 2;
 
-  // The library keeps scores between runs; it is never swept. The --check run keeps nothing.
-  const library = args.mode === "serve" ? openLibrary(args.library, deps) : undefined;
-  if (library === false) return 2;
+  // The library keeps scores between runs; its lock is released when the host stops. The --check
+  // run keeps nothing and takes no lock.
+  const kept = args.mode === "serve" ? openLibrary(args.library, deps) : {};
+  if (kept === false) return 2;
 
   // Runs killed hard leave their run folders behind; remove those of earlier runs.
   removeStaleRunFolders({ parent: deps.tempDir });
@@ -265,7 +283,8 @@ export async function main(argv: readonly string[], deps: MainDeps = defaultDeps
     config,
     outputRoot,
     store: ReferenceStore.create(runFolder),
-    ...(library === undefined ? {} : { library }),
+    ...(kept.library === undefined ? {} : { library: kept.library }),
+    ...(kept.unavailable === undefined ? {} : { libraryUnavailable: kept.unavailable }),
     connectorOptions: args.serverLogs ? { serverLogs: deps.stderr } : {},
   });
 

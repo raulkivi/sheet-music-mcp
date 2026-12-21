@@ -114,7 +114,13 @@ need them, so download an export you want to keep.
   scores, move the whole folder while the Studio is stopped.
 - **Turn it off**: start with `--no-library`; scores are then removed when the Studio stops.
 - **Empty it**: delete the scores in the page, or stop the Studio and delete the library folder.
-- Run one Studio at a time on one library folder.
+- **One Studio at a time**: the first Studio you start takes the library. If you start a second
+  Studio over the same library folder, it works as usual but keeps nothing after it stops. Its
+  console says `Library: in use by another Studio on this computer; scores are not kept after
+  this run.`, and its **Library** shows "not kept this run" with a short note. Nothing is wrong
+  with your library. To use it in that Studio, close the other Studio (Ctrl+C in its terminal),
+  then stop this one and start it again. If no other Studio is running and you still see the
+  message, delete the file `library.lock` in the library folder and start the Studio again.
 
 ## What does not work yet
 
@@ -148,6 +154,8 @@ need them, so download an export you want to keep.
 | `<server> has no environment yet` | Wait for the first start, or run `uv sync --frozen` in that server's folder first. |
 | The Coach says the browser microphone was not allowed or could not open | Allow the microphone for this page: click the microphone or site-settings icon in the browser's address bar, choose Allow, then press Start again. Check that no other program holds the microphone and that the operating system lets the browser use it. |
 | `The library folder ... cannot be used` | The `--library` folder is a link, belongs to another user or others can write to it. Name another folder, fix its permissions (`chmod 700`), or start with `--no-library`. |
+| `Library: in use by another Studio on this computer; scores are not kept after this run.` | Another Studio holds the library; this one keeps nothing after it stops. Close the other Studio, then restart this one. If no other Studio is running, delete `library.lock` in the library folder and start again. |
+| A note that the library lock file is a link or not a plain file | Something other than the Studio's own lock file is in the library folder under the name `library.lock`; this run keeps nothing. Stop the Studio, remove that link or folder, and start again. |
 | A note that the library index was left out or entries were left out | The Studio could not read its list of kept scores, or some scores changed outside the Studio. They are not offered; the rest of the library works. |
 | "The Studio library is full" | Open **Library**, delete scores you no longer need, then add the score again. |
 | A server shows as unreachable in Setup | Stop the Studio and run `npm run studio-host -- --check --server-logs` to see why. |

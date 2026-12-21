@@ -81,8 +81,10 @@ owner); phase 6 remains.
 - Library: scores only (uploaded, recognized and edited, with versions, label and provenance), in
   the per-user application data folder (`sheet-music-studio/library`), private to the user, at
   most 2 GiB; when full, new scores are refused and the page offers delete. `--library DIR` moves
-  it and `--no-library` turns it off. Audio, PDFs, images and previews are never kept. Built; see
-  the design's section 5, "The Studio library".
+  it and `--no-library` turns it off. Audio, PDFs, images and previews are never kept. One Studio
+  at a time holds the library through a lock file; a second Studio over the same folder runs
+  without a library and says so on the console and the page. Built; see the design's section 5,
+  "The Studio library".
 
 ## Dependencies
 

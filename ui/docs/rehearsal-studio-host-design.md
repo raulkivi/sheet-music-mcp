@@ -650,6 +650,25 @@ The Studio library (follow-up after phase 5):
   with the recorded size, and its content must pass the score check (`checkScoreText`) again. A
   corrupt, linked or oversized (over 16 MiB) index is ignored with a note on the console; it never
   stops the host.
+- One Studio at a time (`libraryLock.ts`): after the folder checks, and before the index is read or
+  the folder swept, the host takes the folder's lock, `library.lock`, created exclusively
+  (`O_CREAT|O_EXCL|O_NOFOLLOW`, mode 0600) and holding small JSON: the host's pid, a random
+  instance id and the start time. A second host over the same folder, whether the default folder
+  or one `--library` names, starts and serves everything but has no library: it never sweeps,
+  writes the index or writes a score there, keeps nothing after the run, prints `Library: in use
+  by another Studio on this computer; scores are not kept after this run.` and exits as usual
+  (this is not an error; an unusable folder still stops a `--library` start with exit code 2).
+  A lock whose pid is not a running process (signal 0; "not permitted" counts as running), or
+  whose content is not a lock and that is older than 5 seconds, is stale: it is moved aside
+  under a unique name, checked to be the same stale content and removed, and the lock is created
+  again exclusively. After writing its lock the host reads it back and goes on only when it names
+  its own instance id, so two hosts replacing one stale lock at the same moment end with one
+  holder. Every write to the library checks the lock is still the host's. A lock path that is a
+  link, a folder or another user's file is never followed or touched; the run then keeps nothing
+  and says why on the console. The lock is released (removed only while it still names this
+  instance) when the host stops, Ctrl+C and SIGTERM included; a crash leaves a stale lock, which
+  the next start replaces. `--check` and `--no-library` runs take no lock. The lock file is never
+  listed, swept, counted toward the cap or named by the index.
 - Caps: at most 2 GiB together, and one score at most the 16 MiB score limit, both checked before
   anything is written; the run folder's own 1 GiB cap stays separate. When the library is full a
   new score is refused (`FILE_TOO_LARGE`, "The Studio library is full (2 GiB), so this score
@@ -658,7 +677,8 @@ The Studio library (follow-up after phase 5):
   run folder is still swept at stop and start as before.
 - The API: two routes behind the same token, Host and Origin checks as every other,
   `/api/library` (`listLibrary`: the kept scores newest first, the bytes used, the cap and whether
-  it is full; `available: false` when the run keeps nothing) and `/api/library/delete`
+  it is full; `available: false` when the run keeps nothing, with `reason: "in_use"` when another
+  Studio holds the library, and never a path, pid or instance id) and `/api/library/delete`
   (`deleteFromLibrary`: one version, or every version of its lineage with `wholeLineage`). A
   deleted, forged or never issued id answers `RESOURCE_NOT_FOUND`. The kit declares them in
   `StudioLibrary.ts`, an optional port beside `StudioHost`.
@@ -666,9 +686,16 @@ The Studio library (follow-up after phase 5):
   the workflow tabs, shown only when the host keeps scores. Each row shows the label, version and
   date, with Open, Delete and, for a score with more than one kept version, Delete all versions;
   every delete asks for confirmation. It shows the space used and, when the library is full, says
-  so and asks to delete scores. Kept scores are also added to the page's own score list.
-- Known limits: one Studio host per library folder at a time (two hosts over one folder can lose
-  each other's index changes); only the library folder itself is checked, not the folders above
+  so and asks to delete scores. Kept scores are also added to the page's own score list. When
+  another Studio holds the library the list shows "not kept this run" and a short notice that
+  another Studio on this computer is using the library and scores from this session are not kept;
+  with `--no-library` it stays hidden.
+- Known limits: one Studio host per library folder at a time, held by the lock above. A pid
+  reused by an unrelated process can make a stale lock look held; that only makes the next host
+  run without a library. To recover, close every other Studio; if none is running, delete
+  `library.lock` in the library folder and start the Studio again. The lock relies on exclusive
+  create, which some network file systems do not honor; Windows has no `O_NOFOLLOW` (an `lstat`
+  check stands in) and its signal-0 check is Node's emulation. Only the library folder itself is checked, not the folders above
   it; a file the index does not name (left by a host killed between writing the file and the
   index) and a leftover index temporary are removed when the library opens, only if they are
   regular files directly in the folder with the host's own name formats and the index could be
@@ -799,6 +826,7 @@ test fails when the measure is removed.
 | Compressed MusicXML (`.mxl`) is unpacked by the host and only the contained score is kept; the archive reaches no server and is not stored. Recognized by its first bytes; one disk, no ZIP64, at most 64 entries, no encryption, stored or deflate only; the score found through `META-INF/container.xml` (a bounded linear scan) or as the single top-level score; entry names never used as paths, and an archive with a climbing, rooted, backslash or NUL name or a repeated name refused; inflating stops at the declared size, at most 16 MiB, and the size and CRC-32 must match; the score then passes the plain upload's checks. No new runtime dependency. | `mxl.test.ts` (each limit: "refuses more than 64 entries", "refuses encrypted entries", "refuses ZIP64 and multi-disk archives", "refuses compression methods other than stored and deflate", "refuses entry names that climb, start at the root, use backslashes or hold NUL, wherever they are", "stops inflating at the cap", "refuses a CRC-32 or a size that does not match the content"); `uploads.test.ts` "checks the contained score exactly as a plain upload"; `host.test.ts` "unpacks a compressed MusicXML (.mxl) upload and keeps only the contained score, never the archive"; `e2e/local-host.spec.ts` ".mxl file picked in the browser" |
 | The library's location is launch configuration only (`--library`, `--no-library` or the per-user default): no request can read, set or change it, and neither the listing, an error nor anything else sent to the page names it. The API has a list route and a delete route only. | `libraryLocation.test.ts`; `cli.test.ts` "moves the library with --library and turns it off with --no-library", "keeps its library in the folder --library names, prints it to the console only and never removes it"; `http/routes.test.ts` "offers the StudioHost methods only"; `libraryHost.test.ts` (no path in any answer); `e2e/local-host.spec.ts` "a score kept in the library is found again after the host restarts" (no path on the wire) |
 | The library folder must be a real directory owned by the current user and not writable by the group or others (POSIX); the host creates it with mode 0700. Scores are files mode 0600 under host-chosen random names, created exclusively without following a link, and read only while they are the same regular file. | `library.test.ts` "creates its folder privately", "never writes through a file or link that is already at the chosen name", "reads a kept score only while it is the same regular file"; `cli.test.ts` "refuses an unsafe --library" |
+| One host at a time keeps scores in a library folder: the lock (`library.lock`, exclusive create, `O_NOFOLLOW`, mode 0600) is taken after the folder checks and before the index is read or the folder swept; a host without it never sweeps, writes the index or writes a score. A stale lock (dead pid, or not a lock and older than 5 s) is replaced and confirmed by instance id; a lock path that is a link or not a regular file is never followed and leaves the run without a library. The page learns only `reason: "in_use"`, never the path, pid or instance id. | `libraryLock.test.ts`; `library.test.ts` "one host at a time"; `libraryHost.test.ts` "keeps nothing in a second host over a library another host holds"; `http/routes.test.ts` "answers that the library is in use"; `cli.test.ts` "runs a second Studio over a library another Studio holds without the library", "takes no library lock in a --check run"; `e2e/local-host.spec.ts` "a second host over a library another host holds says so" |
 | The library index is written atomically and checked entry by entry on load (unknown keys dropped; id and file name in the host's formats; a regular file in the folder with the recorded size; content passing the score check again); a corrupt, linked or oversized index is ignored with a note and never stops the host. | `library.test.ts` "checks every index entry", "ignores a corrupt, linked or oversized index with a note, and never throws"; `libraryHost.test.ts` "does not offer a kept score whose file was changed behind the host's back" |
 | The library keeps scores only, at most 2 GiB together and one score at most 16 MiB, both checked before writing; a score that does not fit is refused with a message that names no path, and nothing of it is kept. A deleted or forged id is `RESOURCE_NOT_FOUND`; deleting one version keeps the others unless the whole lineage is asked for. Nothing is removed automatically. | `library.test.ts` "enforces the total cap and the per-score cap before writing anything", "removes one version and keeps the others, or the whole lineage when asked"; `libraryHost.test.ts` "keeps scores only", "refuses a new score when the library is full", "deletes one version and keeps the others; a deleted or forged id is then not found", "deletes a whole lineage when asked", "finds uploaded and edited scores again in a new run"; `http/server.test.ts` "is required on every API request" (the library routes included) |
 | `deliver` writes nothing on the computer: it names the file, and the page offers the content as a browser download. | `host.test.ts` "names a delivery from the base name it was given, with the kind's extension, and writes nothing"; kit `HttpStudioHost.test.ts` "never reports a delivery it cannot offer"; `apps/rehearsal-studio/browserFiles.test.ts` |

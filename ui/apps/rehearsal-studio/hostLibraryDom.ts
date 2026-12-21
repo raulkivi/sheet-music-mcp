@@ -1,5 +1,6 @@
 // The DOM of the "Library" list (hostLibrary.ts): a <details> in the workspace heading, hidden
-// unless the host keeps scores between runs. Text is set with textContent only.
+// unless the host keeps scores between runs, or showing only a notice when another Studio holds
+// the library. Text is set with textContent only.
 
 import type { KeptScoresControls, KeptScoresShown, KeptScoresView } from "./hostLibrary.ts";
 
@@ -18,6 +19,8 @@ export class KeptScoresDom implements KeptScoresView {
   readonly #empty: HTMLElement;
   readonly #list: HTMLUListElement;
   readonly #status: HTMLElement;
+  readonly #intro: HTMLElement;
+  readonly #notice: HTMLElement;
   #controls: KeptScoresControls | undefined;
 
   constructor(doc: Document) {
@@ -29,6 +32,15 @@ export class KeptScoresDom implements KeptScoresView {
     this.#empty = required(doc, "#kept-scores-empty");
     this.#list = required(doc, "#kept-scores-list");
     this.#status = required(doc, "#kept-scores-status");
+    this.#intro = required(doc, "#kept-scores-intro");
+    this.#notice = required(doc, "#kept-scores-notice");
+  }
+
+  /** Shows the list's parts, or only the notice. */
+  #listShown(shown: boolean): void {
+    for (const part of [this.#intro, this.#usage, this.#list]) part.hidden = !shown;
+    this.#notice.hidden = shown;
+    if (shown) this.#notice.textContent = "";
   }
 
   bind(controls: KeptScoresControls): void {
@@ -51,6 +63,7 @@ export class KeptScoresDom implements KeptScoresView {
   show(shown: KeptScoresShown): void {
     const controls = this.#controls;
     this.#root.hidden = false;
+    this.#listShown(true);
     this.#count.textContent = `(${shown.rows.length})`;
     this.#usage.textContent = shown.usage;
     this.#full.hidden = !shown.full;
@@ -85,6 +98,16 @@ export class KeptScoresDom implements KeptScoresView {
 
   hide(): void {
     this.#root.hidden = true;
+  }
+
+  notKept(notice: string): void {
+    this.#root.hidden = false;
+    this.#listShown(false);
+    this.#count.textContent = "(not kept this run)";
+    this.#full.hidden = true;
+    this.#empty.hidden = true;
+    this.#list.replaceChildren();
+    this.#notice.textContent = notice;
   }
 
   status(message: string): void {

@@ -68,7 +68,12 @@ function run(libraryFolder: string | undefined, maxTotalBytes?: number): { host:
   // Each server's launch names it, so the stub connection answers as that server.
   const pool = new ServerPool({ resolve: (id) => ({ command: id, args: [], env: {} }), connect: async (spec) => connection(spec.command as ServerId) });
   const opened = libraryFolder === undefined ? undefined : ScoreLibrary.open(libraryFolder, { maxItemBytes: 16 * 1024 * 1024, ...(maxTotalBytes === undefined ? {} : { maxTotalBytes }) });
-  const host = new LocalStudioHost({ pool, store, ...(opened?.library === undefined ? {} : { library: opened.library }) });
+  const host = new LocalStudioHost({
+    pool,
+    store,
+    ...(opened?.library === undefined ? {} : { library: opened.library }),
+    ...(opened?.unavailable === "in_use" ? { libraryUnavailable: "in_use" as const } : {}),
+  });
   return { host, runFolder, store };
 }
 
@@ -128,9 +133,32 @@ describe("the Studio library through the local host", () => {
     const audio = await first.host.invoke({ server: "synth-mcp", tool: "synthesize", refs: { musicxml: score } });
     expect(audio).toMatchObject({ ok: true, references: [{ kind: "audio" }] });
     expect(await first.host.importUpload({ kind: "pdf", name: "a.pdf", bytes: Buffer.from("%PDF-1.7\n%%EOF\n") })).toMatchObject({ ok: true });
+    await first.host.stop();
     const listing = await listed(run(library).host);
     expect(listing.items.map((item) => item.reference.kind)).toEqual(["score"]);
     expect(readdirSync(library).filter((name) => name.endsWith(".musicxml"))).toHaveLength(1);
+  });
+
+  it("keeps nothing in a second host over a library another host holds, and says it is in use", async () => {
+    const library = temporary("studio-library-");
+    const first = run(library);
+    const kept = await upload(first.host);
+    const before = readdirSync(library).sort();
+    const second = run(library);
+    const listing = await second.host.listLibrary();
+    expect(listing).toEqual({ ok: true, available: false, reason: "in_use" });
+    // The second host works, but keeps nothing and says nothing of the folder or the lock.
+    expect(await second.host.read(await upload(second.host, "Kyrie.musicxml"))).toMatchObject({ ok: true });
+    expect(readdirSync(library).sort()).toEqual(before);
+    expect(JSON.stringify(listing)).not.toMatch(/pid|instance|library\.lock/);
+    expect(JSON.stringify(listing)).not.toContain(library);
+    await second.host.stop();
+    await first.host.stop();
+
+    // Once the first host stopped, a new host gets the library and finds its score.
+    const third = run(library);
+    expect((await listed(third.host)).items.map((item) => item.reference.id)).toEqual([kept.id]);
+    await third.host.stop();
   });
 
   it("answers that nothing is kept when the library is off", async () => {
@@ -155,6 +183,7 @@ describe("the Studio library through the local host", () => {
     }
     // With the newer version gone, the older one may be edited again.
     expect(await edit(host, score)).toMatchObject({ lineage: score.lineage, version: 2 });
+    await host.stop();
     const again = run(library);
     expect((await listed(again.host)).items.map((item) => item.reference.label)).toEqual(["Ave verum", "Kyrie", "Ave verum"]);
     expect(await again.host.read(edited)).toMatchObject({ ok: false, error: { code: "RESOURCE_NOT_FOUND" } });
@@ -169,6 +198,7 @@ describe("the Studio library through the local host", () => {
     const other = await upload(host, "Kyrie.musicxml");
     const outcome = await host.deleteFromLibrary({ reference: score, wholeLineage: true });
     expect(outcome.ok && [...outcome.removed].sort()).toEqual([score.id, edited.id].sort());
+    await host.stop();
     expect((await listed(run(library).host)).items.map((item) => item.reference.id)).toEqual([other.id]);
   });
 
@@ -195,6 +225,7 @@ describe("the Studio library through the local host", () => {
     await upload(host);
     const file = readdirSync(library).find((name) => name.endsWith(".musicxml"))!;
     rmSync(join(library, file));
+    await host.stop();
     const again = run(library);
     expect((await listed(again.host)).items).toEqual([]);
   });

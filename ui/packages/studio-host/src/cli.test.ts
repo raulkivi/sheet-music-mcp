@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,7 @@ import type { CapabilitySnapshot } from "@sheet-music-mcp/ui-kit/studio/StudioHo
 import { SERVER_IDS } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { STUDIO_WIRE } from "@sheet-music-mcp/ui-kit/studio/HttpStudioHost";
 import { formatSnapshot, main, parseCliArgs, UsageError } from "./cli.ts";
+import { LIBRARY_LOCK } from "./libraryLock.ts";
 import { OWNER_FILE, RUN_FOLDER_PREFIX } from "./runFolders.ts";
 
 describe("parseCliArgs", () => {
@@ -248,7 +249,83 @@ describe("main, serving the page", () => {
       expect(refused.code).toBe(2);
       expect(refused.noted).toMatch(/library/i);
       expect(refused.printed).not.toMatch(/http:\/\//);
+
+      // A lock path that is a link is not the folder's fault: the run goes on without a library.
+      const linked = join(folder("studio-host-cli-locklink-"), "library");
+      mkdirSync(linked, { mode: 0o700 });
+      symlinkSync(join(target, "elsewhere"), join(linked, LIBRARY_LOCK));
+      const unlocked = await run(["--library", linked], off);
+      expect(unlocked.code).toBeUndefined();
+      expect(unlocked.printed).toContain("Library: off");
+      expect(unlocked.noted).toMatch(/lock file is a link/);
+      expect(existsSync(join(target, "elsewhere"))).toBe(false);
     }
+  });
+
+  it("runs a second Studio over a library another Studio holds without the library, and says so plainly", async () => {
+    const pageFile = join(folder("studio-host-cli-page-"), "rehearsal-studio.html");
+    writeFileSync(pageFile, "<!doctype html><html><head></head><body></body></html>");
+    const start = (argv: string[], libraryFolder: string) => {
+      const signals = new EventEmitter();
+      const stdout = new PassThrough();
+      const stderr = new PassThrough();
+      const out = { printed: "", noted: "" };
+      stdout.on("data", (chunk: Buffer) => (out.printed += chunk.toString()));
+      stderr.on("data", (chunk: Buffer) => (out.noted += chunk.toString()));
+      const exit = main(["--checkout", folder("studio-host-cli-checkout-"), ...argv], {
+        signals,
+        stdout,
+        stderr,
+        pageFile,
+        tempDir: folder("studio-host-cli-tmp-"),
+        libraryFolder,
+      });
+      const listening = (async () => {
+        while (!/http:\/\/127\.0\.0\.1:\d+\//.test(out.printed)) await new Promise((resolve) => setTimeout(resolve, 10));
+      })();
+      return { out, exit, listening, stop: async () => (signals.emit("SIGINT"), exit) };
+    };
+    const IN_USE = "Library: in use by another Studio on this computer; scores are not kept after this run.";
+    const library = join(folder("studio-host-cli-library-"), "kept");
+    const unused = join(folder("studio-host-cli-default-"), "unused");
+
+    // The default folder and a folder --library names are locked the same way.
+    for (const [first, second] of [
+      [["--library", library], ["--library", library]],
+      [[], []],
+    ] as const) {
+      const one = start([...first], library);
+      await one.listening;
+      expect(one.out.printed).toContain(`Library: ${library}`);
+      const lock = readFileSync(join(library, LIBRARY_LOCK), "utf8");
+      const two = start([...second], second.length === 0 ? library : unused);
+      await Promise.race([two.listening, two.exit]);
+      expect(two.out.printed).toContain(IN_USE);
+      expect(two.out.printed).toMatch(/http:\/\/127\.0\.0\.1:\d+\//);
+      expect(two.out.printed).not.toContain(library);
+      // Not an error: nothing about the library on the error stream.
+      expect(two.out.noted).not.toMatch(/librar/i);
+      expect(await two.stop()).toBe(130);
+      // The second Studio's stop left the first one's lock alone.
+      expect(readFileSync(join(library, LIBRARY_LOCK), "utf8")).toBe(lock);
+      expect(await one.stop()).toBe(130);
+      expect(existsSync(join(library, LIBRARY_LOCK))).toBe(false);
+    }
+    expect(existsSync(unused)).toBe(false);
+  });
+
+  it("takes no library lock in a --check run", async () => {
+    const library = join(folder("studio-host-cli-library-"), "kept");
+    const code = await main(["--checkout", folder("studio-host-cli-checkout-"), "--check", "--library", library], {
+      signals: new EventEmitter(),
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      pageFile: join(folder("studio-host-cli-none-"), "missing.html"),
+      tempDir: folder("studio-host-cli-tmp-"),
+      libraryFolder: join(folder("studio-host-cli-default-"), "library"),
+    });
+    expect(code).toBe(0);
+    expect(existsSync(library)).toBe(false);
   });
 
   it("stops before listening when uv is missing, and says how to fix it", async () => {
