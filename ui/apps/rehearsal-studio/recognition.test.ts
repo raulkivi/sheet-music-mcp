@@ -29,6 +29,7 @@ class MemorySessionStore implements RecognitionSessionStore {
 
 class MemoryRecognitionUi implements RecognitionUi {
   status: string[] = [];
+  active: boolean[] = [];
   sources = 0;
   issues = 0;
   accept = false;
@@ -41,8 +42,9 @@ class MemoryRecognitionUi implements RecognitionUi {
   showRecognitionSources(sources: readonly StudioReference[]): void {
     this.sources = sources.length;
   }
-  showRecognitionStatus(status: string): void {
+  showRecognitionStatus(status: string, active = false): void {
     this.status.push(status);
+    this.active.push(active);
   }
   showRecognitionResult(result: RecognitionView): void {
     this.issues = result.issues.length;
@@ -100,16 +102,12 @@ describe("Studio recognition workflow", () => {
     );
     expect(starts).toHaveLength(2);
     expect(starts.map((call) => call.args?.engine)).toEqual(["oemer", "audiveris"]);
-    expect(starts.map((call) => call.args?.images)).toEqual([
-      [
-        "data:image/png;base64,cGFnZS1pbWFnZTE=",
-        "data:image/jpeg;base64,cGFnZS1pbWFnZTI=",
-      ],
-      [
-        "data:image/png;base64,cGFnZS1pbWFnZTE=",
-        "data:image/jpeg;base64,cGFnZS1pbWFnZTI=",
-      ],
+    // The pages go by reference; the host supplies their bytes, so the page never re-sends them.
+    expect(starts.map((call) => call.refs?.images)).toEqual([
+      [first.id, second.id],
+      [first.id, second.id],
     ]);
+    expect(starts.every((call) => call.args?.images === undefined)).toBe(true);
     expect(ui.sources).toBe(2);
   });
 
@@ -137,7 +135,7 @@ describe("Studio recognition workflow", () => {
     ).toContain("omr-mcp/get_recognized_score");
   });
 
-  it("sends short image bytes as an explicit inline form", async () => {
+  it("names the pages by reference, never by their bytes, and never reads them back", async () => {
     const host = new FakeStudioHost();
     const source = host.seed("source-image", "tiny.png", {
       encoding: "base64",
@@ -150,7 +148,48 @@ describe("Studio recognition workflow", () => {
     const start = host.calls.find(
       (call) => call.target === "omr-mcp/start_recognition",
     );
-    expect(start?.args?.images).toEqual(["data:image/png;base64,/w=="]);
+    expect(start?.refs).toEqual({ images: [source.id] });
+    expect(start?.args).toEqual({ engine: "oemer" });
+    expect(host.calls.some((call) => call.method === "read" && call.target === source.id)).toBe(false);
+  });
+
+  it("shows the page preview the host answers as an image reference", async () => {
+    const host = new FakeStudioHost({
+      answers: {
+        "omr-mcp/get_source_preview": {
+          id: "preview-reference",
+          server: "omr-mcp",
+          tool: "get_source_preview",
+          data: { job_id: "job-1", page: 1 },
+          produces: [{ kind: "source-image", mediaType: "image/jpeg", content: { encoding: "base64", base64: "/9j/4AAQ" } }],
+        },
+      },
+    });
+    const source = host.seed("source-image", "page.png", { encoding: "base64", base64: "/w==" }, "image/png");
+    const { recognition, ui } = controller(host);
+
+    await recognition.start([source], "oemer");
+
+    expect(ui.photo).toMatch(/^data:image\/jpeg;base64,/);
+    expect(host.calls.filter((call) => call.target === "omr-mcp/get_source_preview")).toHaveLength(1);
+  });
+
+  it("forgets a saved job the host no longer knows, after a reload", async () => {
+    const host = new FakeStudioHost({
+      answers: {
+        "omr-mcp/get_recognition_job": {
+          failure: { code: "RESOURCE_NOT_FOUND", error: "This recognition is not known on this page's connection." },
+        },
+      },
+    });
+    const source = host.seed("source-image", "page.png", { encoding: "base64", base64: "/w==" }, "image/png");
+    const { recognition, store, ui } = controller(host);
+    store.save({ jobId: "job-old", sources: [source], engine: "oemer" });
+
+    await recognition.restore();
+
+    expect(store.value).toBeUndefined();
+    expect(ui.status.at(-1)).toContain("not known");
   });
 
   it("does not accept a result whose score has no recognized parts", async () => {
@@ -319,14 +358,15 @@ describe("Studio recognition workflow", () => {
       expect(host.calls.some((call) => call.target === "omr-mcp/start_recognition")).toBe(false);
     });
 
-    it("sends a PDF as a base64 data URL like a page image", async () => {
+    it("sends a PDF by reference like a page image", async () => {
       const host = pdfHost();
       const { recognition } = controller(host);
+      const pdf = handout(host);
 
-      await recognition.start([handout(host)], "oemer");
+      await recognition.start([pdf], "oemer");
 
       const start = host.calls.find((call) => call.target === "omr-mcp/start_recognition");
-      expect(start?.args?.images).toEqual(["data:application/pdf;base64,JVBERi0xLjQK"]);
+      expect(start?.refs).toEqual({ images: [pdf.id] });
     });
 
     it("reads the page being recognized from page_sources while the job runs", async () => {
@@ -348,6 +388,29 @@ describe("Studio recognition workflow", () => {
 
       expect(ui.status).toContain("Recognizing page images. 0/3 (Page 1 of handout.pdf)");
       expect(ui.status).toContain("Recognizing page images. 2/3 (Page 3 of handout.pdf)");
+    });
+
+    it("marks a queued or running job active whatever omr-mcp's message says, so it can be canceled", async () => {
+      const done = fixtureFor("omr-mcp", "get_recognition_job");
+      if (done === undefined) throw new Error("fixture missing");
+      // omr-mcp's own messages while a job runs.
+      const running = (message: string): StudioFixture => ({
+        ...done,
+        data: { job_id: "job-1", state: "running", progress: 1, total: 2, message },
+      });
+      const steps = [running("Recognition started."), running("Processed 1 of 2 pages."), done];
+      let calls = 0;
+      const scripted = new FakeStudioHost({
+        answers: { "omr-mcp/get_recognition_job": () => steps[Math.min(calls++, steps.length - 1)] as StudioFixture },
+      });
+      const { recognition, ui } = controller(scripted);
+
+      await recognition.start([handout(scripted)], "oemer");
+
+      const shown = (text: string) => ui.active[ui.status.findIndex((status) => status.startsWith(text))];
+      expect(shown("Recognition started.")).toBe(true);
+      expect(shown("Processed 1 of 2 pages.")).toBe(true);
+      expect(ui.active.at(-1)).toBe(false);
     });
 
     it("matches several inline PDFs to the imported names by order", async () => {

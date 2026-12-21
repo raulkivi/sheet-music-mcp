@@ -11,12 +11,14 @@ import { studioError, type StudioError } from "@sheet-music-mcp/ui-kit/studio/St
 import { findTool, pathInputs, SERVER_INVENTORY, type ServerId, type ToolContract } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { isKnownServer, isPageCallable } from "./allowlist.ts";
 import type { ReferenceStore } from "./referenceStore.ts";
+import { forcesInlineReturn, idInputs, MAX_RECOGNITION_SOURCES, referenceInput, refusedInputs } from "./toolRules.ts";
+import { dataUrl } from "./uploads.ts";
 
 /** The largest `args` object a call may carry, as JSON. Content from `refs` is not counted. */
 export const MAX_ARGS_BYTES = 64 * 1024;
 
-/** Inputs that take a score's MusicXML text, which a `refs` entry may supply. */
-const SCORE_TEXT_INPUTS: ReadonlySet<string> = new Set(["musicxml"]);
+/** The most page content one recognition sends to omr-mcp, all sources together. */
+export const MAX_SOURCE_BYTES = 32 * 1024 * 1024;
 const PATH_NAME = /(^|_)path$/;
 const PATH_HINT = "Import the file into the Studio and use the score instead.";
 
@@ -27,9 +29,9 @@ export interface ArtifactInput {
   serverId: string;
 }
 
-/** The inputs that name one of this server's artifacts: the id keys of its artifact tools. */
+/** The inputs that name one of this server's artifacts or ids: the id keys of its artifact tools. */
 function artifactKeys(server: ServerId): ReadonlySet<string> {
-  const keys = new Set<string>();
+  const keys = new Set<string>(idInputs(server));
   for (const tool of SERVER_INVENTORY[server].tools) if (tool.delivery.kind === "artifact") keys.add(tool.delivery.idKey);
   return keys;
 }
@@ -41,8 +43,10 @@ export interface CallPlan {
   /** The arguments the server receives: the page's, plus the text of each referenced score. */
   args: Record<string, unknown>;
   parent?: StudioReference;
-  /** The first referenced score, whose label a product takes. */
+  /** The first referenced score or page, whose label a product takes. */
   source?: StudioReference;
+  /** Every reference whose content the call carries, in input order. */
+  inputs: StudioReference[];
   /** Artifact inputs translated to the server's ids; the result gets the page's ids back. */
   artifacts: ArtifactInput[];
 }
@@ -82,24 +86,58 @@ export function planCall(call: unknown, store: ReferenceStore, maxArgsBytes: num
 
   const named = [...Object.keys(args), ...Object.keys(refs)];
   const pathNames = new Set(pathInputs(tool));
-  if (named.some((name) => PATH_NAME.test(name) || pathNames.has(name)) || leaksLocalPath(args)) {
+  const isPathName = (name: string) => PATH_NAME.test(name) || pathNames.has(name);
+  // An input that takes references may be named in refs, never in args.
+  const pathRef = Object.keys(refs).some((name) => isPathName(name) && referenceInput(server, tool.name, name) === undefined);
+  if (Object.keys(args).some(isPathName) || pathRef || leaksLocalPath(args)) {
     return refused("PATH_REJECTED", "The Studio host does not pass local file paths to a server.", PATH_HINT);
   }
   const inputs = new Set([...tool.required, ...tool.optional]);
   const unknown = named.filter((name) => !inputs.has(name));
   if (unknown.length > 0) return refused("INVALID_PARAMETER", `${tool.name} has no input ${unknown.join(", ")}.`);
+  const notTaken = refusedInputs(server, tool.name).filter((name) => named.includes(name));
+  if (notTaken.length > 0) return refused("INVALID_PARAMETER", `The Studio host does not pass ${notTaken.join(", ")} to ${tool.name}.`);
   const twice = Object.keys(refs).filter((name) => Object.hasOwn(args, name));
   if (twice.length > 0) return refused("INVALID_PARAMETER", `${twice.join(", ")} is given both as a value and as a reference.`);
 
   const resolved: Record<string, unknown> = { ...args };
+  if (forcesInlineReturn(server, tool.name)) {
+    if (Object.hasOwn(args, "return") && args.return !== "inline") {
+      return refused("INVALID_PARAMETER", `The Studio host takes ${tool.name}'s score inline only.`);
+    }
+    resolved.return = "inline";
+  }
   let source: StudioReference | undefined;
+  const carried: StudioReference[] = [];
   for (const [input, given] of Object.entries(refs)) {
-    if (!SCORE_TEXT_INPUTS.has(input)) return refused("INVALID_PARAMETER", `${tool.name} takes no reference for ${input}.`);
-    const reference = store.find(given);
-    if (reference === undefined) return refused("RESOURCE_NOT_FOUND", "The score reference was not issued by this Studio host.");
-    if (reference.kind !== "score") return refused("INVALID_PARAMETER", `${input} needs a score reference.`);
-    resolved[input] = store.content(reference).toString("utf8");
-    source ??= reference;
+    const rule = referenceInput(server, tool.name, input);
+    if (rule === undefined) return refused("INVALID_PARAMETER", `${tool.name} takes no reference for ${input}.`);
+    const list = rule.list ? given : [given];
+    if (!Array.isArray(list) || list.length === 0 || list.length > MAX_RECOGNITION_SOURCES) {
+      return refused("INVALID_PARAMETER", rule.list ? `${input} needs 1 to ${MAX_RECOGNITION_SOURCES} references.` : `${input} needs one reference.`);
+    }
+    const found: StudioReference[] = [];
+    for (const item of list) {
+      const reference = store.find(item);
+      if (reference === undefined) return refused("RESOURCE_NOT_FOUND", "The reference was not issued by this Studio host.");
+      if (!rule.kinds.includes(reference.kind)) return refused("INVALID_PARAMETER", `${input} needs a ${rule.kinds.join(" or ")} reference.`);
+      found.push(reference);
+    }
+    if (rule.list) {
+      const total = found.reduce((sum, reference) => sum + store.size(reference), 0);
+      if (total > MAX_SOURCE_BYTES) return refused("FILE_TOO_LARGE", `The pages together are larger than ${MAX_SOURCE_BYTES / (1024 * 1024)} MiB.`);
+      const urls: string[] = [];
+      for (const reference of found) {
+        const url = dataUrl(store.content(reference));
+        if (url === undefined) return refused("UNSUPPORTED_FORMAT", "A page is not a PNG, JPEG or PDF file.");
+        urls.push(url);
+      }
+      resolved[input] = urls;
+    } else {
+      resolved[input] = store.content(found[0]!).toString("utf8");
+    }
+    source ??= found[0];
+    carried.push(...found);
   }
 
   const artifacts: ArtifactInput[] = [];
@@ -132,6 +170,7 @@ export function planCall(call: unknown, store: ReferenceStore, maxArgsBytes: num
     tool,
     args: resolved,
     artifacts,
+    inputs: carried,
     ...(parent === undefined ? {} : { parent }),
     ...(source === undefined ? {} : { source }),
   };

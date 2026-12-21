@@ -730,8 +730,7 @@ export class StudioDom implements StudioUi, StudioScoreUi, StudioEditUi, Compari
     this.recognitionStart.disabled = sources.length === 0;
   }
 
-  showRecognitionStatus(status: string): void {
-    const active = /\b(queued|running|preparing|recognizing|processed page)\b/i.test(status);
+  showRecognitionStatus(status: string, active = false): void {
     this.recognitionStatus.textContent = status;
     this.recognitionStatus.dataset.active = String(active);
     this.recognitionCancel.disabled = !active;

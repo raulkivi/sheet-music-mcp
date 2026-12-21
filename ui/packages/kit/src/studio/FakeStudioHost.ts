@@ -78,7 +78,7 @@ export interface FakeCall {
   method: "discover" | "invoke" | "read" | "deliver" | "importFiles" | "ask";
   target: string;
   args?: Readonly<Record<string, unknown>>;
-  refs?: Readonly<Record<string, string>>;
+  refs?: Readonly<Record<string, string | readonly string[]>>;
   outcome: FakeCallOutcome;
   code?: StudioErrorCode;
   fixture?: string;
@@ -362,7 +362,7 @@ export class FakeStudioHost implements StudioHost {
     };
   }
 
-  #record(method: FakeCall["method"], target: string, args?: Readonly<Record<string, unknown>>, refs?: Record<string, string>): FakeCall {
+  #record(method: FakeCall["method"], target: string, args?: Readonly<Record<string, unknown>>, refs?: Record<string, string | readonly string[]>): FakeCall {
     const call: FakeCall = {
       seq: this.#calls.length + 1,
       method,
@@ -380,8 +380,12 @@ export class FakeStudioHost implements StudioHost {
     return { ok: false, error };
   }
 
-  #refIds(refs: ToolCall["refs"]): Record<string, string> | undefined {
-    return refs === undefined ? undefined : Object.fromEntries(Object.entries(refs).map(([input, reference]) => [input, reference.id]));
+  #refIds(refs: ToolCall["refs"]): Record<string, string | readonly string[]> | undefined {
+    return refs === undefined
+      ? undefined
+      : Object.fromEntries(
+          Object.entries(refs).map(([input, given]) => [input, Array.isArray(given) ? given.map((reference: StudioReference) => reference.id) : (given as StudioReference).id]),
+        );
   }
 
   #status(server: ServerId): ServerStatus {
@@ -440,7 +444,8 @@ export class FakeStudioHost implements StudioHost {
     if (unexpected.length > 0) return ["INVALID_PARAMETER", `${request.tool} has no input ${unexpected.join(", ")}.`];
     const alternatives = alternativeError(tool, named);
     if (alternatives !== undefined) return ["INVALID_PARAMETER", alternatives];
-    const references = request.parent === undefined ? Object.values(refs) : [...Object.values(refs), request.parent];
+    const given = Object.values(refs).flatMap((value): StudioReference[] => (Array.isArray(value) ? [...value] : [value as StudioReference]));
+    const references = request.parent === undefined ? given : [...given, request.parent];
     const unknown = references.find((reference) => this.#known(reference) === undefined);
     if (unknown !== undefined) return ["RESOURCE_NOT_FOUND", `${unknown.id} was not issued by this host.`];
     const missing = tool.required.filter((input) => !named.includes(input));
@@ -495,7 +500,8 @@ export class FakeStudioHost implements StudioHost {
     source: ToolContract & { delivery: Extract<ToolContract["delivery"], { kind: "artifact" }> },
   ): StudioReference | undefined {
     const { idKey, mediaType } = source.delivery;
-    const fromRef = request.refs?.[idKey];
+    const fromGiven = request.refs?.[idKey];
+    const fromRef = Array.isArray(fromGiven) ? undefined : (fromGiven as StudioReference | undefined);
     const refMatch = fromRef !== undefined && this.#known(fromRef)?.reference.mediaType === mediaType ? fromRef : undefined;
     const fromArg = request.args?.[idKey];
     const argMatch =

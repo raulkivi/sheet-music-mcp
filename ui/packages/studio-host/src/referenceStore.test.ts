@@ -125,6 +125,13 @@ describe("ReferenceStore", () => {
     expect(() => ReferenceStore.create(run)).toThrow();
   });
 
+  it("knows the size of each reference it issued, and of none it did not", () => {
+    const store = ReferenceStore.create(runFolder());
+    const reference = store.add({ kind: "score", mediaType: SCORE_TYPE, bytes: Buffer.from("<score-partwise/>"), provenance: { origin: "host" } });
+    expect(store.size(reference)).toBe(17);
+    expect(store.size({ ...reference, id: "ref-forged" })).toBe(0);
+  });
+
   it("holds at most its total size for the run and says when there is no room", () => {
     const store = ReferenceStore.create(runFolder(), undefined, 10);
     expect(store.hasRoomFor(10)).toBe(true);

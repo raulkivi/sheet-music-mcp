@@ -63,6 +63,17 @@ requires core 0.3.8 or later and `omr-mcp` requires core 0.3.9, so publish the c
   most 4 live sessions across all pages, and a session whose stop was not confirmed is kept
   until it is, so a new one may be refused for a moment.
 
+- **Rehearsal Studio host, phase 5 (not released).** The local Studio now imports from scans,
+  edits and compares. Import: upload a PNG, JPEG or PDF page (told by its first bytes; anything
+  else is refused), run recognition as a job with progress, cancel and re-run, and accept the
+  result as a score for View, Practice and Coach. Edit: a part as ABC, saved back as the next
+  version of the score. Compare: two scores, with the change list and, once
+  `npm run copy-assets` has run, both annotated scores. No local path reaches a server or the
+  page: page images go to omr-mcp as data, scores come back inline, and the servers' own ids are
+  replaced by the host's references. At most one recognition runs per page and two across the
+  host, each for at most 60 minutes; closing or reloading the page cancels its recognition.
+  The `studio-host` release evidence checklist does not cover these workflows yet.
+
 - **synth-mcp 0.5.0: starting pitches by id.** `starting_pitches` now also offers its piano clip
   by id: with a clip, the result has `audio_id` and `byte_length`, and the app-only
   `read_audio_chunk` reads it in chunks of up to 1 MiB, as for practice tracks. The tool also
