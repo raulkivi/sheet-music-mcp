@@ -1,0 +1,97 @@
+// The host's reference store: what the page holds as opaque StudioReferences, kept by the host.
+// Content lives in one folder inside this run's folder, one file per reference, named by the
+// reference's random id; nothing a request supplies ever becomes part of a file name or path.
+// The version graph (lineage and version) is in memory and ends with the run.
+
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  isStudioReference,
+  type Provenance,
+  type ReferenceKind,
+  type StudioReference,
+} from "@sheet-music-mcp/ui-kit/studio/references";
+
+/** The store's folder inside the run folder. */
+export const REFERENCE_FOLDER = "references";
+
+export interface NewReference {
+  kind: ReferenceKind;
+  mediaType: string;
+  bytes: Uint8Array;
+  provenance: Provenance;
+  label?: string;
+  /** The reference this product derives from; a product of the same kind continues its lineage. */
+  continues?: StudioReference;
+}
+
+function newReferenceId(): string {
+  return `ref-${randomBytes(16).toString("hex")}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export class ReferenceStore {
+  readonly folder: string;
+  readonly #newId: () => string;
+  readonly #issued = new Map<string, StudioReference>();
+  readonly #latest = new Map<string, number>();
+
+  private constructor(folder: string, newId: () => string) {
+    this.folder = folder;
+    this.#newId = newId;
+  }
+
+  /** Creates the store's own folder (mode 0700) in the run folder; refuses one that exists. */
+  static create(runFolder: string, newId: () => string = newReferenceId): ReferenceStore {
+    const folder = join(runFolder, REFERENCE_FOLDER);
+    mkdirSync(folder, { mode: 0o700 });
+    return new ReferenceStore(folder, newId);
+  }
+
+  /** Stores the content and issues its reference. Throws when the reference would not be opaque. */
+  add(item: NewReference): StudioReference {
+    const id = this.#newId();
+    const continues = item.continues !== undefined && item.continues.kind === item.kind ? this.find(item.continues) : undefined;
+    const lineage = continues?.lineage ?? id;
+    const label = item.label ?? continues?.label;
+    const reference: StudioReference = {
+      id,
+      kind: item.kind,
+      lineage,
+      version: continues === undefined ? 1 : (this.#latest.get(lineage) ?? 0) + 1,
+      mediaType: item.mediaType,
+      provenance: { ...item.provenance },
+      ...(label === undefined ? {} : { label }),
+    };
+    if (!isStudioReference(reference) || this.#issued.has(id)) throw new Error("The host could not issue an opaque reference.");
+    // "wx": never through a file or link that is already there.
+    writeFileSync(join(this.folder, id), item.bytes, { mode: 0o600, flag: "wx" });
+    this.#issued.set(id, reference);
+    this.#latest.set(lineage, Math.max(reference.version, this.#latest.get(lineage) ?? 0));
+    return reference;
+  }
+
+  /** The issued reference when `value` names exactly it (id, lineage, version, kind), else undefined. */
+  find(value: unknown): StudioReference | undefined {
+    if (!isRecord(value) || typeof value.id !== "string") return undefined;
+    const issued = this.#issued.get(value.id);
+    if (issued === undefined) return undefined;
+    return issued.lineage === value.lineage && issued.version === value.version && issued.kind === value.kind ? issued : undefined;
+  }
+
+  /** True when a newer version of the reference's lineage exists. */
+  isStale(reference: StudioReference): boolean {
+    return reference.version < (this.#latest.get(reference.lineage) ?? 0);
+  }
+
+  /** The content of an issued reference. */
+  content(reference: StudioReference): Buffer {
+    const issued = this.find(reference);
+    if (issued === undefined) throw new Error("The host did not issue this reference.");
+    return readFileSync(join(this.folder, issued.id));
+  }
+}
