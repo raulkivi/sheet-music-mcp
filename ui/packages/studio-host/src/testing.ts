@@ -6,7 +6,7 @@ import type { LaunchSpec } from "./launchConfig.ts";
 
 export const FAKE_SERVER = fileURLToPath(new URL("../test-fixtures/fake-mcp-server.mjs", import.meta.url));
 
-export type FakeMode = "ok" | "crash" | "silent" | "stubborn" | "tool-error" | "die-on-call" | "tree" | "polite-tree";
+export type FakeMode = "ok" | "synth" | "pitch" | "crash" | "silent" | "stubborn" | "tool-error" | "die-on-call" | "tree" | "polite-tree";
 
 /** Starts the fake MCP server with this Node binary; no Python, no network. */
 export function fakeSpec(mode: FakeMode): LaunchSpec {

@@ -1,7 +1,9 @@
 // The local Studio host's core: implements the page's StudioHost port over the server pool and
 // the reference store (ui/docs/rehearsal-studio-host-design.md). Phase 3 carries discovery,
 // invoke for the allow-listed tools (with refs and parent), read and deliver of references, and
-// the page's upload of scores. The assistant settles as not configured.
+// the page's upload of scores. Phase 4 adds Practice (synth-mcp's audio, copied like a PDF) and the
+// Coach, whose pitch-mcp sessions belong to one live socket each (openLiveScope, coachSessions.ts).
+// The assistant settles as not configured.
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -29,6 +31,7 @@ import { SERVER_IDS, type ServerId } from "@sheet-music-mcp/ui-kit/studio/server
 import { isAllowedTool } from "./allowlist.ts";
 import { copyArtifact, DEFAULT_MAX_ARTIFACT_BYTES } from "./artifactCopy.ts";
 import { CallLimiter, CallRefused, type CallLimits } from "./callLimiter.ts";
+import { checkCoachCall, CoachScope, LISTING_TOOL, needsScope, OPENING_TOOL, type Admission } from "./coachSessions.ts";
 import { MAX_ARGS_BYTES, planCall, type CallPlan } from "./callPlan.ts";
 import { stdioConnector, type Connector, type ServerConnection, type StdioConnectorOptions, type ToolCallResult } from "./connection.ts";
 import { launchSpec, type HostConfig } from "./launchConfig.ts";
@@ -60,6 +63,21 @@ function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
 }
 
+const COACH_SERVER: ServerId = "pitch-mcp";
+const LIVE_ONLY = "The Coach runs on the Studio page's live connection only.";
+
+/** One live socket's view of the host: its calls, and the Coach session it holds. */
+export interface LiveScope {
+  invoke(call: ToolCall, options?: InvokeOptions): Promise<InvokeOutcome>;
+  /** Ends the scope and stops its Coach session, if one is open. */
+  close(): Promise<void>;
+}
+
+/** A host that gives each live socket its own scope (the local Studio host does). */
+export interface LiveScopes {
+  openLiveScope(): LiveScope;
+}
+
 export interface LocalStudioHostOptions {
   pool: ServerPool;
   /** Where references and their content are kept: a folder inside this run's folder. */
@@ -73,7 +91,7 @@ export interface LocalStudioHostOptions {
   maxUploadBytes?: number;
 }
 
-export class LocalStudioHost implements StudioHost, StudioUploads {
+export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
   readonly #pool: ServerPool;
   readonly #store: ReferenceStore;
   readonly #clock: () => Date;
@@ -129,28 +147,87 @@ export class LocalStudioHost implements StudioHost, StudioUploads {
     }
   }
 
-  async invoke(call: ToolCall, options?: InvokeOptions): Promise<InvokeOutcome> {
+  invoke(call: ToolCall, options?: InvokeOptions): Promise<InvokeOutcome> {
+    return this.#invoke(call, options, undefined);
+  }
+
+  /** A live socket's scope: its calls may use the one Coach session it opens. */
+  openLiveScope(): LiveScope {
+    const scope = new CoachScope();
+    return {
+      invoke: (call, options) => this.#invoke(call, options, scope),
+      close: async () => {
+        const session = scope.close();
+        if (session !== undefined) await this.#stopSession(session);
+      },
+    };
+  }
+
+  /** Stops a pitch-mcp session; a failure is ignored, as the session is gone either way. */
+  async #stopSession(sessionId: string): Promise<void> {
+    const acquired = await this.#pool.acquire(COACH_SERVER);
+    if (acquired.availability !== "reachable") return;
+    try {
+      await this.#call(acquired.connection, "stop_monitoring", { session_id: sessionId });
+    } catch {
+      // The server stopped or did not answer; its session ends with it or with the idle reaper.
+    }
+  }
+
+  async #invoke(call: ToolCall, options: InvokeOptions | undefined, scope: CoachScope | undefined): Promise<InvokeOutcome> {
     const signal = options?.signal;
     if (isAborted(signal)) return CANCELED;
     const plan = planCall(call, this.#store);
     if (!plan.ok) return failed(plan.error);
 
-    const acquired = await this.#pool.acquire(plan.server);
-    if (acquired.availability !== "reachable") {
-      return failed(studioError("SERVER_UNAVAILABLE", `${plan.server} is ${acquired.availability.replace("_", " ")}.`));
+    const tool = plan.tool.name;
+    const coach = plan.server === COACH_SERVER;
+    let admission: Admission | undefined;
+    if (coach) {
+      const refused = checkCoachCall(tool, plan.args);
+      if (refused !== undefined) return failed(refused);
+      if (needsScope(tool) && scope === undefined) return failed(studioError("FEATURE_UNAVAILABLE", LIVE_ONLY));
+      admission = scope?.admit(tool, plan.args);
+      if (admission !== undefined && !admission.ok) {
+        return admission.error.code === "CANCELED" ? CANCELED : failed(admission.error);
+      }
     }
     try {
-      const result = await this.#call(acquired.connection, plan.tool.name, plan.args, signal);
+      const acquired = await this.#pool.acquire(plan.server);
+      if (acquired.availability !== "reachable") {
+        return failed(studioError("SERVER_UNAVAILABLE", `${plan.server} is ${acquired.availability.replace("_", " ")}.`));
+      }
+      const previous = admission?.ok === true ? admission.previous : undefined;
+      if (previous !== undefined) await this.#stopSession(previous);
+      // A session opens on the server whether or not the page still waits, so the call that
+      // opens one runs to its end; a session nobody waits for is stopped below.
+      const opening = coach && tool === OPENING_TOOL;
+      let result: ToolCallResult;
+      try {
+        result = await this.#call(acquired.connection, tool, plan.args, opening ? undefined : signal);
+      } finally {
+        if (coach && tool === "stop_monitoring") scope?.stopped(plan.args.session_id as string);
+      }
       const data = resultData(result);
       const error = resultError(result, data);
       if (error !== undefined) return failed(error);
-      const settled = await this.#products(plan, acquired.connection, data ?? {}, signal);
+      if (opening && scope !== undefined && typeof data?.session_id === "string") {
+        if (!scope.opened(data.session_id) || isAborted(signal)) {
+          scope.stopped(data.session_id);
+          await this.#stopSession(data.session_id);
+          return CANCELED;
+        }
+      }
+      const shown = coach && tool === LISTING_TOOL && scope !== undefined ? scope.ownListing(data ?? {}) : (data ?? {});
+      const settled = await this.#products(plan, acquired.connection, shown, signal);
       return isAborted(signal) ? CANCELED : settled;
     } catch (error) {
       if (isAborted(signal) || (error instanceof CallRefused && error.reason === "aborted")) return CANCELED;
       return failed(
         studioError("SERVER_UNAVAILABLE", publicMessage(error instanceof Error ? error.message : `${plan.server} did not answer.`)),
       );
+    } finally {
+      if (admission?.ok === true) admission.release();
     }
   }
 

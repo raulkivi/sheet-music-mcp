@@ -13,10 +13,19 @@ describe("allowlist", () => {
     }
   });
 
-  it("allows health_check on every server, View and PDF export on render-mcp, and Practice on synth-mcp", () => {
+  it("allows health_check on every server, View and PDF export on render-mcp, Practice on synth-mcp and Coach on pitch-mcp", () => {
     expect([...HOST_TOOL_ALLOWLIST["render-mcp"]].sort()).toEqual(["get_pdf", "health_check", "read_pdf_chunk", "render_page_svg"]);
     expect([...HOST_TOOL_ALLOWLIST["synth-mcp"]].sort()).toEqual(["get_score_xml", "health_check", "read_audio_chunk", "synthesize"]);
-    for (const server of SERVER_IDS.filter((server) => !["render-mcp", "synth-mcp"].includes(server))) {
+    expect([...HOST_TOOL_ALLOWLIST["pitch-mcp"]].sort()).toEqual([
+      "get_score_for_session",
+      "health_check",
+      "list_sessions",
+      "load_score",
+      "push_audio_chunk",
+      "start_monitoring",
+      "stop_monitoring",
+    ]);
+    for (const server of SERVER_IDS.filter((server) => !["render-mcp", "synth-mcp", "pitch-mcp"].includes(server))) {
       expect([...HOST_TOOL_ALLOWLIST[server]], server).toEqual(["health_check"]);
     }
     for (const server of SERVER_IDS) {
@@ -26,7 +35,11 @@ describe("allowlist", () => {
     }
   });
 
-  it("leaves out the tools that write a file or read a path (phase 4)", () => {
+  it("leaves out the tools that open the server microphone, write a file or read a path (phase 4)", () => {
+    // start_practice opens the server microphone; get_current_position only polls it.
+    expect(isAllowedTool("pitch-mcp", "start_practice")).toBe(false);
+    expect(isAllowedTool("pitch-mcp", "get_current_position")).toBe(false);
+    expect(isAllowedTool("pitch-mcp", "analyze_recording")).toBe(false);
     // starting_pitches writes a WAV on the server and returns its path.
     expect(isAllowedTool("synth-mcp", "starting_pitches")).toBe(false);
   });
@@ -36,6 +49,9 @@ describe("allowlist", () => {
       { action: "save_score" },
       { action: "prepare_export", variant: "pdf" },
       { action: "set_playing", variant: "unprepared" },
+      { action: "toggle_coaching", variant: "start_monitoring" },
+      { action: "toggle_coaching", variant: "push_audio_chunk" },
+      { action: "toggle_coaching", variant: "stop_monitoring" },
     ]);
     const fromMap = new Set<string>();
     for (const { action, variant } of HOST_WORKFLOWS) {
