@@ -61,7 +61,9 @@ async function liveClient(server: StudioServer) {
   const waiting = new Map<string, (outcome: InvokeOutcome) => void>();
   socket.onmessage = (event) => {
     const message = JSON.parse(String(event.data)) as LiveHostMessage;
-    if (message.type === "outcome") waiting.get(message.id)?.(message.outcome);
+    if (message.type !== "outcome") return;
+    const settle = waiting.get(message.id);
+    if (typeof settle === "function") settle(message.outcome);
   };
   await new Promise<void>((resolve, reject) => {
     socket.onopen = () => resolve();
