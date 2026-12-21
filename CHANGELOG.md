@@ -36,6 +36,15 @@ requires core 0.3.8 or later, so publish the core first.
   computer shared with other user accounts, another local account that can reach the port can
   load the page; see the security model in `ui/docs/rehearsal-studio-host-design.md`.
 
+- **Rehearsal Studio host, phase 3 (not released).** The Studio's View tab and PDF export now
+  work against the real render-mcp server. A score is uploaded from the browser (MusicXML only,
+  16 MiB at most; compressed `.mxl` files are not accepted yet) and kept in the host's private
+  run folder under a name the host chooses. The page only ever holds opaque references, never
+  file paths; the host refuses tool calls that carry a path, tools outside its short allow-list,
+  and references it did not issue. A refused session answers with the error code
+  `UNAUTHORIZED`. Known limits: imported scores are gone when the host stops, a single-part PDF
+  of a score larger than 64 KiB fails, and Practice and Coach are not connected yet.
+
 - **Release gates and test quality (Q3 to Q10).** Publishing a server tag now fails while the
   `sheet-music-mcp-core` minimum it requires is not on PyPI, so publish the core first. Every
   server release needs manual evidence recorded on the tagged commit: new suites cover omr (real

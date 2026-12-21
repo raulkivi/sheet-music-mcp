@@ -345,7 +345,16 @@ export class HttpStudioHost implements StudioHost {
         resolve(socket);
       };
       socket.onerror = () => {
-        // A close event follows.
+        // A browser sends a close event next. Some runtimes send none when the host refuses the
+        // connection, so a socket that never opened is given up here.
+        if (this.#socket === socket) return;
+        resolve(undefined);
+        socket.onerror = null;
+        try {
+          socket.close();
+        } catch {
+          // Already closed.
+        }
       };
       socket.onclose = () => {
         if (this.#socket === socket) this.#socket = undefined;

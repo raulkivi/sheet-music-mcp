@@ -344,6 +344,24 @@ describe("HttpStudioHost invoke over the WebSocket", () => {
     expect(await next).toMatchObject({ ok: false, error: { code: "SERVER_UNAVAILABLE" } });
   });
 
+  it("settles a call when the socket reports an error before opening and no close follows", async () => {
+    const { studio } = host(() => json({}));
+    const call = studio.invoke({ server: "render-mcp", tool: "health_check" });
+    const socket = FakeSocket.instances.at(-1)!;
+    let closed = false;
+    let errors = 0;
+    socket.close = () => {
+      closed = true;
+      // Some runtimes report the error again while closing a socket that never opened.
+      errors += 1;
+      if (errors < 50) socket.onerror?.({});
+    };
+    socket.onerror?.({});
+    expect(errors).toBe(1);
+    expect(await call).toMatchObject({ ok: false, state: "failed", error: { code: "SERVER_UNAVAILABLE" } });
+    expect(closed).toBe(true);
+  });
+
   it("settles a malformed outcome as an unknown error", async () => {
     const { studio } = host();
     const pending = studio.invoke({ server: "render-mcp", tool: "health_check" });
