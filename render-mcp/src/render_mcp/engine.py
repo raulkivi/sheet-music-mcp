@@ -208,9 +208,9 @@ def _render_pdf_musescore(musicxml_str: str, output_path: str) -> tuple[str, int
 
 def _render_pdf_verovio(musicxml_str: str, output_path: str) -> tuple[str, int]:
     """Render via Verovio → SVG → cairosvg → PDF."""
-    import verovio
-    import cairosvg
     import pypdf
+
+    from . import cairo_output
 
     tk = _verovio_toolkit()
     tk.setOptions({
@@ -235,7 +235,7 @@ def _render_pdf_verovio(musicxml_str: str, output_path: str) -> tuple[str, int]:
     page_pdfs: list[bytes] = []
     for page_num in range(1, page_count + 1):
         svg = tk.renderToSVG(page_num)
-        pdf_page = cairosvg.svg2pdf(bytestring=svg.encode("utf-8"))
+        pdf_page = cairo_output.svg_to_pdf(svg)
         page_pdfs.append(pdf_page)
 
     if len(page_pdfs) == 1:
@@ -380,8 +380,6 @@ def _render_image_verovio(
     musicxml_str: str, page: int, fmt: str, dpi: int, output_path: str
 ) -> dict:
     """Render image via Verovio → SVG (→ PNG if requested)."""
-    import verovio
-
     if fmt not in ("png", "svg"):
         raise ProcessingError(
             f"Unsupported format {fmt!r}. Use 'png' or 'svg'.", "INVALID_PARAMETER"
@@ -424,11 +422,11 @@ def _render_image_verovio(
     if fmt == "svg":
         Path(output_path).write_text(svg, encoding="utf-8")
     else:
-        import cairosvg
-        # Verovio SVGs use fixed pixel dimensions; scale by dpi/96 to honour the
+        from . import cairo_output
+
+        # Verovio SVGs use fixed pixel dimensions; scale by dpi/96 to honor the
         # caller's resolution request (96 px/in is the CSS/screen reference).
-        scale = dpi / 96.0
-        png_bytes = cairosvg.svg2png(bytestring=svg.encode("utf-8"), scale=scale)
+        png_bytes = cairo_output.svg_to_png(svg, scale=dpi / 96.0)
         Path(output_path).write_bytes(png_bytes)
         w, h = _get_image_dimensions(output_path)
         result_dict["width_px"] = w
