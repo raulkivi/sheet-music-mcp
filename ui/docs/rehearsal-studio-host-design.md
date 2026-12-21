@@ -653,17 +653,28 @@ The Studio library (follow-up after phase 5):
 - One Studio at a time (`libraryLock.ts`): after the folder checks, and before the index is read or
   the folder swept, the host takes the folder's lock, `library.lock`, created exclusively
   (`O_CREAT|O_EXCL|O_NOFOLLOW`, mode 0600) and holding small JSON: the host's pid, a random
-  instance id and the start time. A second host over the same folder, whether the default folder
+  instance id, the start time and the computer's host name (`os.hostname()`; left out when it is
+  not 1 to 255 plain visible ASCII characters). A second host over the same folder, whether the default folder
   or one `--library` names, starts and serves everything but has no library: it never sweeps,
   writes the index or writes a score there, keeps nothing after the run, prints `Library: in use
   by another Studio on this computer; scores are not kept after this run.` and exits as usual
   (this is not an error; an unusable folder still stops a `--library` start with exit code 2).
-  A lock whose pid is not a running process (signal 0; "not permitted" counts as running), or
-  whose content is not a lock and that is older than 5 seconds, is stale: it is moved aside
+  A pid means something only on the computer (and pid namespace) that wrote it, so a lock that
+  names another host name is held whatever its pid: it is never stale and never moved aside, and
+  the host runs without a library as for a live holder on this computer. A lock that names no host
+  name (written before locks named one) is checked by its pid as before, so an upgrade strands no
+  one. The host name is an optional field of lock version 1 rather than a version 2: an older
+  Studio still reads a new lock as a lock instead of replacing it after 5 seconds as content it
+  does not know. A host field that is present but not a string of 1 to 255 plain visible ASCII
+  characters makes the content not a lock. The host name never reaches the page or the API.
+  A lock on this computer whose pid is not a running process (signal 0; "not permitted" counts as
+  running), or whose content is not a lock and that is older than 5 seconds, is stale: it is moved aside
   under a unique name, checked to be the same stale content and removed, and the lock is created
   again exclusively. After writing its lock the host reads it back and goes on only when it names
   its own instance id, so two hosts replacing one stale lock at the same moment end with one
-  holder. Every write to the library checks the lock is still the host's. A lock path that is a
+  holder. Every write to the library checks the lock is still the host's; that check is best
+  effort, since a moment passes between checking the lock and writing, as in any advisory lock. A
+  lock path that is a
   link, a folder or another user's file is never followed or touched; the run then keeps nothing
   and says why on the console. The lock is released (removed only while it still names this
   instance) when the host stops, Ctrl+C and SIGTERM included; a crash leaves a stale lock, which
@@ -692,8 +703,13 @@ The Studio library (follow-up after phase 5):
   with `--no-library` it stays hidden.
 - Known limits: one Studio host per library folder at a time, held by the lock above. A pid
   reused by an unrelated process can make a stale lock look held; that only makes the next host
-  run without a library. To recover, close every other Studio; if none is running, delete
-  `library.lock` in the library folder and start the Studio again. The lock relies on exclusive
+  run without a library. A lock written on another computer (a library folder on a network share
+  or a bind mount shared by containers) is never taken over automatically, even after that
+  computer's Studio crashed. To recover, close every other Studio, on this computer and on any
+  other that uses the folder; if none is running anywhere, delete `library.lock` in the library
+  folder and start the Studio again. Two computers or containers with the same host name over one
+  folder are told apart by pid only, and an older Studio still checks a new lock by its pid only.
+  The per-write lock check is best effort (see above). The lock relies on exclusive
   create, which some network file systems do not honor; Windows has no `O_NOFOLLOW` (an `lstat`
   check stands in) and its signal-0 check is Node's emulation. Only the library folder itself is checked, not the folders above
   it; a file the index does not name (left by a host killed between writing the file and the

@@ -1,7 +1,7 @@
 // The Studio library through the local host: scores kept between runs (library.ts). Two hosts over
 // the same library folder stand in for a stop and a restart.
 
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,6 +10,7 @@ import type { ServerId } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import type { ServerConnection, ToolCallResult } from "./connection.ts";
 import { LocalStudioHost } from "./host.ts";
 import { ScoreLibrary } from "./library.ts";
+import { LIBRARY_LOCK, type LockOptions } from "./libraryLock.ts";
 import { ServerPool } from "./pool.ts";
 import { ReferenceStore } from "./referenceStore.ts";
 
@@ -62,12 +63,12 @@ function connection(server: ServerId): ServerConnection {
 }
 
 /** One run of the host: its own run folder, and the library folder when one is given. */
-function run(libraryFolder: string | undefined, maxTotalBytes?: number): { host: LocalStudioHost; runFolder: string; store: ReferenceStore } {
+function run(libraryFolder: string | undefined, maxTotalBytes?: number, lock?: LockOptions): { host: LocalStudioHost; runFolder: string; store: ReferenceStore } {
   const runFolder = temporary("studio-library-run-");
   const store = ReferenceStore.create(runFolder);
   // Each server's launch names it, so the stub connection answers as that server.
   const pool = new ServerPool({ resolve: (id) => ({ command: id, args: [], env: {} }), connect: async (spec) => connection(spec.command as ServerId) });
-  const opened = libraryFolder === undefined ? undefined : ScoreLibrary.open(libraryFolder, { maxItemBytes: 16 * 1024 * 1024, ...(maxTotalBytes === undefined ? {} : { maxTotalBytes }) });
+  const opened = libraryFolder === undefined ? undefined : ScoreLibrary.open(libraryFolder, { maxItemBytes: 16 * 1024 * 1024, ...(maxTotalBytes === undefined ? {} : { maxTotalBytes }), ...(lock === undefined ? {} : { lock }) });
   const host = new LocalStudioHost({
     pool,
     store,
@@ -137,6 +138,19 @@ describe("the Studio library through the local host", () => {
     const listing = await listed(run(library).host);
     expect(listing.items.map((item) => item.reference.kind)).toEqual(["score"]);
     expect(readdirSync(library).filter((name) => name.endsWith(".musicxml"))).toHaveLength(1);
+  });
+
+  it("keeps nothing over a library locked on another computer, and never names that computer", async () => {
+    const library = temporary("studio-library-");
+    const lockText = JSON.stringify({ format: "sheet-music-studio-library-lock", version: 1, pid: 2 ** 22 + 12_345, instance: "5".repeat(32), started: "2026-12-21T10:00:00.000Z", host: "rehearsal-room-pc" });
+    writeFileSync(join(library, LIBRARY_LOCK), lockText, { mode: 0o600 });
+    const here = run(library, undefined, { hostName: "choir-laptop", isRunning: () => false });
+    const listing = await here.host.listLibrary();
+    expect(listing).toEqual({ ok: true, available: false, reason: "in_use" });
+    expect(JSON.stringify(listing)).not.toContain("rehearsal-room-pc");
+    expect(JSON.stringify(listing)).not.toContain("choir-laptop");
+    await here.host.stop();
+    expect(readFileSync(join(library, LIBRARY_LOCK), "utf8")).toBe(lockText);
   });
 
   it("keeps nothing in a second host over a library another host holds, and says it is in use", async () => {

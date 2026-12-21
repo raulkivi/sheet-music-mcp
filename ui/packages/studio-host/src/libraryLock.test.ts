@@ -1,5 +1,5 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { LIBRARY_LOCK, LibraryLock, processIsRunning } from "./libraryLock.ts";
@@ -19,8 +19,9 @@ function temporary(): string {
   return folder;
 }
 
-function lockText(pid: number, instance: string): string {
-  return JSON.stringify({ format: "sheet-music-studio-library-lock", version: 1, pid, instance, started: "2026-12-21T10:00:00.000Z" });
+/** A version-1 lock; without `host` it is a lock written before locks named their computer. */
+function lockText(pid: number, instance: string, host?: unknown): string {
+  return JSON.stringify({ format: "sheet-music-studio-library-lock", version: 1, pid, instance, started: "2026-12-21T10:00:00.000Z", ...(host === undefined ? {} : { host }) });
 }
 
 /** The lock file's instance id, or undefined when there is none. */
@@ -37,13 +38,71 @@ function age(path: string): void {
 }
 
 describe("LibraryLock", () => {
-  it("takes the lock in a private file holding the pid, an instance id and the start time", () => {
+  it("takes the lock in a private file holding the pid, an instance id, the start time and the host name", () => {
     const folder = temporary();
-    const taken = LibraryLock.acquire(folder, { instanceId: hex(1), now: () => new Date("2026-12-21T10:00:00.000Z") });
+    const taken = LibraryLock.acquire(folder, { instanceId: hex(1), hostName: "choir-laptop", now: () => new Date("2026-12-21T10:00:00.000Z") });
     expect(taken).toMatchObject({ lock: expect.any(LibraryLock) });
     const content = JSON.parse(readFileSync(join(folder, LIBRARY_LOCK), "utf8"));
-    expect(content).toEqual({ format: "sheet-music-studio-library-lock", version: 1, pid: process.pid, instance: hex(1), started: "2026-12-21T10:00:00.000Z" });
+    expect(content).toEqual({ format: "sheet-music-studio-library-lock", version: 1, pid: process.pid, instance: hex(1), started: "2026-12-21T10:00:00.000Z", host: "choir-laptop" });
     if (POSIX) expect(statSync(join(folder, LIBRARY_LOCK)).mode & 0o777).toBe(0o600);
+  });
+
+  it("names this computer's host name by default", () => {
+    const folder = temporary();
+    const taken = LibraryLock.acquire(folder, { instanceId: hex(1) });
+    expect(taken).toHaveProperty("lock");
+    const content = JSON.parse(readFileSync(join(folder, LIBRARY_LOCK), "utf8")) as { host?: string };
+    // A host name the lock cannot hold (see below) is left out.
+    if (/^[\x21-\x7e]{1,255}$/.test(hostname())) expect(content.host).toBe(hostname());
+  });
+
+  it("never takes over a lock written on another computer, even when its pid is not running here", () => {
+    const folder = temporary();
+    const path = join(folder, LIBRARY_LOCK);
+    writeFileSync(path, lockText(DEAD, hex(5), "rehearsal-room-pc"), { mode: 0o600 });
+    age(path);
+    const before = readFileSync(path);
+    expect(LibraryLock.acquire(folder, { instanceId: hex(1), hostName: "choir-laptop", isRunning: () => false })).toEqual({ refused: "in_use" });
+    expect(readFileSync(path).equals(before)).toBe(true);
+    expect(readdirSync(folder)).toEqual([LIBRARY_LOCK]);
+  });
+
+  it("replaces a stale lock written on this computer, and a version-1 lock that names no computer, by the pid check", () => {
+    for (const host of ["choir-laptop", undefined]) {
+      const folder = temporary();
+      writeFileSync(join(folder, LIBRARY_LOCK), lockText(DEAD, hex(5), host), { mode: 0o600 });
+      expect(LibraryLock.acquire(folder, { instanceId: hex(1), hostName: "choir-laptop", isRunning: () => true }), String(host)).toEqual({ refused: "in_use" });
+      const taken = LibraryLock.acquire(folder, { instanceId: hex(1), hostName: "choir-laptop", isRunning: (pid) => pid !== DEAD });
+      expect(taken, String(host)).toHaveProperty("lock");
+      expect(holder(folder)).toBe(hex(1));
+    }
+  });
+
+  it("counts a lock with a host field that is not a plain, bounded host name as not a lock", () => {
+    const folder = temporary();
+    const path = join(folder, LIBRARY_LOCK);
+    for (const host of [42, null, "", " ", "two words", "tab\there", "line\nbreak", "host-\u00e9", "zero\u200bwidth", "x".repeat(256)]) {
+      writeFileSync(path, lockText(process.pid, hex(5), host), { mode: 0o600 });
+      // Within the grace it may still be being written; after it, it is replaced.
+      expect(LibraryLock.acquire(folder, { instanceId: hex(1), hostName: "choir-laptop", isRunning: () => true }), JSON.stringify(host)).toEqual({ refused: "in_use" });
+      age(path);
+      const taken = LibraryLock.acquire(folder, { instanceId: hex(1), hostName: "choir-laptop", isRunning: () => true });
+      expect(taken, JSON.stringify(host)).toHaveProperty("lock");
+      if ("lock" in taken) taken.lock.release();
+    }
+    writeFileSync(path, lockText(DEAD, hex(5), "x".repeat(255)), { mode: 0o600 });
+    expect(LibraryLock.acquire(folder, { instanceId: hex(1), hostName: "choir-laptop", isRunning: () => false })).toEqual({ refused: "in_use" });
+  });
+
+  it("leaves out a host name of its own that the lock cannot hold, and still holds its lock", () => {
+    for (const hostName of ["", "two words", "host-\u00e9", "x".repeat(256)]) {
+      const folder = temporary();
+      const taken = LibraryLock.acquire(folder, { instanceId: hex(1), hostName });
+      if (!("lock" in taken)) throw new Error(`not taken for ${JSON.stringify(hostName)}`);
+      expect(taken.lock.holds()).toBe(true);
+      expect(JSON.parse(readFileSync(join(folder, LIBRARY_LOCK), "utf8"))).not.toHaveProperty("host");
+      taken.lock.release();
+    }
   });
 
   it("refuses a second lock over the same folder while the first is held", () => {
