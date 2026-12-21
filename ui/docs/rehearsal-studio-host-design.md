@@ -433,12 +433,12 @@ Phase 4 as built (2026-12-21), and where it differs from the row above:
   `RESOURCE_NOT_FOUND`.
 - synth-mcp needs a soundfont to render. The host passes `SYNTH_SOUNDFONT_PATH` from its own
   environment to synth-mcp only (`launchConfig.ts` `SERVER_ENV`); no other server gets it.
-- Coach, browser microphone only. Decision 10 names the server microphone as a fallback; this phase
-  leaves it out. `start_monitoring` is refused (`FEATURE_UNAVAILABLE`) unless `source` is
-  `"pushed"`, and the Studio page on the local host disables the "this computer's microphone"
-  choice and, when the browser microphone fails, says so instead of falling back
-  (`practice-coach/coach.ts` `serverMicrophone: false`). A server-microphone fallback would need an
-  explicit choice at host launch; it is not built.
+- Coach, browser microphone only. `start_monitoring` is refused (`FEATURE_UNAVAILABLE`) unless
+  `source` is `"pushed"`, and the Studio page on the local host disables the "this computer's
+  microphone" choice and, when the browser microphone fails, says so and explains how to allow it
+  instead of falling back (`practice-coach/coach.ts` `serverMicrophone: false`). Decision 10 first
+  named pitch-mcp's server microphone as a fallback; the owner dropped that fallback on 2026-12-21,
+  so none is built and none is planned.
 - Sessions belong to a live socket (`coachSessions.ts` `CoachScope`): pitch-mcp's session tools
   run only on the live WebSocket, never through a plain `invoke`; a socket holds at most one
   session, and opening a second stops the first; a socket can use only the session it opened, and
@@ -566,10 +566,10 @@ Phase 7 as built so far (2026-12-21), and what waits on the owner:
   `release-evidence check --suite studio-host <commit>` is blocked (`missing-note`) until a run is
   recorded on that commit (`tools/release-evidence/tests/test_cli.py` "TestStudioHost").
   `release-evidence suite-for studio-host` names the suite for whatever releases the host. The
-  Studio host has no tag and no publishing workflow, so nothing in CI runs this gate yet: the
-  first release from a checkout is gated by the owner running the check, and a later publishing
-  workflow must call it as `publish.yml` does for the servers. No server release and no ordinary
-  CI job needs this evidence.
+  Studio host has no tag and no publishing workflow, so nothing in CI runs this gate: the first
+  release is from a checkout only (decision 7) and is gated by the owner running the check. Should
+  a publishing workflow ever be added, it must call the check as `publish.yml` does for the
+  servers. No server release and no ordinary CI job needs this evidence.
 - Coach hardening from the phase 4 security review: a session is forgotten only once pitch-mcp
   confirmed its stop (or answered `SESSION_NOT_FOUND`). A session that a new `load_score` replaces
   is no longer usable but stays owed: the host stops it before opening the next one, opens nothing
@@ -578,8 +578,8 @@ Phase 7 as built so far (2026-12-21), and what waits on the owner:
   `MAX_LIVE_COACH_SESSIONS` (4) hold a Coach session at once; beyond that `load_score` is refused
   before pitch-mcp is called, and a place frees when a socket's session stops or the socket closes.
 - Waits on the owner: recording the `studio-host` run on the release commit and pushing the note;
-  the decision on the npm package (decision 7: only once phase 7 passes); phase 6, which the
-  first release scope (decision 8) does not need. The `studio-host` evidence suite does not yet
+  phase 6, which the first release scope (decision 8) does not need. Distribution is decided
+  (decision 7): checkout only, with no npm package and no publishing workflow. The `studio-host` evidence suite does not yet
   cover Import, Edit or Compare (phase 5).
 
 Follow-ups after phase 5 (2026-12-21):
@@ -612,10 +612,10 @@ the suggested default was taken; the owner may revise those.
 | 4 | Assistant (Kratt) | No assistant in the first release (`assistant: "not_configured"`); revisit after coaching works | Owner |
 | 5 | Library location and retention | Generated server outputs follow the 30-day rule (`SHEET_MUSIC_OUTPUT_RETENTION_DAYS`, being added to the core). The host's own library folder is dedicated and kept until the user deletes it | Owner (retention); default taken for the library folder, owner may revise |
 | 6 | Stop shipping the Studio page in the six wheels (STU-1 option A) | Yes, in phase 0 (saves about 53 MB across six wheels, `rehearsal-studio-remediation-plan.md:31`) | Default taken, owner may revise |
-| 7 | Distribution of the host | A script run from a checkout for the first release; an npm package once phase 7 passes | Default taken, owner may revise |
+| 7 | Distribution of the host | The first release is checkout only: a script run from a checkout of this repository, with no npm package and no publishing workflow (decided 2026-12-21; earlier default: an npm package once phase 7 passes) | Owner |
 | 8 | First release scope | View, Practice and Coach (phases 0 to 4); import, edit and compare later | Owner |
 | 9 | Network exposure | Loopback only; LAN access would need its own security review | Owner |
-| 10 | Microphone source in Coach | Browser microphone pushed through the host; pitch-mcp's server microphone as the fallback the Practice Coach already has (`pitch-mcp/docs/requirements.md:67-69`) | Default taken, owner may revise |
+| 10 | Microphone source in Coach | Browser microphone pushed through the host, only. The server-microphone fallback is dropped (decided 2026-12-21; earlier default: pitch-mcp's server microphone as the fallback the Practice Coach has). When the browser refuses the microphone, the page explains how to allow it; `start_monitoring` with any other source stays refused (`FEATURE_UNAVAILABLE`) | Owner |
 
 ## 7. Run it
 
