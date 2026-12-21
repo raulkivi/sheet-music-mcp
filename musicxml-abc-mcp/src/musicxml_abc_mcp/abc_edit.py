@@ -4,7 +4,8 @@ The score is edited as text: only the ``<measure>`` elements of the target part 
 are swapped for new ones, so every other byte (other parts, the header, DOCTYPE, comments and
 formatting) is kept as it was. A replaced bar keeps its own shell from the original (measure
 attributes, ``<print>`` layout, leading ``<attributes>``, barlines, tempo and rehearsal marks);
-its notes and any ABC decorations come from the ABC, and what it loses is reported as warnings.
+its notes and any ABC decorations come from the ABC; notes the edit leaves unchanged get their
+notations, lyrics and directions back (``abc_carry``), and what it loses is reported as warnings.
 ABC bars are cut at their bar lines (``abc_bars``) and converted one at a time.
 
 No MCP imports: unit-testable without the MCP stack.
@@ -29,6 +30,7 @@ from sheet_music_mcp_core.parts import PartInfo, resolve_part
 from sheet_music_mcp_core.scores import parse_score
 
 from .abc_bars import split_bars
+from .abc_carry import carry_notations
 from .engine import abc_to_musicxml
 
 __all__ = ["MAX_ABC_CHARS", "MAX_EDIT_BARS", "apply_abc_edit"]
@@ -104,14 +106,14 @@ def apply_abc_edit(musicxml_str: str, part: str, measures: Sequence[int], abc: s
     bars = [_abc_bar(tune, index) for index, tune in enumerate(tunes, 1)]
     _join_ties(bars)
     edits = dict(zip(positions, bars))
-    warnings = [
-        warning
-        for position, bar in edits.items()
-        for warning in _warnings(originals[position], bar.measure, numbers[position], part_id)
-    ]
     divisions = _divisions(originals)
-    _check_lengths(originals, edits, divisions, numbers, part_id, warnings)
-    replacements = _replacements(originals, edits, divisions)
+    mismatches: list[dict] = []
+    _check_lengths(originals, edits, divisions, numbers, part_id, mismatches)  # before rescaling
+    replacements, new_divisions = _replacements(originals, edits, divisions)
+    losses = carry_notations(
+        originals, [start for start, _ in divisions], replacements, new_divisions, positions, numbers
+    )
+    warnings = [_warning(code, message, number, part_id) for code, message, number in losses] + mismatches
     text = _splice(musicxml_str, part_id, replacements)
     return {
         "part": part_id,
@@ -225,22 +227,6 @@ def _add_tie_stop(note: Element) -> None:
 # --- Warnings ----------------------------------------------------------------------------------
 
 
-_DROPPED = (
-    (".//dynamics", "DYNAMICS_DROPPED", "dynamics"),
-    (".//lyric", "LYRICS_DROPPED", "lyrics"),
-    (".//articulations", "ARTICULATION_DROPPED", "articulations"),
-)
-
-
-def _warnings(original: Element, bar: Element, number: int, part_id: str) -> list[dict]:
-    """What the score had in this bar that the edit no longer has."""
-    return [
-        _warning(code, f"Measure {number} had {what} in the score; the edit has none, so they were removed.", number, part_id)
-        for path, code, what in _DROPPED
-        if original.find(path) is not None and bar.find(path) is None
-    ]
-
-
 def _check_lengths(originals, edits, divisions, numbers, part_id, warnings) -> None:
     for position, bar in edits.items():
         before = Fraction(_length(originals[position]), divisions[position][0])
@@ -296,10 +282,11 @@ def _divisions(measures: list[Element]) -> list[tuple[int, int]]:
     return found
 
 
-def _replacements(originals, edits, divisions) -> dict[int, Element]:
+def _replacements(originals, edits, divisions) -> tuple[dict[int, Element], dict[int, int]]:
     """Position -> new measure: the edited bars, plus any bar after them that must restore the
-    part's divisions."""
+    part's divisions; and position -> the divisions at the start of each edited bar."""
     replacements: dict[int, Element] = {}
+    new_divisions: dict[int, int] = {}
     in_force: int | None = None  # divisions in force in the new score before this measure
     for position, original in enumerate(originals):
         if position in edits:
@@ -309,13 +296,13 @@ def _replacements(originals, edits, divisions) -> dict[int, Element]:
             scale = _finer(content, own, bar.divisions)
             _rescale(content, Fraction(own * scale, bar.divisions))
             replacements[position] = _edited_measure(original, content, own * scale, in_force)
-            in_force = own * scale
+            new_divisions[position] = in_force = own * scale
             continue
         expected = divisions[position - 1][1] if position else None
         if in_force is not None and in_force != expected and _leading_divisions(original) is None:
             replacements[position] = _with_divisions(original, expected)
         in_force = divisions[position][1]
-    return replacements
+    return replacements, new_divisions
 
 
 def _from_original(child: Element) -> bool:
