@@ -106,7 +106,9 @@ async def list_tools():
                 "Convert a MusicXML document to ABC notation. "
                 "ABC is compact and human-readable — ideal for Claude to read and edit scores directly. "
                 "Optionally filter to a single part and to a range of printed bars (measures). "
-                "Pass the score as musicxml_path (preferred) or as musicxml text."
+                "Pass the score as musicxml_path (preferred) or as musicxml text. The result's "
+                "abc_id names this export: pass it with the edited ABC to abc_to_musicxml, or to "
+                "apply_abc_edit when one part and a range of measures were exported."
             ),
             input_schema={
                 "type": "object",
@@ -150,6 +152,13 @@ async def list_tools():
                         "type": "string",
                         "description": "ABC notation string",
                     },
+                    "abc_id": {
+                        "type": "string",
+                        "description": (
+                            "abc_id of the musicxml_to_abc export this ABC edits, if any. It does "
+                            "not change the conversion; the ABC Workbench compares against that export."
+                        ),
+                    },
                     **RETURN_PROPERTY,
                 },
                 "required": ["abc"],
@@ -172,7 +181,8 @@ async def list_tools():
                 "the ABC header. warnings lists dynamics, lyrics or articulations the edited bars "
                 "lost and bars whose length changed. With return 'auto' (default) a small score "
                 "comes back as musicxml text and a large one as musicxml_path plus a short "
-                "score_summary. Pass the score as musicxml_path (preferred) or musicxml."
+                "score_summary. Pass the score as musicxml_path (preferred) or musicxml with part "
+                "and measures, or instead the abc_id of the export you edited (no part or measures)."
             ),
             input_schema={
                 "type": "object",
@@ -183,6 +193,13 @@ async def list_tools():
                         "description": "The part to edit: a part ID, name or voice (e.g. 'P1', 'Soprano', 'S').",
                     },
                     **MEASURES_PROPERTY,
+                    "abc_id": {
+                        "type": "string",
+                        "description": (
+                            "abc_id of a musicxml_to_abc export of one part and a measure range: "
+                            "edits that export's score, part and measures."
+                        ),
+                    },
                     "abc": {
                         "type": "string",
                         "description": (
@@ -192,8 +209,8 @@ async def list_tools():
                     },
                     **RETURN_PROPERTY,
                 },
-                "required": ["part", "measures", "abc"],
-                **exactly_one("musicxml", "musicxml_path"),
+                "required": ["abc"],
+                "oneOf": [*exactly_one("musicxml", "musicxml_path")["oneOf"], {"required": ["abc_id"]}],
             },
             output_schema=EDIT_OUTPUT_SCHEMA,
         ),
@@ -290,9 +307,13 @@ async def _musicxml_to_abc(arguments: dict, ctx) -> CallToolResult:
 
     try:
         part = aliased(arguments, "part", "part_id")  # optional
-        result = musicxml_to_abc(musicxml, part, arguments.get("measures"))
-        # Remembered for every client: the id is cheap, and only the app ever asks for it.
-        return _result(present_abc(result, abc_store.put(result)))
+        measures = arguments.get("measures")
+        result = musicxml_to_abc(musicxml, part, measures)
+        # Remembered for every client: the id is cheap. An export of one part and a range also
+        # keeps its score, so apply_abc_edit can put the edited bars back (APP-10).
+        applies = part is not None and measures is not None and len(result["parts_included"]) == 1
+        source = (musicxml, result["parts_included"][0], list(measures)) if applies else None
+        return _result(present_abc(result, abc_store.put(result, source), applies))
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
@@ -318,9 +339,25 @@ async def _abc_to_musicxml(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content(f"Unexpected error: {e}", "PROCESSING_FAILED"))
 
 
+async def _edit_target(arguments: dict, ctx) -> tuple[str, str, list]:
+    """The score, part and measures to edit: from an export's abc_id, or given directly."""
+    if "abc_id" in arguments:
+        if "part" in arguments or "measures" in arguments:
+            raise ProcessingError(
+                "Give abc_id or part and measures, not both", "INVALID_PARAMETER",
+                hint="The export's part and measures are used with abc_id.",
+            )
+        return abc_store.source(arguments["abc_id"])
+    missing = [name for name in ("part", "measures") if name not in arguments]
+    if missing:
+        raise ProcessingError(f"Missing {' and '.join(missing)}", "INVALID_PARAMETER",
+                              hint="Pass part and measures with the score, or the abc_id of the export.")
+    return await load_score(arguments, ctx), arguments["part"], arguments["measures"]
+
+
 async def _apply_abc_edit(arguments: dict, ctx) -> CallToolResult:
     try:
-        musicxml = await load_score(arguments, ctx)
+        musicxml, part, measures = await _edit_target(arguments, ctx)
     except ProcessingError as e:
         return _error(processing_error_content(e))
     ok, err = validate_musicxml(musicxml)
@@ -329,7 +366,7 @@ async def _apply_abc_edit(arguments: dict, ctx) -> CallToolResult:
 
     try:
         # The whole edit is built before anything is delivered, so an error never writes a file.
-        result = apply_abc_edit(musicxml, arguments["part"], arguments["measures"], arguments["abc"])
+        result = apply_abc_edit(musicxml, part, measures, arguments["abc"])
         content = deliver_score(result, field="musicxml", mode=arguments.get("return"), stem="abc-edit")
         return _result(present_edit(content, result))
     except ProcessingError as e:
@@ -353,7 +390,7 @@ async def _validate_abc(arguments: dict, ctx) -> CallToolResult:
 async def _get_abc(arguments: dict, ctx) -> CallToolResult:
     try:
         abc_id, stored = abc_store.fetch(arguments.get("abc_id"))
-        return _result(present_stored_abc(stored, abc_id))
+        return _result(present_stored_abc(stored, abc_id, abc_store.applies(abc_id)))
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:

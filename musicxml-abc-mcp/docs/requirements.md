@@ -274,8 +274,10 @@ Title "Apply ABC edit", preset `WRITES_FILE` (it writes in `path` mode, or `auto
 Input:
   musicxml       string      one of    MusicXML document as a string
   musicxml_path  string      one of    path to a .musicxml, .xml or .mxl file (preferred)
-  part           string      required  the part to edit: ID, name or voice
-  measures       [int, int]  required  inclusive [start, end] printed bar numbers (pickup 0)
+  abc_id         string      one of    abc_id of a musicxml_to_abc export of one part and a
+                                       measure range: edits that export's score, part and bars
+  part           string      with a score, not with abc_id: the part to edit (ID, name, voice)
+  measures       [int, int]  with a score, not with abc_id: inclusive [start, end] printed bars
   abc            string      required  one ABC tune with one bar per measure in the range
   return         string      optional  "auto" (default) | "path" | "inline"
 
@@ -292,6 +294,11 @@ Output (path): musicxml_path, score_summary and a ResourceLink replace musicxml,
 
 `structuredContent` (`EDIT_OUTPUT_SCHEMA`) holds `part`, `measures`, `measures_replaced`,
 `warnings`, `delivery` and `musicxml_bytes`, never the score.
+
+With `abc_id` (APP-10) the edit applies to the score text the export read, its one part and its
+measure range, kept in the `AbcStore` with the export (never returned). Part or measures given
+with `abc_id`, a score without part or measures, an unknown or expired id, or an export that was
+not limited to one part and a range are `INVALID_PARAMETER`.
 
 ### IR-4 — Tool: `validate_abc`
 
@@ -344,8 +351,10 @@ Shapes (`presenter.py`):
 
 ```
 musicxml_to_abc (ABC_OUTPUT_SCHEMA):
-  abc_id, abc, parts_included[], warnings[]
-  abc_id is new on every call, even for identical input (AC-A2); it is not in `content`.
+  abc_id, abc, parts_included[], warnings[], applies_to_score
+  abc_id is new on every call, even for identical input (AC-A2). Since APP-10 `content` carries
+  it too, so the model can pass it on with its edit; applies_to_score (structured only) says
+  whether apply_abc_edit accepts the id (one part and a measure range were exported).
 abc_to_musicxml (CONVERSION_OUTPUT_SCHEMA):
   warnings[], delivery "inline"|"path", musicxml_bytes
   The score itself is never in structuredContent (proposal 6.3 rule 4): the model gets it in
@@ -360,16 +369,17 @@ and the resource is not listed. `validate_abc` stays model-visible and is the ca
 
 **The page** is `ui/apps/abc-workbench/` (built to `abc-workbench.html`, registered in
 `ui/apps.config.mjs`). It opens on the model's `abc_to_musicxml` call (the tool input `abc` is the
-proposal; the original comes from `get_abc` without an id, the latest export) or on a
+proposal; the original comes from `get_abc` with the call's `abc_id`, or without an id, the latest
+export, when the model passed none) or on a
 `musicxml_to_abc` result (the export, no proposal yet; the user edits in Edit mode). It shows the
 changes as hunks (kit `abc/hunks.ts`), lets the user keep or drop each, and calls `validate_abc`
 300 ms after the last change to the text that would be written, showing the server's own answer
 and an error marker on the line the message names (AC-A3). Accept selected / Accept all call
-`abc_to_musicxml` with `return: "auto"` and show a file chip (path delivery) or a download
+`apply_abc_edit` with the export's `abc_id` when `applies_to_score` is true (the edited bars go back
+into the whole score), otherwise `abc_to_musicxml`, both with `return: "auto"`, and show a file chip (path delivery) or a download
 (inline delivery), then `ui/update-model-context`; Reject all sends only `ui/update-model-context`;
 "Ask the assistant to revise" sends a fixed `ui/message` naming the rejected changes by number and
-original line (never ABC text). The page does not call `apply_abc_edit`: it has no score path or
-part, so a bar edit of one part stays a model-driven call. Not built: the notation preview and the
+original line (never ABC text). Not built: the notation preview and the
 fullscreen display mode.
 
 **`get_abc`** (app-only, `_meta.ui.visibility: ["app"]`, listed only to clients that support MCP
