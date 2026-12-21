@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from xml.etree.ElementTree import Element
 
+from .abc_staff import on_staff
+
 __all__ = ["carry_notations"]
 
 _INTEGER = re.compile(r"[+-]?\d{1,9}")
@@ -85,6 +87,7 @@ def carry_notations(
     new_divisions: dict[int, int],
     edited: list[int],
     numbers: list,
+    staff: str | None = None,
 ) -> list[tuple[str, str, int]]:
     """Put the notations of unchanged notes back into the edited bars (in place).
 
@@ -92,14 +95,15 @@ def carry_notations(
     start of each; ``replacements`` maps the edited positions (and possibly a bar after them that
     only restores divisions) to their new measures, ``new_divisions`` the divisions at the start
     of each edited bar. Returns ``(code, message, measure number)`` for every kind of marking a bar
-    lost and for every tie or slur end outside the range that lost its partner.
+    lost and for every tie or slur end outside the range that lost its partner. With a ``staff``,
+    only that staff was edited: the other staves' notes and directions are left as they are.
     """
     in_range = set(edited)
     notes, directions = [], []
     for position, measure in enumerate(originals):
         found_notes, found_directions = _timeline(measure, position, start_divisions[position])
-        notes += found_notes
-        directions += found_directions
+        notes += [item for item in found_notes if on_staff(item.element, staff)]
+        directions += [item for item in found_directions if on_staff(item.element, staff)]
     _pair_ties(notes)
     _pair_numbered(notes, "slur", lambda item: _notations(item.element, "slur"))
     _pair_numbered(directions, "wedge", lambda item: item.element.findall("direction-type/wedge"))
@@ -107,6 +111,7 @@ def carry_notations(
     matches: dict[int, Element] = {}  # id(original note) -> new note
     for position in edited:
         new_notes, _ = _timeline(replacements[position], position, new_divisions[position])
+        new_notes = [item for item in new_notes if on_staff(item.element, staff)]
         matches.update(_match([n for n in notes if n.position == position], new_notes))
 
     def kept(item: _Item, kind: str) -> bool:

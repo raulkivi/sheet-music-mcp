@@ -28,11 +28,12 @@ from typing import Optional, Sequence
 
 from sheet_music_mcp_core.errors import ProcessingError  # re-exported for server.py
 from sheet_music_mcp_core.measures import select_measures
-from sheet_music_mcp_core.parts import music21_part_infos, resolve_part
+from sheet_music_mcp_core.parts import PartSelectionError, music21_part_infos, resolve_part, resolve_parts
 from sheet_music_mcp_core.tempos import DEFAULT_QUARTER_BPM, quarter_bpm
 
 from .abc_check import check_abc
 from .abc_prepare import prepare_abc
+from .abc_staff import STAFF_ID
 from .loss_report import LossReport
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,23 @@ _DECLARED_VERSION = re.compile(r"%abc-\d+\.\d+")
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
+def _chosen_parts(requested: str, infos: list) -> list[str]:
+    """IDs of the parts to export: one part, or every staff of one multi-staff part when the
+    request names that part (its score-part ID ``P2`` or its name), as apply_abc_edit does."""
+    ids = [info.id for info in infos]
+    staves = [found for found in ids if (match := STAFF_ID.match(found)) and match["part"] == requested]
+    if staves and requested not in ids:
+        return staves
+    try:
+        return [resolve_part(requested, infos)]
+    except PartSelectionError:
+        matches = resolve_parts([requested], infos)
+        owners = {(match["part"] if (match := STAFF_ID.match(found)) else found) for found in matches}
+        if len(owners) == 1:
+            return matches
+        raise
+
 
 def musicxml_to_abc(
     musicxml_str: str,
@@ -98,8 +116,8 @@ def musicxml_to_abc(
     infos = music21_part_infos(all_parts)
     selected = list(zip(all_parts, infos))
     if part_id is not None:
-        chosen = resolve_part(part_id, infos)
-        selected = [(part, info) for part, info in selected if info.id == chosen]
+        chosen = _chosen_parts(part_id, infos)
+        selected = [(part, info) for part, info in selected if info.id in chosen]
 
     warnings: list[str] = []
     abc_tunes: list[str] = []
