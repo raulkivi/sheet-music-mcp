@@ -75,7 +75,7 @@ class TestReadScoreFile:
 
         result = read_score_file(path, max_bytes=LIMIT)
 
-        assert result == text
+        assert result == SATB  # the declaration now says UTF-8 (core C12)
         assert describe_score(result)["title"] == "Test Chorale"
 
     def test_declared_latin1_is_decoded(self, tmp_path):
@@ -139,7 +139,9 @@ class TestReadScoreFile:
 
         result = read_score_file(path, max_bytes=LIMIT)
 
-        assert result == text
+        # The text is a str now, written back as UTF-8, so it declares UTF-8 (core C12).
+        expected = text if codec == "utf-8" else text.replace(f'encoding="{declared}"', 'encoding="UTF-8"')
+        assert result == expected
         assert parse_score(result).find(".//lyric/text").text == lyric
 
     def test_utf16_with_bom_keeps_non_ascii_lyrics(self, tmp_path):
