@@ -306,3 +306,22 @@ def test_merge_function_does_not_raise_on_non_numeric_labels():
 def test_a_page_that_is_not_a_partwise_score_is_an_error():
     with pytest.raises(ValueError):
         PageMerger().merge([_page(["P1"], 1), "<score-timewise/>"])
+
+
+def test_a_rest_bar_needing_finer_divisions_hands_the_old_value_back():
+    # Page 2 has only the soprano, in bars of 1.5 quarters (divisions 2, duration 3). The alto's
+    # rests need divisions 2; its page-3 bar, written without divisions, still means divisions 1.
+    page2 = ET.fromstring(_page(["P1"], 1, divisions=2, beats=4))
+    page2.find("part/measure/note/duration").text = "3"
+    page3 = ET.fromstring(_page(["P1", "P2"], 1))
+    for attributes in page3.iter("attributes"):
+        attributes.remove(attributes.find("divisions"))
+    pages = [_page(["P1", "P2"], 1), ET.tostring(page2, encoding="unicode"), ET.tostring(page3, encoding="unicode")]
+
+    merged = PageMerger().merge(pages)
+
+    alto = _parts(merged.musicxml)[1].findall("measure")
+    assert alto[1].findtext("attributes/divisions") == "2"
+    assert alto[1].findtext("note/duration") == "3"
+    assert alto[2].findtext("attributes/divisions") == "1"
+    assert _digest(merged.musicxml)[1][2] == [(("C", None, "4"), 4, None)]

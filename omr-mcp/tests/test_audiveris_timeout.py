@@ -78,3 +78,23 @@ def test_a_timed_out_run_leaves_no_live_process_and_no_path(tmp_path, stubborn_a
         time.sleep(0.05)
     assert not _alive(parent)
     assert not _alive(child)
+
+
+def test_without_process_groups_the_launcher_itself_is_stopped(monkeypatch):
+    # Windows has no os.killpg; stopping must not fail there (remediation plan, P3).
+    killed: list[str] = []
+
+    class Process:
+        pid = 4242
+
+        def kill(self):
+            killed.append("kill")
+
+        def wait(self, timeout=None):
+            return -9
+
+    monkeypatch.delattr(eng.os, "killpg", raising=False)
+
+    eng._stop_process_group(Process())
+
+    assert killed == ["kill"]
