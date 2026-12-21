@@ -48,3 +48,30 @@ class TestFactorBeforeTheFirstMark:
         backward = '<barline location="right"><repeat direction="backward"/></barline>'
         text = Score([Part("P1", "Soprano", [note("C4"), tempo(80) + note("D4") + backward])]).xml()
         assert _tempos(text, tempo_factor=2.0) == [(0.0, 240.0), (4.0, 160.0), (8.0, 240.0), (12.0, 160.0)]
+
+
+def split_marks_score() -> str:
+    """Soprano: 90 at bar 1 and 100 at bar 4; Alto: 60 at bar 3. Four bars of 4/4."""
+    soprano = Part("P1", "Soprano", [tempo(90) + note("C5"), note("D5"), note("E5"), tempo(100) + note("F5")])
+    alto = Part("P2", "Alto", [note("A4"), note("B4"), tempo(60) + note("C5"), note("D5")])
+    return Score([soprano, alto]).xml()
+
+
+class TestMarksFromOtherParts:
+    """SYN-4: a selection plays every tempo change of the score, wherever it is written."""
+
+    def test_alto_alone_keeps_the_opening_tempo(self):
+        assert _tempos(split_marks_score(), ["A"]) == [(0.0, 90.0), (8.0, 60.0), (12.0, 100.0)]
+
+    def test_soprano_alone_gets_the_alto_change(self):
+        assert _tempos(split_marks_score(), ["S"]) == [(0.0, 90.0), (8.0, 60.0), (12.0, 100.0)]
+
+    def test_both_parts_play_every_change_in_order(self):
+        assert _tempos(split_marks_score()) == [(0.0, 90.0), (8.0, 60.0), (12.0, 100.0)]
+
+    def test_factor_scales_every_carried_mark(self):
+        assert _tempos(split_marks_score(), ["A"], tempo_factor=0.5) == [(0.0, 45.0), (4.0 * 2, 30.0), (12.0, 50.0)]
+
+    @pytest.mark.parametrize("parts", [["S"], ["A"], None])
+    def test_cut_keeps_the_tempo_in_force(self, parts):
+        assert _tempos(split_marks_score(), parts, measures=[3, 4]) == [(0.0, 60.0), (4.0, 100.0)]

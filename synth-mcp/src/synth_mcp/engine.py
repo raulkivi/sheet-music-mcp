@@ -191,8 +191,8 @@ def extract_midi(
         # its target (docs/conventions.md, Measure Ranges).
         written_order(new_score)
 
-    # MusicXML usually carries the tempo only in the top part; borrow it so a
-    # lower part exported alone doesn't fall back to MIDI's 120 BPM default.
+    # The first part gets the whole score's tempo map: marks are often written in the top part
+    # only, and music21's export keeps only those it meets in ascending order (SYN-4).
     _carry_over_tempo_marks(score, new_score)
     ensure_start_tempo(new_score)
 
@@ -261,25 +261,29 @@ def to_sounding_pitch(part) -> None:
 
 
 def _carry_over_tempo_marks(source_score, target_score) -> None:
-    """Copy the source score's tempo marks into target_score if it has none.
+    """Give the first part of ``target_score`` every tempo mark of ``source_score``, in place.
 
-    Each mark is placed at its original score offset, in the first part of
-    target_score. When several parts carry a mark at the same offset, the one
-    from the topmost part wins.
+    MusicXML usually writes tempo marks in the top part only, and sometimes a change in another
+    part. music21's conductor track keeps marks only in ascending offset order, reading the first
+    part first, so a change written in a lower part was dropped, and a part exported alone lost
+    the marks written above it. Each source offset the first part lacks gets a copy of the mark
+    there (the topmost part wins at a shared offset), so the first part holds the whole tempo map.
     """
     import music21.tempo
 
-    if target_score.recurse().getElementsByClass(music21.tempo.MetronomeMark).first():
-        return
-
+    first = target_score.parts[0]
+    have = {
+        mark.getOffsetInHierarchy(first)
+        for mark in first.recurse().getElementsByClass(music21.tempo.MetronomeMark)
+    }
     marks_by_offset = {}
     for mm in source_score.recurse().getElementsByClass(music21.tempo.MetronomeMark):
         marks_by_offset.setdefault(mm.getOffsetInHierarchy(source_score), mm)
-    if not marks_by_offset:
-        return
 
-    measures = list(target_score.parts[0].getElementsByClass("Measure"))
+    measures = list(first.getElementsByClass("Measure"))
     for offset, mm in sorted(marks_by_offset.items()):
+        if offset in have:
+            continue
         for measure in reversed(measures):
             if measure.offset <= offset:
                 measure.insert(offset - measure.offset, copy.deepcopy(mm))

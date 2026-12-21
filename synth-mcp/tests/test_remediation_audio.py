@@ -96,3 +96,14 @@ class TestTempoOnAudio:
         _, whole = render(late_mark_score(), tempo_factor=2.0)
         _, from_bar_two = render(late_mark_score(), tempo_factor=2.0, measures=[2, 3])
         assert whole - from_bar_two == pytest.approx(1.0, abs=0.05)
+
+    def test_every_selection_plays_the_same_tempo_map(self, render):
+        """SYN-4: S 90 at bar 1 and 100 at bar 4, A 60 at bar 3; every selection lasts as long."""
+        from .test_tempo_marks import split_marks_score
+
+        text = split_marks_score()
+        durations = [render(text, parts)[1] for parts in (None, ["S"], ["A"])]
+        _, last_bar = render(text, ["A"], measures=[4, 4])
+        assert max(durations) - min(durations) < 0.05, durations
+        # bars 1-3: 4 quarters at 90, 90 and 60 BPM
+        assert durations[2] - last_bar == pytest.approx(8 / 1.5 + 4.0, abs=0.05)
