@@ -112,3 +112,20 @@ def test_a_built_wheel_passes_with_the_pages_present_in_the_source_tree(built, s
 def test_no_server_wheel_carries_the_rehearsal_studio_page(built, server):
     with zipfile.ZipFile(built[server]) as archive:
         assert not [name for name in archive.namelist() if name.endswith("rehearsal-studio.html")]
+
+
+def test_a_hung_install_step_is_reported_not_waited_for(monkeypatch, tmp_path):
+    import subprocess
+
+    from release_evidence import wheel_check
+
+    calls = []
+
+    def hang(command, **kwargs):
+        calls.append(kwargs.get("timeout"))
+        raise subprocess.TimeoutExpired(command, kwargs.get("timeout"))
+
+    monkeypatch.setattr(wheel_check.subprocess, "run", hang)
+    problems = wheel_check.smoke_installed(tmp_path / "x.whl", "render-mcp", [], [])
+    assert problems and "did not finish" in problems[0]
+    assert calls == [wheel_check._STEP_TIMEOUT_S]
