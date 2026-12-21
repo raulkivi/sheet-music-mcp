@@ -49,6 +49,8 @@ XML = "<score-partwise><part id='P1'/></score-partwise>"
 @pytest.fixture(autouse=True)
 def output_root(tmp_path, monkeypatch):
     monkeypatch.setenv("SHEET_MUSIC_OUTPUT_ROOT", str(tmp_path / "out"))
+    # The test images live in tmp_path, outside the output root: a configured input folder.
+    monkeypatch.setenv("SHEET_MUSIC_INPUT_ROOTS", str(tmp_path))
     return tmp_path / "out"
 
 

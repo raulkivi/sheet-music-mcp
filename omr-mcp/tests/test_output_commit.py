@@ -30,10 +30,11 @@ def root(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def image(tmp_path):
-    """``a.png`` outside the output root, with a precious ``a.musicxml`` next to it."""
+def image(tmp_path, monkeypatch):
+    """``a.png`` outside the output root, in an input folder, with a precious ``a.musicxml`` next to it."""
     folder = tmp_path / "inbox"
     folder.mkdir()
+    monkeypatch.setenv("SHEET_MUSIC_INPUT_ROOTS", str(folder))
     path = folder / "a.png"
     path.write_bytes(TINY_PNG)
     (folder / "a.musicxml").write_bytes(b"precious, do not touch")
