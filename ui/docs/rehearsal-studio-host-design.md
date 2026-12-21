@@ -2,8 +2,8 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Approved by the owner on 2026-12-21 (option C). Phases 0 and 1 are done; phase 2 has not
-started. Phase 1 is in `ui/packages/studio-host` (sections 7 and 8).
+**Status:** Approved by the owner on 2026-12-21 (option C). Phases 0, 1 and 2 are done; phase 3 has
+not started. The host is in `ui/packages/studio-host` (sections 7 and 8).
 
 This document closes the design part of STU-6 in the
 [Rehearsal Studio remediation plan](rehearsal-studio-remediation-plan.md). It proposes how to
@@ -276,7 +276,7 @@ What would change the recommendation:
 
 ## 5. Delivery plan for option C
 
-Each phase is one pull request (or a small group), test first. Phases 0 and 1 are done; the
+Each phase is one pull request (or a small group), test first. Phases 0, 1 and 2 are done; the
 Status column says what each phase holds today.
 
 ```mermaid
@@ -295,7 +295,7 @@ flowchart LR
 |-------|-----------|--------------------|-----------|--------|--------|
 | 0 | `UnavailableStudioHost` settles with outcomes; stop shipping the page in the six wheels (remove it from `apps.config.mjs` targets and the six `rehearsal_studio_resource` registrations); keep building it in `ui/`. | Vitest: each `UnavailableStudioHost` method resolves with `SERVER_UNAVAILABLE` or `ASSISTANT_UNAVAILABLE`. Packaging test: no wheel contains `rehearsal-studio.html`. | Page still passes its e2e suite with the test host; README and `ui/README.md` record the decision. | STU-1, STU-2; part of UIP-8 for this page | Done |
 | 1 | `ui/packages/studio-host`: launch config (one entry per server: command, args, cwd, env, output root), child launcher over stdio, `discover` from `list_tools` and `health_check`. | Node test with a fake stdio server script: `discover` reports it `reachable` with its tools; a missing command reports `not_configured`; a crashed child reports `unreachable`. | Real render-mcp discovered in an integration test (skipped by default, like `mcp-relay.ts`). | Part of STU-6 (spec becomes code) | Done 2026-12-21; see the notes below the table |
-| 2 | Loopback HTTP server that serves the production page with a host CSP; `HttpStudioHost` in the kit; WebSocket for progress, cancel and pushes; launch token, Origin and Host checks. | Vitest: `HttpStudioHost` maps each method to the wire format and settles every failure as an outcome. Node test: a request without the token, with a foreign Origin or a rebinding Host header is refused. | Playwright opens the page from the real host process and the Setup tab shows the fake servers. | STU-3 (microphone and clipboard declared by the host page) | Not started |
+| 2 | Loopback HTTP server that serves the production page with a host CSP; `HttpStudioHost` in the kit; WebSocket for progress, cancel and pushes; launch token, Origin and Host checks. | Vitest: `HttpStudioHost` maps each method to the wire format and settles every failure as an outcome. Node test: a request without the token, with a foreign Origin or a rebinding Host header is refused. | Playwright opens the page from the real host process and the Setup tab shows the fake servers. | STU-3 (microphone and clipboard declared by the host page) | Done 2026-12-21; see the notes below the table |
 | 3 | `invoke` with a tool allowlist derived from `PHASE2_ACTIONS`; reference store and version graph; `read` through chunk tools; `deliver` as a browser download; `importFiles` as browser upload into the library. | Node test: `invoke` of a tool not in the allowlist fails `TOOL_UNAVAILABLE`; a call whose `args` carry a path input fails `PATH_REJECTED`; an outdated `parent` fails `STALE_REFERENCE`. | Contract fixtures from the Python presenters (UIP-2) replay through the host; View and Export work with real render-mcp in Playwright. | STU-4, uses UIP-2 | Not started |
 | 4 | Practice (synth audio) and Coach (pushed microphone) end to end. | Node test with a fake pitch server: 100 pushes of 100 ms keep the host's added round trip under the agreed budget at the 95th percentile, and no PCM is written to disk. | Playwright with fake microphone input and real pitch-mcp grades a sung tone; latency recorded. | Part of STU-5 (needs APP-3, APP-7, APP-11, UIP-5 fixed first) | Not started |
 | 5 | Import and recognition (long jobs, progress, cancel), Edit, Compare. | Node test: aborting a recognition calls `cancel_recognition` and discards the late result. | Studio e2e covers path-free import, repeat and re-run cases. | Rest of STU-5 | Not started |
@@ -318,8 +318,40 @@ Phase 1 as built (2026-12-21), and where it differs from the row above:
 - `invoke` exists for `health_check` only, which the Setup tab calls through `invoke`
   (`apps/rehearsal-studio/setup.ts`). Everything else in `invoke`, and `read`, `deliver`,
   `importFiles` and `ask`, settles with the documented unavailable outcomes.
-- No port is opened yet: the checkout script runs discovery once and stops (section 7). The page
-  server, `HttpStudioHost` and the token, Host and Origin checks are phase 2.
+- No port was opened in phase 1: the checkout script ran discovery once and stopped. That run is
+  now `npm run studio-host -- --check` (section 7).
+
+Phase 2 as built (2026-12-21), and where it differs from the row above:
+
+- `ui/packages/studio-host/src/http/` holds the listener, one module per concern: `loopback.ts`
+  (the bind address), `hostHeader.ts`, `originHeader.ts`, `sessionToken.ts`, `requestBody.ts`,
+  `pageDocument.ts` (the token in the page, the script hashes), `responseHeaders.ts`,
+  `webSocket.ts` (RFC 6455 on Node's own modules, text messages only), `liveChannel.ts` (the live
+  socket's protocol), `routes.ts` (the HTTP API) and `server.ts` (`startStudioServer`, which takes
+  any `StudioHost`). The host core (`host.ts`, `pool.ts`, `connection.ts`) has no HTTP in it.
+- Wire format: `discover`, `read`, `deliver`, `importFiles` and `ask` are `POST /api/discover`,
+  `/api/read`, `/api/deliver`, `/api/import` and `/api/ask` with JSON bodies; each answers the
+  method's outcome. `invoke` runs on the live WebSocket `/api/live`: the page sends
+  `{type: "invoke", id, call}` and `{type: "cancel", id}`, the host answers `{type: "progress", id,
+  event}` and `{type: "outcome", id, outcome}`. This differs from the row above, which names the
+  WebSocket for progress, cancel and pushes only: one channel per call keeps progress and cancel
+  with the call they belong to. Phase 4 adds the Coach's pushes to the same socket.
+- `HttpStudioHost` is `ui/packages/kit/src/studio/HttpStudioHost.ts`, with the wire constants
+  (`STUDIO_WIRE`) the host imports. Every failure (network, refused session, malformed answer,
+  dropped socket) settles as an outcome; `discover` then reports every server `unreachable`.
+- The production page (`apps/rehearsal-studio/main.ts`) uses `HttpStudioHost` and a plain browser
+  tab bridge (`localHost.ts`) when the document carries the host's session token, and keeps
+  `UnavailableStudioHost` everywhere else, so the mock host specs are unchanged.
+- "Done when" is met by `apps/rehearsal-studio/e2e/local-host.spec.ts`: Playwright opens the built
+  page from `startStudioServer` with the fake stdio servers behind `LocalStudioHost`. The fixed
+  launch templates cannot start the fake servers, so the spec builds the host in the test process
+  instead of running the checkout script. The checkout script was run by hand against the six real
+  servers (2026-12-21): the Setup tab listed all six with their health, and no process was left
+  after Ctrl+C.
+- STU-3 is closed for the host page only: the page's `Permissions-Policy` allows the microphone
+  and clipboard writes for its own origin and nothing else. The mock host still grants both
+  without a declaration; that half of STU-3 stays open.
+- The server-reported `features` and the wider tool allow-list stay as in phase 1 (phases 3 and 5).
 
 Dependencies outside this plan: Core C3 cleanup for generated files
 (`sheet-music-mcp-core/docs/remediation-plan.md:25`) and the MCP Apps plan phases 1 and 2
@@ -345,13 +377,16 @@ the suggested default was taken; the owner may revise those.
 
 ## 7. Run it
 
-Phase 1 ships a checkout script. From `ui/`, after `npm ci` (Node 22.18 or later, which runs the
-TypeScript source directly; `uv` on `PATH`):
+The host is a checkout script. From `ui/`, after `npm ci` and `npm run build` (Node 22.18 or later,
+which runs the TypeScript source directly; `uv` on `PATH`; for checkout servers, `uv sync --frozen`
+in each server folder first):
 
 ```bash
-npm run studio-host                                   # all six servers from this checkout
+npm run studio-host                                   # serve the Studio; all six servers from this checkout
+npm run studio-host -- --port 4180                    # a fixed port on 127.0.0.1 (default: a free one)
 npm run studio-host -- --config studio-host.json      # per server: uvx or a checkout folder
 npm run studio-host -- --server-logs                  # also show the servers' own logs
+npm run studio-host -- --check                        # print each server's health once, then stop
 ```
 
 A config file names only the source of each server it lists; a server it leaves out is not
@@ -366,8 +401,21 @@ configured. Checkout folders are relative to the config file:
 }
 ```
 
-The script starts the servers (a first start can take minutes while uv installs them), prints one
-row per server and stops them all:
+By default the script serves the page and prints the address to open; the address holds no token.
+Servers start when the page first asks for them (opening the page runs discovery):
+
+```text
+Rehearsal Studio: http://127.0.0.1:41873/
+Open this address in a browser on this computer. Servers start when the page first asks for them; a first start can take minutes while uv installs them.
+Press Ctrl+C to stop the Studio and every server.
+```
+
+The Setup tab then shows each server's health report. Refused requests are logged on stderr, one
+line each with the method, the route and the reason, never a token or a body. Ctrl+C or SIGTERM
+stops the page and every server and exits with status 130 or 143.
+
+With `--check` the script starts the servers (a first start can take minutes while uv installs
+them), prints one row per server and stops them all:
 
 ```text
 Starting 6 servers. A first start can take minutes while uv installs them. Press Ctrl+C to stop.
@@ -385,35 +433,46 @@ Stopped all servers.
 
 The health column is each server's own `health_check` status on this computer; the server's
 Setup Doctor report says why a server is degraded or not ready. Ctrl+C at any point stops every server, including ones still starting, and exits
-with status 130. Server output goes to a new temporary folder that is removed afterwards, unless
-`--output-root` names one.
+with status 130. In both modes server output goes to a new temporary folder that is removed
+afterwards, unless `--output-root` names one; folders left by runs that were killed hard are
+removed at the next start (section 8).
 
 ## 8. Security model
 
-The host runs on the user's computer and reaches only that computer. What phase 1 enforces, each
-with its test in `ui/packages/studio-host/src/`:
+The host runs on the user's computer and reaches only that computer (decision 9). Each measure has
+a test in `ui/packages/studio-host/src/` (paths below are relative to it) or in the kit, and the
+test fails when the measure is removed.
+
+### 8.1 Servers and the host core
 
 | Measure | Test |
 |---------|------|
-| Only the six known servers start, each with a fixed command and argument list (`uv run --frozen --directory <folder> <server>` or `uvx <server>[==<version>]`), never through a shell. A config with another server name, a `command`, `args` or any other field, or a version that is not a plain version string, is refused. | `launchConfig.test.ts`; `host.test.ts` "builds launches from the config" |
-| Children receive a fixed set of environment variables (path, home, locale, temporary folder, uv cache and proxy settings) plus their own output root; nothing else from the host's environment, and no `VIRTUAL_ENV`. | `launchConfig.test.ts` "passes only a fixed set of variables" |
-| The host calls only tools on a per-server allow-list (phase 1: `health_check`). An unknown server, a tool outside the list, references and parents are refused before any server is started or called. | `allowlist.test.ts`; `host.test.ts` "refuses an unknown server", "refuses a tool outside the allow-list", "refuses references and parents" |
+| Only the six known servers start, each with a fixed command and argument list (`uv run --frozen --directory <folder> <server>` or `uvx <server>[==<version>]`), never through a shell. A config with another server name, a `command`, `args` or any other field, or a version that is not a plain version string, is refused. No request can set or change the config: it is read once at start, and the API has no route for it. | `launchConfig.test.ts`; `host.test.ts` "builds launches from the config"; `http/routes.test.ts` "offers the five StudioHost methods only" |
+| Children receive a fixed set of environment variables (path, home, locale, temporary folder, uv cache, certificate settings) plus their own output root; nothing else from the host's environment, and no `VIRTUAL_ENV`. Proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and the lower-case forms) reach servers started with uvx only, never checkout servers. | `launchConfig.test.ts` "passes only a fixed set of variables", "passes proxy settings to published packages only" |
+| The host calls only tools on a per-server allow-list (phase 2: `health_check`). An unknown server, a tool outside the list, references and parents are refused before any server is started or called. | `allowlist.test.ts`; `host.test.ts` "refuses an unknown server", "refuses a tool outside the allow-list", "refuses references and parents" |
 | Tool arguments are bounded to 64 KiB; a single message from a server to 32 MiB. | `host.test.ts` "refuses arguments larger than the request bound" |
-| Errors returned to the page carry no absolute path (POSIX, home, Windows, UNC or `file:` URL) and at most 500 characters. | `publicMessage.test.ts`; `host.test.ts` "strips absolute paths" (server error and transport failure) |
-| Children stop when the host stops, on SIGINT and on SIGTERM: stdin is closed, then SIGTERM, then SIGKILL; a start still in flight is aborted. | `connection.test.ts` (stubborn child, aborted start, timeout), `pool.test.ts`, `host.test.ts` "stops every child", `shutdown.test.ts` (both signals), `smoke.integration.test.ts` (uv and the Python server it starts are gone) |
-| No network use beyond what `uv` and `uvx` do to install a server; no secrets are read or stored. | Review: the package imports no HTTP client |
+| At most 12 tool calls run at once and 48 wait; more are refused as busy. Every tool call, discovery's included, has a timeout (120 s) and is aborted when it runs out. | `callLimiter.test.ts`; `host.test.ts` "gives every tool call a timeout", "bounds the number of tool calls running at once" |
+| Errors returned to the page carry no absolute path (POSIX, home, Windows, UNC or `file:` URL) and at most 500 characters, including the reason a server did not start. A host method that throws reaches the page as a fixed message, never its text or stack. | `publicMessage.test.ts`; `host.test.ts` "strips absolute paths"; `pool.test.ts` "keeps absolute paths out of the reason"; `http/server.test.ts` "keeps a host failure's message, paths and stack out of the answer" |
+| Each server child is the leader of its own process group (POSIX). Stopping closes stdin, then sends SIGTERM to the group, then SIGKILL to the group, so `uv` and the Python server it started both end; when the leader exits, whatever is left in its group is killed. On SIGINT and SIGTERM the host stops every child, including starts in flight. | `connection.test.ts` "ends a server that ignores the polite stop together with its child process" and "ends a child that outlives a server which stopped politely" (a real two-level process tree whose child ignores SIGTERM), "kills a child that ignores the end of stdin and SIGTERM"; `pool.test.ts`; `host.test.ts` "stops every child"; `shutdown.test.ts`; `smoke.integration.test.ts` |
+| Each run writes under a new temporary folder (`sheet-music-studio-*`, mode 0700) holding the owner's process id. At start the host removes leftovers of runs killed hard: only its own prefix, owned by the current user, older than one hour, whose owner is not running; symbolic links are never followed. | `runFolders.test.ts`; `cli.test.ts` "removes leftover run folders" |
+| No network use beyond what `uv` and `uvx` do to install a server; no secrets are read or stored. No third-party runtime dependency was added for the listener (Node's `http` and `crypto`). | Review: the package imports no HTTP client; `package.json` |
 
-Phase 2 adds the listener and with it these measures, each with a test, before any port opens:
-bind to 127.0.0.1 or ::1 only; refuse a `Host` header that is not a loopback name with the bound
-port and an `Origin` that is present and not the host's own; a random per-run session token,
-handed to the page in its first load from the loopback origin, required on every API and WebSocket
-request, compared in constant time and never logged or put in a URL; request bodies and imported
-files bounded, with a clear error.
+### 8.2 The loopback listener
 
-Phase 2 also closes one gap in stopping servers: a checkout server runs as `uv` with the Python
-server as its child, and a forced kill reaches only `uv`. Before a port opens, a server that
-ignores the polite stop must be ended together with its child processes, with a test that uses a
-real two-level process tree.
+| Measure | Test |
+|---------|------|
+| The listener binds to 127.0.0.1 (or ::1) only. No option, config field or environment variable names another address: the CLI refuses `--listen`, `--host`, `--address` and `--bind`, the config refuses any such field, and `startStudioServer` refuses `0.0.0.0`, `::`, a LAN address or a name. | `http/loopback.test.ts`; `http/server.test.ts` "listens on 127.0.0.1 by default", "refuses to listen on any address that is not loopback"; `cli.test.ts` "has no option that changes the listening address"; `launchConfig.test.ts` "has no field for the listening address or port" |
+| Every request, the WebSocket upgrade included, must carry a `Host` header that is `127.0.0.1`, `localhost` or `[::1]` with the bound port (DNS rebinding), and an `Origin` that is absent or exactly `http://<that host>`. | `http/hostHeader.test.ts`; `http/originHeader.test.ts`; `http/server.test.ts` "refuses a request whose Host is not a loopback name", "refuses a foreign Origin on the page, the API and the WebSocket upgrade"; `apps/rehearsal-studio/e2e/local-host.spec.ts` "a page from another origin can neither read the API nor open the live socket" |
+| A per-run session token: 256 bits from `crypto.randomBytes`, held in memory only. Every API request carries it in the `x-studio-token` header and the WebSocket upgrade as the subprotocol `token.<token>` beside `sheet-music-studio.v1`; it is compared in constant time (`timingSafeEqual` on SHA-256 digests). It is never in a URL and never logged: the printed address holds none, and refusal log lines name only the method, a known route and a fixed reason. | `http/sessionToken.test.ts`; `http/server.test.ts` "is required on every API request and on the WebSocket upgrade", "differs on every run and never appears in the log"; `cli.test.ts` "never prints the token"; kit `HttpStudioHost.test.ts` "token in a header and nowhere in the URL", "token as a subprotocol, never in the URL" |
+| How the page gets the token: the host serves `GET /` with the token in `<meta name="sheet-music-studio-session">`; the page reads it once and removes the element. Only a request that passes the Host and Origin checks gets the page, and a request whose `Sec-Fetch-Site` is `cross-site` or `same-site` (another site's link, frame or fetch) is refused. Other web pages cannot read the response (no CORS header, `frame-ancestors 'none'`). | `http/pageDocument.test.ts`; `http/server.test.ts` "carries the session token in the document", "refuses the page to another site's fetch, frame or navigation"; kit `HttpStudioHost.test.ts` "takeSessionToken"; `e2e/local-host.spec.ts` (the element is gone after load) |
+| API bodies are JSON objects of at most 256 KiB (`413` with "The request is larger than 256 KiB."); other content types are refused (`415`). Live messages are text of at most 256 KiB; binary, unmasked or oversized frames close the socket. At most 8 live sockets and 32 calls per socket. There is no import route yet: browser upload is phase 3 and gets its own bound. | `http/requestBody.test.ts`; `http/webSocket.test.ts`; `http/server.test.ts` "refuses a body larger than the bound", "refuses a live message larger than the bound and live sockets beyond the limit" |
+| The page's response: a Content-Security-Policy of `default-src 'none'`, scripts only by their SHA-256 hashes plus `'wasm-unsafe-eval'` (Verovio) and `blob:` (the Coach's AudioWorklet module), styles inline, images, fonts and media from the page itself or `data:`/`blob:`, connections to its own origin and its own `ws://` address only, `frame-ancestors`, `base-uri`, `form-action` and `object-src` `'none'`; `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`; `Permissions-Policy` allowing the microphone and clipboard writes for this origin only (STU-3). No response carries an `Access-Control-*` header, and a preflight is refused. | `http/responseHeaders.test.ts`; `http/server.test.ts` "carries the session token in the document, with a strict CSP and no caching", "answers no CORS preflight"; `e2e/local-host.spec.ts` (no policy violation reported while the page starts and runs Setup) |
+
+What stays open, for the owner: any process of any user on this computer that can connect to the
+loopback port can load the page, and with it the token. The token, the Host check and the Origin
+check protect against web pages in the browser, not against other local accounts. On a computer
+shared with untrusted accounts, a launch secret handed to the browser out of band would be needed.
+On Windows the tree stop uses `taskkill /T /F` and is untested.
 
 ## 9. What this document could not verify
 
