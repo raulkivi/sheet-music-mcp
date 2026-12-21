@@ -43,6 +43,10 @@ describe("localStudioConnection", () => {
     expect(removed()).toBe(true);
   });
 
+  it("mounts the Coach with the browser microphone only: the local host never opens the server's", () => {
+    expect(localStudioConnection(documentWith("abc").doc, fakeWindow().win)?.options).toEqual({ serverMicrophone: false });
+  });
+
   it("gives the host the page's file picker and download for import and export", async () => {
     const picks: string[][] = [];
     const files = { pick: async (accept: readonly string[]) => (picks.push([...accept]), []), save: () => {} };

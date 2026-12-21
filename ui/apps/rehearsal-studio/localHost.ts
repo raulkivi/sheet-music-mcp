@@ -7,6 +7,7 @@
 import type { DisplayMode, HostBridge, HostContext, Size, ToolInput, ToolResult, Unsubscribe } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { HttpStudioHost, takeSessionToken, type StudioFiles } from "@sheet-music-mcp/ui-kit/studio/HttpStudioHost";
 import type { StudioHost } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import type { StudioMountOptions } from "./mount.ts";
 
 interface MediaQuery {
   readonly matches: boolean;
@@ -104,11 +105,13 @@ export function localStudioConnection(
   doc: Parameters<typeof takeSessionToken>[0],
   win: StandaloneWindow,
   files?: StudioFiles,
-): { host: StudioHost; bridge: HostBridge } | undefined {
+): { host: StudioHost; bridge: HostBridge; options: StudioMountOptions } | undefined {
   const token = takeSessionToken(doc);
   if (token === undefined) return undefined;
   return {
     host: new HttpStudioHost({ origin: win.location.origin, token, ...(files === undefined ? {} : { files }) }),
     bridge: new StandaloneBridge(win),
+    // The local host never opens pitch-mcp's server microphone from a page request.
+    options: { serverMicrophone: false },
   };
 }

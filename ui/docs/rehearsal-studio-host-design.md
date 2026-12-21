@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Approved by the owner on 2026-12-21 (option C). Phases 0 to 3 are done; phase 4 has
+**Status:** Approved by the owner on 2026-12-21 (option C). Phases 0 to 4 are done; phase 5 has
 not started. The host is in `ui/packages/studio-host` (sections 7 and 8).
 
 This document closes the design part of STU-6 in the
@@ -297,7 +297,7 @@ flowchart LR
 | 1 | `ui/packages/studio-host`: launch config (one entry per server: command, args, cwd, env, output root), child launcher over stdio, `discover` from `list_tools` and `health_check`. | Node test with a fake stdio server script: `discover` reports it `reachable` with its tools; a missing command reports `not_configured`; a crashed child reports `unreachable`. | Real render-mcp discovered in an integration test (skipped by default, like `mcp-relay.ts`). | Part of STU-6 (spec becomes code) | Done 2026-12-21; see the notes below the table |
 | 2 | Loopback HTTP server that serves the production page with a host CSP; `HttpStudioHost` in the kit; WebSocket for progress, cancel and pushes; launch token, Origin and Host checks. | Vitest: `HttpStudioHost` maps each method to the wire format and settles every failure as an outcome. Node test: a request without the token, with a foreign Origin or a rebinding Host header is refused. | Playwright opens the page from the real host process and the Setup tab shows the fake servers. | STU-3 (microphone and clipboard declared by the host page) | Done 2026-12-21; see the notes below the table |
 | 3 | `invoke` with a tool allowlist derived from `PHASE2_ACTIONS`; reference store and version graph; `read` through chunk tools; `deliver` as a browser download; `importFiles` as browser upload into the library. | Node test: `invoke` of a tool not in the allowlist fails `TOOL_UNAVAILABLE`; a call whose `args` carry a path input fails `PATH_REJECTED`; an outdated `parent` fails `STALE_REFERENCE`. | Contract fixtures from the Python presenters (UIP-2) replay through the host; View and Export work with real render-mcp in Playwright. | STU-4, uses UIP-2 | Done 2026-12-21 for View and PDF export; see the notes below the table |
-| 4 | Practice (synth audio) and Coach (pushed microphone) end to end. | Node test with a fake pitch server: 100 pushes of 100 ms keep the host's added round trip under the agreed budget at the 95th percentile, and no PCM is written to disk. | Playwright with fake microphone input and real pitch-mcp grades a sung tone; latency recorded. | Part of STU-5 (needs APP-3, APP-7, APP-11, UIP-5 fixed first) | Not started |
+| 4 | Practice (synth audio) and Coach (pushed microphone) end to end. | Node test with a fake pitch server: 100 pushes of 100 ms keep the host's added round trip under the agreed budget at the 95th percentile, and no PCM is written to disk. | Playwright with fake microphone input and real pitch-mcp grades a sung tone; latency recorded. | Part of STU-5 (needs APP-3, APP-7, APP-11, UIP-5 fixed first) | Done 2026-12-21 with the browser microphone only; see the notes below the table |
 | 5 | Import and recognition (long jobs, progress, cancel), Edit, Compare. | Node test: aborting a recognition calls `cancel_recognition` and discards the late result. | Studio e2e covers path-free import, repeat and re-run cases. | Rest of STU-5 | Not started |
 | 6 | Assistant per decision 4 (first release: `not_configured`, shown as such). | Vitest: with no assistant configured, `discover` reports `assistant: "not_configured"` and Kratt shows the reason. | Proposal flow tested against the chosen endpoint, or recorded as not configured. | none | Not started (phase 1 already reports `not_configured`) |
 | 7 | Release: package and start command, docs, one complete workflow in the real host recorded as release evidence. | Release-evidence check fails while no recorded run exists. | `rehearsal-studio-remediation-plan.md` "Done when" met. | STU-6 fully | Not started |
@@ -407,6 +407,61 @@ Phase 3 as built (2026-12-21), and where it differs from the row above:
   refused session answers the page with its own code, `UNAUTHORIZED`, instead of
   `SERVER_UNAVAILABLE`; `script-src` keeps `blob:` (section 8.2).
 
+Phase 4 as built (2026-12-21), and where it differs from the row above:
+
+- Allow-list: `HOST_WORKFLOWS` adds Practice's `set_playing` (synth-mcp's `synthesize` and its
+  chunk tool `read_audio_chunk`) and the Coach's `toggle_coaching` (pitch-mcp's
+  `start_monitoring`, `push_audio_chunk`, `stop_monitoring`). The page's Practice and Coach
+  adapters call a few tools the action map does not name; `ADAPTER_TOOLS` lists each with the page
+  source that calls it (a test checks the source still names it): synth-mcp's `get_score_xml`
+  and pitch-mcp's `load_score`, `list_sessions` and `get_score_for_session`. Left out on purpose:
+  `start_practice` and `get_current_position` (they open or poll the server microphone) and
+  `starting_pitches` (it writes a file and answers its path). The Studio's "starting pitches"
+  button therefore shows its failure notice on the local host.
+- Practice audio: `synthesize`'s `audio_id` is copied at once through `read_audio_chunk`, as
+  `get_pdf`'s PDF is (1 MiB chunks, 64 MiB cap), and the page gets an audio reference in its place.
+  The page's player pages the track through `read_audio_chunk`; on the local host the Studio's
+  bridge (`apps/rehearsal-studio/hostBridge.ts`) answers those reads from one `read` of the
+  reference instead, so the page never calls a chunk tool. It keeps the last two tracks.
+- Server artifact ids as inputs: `get_score_xml` takes `audio_id`. The page passes the audio
+  reference; the host checks it issued that reference for an artifact of the same server and sends
+  the server its own id (`callPlan.ts`, `referenceStore.ts` `artifactReference`). The answer's
+  `audio_id` becomes the reference again. A raw server id or another server's reference fails
+  `RESOURCE_NOT_FOUND`.
+- synth-mcp needs a soundfont to render. The host passes `SYNTH_SOUNDFONT_PATH` from its own
+  environment to synth-mcp only (`launchConfig.ts` `SERVER_ENV`); no other server gets it.
+- Coach, browser microphone only. Decision 10 names the server microphone as a fallback; this phase
+  leaves it out. `start_monitoring` is refused (`FEATURE_UNAVAILABLE`) unless `source` is
+  `"pushed"`, and the Studio page on the local host disables the "this computer's microphone"
+  choice and, when the browser microphone fails, says so instead of falling back
+  (`practice-coach/coach.ts` `serverMicrophone: false`). A server-microphone fallback would need an
+  explicit choice at host launch; it is not built.
+- Sessions belong to a live socket (`coachSessions.ts` `CoachScope`): pitch-mcp's session tools
+  run only on the live WebSocket, never through a plain `invoke`; a socket holds at most one
+  session, and opening a second stops the first; a socket can use only the session it opened, and
+  `list_sessions` shows it only that one. When the socket closes the host calls `stop_monitoring`
+  for its session, also for a `load_score` still running at the close (`load_score` runs to its
+  end, so its session can be stopped).
+- Pushes: before forwarding, the host checks each push's shape (integer sample rate 8 to 48 kHz,
+  canonical base64, an even byte count, at most 1.25 s of audio), lets one push per socket run at
+  a time and at most 25 per second (`SERVER_UNAVAILABLE` beyond), and at most 30 minutes of audio
+  per session (`INVALID_INPUT` beyond). These match pitch-mcp's own limits, which still apply. A
+  push also stays within the 64 KiB argument bound, which at 48 kHz is about 0.68 s. Pushed audio
+  is held in memory only; nothing is written to the run folder.
+- Latency of the host hop, measured on this computer (2026-12-21): with the fake pitch server
+  (`coachLatency.test.ts`, 100 pushes of 100 ms at 16 kHz, budget 50 ms at the 95th percentile)
+  about 2 ms at the median and under 3 ms at the 95th percentile; with the real pitch-mcp, 300
+  pushes straight over stdio against the same pushes through the host and its WebSocket, the host
+  added 0.7 ms at the median and 0.9 ms at the 95th percentile (7.0 ms against 6.3 ms, 8.7 ms
+  against 7.8 ms).
+- "Done when" is met by `apps/rehearsal-studio/e2e/local-host.spec.ts`: with the fake servers, the
+  page plays the track the host copied and the Coach grades Chromium's fake microphone through the
+  host; "with the real synth-mcp and pitch-mcp" (skipped without their environments or a soundfont)
+  synthesizes a part, plays it and grades a 587 Hz tone fed as the fake microphone.
+- Known limits: copied tracks stay in the run folder until the stop (each up to 64 MiB, no total
+  cap); `read` answers a whole track in one response; when the browser microphone fails after
+  `start_monitoring`, the server session stays open until the page stops it or the socket closes.
+
 Dependencies outside this plan: Core C3 cleanup for generated files
 (`sheet-music-mcp-core/docs/remediation-plan.md:25`) and the MCP Apps plan phases 1 and 2
 (`ui/docs/rehearsal-studio-remediation-plan.md:51-53`).
@@ -503,8 +558,12 @@ test fails when the measure is removed.
 | Measure | Test |
 |---------|------|
 | Only the six known servers start, each with a fixed command and argument list (`uv run --frozen --directory <folder> <server>` or `uvx <server>[==<version>]`), never through a shell. A config with another server name, a `command`, `args` or any other field, or a version that is not a plain version string, is refused. No request can set or change the config: it is read once at start, and the API has no route for it. | `launchConfig.test.ts`; `host.test.ts` "builds launches from the config"; `http/routes.test.ts` "offers the StudioHost methods only" |
-| Children receive a fixed set of environment variables (path, home, locale, temporary folder, uv cache, certificate settings) plus their own output root; nothing else from the host's environment, and no `VIRTUAL_ENV`. Proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and the lower-case forms) reach servers started with uvx only, never checkout servers. | `launchConfig.test.ts` "passes only a fixed set of variables", "passes proxy settings to published packages only" |
-| The host calls only tools on a per-server allow-list: `health_check` everywhere and the tools the Studio's action map names for View and PDF export (phase 3). No allowed tool writes a server file, returns a path or needs one; chunk tools are for the host's own reads, never the page's. An unknown server or a tool outside the list is refused (`TOOL_UNAVAILABLE`) before any server is started or called. | `allowlist.test.ts`; `callPlan.test.ts` "refuses an unknown server, a tool outside the allow-list and a chunk tool"; `host.test.ts` "refuses an unknown server", "refuses a tool outside the allow-list" |
+| Children receive a fixed set of environment variables (path, home, locale, temporary folder, uv cache, certificate settings) plus their own output root, and synth-mcp its `SYNTH_SOUNDFONT_PATH`; nothing else from the host's environment, and no `VIRTUAL_ENV`. Proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and the lower-case forms) reach servers started with uvx only, never checkout servers. | `launchConfig.test.ts` "passes only a fixed set of variables", "passes proxy settings to published packages only", "passes synth-mcp its soundfont setting, and no other server" |
+| The host calls only tools on a per-server allow-list: `health_check` everywhere, the tools the Studio's action map names for View, PDF export, Practice and the Coach, and the few the Practice and Coach adapters call besides, each listed with the page source that calls it. No allowed tool writes a server file, returns a path or needs one; the server-microphone tools (`start_practice`, `get_current_position`) and `starting_pitches` are left out; chunk tools are for the host's own reads, never the page's. An unknown server or a tool outside the list is refused (`TOOL_UNAVAILABLE`) before any server is started or called. | `allowlist.test.ts` (including "leaves out the tools that open the server microphone, write a file or read a path", "lists, for each adapter tool, the page source that calls it"); `callPlan.test.ts` "refuses an unknown server, a tool outside the allow-list and a chunk tool"; `host.test.ts` "refuses an unknown server", "refuses a tool outside the allow-list", "refuses the page a chunk read and starting_pitches, which writes a file" |
+| A server's artifact id (`synthesize`'s `audio_id`) is copied at once and never reaches the page; where a tool takes one back (`get_score_xml`), the page passes the reference and the host sends the id only for a reference it issued for that server's artifact. | `referenceStore.test.ts` "remembers a server's artifact id for that server only"; `callPlan.test.ts` "takes an artifact input only as a reference this host issued", "refuses a server's own artifact id"; `host.test.ts` "copies synthesize's WAV through read_audio_chunk", "answers get_score_xml for an audio reference it issued", "refuses get_score_xml for an id it did not issue" |
+| The server microphone is never turned on from the page: `start_monitoring` is refused unless its source is the pushed browser audio. | `coachSessions.test.ts` "refuses start_monitoring unless the source is the pushed browser audio"; `host.test.ts` "never turns on the server microphone from a page request"; `apps/practice-coach/coach.test.ts` and `e2e/local-host.spec.ts` (the choice is disabled; only `"pushed"` is sent) |
+| Coach sessions belong to one live socket: session tools run on the live socket only; one session per socket (a new one stops the old); a socket uses and lists only its own session; the session is stopped on pitch-mcp when the socket closes, also one that opens after the close. | `coachSessions.test.ts` "CoachScope"; `host.test.ts` "runs the Coach's session tools on a live socket only", "opens a session, forwards the pushes for it only, and stops it when the socket closes", "keeps a socket from using another socket's session", "holds one session per socket", "stops a session that opens after its socket has closed"; `http/server.test.ts` "gives each live socket its own scope"; `coachLatency.test.ts` (a real stdio server sees the stop) |
+| Microphone pushes are checked before they are forwarded: 16-bit mono PCM, integer rate 8 to 48 kHz, canonical base64, at most 1.25 s each; one at a time per socket, at most 25 per second and 30 minutes per session. Pushed audio is never written to disk. | `coachSessions.test.ts` "checkPush", "lets one push run at a time", "bounds the push rate", "bounds the audio pushed into one session"; `host.test.ts` "refuses a malformed push"; `coachLatency.test.ts` (no file appears in the run folder) |
 | Tool arguments are bounded to 64 KiB; a single message from a server to 32 MiB. Inputs the tool does not have, inputs given twice and missing required inputs are refused. | `host.test.ts` "refuses arguments larger than the request bound"; `callPlan.test.ts` "refuses an input the tool does not have", "refuses arguments that are not a plain object or larger than 64 KiB" |
 | Servers never receive a path from the page or the host: an input named like a path, or any argument value that names a local file, is refused with `PATH_REJECTED`; a score reference is replaced by the score's text. | `callPlan.test.ts` "refuses a path input by name", "refuses any argument value that names a local file", "puts a score reference's text where the tool takes the score"; `host.test.ts` "refuses a path input and an outdated parent before calling the server" |
 | References handed to the page are opaque ids (`ref-` and 32 random hex digits), never paths, and labels never read as paths. Only a reference this host issued, matched exactly (id, lineage, version, kind), is accepted; an outdated `parent` fails `STALE_REFERENCE`. A server's artifact id never reaches the page. | `referenceStore.test.ts` "hands out opaque, unguessable ids", "refuses a label that would read as a path", "finds only the exact reference it issued", "continues a lineage"; `callPlan.test.ts` "refuses a reference this host did not issue", "refuses a parent it did not issue, and an outdated parent"; `host.test.ts` "copies get_pdf's artifact through read_pdf_chunk and hands the page a PDF reference in place of the server's id" |
@@ -543,4 +602,5 @@ On Windows the tree stop uses `taskkill /T /F` and is untested.
   `_meta.ui.permissions` for the microphone.
 - The Copilot extension SDK's access to tools or a model.
 - Browser behavior for `getUserMedia` on `http://127.0.0.1` in each target browser.
-- The latency the extra host hop adds; phase 4 measures it.
+- The latency the extra host hop adds on other computers; phase 4 measured it on one (section 5,
+  "Phase 4 as built").

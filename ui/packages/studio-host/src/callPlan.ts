@@ -2,11 +2,13 @@
 // checked before any server is started or called: a known server and an allow-listed tool the page
 // may name, plain JSON arguments within the bound, no path anywhere (by input name or by value),
 // only the tool's own inputs, and references the host issued. A `refs` entry becomes the score's
-// text in the arguments; a `parent` must be the newest version of its lineage.
+// text in the arguments; a `parent` must be the newest version of its lineage. An input that names
+// a server artifact (get_score_xml's audio_id) takes only the id of a reference this host copied
+// from that server's artifact, and the server receives its own id in its place.
 
 import { leaksLocalPath, type StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import { studioError, type StudioError } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
-import { findTool, pathInputs, type ServerId, type ToolContract } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
+import { findTool, pathInputs, SERVER_INVENTORY, type ServerId, type ToolContract } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { isKnownServer, isPageCallable } from "./allowlist.ts";
 import type { ReferenceStore } from "./referenceStore.ts";
 
@@ -18,6 +20,20 @@ const SCORE_TEXT_INPUTS: ReadonlySet<string> = new Set(["musicxml"]);
 const PATH_NAME = /(^|_)path$/;
 const PATH_HINT = "Import the file into the Studio and use the score instead.";
 
+/** An artifact input the host translated: the page's reference id and the server's own id. */
+export interface ArtifactInput {
+  input: string;
+  referenceId: string;
+  serverId: string;
+}
+
+/** The inputs that name one of this server's artifacts: the id keys of its artifact tools. */
+function artifactKeys(server: ServerId): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const tool of SERVER_INVENTORY[server].tools) if (tool.delivery.kind === "artifact") keys.add(tool.delivery.idKey);
+  return keys;
+}
+
 export interface CallPlan {
   ok: true;
   server: ServerId;
@@ -27,6 +43,8 @@ export interface CallPlan {
   parent?: StudioReference;
   /** The first referenced score, whose label a product takes. */
   source?: StudioReference;
+  /** Artifact inputs translated to the server's ids; the result gets the page's ids back. */
+  artifacts: ArtifactInput[];
 }
 
 export type PlanOutcome = CallPlan | { ok: false; error: StudioError };
@@ -84,6 +102,18 @@ export function planCall(call: unknown, store: ReferenceStore, maxArgsBytes: num
     source ??= reference;
   }
 
+  const artifacts: ArtifactInput[] = [];
+  const keys = artifactKeys(server);
+  for (const input of Object.keys(args)) {
+    if (!keys.has(input)) continue;
+    const given = args[input];
+    if (typeof given !== "string") return refused("INVALID_PARAMETER", `${input} must be a reference id.`);
+    const found = store.artifactReference(given, server);
+    if (found === undefined) return refused("RESOURCE_NOT_FOUND", `The ${input} reference was not issued by this Studio host.`, "Prepare it again.");
+    resolved[input] = found.artifact.id;
+    artifacts.push({ input, referenceId: given, serverId: found.artifact.id });
+  }
+
   let parent: StudioReference | undefined;
   if (call.parent !== undefined) {
     parent = store.find(call.parent);
@@ -101,6 +131,7 @@ export function planCall(call: unknown, store: ReferenceStore, maxArgsBytes: num
     server,
     tool,
     args: resolved,
+    artifacts,
     ...(parent === undefined ? {} : { parent }),
     ...(source === undefined ? {} : { source }),
   };

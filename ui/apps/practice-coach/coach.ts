@@ -102,6 +102,11 @@ export interface CoachOptions {
   capture?: BrowserAudioCapture;
   /** Browser capture is retained but chunks are dropped while the host tab is hidden. */
   isHidden?: () => boolean;
+  /**
+   * False where the host never opens the server microphone (the local Studio host): the browser
+   * microphone is the only source, and when it fails the singer is asked to allow it again.
+   */
+  serverMicrophone?: boolean;
 }
 
 export interface CoachSessionToken {
@@ -187,13 +192,23 @@ export class PracticeCoach {
   async startListening(): Promise<void> {
     const session = this.session;
     if (!session || this.microphoneStarting) return;
-    await this.beginWithSource(this.ui.microphoneSource());
+    await this.beginWithSource(this.chosenSource());
   }
 
   async selectMicrophone(source: MicrophoneSource): Promise<void> {
     if (this.microphoneStarting) return;
+    if (source === "server" && !this.serverMicrophone()) return;
     this.ui.setMicrophoneSource(source);
     if (this.uiIsListening()) await this.beginWithSource(source);
+  }
+
+  private serverMicrophone(): boolean {
+    return this.options.serverMicrophone !== false;
+  }
+
+  /** The source the singer chose; the browser where the host has no server microphone. */
+  private chosenSource(): MicrophoneSource {
+    return this.serverMicrophone() ? this.ui.microphoneSource() : "browser";
   }
 
   async stop(waitForPushes = true): Promise<void> {
@@ -341,7 +356,7 @@ export class PracticeCoach {
     const listing = await this.call("list_sessions", {});
     if (!this.sessionIsCurrent(captured)) return;
     if (readSessionState(listing, read.session.sessionId) === "monitoring") {
-      if (this.ui.microphoneSource() === "browser") await this.beginWithSource("browser");
+      if (this.chosenSource() === "browser") await this.beginWithSource("browser");
       else this.beginListening("server");
     }
     else this.ui.showMode("ready");
@@ -442,6 +457,15 @@ export class PracticeCoach {
   private async fallbackToServer(reason: string): Promise<void> {
     await this.options.capture?.stop();
     await this.pushWork;
+    if (!this.serverMicrophone()) {
+      // No server microphone to fall back to: the take waits until the browser one is allowed.
+      this.listening = false;
+      this.poller?.stop();
+      if (!this.session) return;
+      this.ui.showMode("ready");
+      this.ui.showNotice(NOTICES.browserOnly(reason));
+      return;
+    }
     this.ui.setMicrophoneSource("server");
     const session = this.session;
     if (!session) return;

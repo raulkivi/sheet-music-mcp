@@ -133,6 +133,13 @@ export class DomUi implements CoachUi {
     this.el["mic-browser-hint"]!.textContent = available ? "" : "(not supported by this host)";
   }
 
+  /** Without a server microphone the browser's is the only choice, and it is chosen. */
+  setServerMicrophoneAvailable(available: boolean): void {
+    const server = this.el["mic-server"] as HTMLInputElement;
+    server.disabled = !available;
+    if (!available) (this.el["mic-browser"] as HTMLInputElement).checked = true;
+  }
+
   showNotice(text: string | undefined): void {
     this.el.notice!.textContent = text ?? "";
     this.el.notice!.hidden = text === undefined;

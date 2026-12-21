@@ -7,4 +7,4 @@ import { UnavailableStudioHost } from "./studio.ts";
 // shows that it is not connected.
 const local = localStudioConnection(document, window, browserFiles(document));
 if (local === undefined) bootstrapStudio(() => new UnavailableStudioHost());
-else bootstrapStudio(() => local.host, local.bridge);
+else bootstrapStudio(() => local.host, local.bridge, local.options);
