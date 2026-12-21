@@ -454,7 +454,9 @@ through the returned file only: never reopen its name. An engine that needs a pa
 copy made from that file (omr-mcp). On Windows (no `O_NOFOLLOW`) the last component is checked with
 `lstat` before the open and the identity after it, which leaves a short window for a swap that is
 undone in between. The read roots themselves are trusted: whoever can replace a root, or a folder
-above it, is not stopped.
+above it, is not stopped. A hard link placed inside an allowed folder to a file outside it is
+accepted, because it is a regular file inside the roots; making one needs write access to an
+allowed folder, and this is a known limit.
 
 ### Outputs
 

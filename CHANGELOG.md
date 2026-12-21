@@ -6,7 +6,7 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 
 ## Unreleased
 
-Versions: `sheet-music-mcp-core` 0.3.10; `musicxml-abc-mcp` 0.5.2; `omr-mcp` 0.5.1;
+Versions: `sheet-music-mcp-core` 0.3.10; `musicxml-abc-mcp` 0.5.2; `omr-mcp` 0.5.2;
 `render-mcp` 0.5.3; `comparer-mcp` 0.5.2; `synth-mcp` 0.5.2; `pitch-mcp` 0.6.1. Every server
 requires core 0.3.10 or later, so publish the core first.
 
@@ -421,6 +421,18 @@ round trip; not checked with a human voice or a real microphone. Details per ite
   `rehearsal_studio_resource` for servers already published.
 
 ### Fixed
+
+- **omr-mcp 0.5.2: copies left by a stopped server are cleaned up.** A server stopped or killed
+  in the middle of a job left its private temporary folders (copies of input images and PDFs,
+  rasterized pages, engine workspaces) in the system temporary folder. At startup omr-mcp now
+  removes its own leftovers: real, private folders owned by the user, older than 24 hours, and
+  not belonging to a server that is still running (new folders carry the process id in their
+  name). Not covered: Windows, and temporary files made for images sent inline.
+- **Rehearsal Studio: a library lock written on another computer is never taken over (not
+  released).** The lock now records the computer's host name. A library folder on a network
+  share or shared with a container is no longer taken from a Studio running elsewhere; if no
+  Studio is running anywhere, delete `library.lock` in the library folder by hand. The console
+  line and the page notice now say "another Studio" without "on this computer".
 
 - **Pages that draw a score no longer break on hostile score ids (UI kit, not released).** A
   quote in a part id or a tied note's id made the in-page notation engine refuse the whole

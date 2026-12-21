@@ -34,6 +34,7 @@ from . import __version__
 from .health import build_health_report
 from .omr_engine import recognize_image, recognize_image_to_file, recognize_images, health_check as _engine_health_check
 from .recognition_warnings import build_warnings
+from .stale_temp import private_temp_prefix, sweep_stale_temp_folders
 from .presenter import (
     JOB_START_OUTPUT_SCHEMA,
     JOB_STATUS_OUTPUT_SCHEMA,
@@ -459,7 +460,7 @@ def _page_input(image: str, roots, param: str, *, pdf_pages: bool = True) -> tup
         error = e
     else:
         return copy, _owned_copy(copy), original
-    folder = tempfile.mkdtemp(prefix="omr-src-")
+    folder = tempfile.mkdtemp(prefix=private_temp_prefix("omr-src-"))
     placeholder = os.path.join(folder, os.path.basename(image) or "input")  # never created
     return RefusedInput(placeholder, ProcessingError(str(error), error.error_code, hint=error.hint)), [folder], None
 
@@ -1136,6 +1137,10 @@ def main():
 
     # Startup banner — visible in the LLM client's server log
     logger.info("omr-mcp: starting OMR MCP server (sheet music → MusicXML)")
+
+    # Private input copies and engine folders of a server that was stopped mid-job (once, before
+    # the event loop starts; it never raises).
+    sweep_stale_temp_folders()
 
     # Quick dependency probe so users see warnings before the first tool call
     from .omr_engine import health_check as _hc
