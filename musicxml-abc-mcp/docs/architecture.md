@@ -56,7 +56,8 @@ MCP protocol layer. Contains no conversion logic.
 ### `presenter.py`
 
 Turns engine results into `(content, structured_content)` for the ABC Workbench tools. `content`
-is what the tools always returned; `structured_content` adds `abc_id` to the export, and for
+is what the tools always returned; the export's `content` and `structured_content` carry its `abc_id` (structured also
+`applies_to_score`), and for
 `abc_to_musicxml` only `{warnings, delivery, musicxml_bytes}` (never the score). Output schemas
 live here. No engine logic.
 
@@ -64,7 +65,9 @@ live here. No engine logic.
 
 `AbcStore` keeps recent `musicxml_to_abc` results behind random `abc_id`s (bounded, TTL, thread
 safe, no MCP imports; a core `ExpiringTable` underneath, plus the latest id for `get_abc` without one). The app-only `get_abc` reads from it, so the workbench gets the "original"
-side by id and never needs a path. `server.py` holds the module-level instance, replaced in tests.
+side by id and never needs a path. An export of one part and a measure range also keeps its score text,
+resolved part id and range (never returned), so `apply_abc_edit` can take the `abc_id` in place of
+a score, part and measures (APP-10). `server.py` holds the module-level instance, replaced in tests.
 
 ### Rehearsal Studio Edit adapter
 

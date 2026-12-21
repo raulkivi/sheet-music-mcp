@@ -46,13 +46,14 @@ describe("readDiff", () => {
         changes: [change()],
         report: "Overall similarity: 98%",
         diffId: "abc",
+        warnings: [],
       },
     });
   });
 
   it("leaves out what the detail level did not return", () => {
     const result = readDiff({ detail: "summary", similarity_score: 1, summary: SUMMARY });
-    expect(result).toEqual({ ok: true, diff: { similarity: 1, summary: SUMMARY } });
+    expect(result).toEqual({ ok: true, diff: { similarity: 1, summary: SUMMARY, warnings: [] } });
   });
 
   it("sorts changes by measure, then part order of arrival, then beat", () => {
@@ -167,5 +168,61 @@ describe("summaryLine", () => {
 
   it("leaves the change count out when the detail level had no changes", () => {
     expect(summaryLine(0.75, undefined)).toBe("75% similar");
+  });
+});
+
+describe("the comparer's newer result fields", () => {
+  const withNotes = (over: Partial<Change>, ref: Record<string, unknown>, tgt: Record<string, unknown>) =>
+    change({ ...over, reference: { ...note("C4"), ...ref } as Change["reference"], target: { ...note("C4"), ...tgt } as Change["target"] });
+
+  it("labels every operation the comparer reports", () => {
+    const kinds = ["REST_CHANGE", "LYRIC_CHANGE", "TIE_CHANGE", "ARTICULATION_CHANGE", "SPELLING"];
+    const labels = kindsPresent(kinds.map((operation) => change({ operation }))).map((k) => k.label);
+    expect(labels).toEqual(["Rest changed", "Lyrics changed", "Tie changed", "Articulation changed", "Spelled differently"]);
+  });
+
+  it("says what a notation change changed, not the same pitch twice", () => {
+    expect(describeChange(withNotes({ operation: "LYRIC_CHANGE" }, { lyrics: "Ky" }, { lyrics: "Ki" }))).toBe(
+      'Soprano, bar 19, beat 1: C4 lyrics "Ky" to "Ki"',
+    );
+    expect(describeChange(withNotes({ operation: "TIE_CHANGE" }, { tie: "start" }, { tie: null }))).toBe(
+      "Soprano, bar 19, beat 1: C4 tie start to none",
+    );
+    expect(
+      describeChange(withNotes({ operation: "ARTICULATION_CHANGE" }, { articulations: ["staccato"] }, { articulations: [] })),
+    ).toBe("Soprano, bar 19, beat 1: C4 articulation staccato to none");
+    expect(describeChange(withNotes({ operation: "SPELLING" }, { pitch: "C#4" }, { pitch: "Db4" }))).toBe(
+      "Soprano, bar 19, beat 1: C#4 to Db4 (spelled differently)",
+    );
+  });
+
+  it("names every notation difference of one note", () => {
+    const both = withNotes({ operation: "LYRIC_CHANGE", attribute_changes: ["LYRIC_CHANGE", "TIE_CHANGE"] }, { lyrics: "a" }, { lyrics: "o" });
+    expect(describeChange(both)).toBe('Soprano, bar 19, beat 1: C4 lyrics "a" to "o" (also tie changed)');
+  });
+
+  it("uses the printed bar label and names a different target bar", () => {
+    expect(describeChange(change({ measure_number: 12, measure_label: "12a" }))).toContain("bar 12a,");
+    expect(describeChange(change({ measure_number: 12, target_measure_number: 13, target_measure_label: "13" }))).toContain(
+      "bar 12 (bar 13 in the other score),",
+    );
+  });
+
+  it("reads total_changes, truncated and warnings", () => {
+    const read = readDiff({
+      similarity_score: 0.5,
+      summary: {},
+      changes: [change()],
+      count: 1,
+      total_changes: 900,
+      truncated: true,
+      warnings: ["Showing the first 1 of 900 changes."],
+    });
+    expect(read.ok && read.diff).toMatchObject({ totalChanges: 900, truncated: true, warnings: ["Showing the first 1 of 900 changes."] });
+  });
+
+  it("says a cut list is cut", () => {
+    expect(summaryLine(0.5, 500, 1200)).toBe("50% similar, 500 of 1200 changes shown");
+    expect(summaryLine(0.5, 3, 3)).toBe("50% similar, 3 changes");
   });
 });

@@ -489,9 +489,11 @@ stop_monitoring: the unchanged JSON text result
   accuracy_histogram, highlights[], notes[]}
 ```
 
-`load_score`, `start_practice` and `analyze_recording` link `ui://pitch/practice-coach`
-(`_meta.ui.resourceUri`) only while `src/pitch_mcp/ui/assets/practice-coach.html` is packaged;
-otherwise they carry no `_meta.ui` and the resource is not listed (AC-P1, AC-P2). The app can
+`load_score` and `start_practice` link `ui://pitch/practice-coach` (`_meta.ui.resourceUri`)
+only while `src/pitch_mcp/ui/assets/practice-coach.html` is packaged; otherwise they carry no
+`_meta.ui` and the resource is not listed (AC-P1, AC-P2). `analyze_recording` is not linked: its
+result has no session, so the page could not show it (MCP Apps plan, APP-5); link it again once it
+returns a session reference. The app can
 either poll a server-microphone session or capture in the browser and push audio (IR-4a, option B).
 
 **`get_score_for_session`** (app-only, `_meta.ui.visibility: ["app"]`, listed only to clients that

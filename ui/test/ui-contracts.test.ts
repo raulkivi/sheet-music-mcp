@@ -70,15 +70,6 @@ describe("the fixtures against the server inventory", () => {
     expect(Object.keys(NOT_RECORDED).filter((id) => !linked.includes(id)), "not a linked tool").toEqual([]);
   });
 
-  // Result fields the servers added that serverInventory.ts does not list yet: comparer-mcp 0.4.0
-  // (new operations and fields) and pitch-mcp's `octave_shift`. The Studio and MCP Apps work
-  // updates the inventory. Until then these fixtures must differ from it; once the inventory is
-  // updated the entry fails and is removed.
-  const LAGGING_INVENTORY = new Set([
-    ...["compare_musicxml", "compare_musicxml_files", "compare_scores_changes", "compare_scores_full", "compare_scores_summary"].map((n) => `comparer-mcp/${n}`),
-    ...["analyze_recording", "get_current_position"].map((n) => `pitch-mcp/${n}`),
-  ]);
-
   function drift(fixture: Fixture): { unlisted: string[]; lacking: string[] } {
     const keys = Object.keys(fixture.result.structuredContent ?? {}).sort();
     const optional = new Set(fixture.tool.optionalResults ?? []);
@@ -91,18 +82,27 @@ describe("the fixtures against the server inventory", () => {
 
   it.each(fixtures.map((f) => [`${f.server}/${f.name}`, f] as const))("%s: structuredContent has the keys the inventory lists", (id, fixture) => {
     const { unlisted, lacking } = drift(fixture);
-    if (LAGGING_INVENTORY.has(id)) {
-      expect(unlisted.length + lacking.length, "the inventory now matches: remove it from LAGGING_INVENTORY").toBeGreaterThan(0);
-      return;
-    }
     expect(unlisted, "keys the inventory does not list").toEqual([]);
     expect(lacking, "listed keys the result lacks").toEqual([]);
   });
 });
 
-// What each page does with the real result of the tools it is linked to. A known gap is written as
-// a failing expectation (it.fails) naming the plan item; fixing the page makes it fail loudly so
-// the marker is removed.
+// APP-5: the tools whose results no page can read open no page. The inventory is the link
+// (`ui`), and the servers' own tests check it against the tool definitions.
+describe("tools whose results no page reads are not linked to a page (APP-5)", () => {
+  const unlinked: [ServerId, string][] = [
+    ["pitch-mcp", "analyze_recording"],
+    ["comparer-mcp", "compare_musicxml"],
+    ["comparer-mcp", "compare_musicxml_files"],
+  ];
+  it.each(unlinked)("%s/%s opens no page", (server, name) => {
+    const tool = SERVER_INVENTORY[server].tools.find((t) => t.name === name);
+    expect(tool, "in the inventory").toBeDefined();
+    expect(tool!.ui).toBeUndefined();
+  });
+});
+
+// What each page does with the real result of the tools it is linked to.
 describe("the Practice Coach reads the real results", () => {
   it.each(["load_score", "start_practice"])("%s opens a session with its part and bars", (tool) => {
     const read = readSession({}, fixtureOf("pitch-mcp", tool));
@@ -127,12 +127,6 @@ describe("the Practice Coach reads the real results", () => {
     expect(readSessionState(listing, "<id-1>")).toBe("loaded");
     expect(readSessionState(listing, "<id-2>")).toBe("monitoring");
   });
-
-  // APP-5: analyze_recording is linked to the coach but returns no session and no summary object.
-  it.fails("analyze_recording opens the coach on something (APP-5)", () => {
-    const result = fixtureOf("pitch-mcp", "analyze_recording");
-    expect(readSession({}, result).kind).toBe("session");
-  });
 });
 
 describe("the Diff Viewer reads the real results", () => {
@@ -148,12 +142,6 @@ describe("the Diff Viewer reads the real results", () => {
   it("compare_scores at summary level is a diff without a change list", () => {
     const read = readDiff(fixtureOf("comparer-mcp", "compare_scores_summary").structuredContent);
     expect(read.ok).toBe(true);
-  });
-
-  // APP-5: the deprecated tools return no `changes` and no `diff_id`, so the viewer has nothing to list or show.
-  it.fails.each(["compare_musicxml", "compare_musicxml_files"])("%s gives the viewer changes and a diff id (APP-5)", (name) => {
-    const read = readDiff(fixtureOf("comparer-mcp", name).structuredContent);
-    expect(read.ok && read.diff.changes && read.diff.diffId).toBeTruthy();
   });
 
   it("get_diff_scores gives both annotated scores and the legend", () => {

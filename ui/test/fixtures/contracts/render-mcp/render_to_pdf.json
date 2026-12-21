@@ -15,6 +15,7 @@
   "structuredContent": {
     "backend": "verovio",
     "page_count": 1,
-    "pdf_path": "<dir>/score-<stamp>.pdf"
+    "pdf_path": "<dir>/score-<stamp>.pdf",
+    "score_id": "<score-id>"
   }
 }

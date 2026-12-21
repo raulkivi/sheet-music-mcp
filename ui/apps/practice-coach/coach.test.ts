@@ -266,6 +266,23 @@ describe("polling a take", () => {
     expect(h.ui.notice).toBeUndefined();
   });
 
+  it("stops with the summary so far when the server's live analysis broke", async () => {
+    let state = "monitoring";
+    const h = await open(practiceScript({
+      get_current_position: () => {
+        state = "failed";
+        return failure("PROCESSING_FAILED");
+      },
+      list_sessions: () => json({ sessions: [{ session_id: "s1", part: "Alto", state, idle_seconds: 0 }] }),
+    }));
+    await h.poller().request();
+    await h.coach.idle();
+    expect(h.ui.mode).toBe("report");
+    expect(h.poller().running).toBe(false);
+    expect(h.bridge.calls.some((call) => (call.params as { name?: string }).name === "stop_monitoring")).toBe(true);
+    expect(h.ui.notice).toBe(NOTICES.analysisFailed);
+  });
+
   it("treats a thrown call (host gone) as a failure, not a crash", async () => {
     const h = await open(practiceScript());
     h.bridge.callTool = async () => {
@@ -764,3 +781,65 @@ describe("the host closes or cancels the page", () => {
     expect(h.ui.mode).toBe("listening");
   });
 });
+
+describe("browser microphone backlog (APP-11)", () => {
+  const pushes = (h: Harness) => h.bridge.calls.filter((call) => (call.params as { name?: string }).name === "push_audio_chunk");
+
+  async function slowServer() {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const capture = new FakeCapture();
+    const h = await open({
+      ...practiceScript({
+        list_sessions: json({ sessions: [{ session_id: "s1", state: "loaded" }] }),
+        // The first round trip takes as long as the test wants; later ones answer at once.
+        push_audio_chunk: async () => {
+          await gate;
+          return position(2, 1, "flat", -18);
+        },
+      }),
+      capture,
+    });
+    h.ui.source = "browser";
+    await h.coach.startListening();
+    return { h, capture, release };
+  }
+
+  it("sends what arrived during a slow round trip in a few merged pushes", async () => {
+    const { h, capture, release } = await slowServer();
+    capture.emit();
+    await vi.waitFor(() => expect(pushes(h)).toHaveLength(1));
+    for (let i = 0; i < 49; i++) capture.emit();
+    release();
+    await h.coach.idle();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(pushes(h).length).toBeLessThanOrEqual(3);
+    expect(h.ui.readings.at(-1)).toMatchObject({ statusCode: "flat" });
+  });
+
+  it("drops the oldest audio past a few seconds of backlog and says so", async () => {
+    const { h, capture, release } = await slowServer();
+    capture.emit();
+    await vi.waitFor(() => expect(pushes(h)).toHaveLength(1));
+    const second = { pcmB64: btoa("\0".repeat(32_000)), sampleRate: 16_000 };
+    for (let i = 0; i < 10; i++) capture.emit(second);
+    expect(h.ui.notice).toBe(NOTICES.audioSkipped);
+    release();
+    await h.coach.idle();
+    await vi.waitFor(() => expect(pushes(h).length).toBeGreaterThan(1));
+    expect(pushes(h).length).toBeLessThanOrEqual(5);
+  });
+
+    it("Stop does not send the backlog", async () => {
+    const { h, capture, release } = await slowServer();
+    capture.emit();
+    await vi.waitFor(() => expect(pushes(h)).toHaveLength(1));
+    for (let i = 0; i < 49; i++) capture.emit();
+    const stopped = h.coach.stop();
+    release();
+    await stopped;
+    expect(pushes(h)).toHaveLength(1);
+    expect(h.ui.mode).toBe("report");
+  });
+});
+

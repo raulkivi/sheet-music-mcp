@@ -27,6 +27,8 @@ OUTPUT_DIR = re.compile(r"(file://)?/[\w./-]*/(?=[\w-]*<stamp>)")
 
 def _stable(payload):
     structured = payload["structuredContent"]
+    if "score_id" in structured:
+        structured["score_id"] = "<score-id>"  # random per render
     if isinstance(structured.get("svg"), str):
         structured["svg"] = "<svg>...</svg>"
         for block in payload["content"]:
@@ -51,3 +53,11 @@ async def test_the_viewer_tools(packaged_ui):
     contract("render_page_svg", await server.call_tool_result("render_page_svg", {"musicxml": VALID_MUSICXML, "page": 1, "width_px": 1000, "zoom": 1}))
     contract("render_to_pdf", await server.call_tool_result("render_to_pdf", {"musicxml": VALID_MUSICXML}))
     contract("render_to_image", await server.call_tool_result("render_to_image", {"musicxml": VALID_MUSICXML}))
+
+
+async def test_the_score_the_render_drew(packaged_ui, tmp_path, monkeypatch):
+    monkeypatch.setenv("SHEET_MUSIC_OUTPUT_ROOT", str(tmp_path))
+    score = tmp_path / "score.musicxml"
+    score.write_text(VALID_MUSICXML, encoding="utf-8")
+    drawn = await server.call_tool_result("render_to_image", {"musicxml_path": str(score), "format": "svg"})
+    contract("get_score_xml", await server.call_tool_result("get_score_xml", {"score_id": drawn.structured_content["score_id"]}))

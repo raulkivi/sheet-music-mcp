@@ -13,7 +13,16 @@ import {
 } from "@sheet-music-mcp/ui-kit/score/ScoreRenderer";
 import { loadArtifact } from "@sheet-music-mcp/ui-kit/audio/loadAudio";
 import { errorEnvelope } from "@sheet-music-mcp/ui-kit/host/toolErrors";
-import { helpMessage, pageContext, readSavedFile, readScoreInput } from "./messages.ts";
+import {
+  helpMessage,
+  pageContext,
+  readFetchedScore,
+  readOpening,
+  readSavedFile,
+  readScoreId,
+  readScoreInput,
+  type Opening,
+} from "./messages.ts";
 
 export interface ViewerUi {
   showPage(svg: string, page: number, pageCount: number): void;
@@ -39,6 +48,9 @@ export const NOTICES = {
   pathOnly:
     "The inline viewer needs the score inline (the musicxml argument). This call passed a file " +
     "path, so the score was only rendered to the file listed below.",
+  loading: "Loading the rendered score…",
+  fetchFailed: "The viewer could not load the rendered score. The rendered file is listed below.",
+  wholeScore: "Showing the whole score: this server did not send the rendered bars.",
   engineBlocked:
     "The viewer could not start the notation engine in this host (WebAssembly may be blocked). " +
     "The rendered file is listed below.",
@@ -52,6 +64,8 @@ export const NOTICES = {
 const PDF_TOOL = "get_pdf";
 const PDF_CHUNK_TOOL = { tool: "read_pdf_chunk", idArgument: "pdf_id" } as const;
 const PDF_FILENAME = "score.pdf";
+/** App-only: the score a render drew, by the result's score_id (APP-1, APP-9). */
+const SCORE_TOOL = "get_score_xml";
 
 export class ScoreViewer {
   private renderer: ScoreRenderer | undefined;
@@ -72,6 +86,10 @@ export class ScoreViewer {
   private work: Promise<void> = Promise.resolve();
   /** Bumped by every render request, so a page superseded while waiting is skipped. */
   private renderRequest = 0;
+  /** The opening call's page and cut; the score waits for the result when it needs the server. */
+  private opening: Opening = { page: 1, cut: false };
+  /** Set while the score comes from the result: the inline score to fall back to, if any. */
+  private awaiting: { fallback: string | undefined } | undefined;
 
   /** `renderers` in order of preference: Verovio WASM first, the server second. */
   constructor(
@@ -193,8 +211,14 @@ export class ScoreViewer {
 
   private onToolInput(input: ToolInput): void {
     const score = readScoreInput(input.arguments);
-    if (score.kind === "path") return this.ui.showNotice(NOTICES.pathOnly);
+    this.opening = readOpening(input.arguments);
+    this.awaiting = undefined;
     if (score.kind === "none") return this.ui.showNotice(NOTICES.noScore);
+    // A path, or a cut only the server makes, is drawn from the result's score_id.
+    if (score.kind === "path" || this.opening.cut) {
+      this.awaiting = { fallback: score.kind === "inline" ? score.xml : undefined };
+      return this.ui.showNotice(NOTICES.loading);
+    }
     this.enqueue(() => this.open(score.xml));
   }
 
@@ -205,6 +229,29 @@ export class ScoreViewer {
       this.savedPath = saved.path;
       this.ui.showSavedPath(saved.path);
     }
+    const awaiting = this.awaiting;
+    this.awaiting = undefined;
+    if (!awaiting || saved.error) return;
+    const scoreId = readScoreId(result);
+    if (scoreId) return this.enqueue(() => this.openFetched(scoreId));
+    // A server without score_id: the inline score uncut, or the old notice for a path.
+    if (awaiting.fallback === undefined) return this.ui.showNotice(NOTICES.pathOnly);
+    const xml = awaiting.fallback;
+    this.enqueue(async () => {
+      await this.open(xml);
+      this.ui.showStatus(NOTICES.wholeScore);
+    });
+  }
+
+  private async openFetched(scoreId: string): Promise<void> {
+    let xml: string | undefined;
+    try {
+      xml = readFetchedScore(await this.bridge.callTool(SCORE_TOOL, { score_id: scoreId }));
+    } catch {
+      xml = undefined;
+    }
+    if (xml === undefined) return this.ui.showNotice(NOTICES.fetchFailed);
+    await this.open(xml);
   }
 
   private onHostContext(context: HostContext): void {
@@ -236,6 +283,9 @@ export class ScoreViewer {
     this.showPartChoice();
     this.ui.showZoom(this.renderer.zoomFactor);
     this.render();
+    // The page count is known once page 1 is drawn; then go to the page the call asked for.
+    const wanted = this.opening.page;
+    if (wanted > 1) this.enqueue(async () => this.goTo(wanted));
   }
 
   private goTo(page: number): void {

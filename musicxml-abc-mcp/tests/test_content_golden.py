@@ -27,12 +27,15 @@ RANDOM_PART_ID = re.compile(r"P[0-9a-f]{32}")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 # The software stamp names the music21 version, which changes with every backend bump.
 MUSIC21_VERSION = re.compile(r"music21 v\.[\d.]+")
+# The export's abc_id is new on every call (the model reads it since APP-10).
+ABC_ID = re.compile(r'(\\"abc_id\\": \\")[^\\"]+')
 BIG_ABC = "X:1\nT:Big\nM:4/4\nL:1/8\nK:C\n" + "CDEFGABc|" * 600 + "]"
 
 
 def _normalise(blocks, tmp_path: Path) -> list[dict]:
     dumped = json.dumps([b.model_dump(mode="json", by_alias=True, exclude_none=True) for b in blocks])
     dumped = dumped.replace(str(tmp_path.resolve()), "<TMP>").replace(str(tmp_path), "<TMP>")
+    dumped = ABC_ID.sub(r"\1<ABC_ID>", dumped)
     masked = MUSIC21_VERSION.sub("music21 v.<VERSION>", DATE.sub("<DATE>", TIMESTAMP.sub("<STAMP>", dumped)))
     return json.loads(RANDOM_PART_ID.sub("<PID>", masked))
 

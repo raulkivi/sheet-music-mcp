@@ -28,6 +28,8 @@ export const STORED_ABC: CallToolResult = {
   structuredContent: {
     abc_id: "abc-1",
     abc: ABC_ORIGINAL,
+    // The scenarios' proposals name no export, so the page converts the ABC alone.
+    applies_to_score: false,
     parts_included: ["P2"],
     warnings: ["Dynamics and complex articulations are not kept in ABC."],
   },

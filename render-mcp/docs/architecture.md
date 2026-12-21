@@ -23,7 +23,7 @@ on disk, so the retention sweep deletes them after `SHEET_MUSIC_OUTPUT_RETENTION
 ```mermaid
 flowchart TD
   client["<b>MCP Client</b>"]
-  server["<b>server.py</b><br/>list_tools() → 8 tools (3 app-only)<br/>call_tool_result() → load_score(), engine, presenter<br/>call_tool() → the same result's content only<br/>ui_registry → score-viewer, setup-doctor<br/>resources/list, resources/read"]
+  server["<b>server.py</b><br/>list_tools() → 9 tools (4 app-only)<br/>call_tool_result() → load_score(), engine, presenter<br/>call_tool() → the same result's content only<br/>ui_registry → score-viewer, setup-doctor<br/>resources/list, resources/read"]
   core["<b>sheet_music_mcp_core</b><br/>wiring.make_handlers(): hides app-only tools from non-UI clients<br/>wiring.make_resource_handlers()<br/>ui.UiRegistry, PackageAssetSource"]
   assets["<b>render_mcp/ui/assets/</b><br/>score-viewer.html, setup-doctor.html<br/>built in ui/, gitignored, packaged by hatch"]
   presenter["<b>presenter.py</b><br/>present_pdf()<br/>present_image()<br/>present_page_svg()<br/>*_OUTPUT_SCHEMA"]
@@ -62,9 +62,9 @@ flowchart TD
 
 MCP protocol layer. Contains no rendering logic.
 
-- Registers eight tools: `render_to_pdf`, `render_to_image`, `list_capabilities`, `health_check`,
+- Registers nine tools: `render_to_pdf`, `render_to_image`, `list_capabilities`, `health_check`,
   the shared `describe_score` (`sheet_music_mcp_core.references.DESCRIBE_SCORE_TOOL`) and the
-  app-only `render_page_svg`, `get_pdf` and `read_pdf_chunk`
+  app-only `render_page_svg`, `get_pdf`, `read_pdf_chunk` and `get_score_xml`
 - Registers the Score Viewer (`SCORE_VIEWER`) and Setup Doctor (`SETUP_DOCTOR`, core
   `setup_doctor_resource("render")`) in `ui_registry`, a `UiRegistry` over
   `PackageAssetSource("render_mcp")` (tests swap in `InMemoryAssetSource`). `render_to_pdf` and
@@ -265,6 +265,13 @@ page the same filtered score with the same layout. Text-only clients get the sam
 Highlight adds a `dimmed` class to the staff groups (and system labels) of the other parts: Verovio
 draws one `g.staff` per staff in every measure, in score order, so the dimmed indexes come from
 each part's staff count. The model hears the highlighted part's ID with the page, never its name.
+
+**Path input.** A render that read `musicxml_path` leaves the page without a score. Each
+successful render therefore remembers the score it read with its `measures` and `parts`
+(`rendered_scores.py`, an `ExpiringTable` of 8 entries for 1 h) and returns a random `score_id`
+in `structuredContent` only. The viewer calls the app-only `get_score_xml(score_id)`, which cuts
+the score with `engine.prepared_score()`, the same function the render tools use, so the page
+shows the bars and parts the file has (APP-1, APP-9).
 
 **PDF download.** The viewer's "Download PDF" calls the app-only `get_pdf` with the inline score. The
 server renders it (in a worker thread) to `<output root>/pdf/score-<timestamp>.pdf`, stores the file in

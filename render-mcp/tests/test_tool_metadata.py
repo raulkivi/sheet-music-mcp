@@ -18,6 +18,7 @@ EXPECTED = {
     "render_page_svg": ("Render score page as SVG", READ_ONLY),
     "get_pdf": ("Render score PDF for download", WRITES_FILE),
     "read_pdf_chunk": ("Read PDF chunk", READ_ONLY),
+    "get_score_xml": ("Score of a render", READ_ONLY),
 }
 
 # Phrases the instructions must contain: the routing knowledge the model needs up front.

@@ -22,8 +22,12 @@ ABC_OUTPUT_SCHEMA = {
         "abc": {"type": "string"},
         "parts_included": _STRINGS,
         "warnings": _STRINGS,
+        "applies_to_score": {
+            "type": "boolean",
+            "description": "True when apply_abc_edit can take this abc_id: one part and a measure range were exported",
+        },
     },
-    "required": ["abc_id", "abc", "parts_included", "warnings"],
+    "required": ["abc_id", "abc", "parts_included", "warnings", "applies_to_score"],
 }
 
 CONVERSION_OUTPUT_SCHEMA = {
@@ -80,13 +84,14 @@ VALIDATION_OUTPUT_SCHEMA = {
 }
 
 
-def present_abc(result: dict, abc_id: str) -> tuple[list, dict]:
+def present_abc(result: dict, abc_id: str, applies: bool) -> tuple[list, dict]:
     """``(content, structured_content)`` for ``musicxml_to_abc``.
 
-    ``content`` is the engine result alone: the id is for the app, and adding it would change
-    what the model reads.
+    ``content`` is the engine result plus the id, so the model can pass the id on with its edit
+    (to ``abc_to_musicxml`` or ``apply_abc_edit``) and the ABC Workbench shows that export as the
+    original (APP-10).
     """
-    return _json_text(result), {"abc_id": abc_id, **result}
+    return _json_text({"abc_id": abc_id, **result}), {"abc_id": abc_id, **result, "applies_to_score": applies}
 
 
 def present_conversion(content: list, result: dict) -> tuple[list, dict]:
@@ -114,14 +119,14 @@ def present_validation(result: dict) -> tuple[list, dict]:
     return _json_text(result), dict(result)
 
 
-def present_stored_abc(stored: dict, abc_id: str) -> tuple[list, dict]:
+def present_stored_abc(stored: dict, abc_id: str, applies: bool) -> tuple[list, dict]:
     """``(content, structured_content)`` for the app-only ABC fetch.
 
     Only the app reads the ABC, so the text block just says what was fetched and keeps the ABC
     (derived from user MusicXML, titles included) out of any model context.
     """
     text = "ABC export fetched for the ABC Workbench."
-    return [TextContent(type="text", text=text)], {"abc_id": abc_id, **stored}
+    return [TextContent(type="text", text=text)], {"abc_id": abc_id, **stored, "applies_to_score": applies}
 
 
 def _json_text(data: dict) -> list:

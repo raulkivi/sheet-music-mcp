@@ -245,3 +245,17 @@ button:focus-visible,
     max-height: 220px;
   }
 }
+
+/* The photo pane's heading and its page choice (APP-12) share one row. */
+.pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.page-pick select {
+  min-height: var(--kannel-target-min);
+  font: inherit;
+}

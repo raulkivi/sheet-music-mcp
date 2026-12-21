@@ -26,6 +26,7 @@ _TOOL_NAMES = {
     "generate_comparison_report",
     "export_annotated_musicxml",
     "get_diff_scores",
+    "get_diff_changes",
     "export_diff_scores",
     "list_capabilities",
     "health_check",

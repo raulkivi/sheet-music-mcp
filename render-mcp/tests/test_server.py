@@ -103,7 +103,7 @@ class TestListCapabilities:
         data = json.loads(result[0].text)
         registered = {t.name for t in await list_tools()}
         assert set(data["tools"]) == registered
-        assert set(data["app_only_tools"]) == {"render_page_svg", "get_pdf", "read_pdf_chunk"}
+        assert set(data["app_only_tools"]) == {"render_page_svg", "get_pdf", "read_pdf_chunk", "get_score_xml"}
 
     async def test_every_render_parameter_is_listed(self):
         result = await call_tool("list_capabilities", {})

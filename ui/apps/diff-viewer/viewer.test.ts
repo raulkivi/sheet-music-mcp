@@ -74,6 +74,10 @@ class FakeUi implements DiffUi {
   showNotice(text: string | undefined) {
     this.notice = text;
   }
+  warnings: string[] | undefined;
+  showWarnings(texts: string[]) {
+    this.warnings = texts;
+  }
   showList(changes: Change[], kinds: KindOption[], selected: ReadonlySet<string>) {
     this.list = { changes, kinds, selected: new Set(selected) };
   }
@@ -104,6 +108,9 @@ class FakePanes implements ScorePanes {
   }
   showMeasure(measure: number) {
     this.shown.push(measure);
+  }
+  clear() {
+    this.loaded = undefined;
   }
 }
 
@@ -155,6 +162,24 @@ describe("DiffViewer: showing a comparison", () => {
     const { ui } = await open({ structuredContent: { detail: "summary", similarity_score: 0.9, summary: {} } });
     expect(ui.headline).toBe("90% similar");
     expect(ui.notice).toBe(NOTICES.noChanges);
+  });
+
+  it("APP-6: fetches the change list of a summary result by diff_id", async () => {
+    const summary = { detail: "summary", similarity_score: 0.984, summary: {}, diff_id: "d1" };
+    const { ui, bridge } = await open(
+      { structuredContent: summary },
+      { get_diff_changes: { structuredContent: { ...summary, detail: "changes", changes: CHANGES, count: 3, total_changes: 3, truncated: false } } },
+    );
+    expect(calls(bridge, "tools/call")[0]?.params).toEqual({ name: "get_diff_changes", arguments: { diff_id: "d1" } });
+    expect(ui.list?.changes).toEqual(CHANGES);
+    expect(ui.headline).toBe("98.4% similar, 3 changes");
+    expect(ui.notice).toBeUndefined();
+  });
+
+  it("APP-6: says why the list is missing when the change list cannot be fetched", async () => {
+    const { ui } = await open({ structuredContent: { detail: "summary", similarity_score: 0.9, summary: {}, diff_id: "d1" } }, { get_diff_changes: FAILURE });
+    expect(ui.list).toBeUndefined();
+    expect(ui.notice).toBe(NOTICES.changesFailed("INVALID_PARAMETER"));
   });
 
   it("explains a result that has no diff_id and does not call the server", async () => {
@@ -300,5 +325,70 @@ describe("DiffViewer: host context", () => {
     const ui = new FakeUi();
     await new DiffViewer(bridge, ui, new FakePanes()).start();
     expect(ui.theme).toEqual({ theme: "dark" });
+  });
+});
+
+describe("DiffViewer: a second result that fails (APP-14)", () => {
+  /** Opens on a comparison and returns a way to deliver a later tool result. */
+  async function openWithLater(first: ToolResult) {
+    const bridge = new FakeBridge({ toolResult: first, toolAnswers: { get_diff_scores: SCORES, export_diff_scores: EXPORTED } });
+    const listeners: ((result: ToolResult) => void)[] = [];
+    const subscribe = bridge.onToolResult.bind(bridge);
+    bridge.onToolResult = (listener) => {
+      listeners.push(listener);
+      return subscribe(listener);
+    };
+    const ui = new FakeUi();
+    const panes = new FakePanes();
+    const viewer = new DiffViewer(bridge, ui, panes);
+    await viewer.start();
+    await bridge.settled();
+    await viewer.idle();
+    const later = async (result: ToolResult) => {
+      for (const listener of listeners) listener(result);
+      await viewer.idle();
+    };
+    return { ui, panes, viewer, later };
+  }
+
+  it("clears the panes, the list and the headline and names the failure", async () => {
+    const { ui, panes, viewer, later } = await openWithLater(compared());
+    expect(panes.loaded).toBeDefined();
+    viewer.select(0);
+    await later(FAILURE);
+    expect(ui.notice).toBe(NOTICES.compareFailed("INVALID_PARAMETER"));
+    expect(panes.loaded).toBeUndefined();
+    expect(ui.list?.changes ?? []).toEqual([]);
+    expect(ui.headline ?? "").toBe("");
+    expect(ui.report).toBeUndefined();
+    expect(ui.exportAllowed).toBe(false);
+    expect(ui.selection).toEqual({ index: undefined, spoken: "" });
+  });
+
+  it("a result that is not a comparison clears the old one too", async () => {
+    const { ui, panes, later } = await openWithLater(compared());
+    await later({ structuredContent: { pdf_path: "/x" } });
+    expect(ui.notice).toBe(NOTICES.notAComparison);
+    expect(panes.loaded).toBeUndefined();
+    expect(ui.list?.changes ?? []).toEqual([]);
+  });
+
+  it("a new comparison without scores does not keep the old scores", async () => {
+    const { panes, later } = await openWithLater(compared());
+    await later(compared({ diff_id: undefined }));
+    expect(panes.loaded).toBeUndefined();
+  });
+});
+
+describe("DiffViewer: the comparer's warnings", () => {
+  it("shows the server's warnings and a cut list as cut", async () => {
+    const { ui } = await open(compared({ total_changes: 900, truncated: true, warnings: ["Showing the first 3 of 900 changes."] }));
+    expect(ui.warnings).toEqual(["Showing the first 3 of 900 changes."]);
+    expect(ui.headline).toBe("98.4% similar, 3 of 900 changes shown");
+  });
+
+  it("clears the warnings for a result without any", async () => {
+    const { ui } = await open(compared());
+    expect(ui.warnings).toEqual([]);
   });
 });

@@ -30,6 +30,11 @@ def root(tmp_path, monkeypatch):
     return out.resolve()
 
 
+def _export(blocks) -> dict:
+    """The export without its abc_id, which is new on every call."""
+    return {k: v for k, v in _payload(blocks).items() if k != "abc_id"}
+
+
 def _payload(content):
     return json.loads(content[0].text)
 
@@ -93,7 +98,7 @@ class TestPathInput:
         by_path = await call_tool("musicxml_to_abc", {"musicxml_path": str(root / "tune.musicxml")})
 
         assert "abc" in _payload(inline)
-        assert by_path[0].text == inline[0].text
+        assert _export(by_path) == _export(inline)
 
     async def test_relative_path_is_read_from_the_output_root(self, root):
         (root / "tune.xml").write_text(MINIMAL_MUSICXML, encoding="utf-8")
@@ -101,7 +106,7 @@ class TestPathInput:
         inline = await call_tool("musicxml_to_abc", {"musicxml": MINIMAL_MUSICXML})
         by_path = await call_tool("musicxml_to_abc", {"musicxml_path": "tune.xml"})
 
-        assert by_path[0].text == inline[0].text
+        assert _export(by_path) == _export(inline)
 
     @pytest.mark.parametrize("container", [True, False])
     async def test_mxl_path_works(self, root, container):
@@ -110,7 +115,7 @@ class TestPathInput:
         inline = await call_tool("musicxml_to_abc", {"musicxml": MINIMAL_MUSICXML})
         by_path = await call_tool("musicxml_to_abc", {"musicxml_path": str(path)})
 
-        assert by_path[0].text == inline[0].text
+        assert _export(by_path) == _export(inline)
 
     async def test_part_selection_works_with_a_path(self, root):
         (root / "tune.musicxml").write_text(MINIMAL_MUSICXML, encoding="utf-8")

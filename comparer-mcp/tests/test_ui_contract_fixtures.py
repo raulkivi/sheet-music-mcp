@@ -58,3 +58,8 @@ async def test_the_deprecated_comparisons(packaged_ui, paths):
 async def test_the_annotated_pair(packaged_ui):
     diff_id = (await server.call_tool_result("compare_scores", {**PAIR, "detail": "changes"})).structured_content["diff_id"]
     contract("get_diff_scores", await server.call_tool_result("get_diff_scores", {"diff_id": diff_id}))
+
+
+async def test_the_change_list_of_a_summary_comparison(packaged_ui):
+    diff_id = (await server.call_tool_result("compare_scores", PAIR)).structured_content["diff_id"]
+    contract("get_diff_changes", await server.call_tool_result("get_diff_changes", {"diff_id": diff_id}))

@@ -470,7 +470,8 @@ The page (`ui/apps/recognition-review/`, T2.3) reads only this contract:
   the original tool input and the other `engine`, and shows the new result.
 - Accept sends one fixed `ui/message` (no score, path or warning text) and a `ui/update-model-context`
   with counts only.
-- v1 shows page 1 of a multi-page result and says so; the multi-page view is a later task.
+- A multi-page result offers every source page in a Page select; the photo follows the choice
+  (`get_source_preview` with that page) and the score pane draws every score page (APP-12).
 
 ## Constraints
 

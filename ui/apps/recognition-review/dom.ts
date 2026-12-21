@@ -12,6 +12,7 @@ export interface Controls {
   select(index: number): void;
   rerun(): Promise<void>;
   accept(): Promise<void>;
+  showPage(index: number): Promise<void>;
 }
 
 const BUSY_OFF = "aria-disabled";
@@ -22,6 +23,8 @@ export class DomUi implements ReviewUi {
   private canAccept = false;
   private busy = false;
   private done = false;
+  /** The page whose photo is shown, when there is a choice of pages. */
+  private page: number | undefined;
 
   constructor(private readonly doc: Document) {}
 
@@ -46,6 +49,8 @@ export class DomUi implements ReviewUi {
       if (button) controls.select(Number(button.dataset.index));
     });
     list.addEventListener("keydown", (event) => this.moveFocus(event));
+    const pages = this.el<HTMLSelectElement>("photo-page");
+    pages.addEventListener("change", () => void controls.showPage(Number(pages.value)));
   }
 
   showHeadline(text: string | undefined): void {
@@ -118,7 +123,26 @@ export class DomUi implements ReviewUi {
     if (url === undefined) image.removeAttribute("src");
     else image.src = url;
     image.hidden = url === undefined;
-    this.el("photo-empty").hidden = url !== undefined;
+    const empty = this.el("photo-empty");
+    empty.hidden = url !== undefined;
+    empty.textContent = this.page === undefined ? "No photo to show." : `No photo of page ${this.page}.`;
+  }
+
+  showPages(pages: number[], current: number | undefined): void {
+    const select = this.el<HTMLSelectElement>("photo-page");
+    const several = pages.length > 1;
+    this.page = several ? current : undefined;
+    select.replaceChildren(
+      ...pages.map((index) => {
+        const option = this.doc.createElement("option");
+        option.value = String(index);
+        option.textContent = `Page ${index} of ${pages.length}`;
+        option.selected = index === current;
+        return option;
+      }),
+    );
+    (select.closest(".page-pick") as HTMLElement).hidden = !several;
+    this.el("photo").setAttribute("aria-label", several && current !== undefined ? `Photo of page ${current}` : "Photo of the page");
   }
 
   showStatus(text: string): void {

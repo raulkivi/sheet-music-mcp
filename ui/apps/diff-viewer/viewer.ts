@@ -20,6 +20,8 @@ export interface DiffUi {
   showHeadline(text: string): void;
   showReport(text: string | undefined): void;
   showNotice(text: string | undefined): void;
+  /** The server's warnings about the comparison; an empty list hides them. */
+  showWarnings(texts: string[]): void;
   /** The (filtered) list, the kinds that can be filtered on and the selected ones. */
   showList(changes: Change[], kinds: KindOption[], selected: ReadonlySet<string>): void;
   /** `index` is the position in the shown list, undefined when nothing is selected. */
@@ -40,6 +42,8 @@ export interface ScorePanes {
   showMeasure(measure: number): void;
   /** Marks an inclusive printed-bar range in both panes. */
   showRange?(start: number, end: number): void;
+  /** Empties both panes, so an earlier comparison's scores never stay under a new result. */
+  clear(): void;
 }
 
 export const NOTICES = {
@@ -53,6 +57,7 @@ export const NOTICES = {
     "The list of changes and the report still work.",
   compareFailed: (code: string) => `The comparison failed (${code}).`,
   scoresFailed: (code: string) => `The scores could not be loaded (${code}).`,
+  changesFailed: (code: string) => `The list of changes could not be loaded (${code}).`,
   exportFailed: (code: string) => `The scores could not be saved (${code}).`,
 };
 
@@ -140,26 +145,66 @@ export class DiffViewer {
 
   private async onToolResult(result: ToolResult): Promise<void> {
     if (result.isError) {
+      this.reset();
       this.ui.showNotice(NOTICES.compareFailed(errorEnvelope(result)?.code ?? "UNKNOWN_ERROR"));
       return;
     }
     const read = readDiff(result.structuredContent);
     if (!read.ok) {
+      this.reset();
       this.ui.showNotice(NOTICES.notAComparison);
       return;
     }
-    const { diff } = read;
+    const diff = read.diff;
+    // compare_scores defaults to a summary: fetch the change list by diff_id (APP-6).
+    const changesFailure = !diff.changes && diff.diffId ? await this.fetchChanges(diff) : undefined;
     this.diff = diff;
     this.exported = undefined;
     this.selected.clear();
     this.current = undefined;
     this.ui.showExported(undefined);
     this.ui.allowExport(diff.diffId !== undefined);
-    this.ui.showHeadline(summaryLine(diff.similarity, diff.changes?.length));
+    this.ui.showHeadline(summaryLine(diff.similarity, diff.changes?.length, diff.totalChanges));
+    this.ui.showWarnings(diff.warnings);
     this.ui.showReport(diff.report);
     if (diff.changes) this.refreshList();
-    this.ui.showNotice(this.noticeFor(diff));
+    this.ui.showNotice(changesFailure ?? this.noticeFor(diff));
+    this.panes.clear();
     if (diff.diffId) await this.loadScores(diff.diffId);
+  }
+
+  /** Takes an earlier comparison off the page when a later result is not one (APP-14). */
+  private reset(): void {
+    if (this.diff === undefined) return;
+    this.diff = undefined;
+    this.exported = undefined;
+    this.selected.clear();
+    this.current = undefined;
+    this.ui.showExported(undefined);
+    this.ui.allowExport(false);
+    this.ui.showHeadline("");
+    this.ui.showReport(undefined);
+    this.ui.showWarnings([]);
+    this.refreshList();
+    this.panes.clear();
+  }
+
+  /** Adds the change list of `diff`'s comparison to it; a notice when that fails. */
+  private async fetchChanges(diff: Diff): Promise<string | undefined> {
+    try {
+      const result = await this.bridge.callTool("get_diff_changes", { diff_id: diff.diffId });
+      const failure = errorEnvelope(result);
+      if (failure) return NOTICES.changesFailed(failure.code);
+      const read = readDiff(result.structuredContent);
+      if (!read.ok || !read.diff.changes) return NOTICES.changesFailed("UNEXPECTED_RESULT");
+      diff.changes = read.diff.changes;
+      if (read.diff.totalChanges !== undefined) diff.totalChanges = read.diff.totalChanges;
+      if (read.diff.truncated !== undefined) diff.truncated = read.diff.truncated;
+      diff.warnings = [...new Set([...diff.warnings, ...read.diff.warnings])];
+      return undefined;
+    } catch {
+      return NOTICES.changesFailed("UNKNOWN_ERROR");
+    }
   }
 
   private noticeFor(diff: Diff): string | undefined {

@@ -77,7 +77,7 @@ comparer-mcp/
 │   ├── test_report.py
 │   ├── test_compare_scores.py   # detail levels, output schema, deprecated aliases
 │   ├── test_diff_viewer.py      # ui:// resource, linking, structuredContent, diff_id
-│   ├── test_diff_viewer_tools.py # app-only get_diff_scores / export_diff_scores
+│   ├── test_diff_viewer_tools.py # app-only get_diff_scores / get_diff_changes / export_diff_scores
 │   ├── test_diff_book.py
 │   ├── test_annotator.py
 │   ├── test_score_references.py # Path inputs, read policy, return modes, describe_score
@@ -130,19 +130,21 @@ comparer-mcp/
 | `generate_comparison_report` | Deprecated alias (`detail="report"`): human-readable version comparison report |
 | `export_annotated_musicxml` | Colored MusicXML diff export; paths for large results (`return`), feed them to render-mcp's `musicxml_path` |
 | `get_diff_scores` | App-only (Diff Viewer): both scores of a `diff_id` with the differences colored |
+| `get_diff_changes` | App-only (Diff Viewer): the `detail="changes"` view of a `diff_id`'s comparison, for a summary call (APP-6) |
 | `export_diff_scores` | App-only (Diff Viewer): writes the annotated pair of a `diff_id`, returns paths |
 | `describe_score` | Shared core tool: parts (IDs), key, time, range, measures |
 | `health_check` | Server status and music21 version |
 | `list_capabilities` | Server metadata per conventions |
 
-MCP Apps Diff Viewer (`ui://comparer/diff-viewer`, `server.DIFF_VIEWER`): `compare_scores`, `compare_musicxml`,
-`compare_musicxml_files` and `generate_comparison_report` link it (`_meta.ui.resourceUri`) only when
-`comparer_mcp/ui/assets/diff-viewer.html` is packaged (hatch `artifacts`; gitignored build output).
-They return `structuredContent` (the full `ComparisonResult`, or `{report, similarity_score}`) and
+MCP Apps Diff Viewer (`ui://comparer/diff-viewer`, `server.DIFF_VIEWER`): only `compare_scores` links
+it (`_meta.ui.resourceUri`), and only when `comparer_mcp/ui/assets/diff-viewer.html` is packaged
+(hatch `artifacts`; gitignored build output). The deprecated `compare_musicxml`,
+`compare_musicxml_files` and `generate_comparison_report` are not linked (APP-5: no summary, change
+list or `diff_id` for the viewer). The four tools return `structuredContent` (the full `ComparisonResult`, or `{report, similarity_score}`) and
 declare an `output_schema`; `content` stays byte-identical (`tests/test_content_golden.py`).
 Errors set `isError` and carry no `structuredContent`. When the HTML is packaged `compare_scores`
-adds a `diff_id` (the pair is kept in `DiffBook`); the app-only `get_diff_scores` and
-`export_diff_scores` take it, never a path.
+adds a `diff_id` (the pair and its change view are kept in `DiffBook`); the app-only
+`get_diff_scores`, `get_diff_changes` and `export_diff_scores` take it, never a path.
 
 Each score is given inline (`reference_xml`, `target_xml`) or by path (`reference_path`, `target_path`), exactly one of each pair.
 

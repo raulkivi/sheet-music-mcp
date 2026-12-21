@@ -1,9 +1,8 @@
-// Composition root: real host bridge, both score renderers, the DOM and the adaptive poller wired
+// Composition root: real host bridge, the Verovio score renderer, the DOM and the adaptive poller wired
 // into the PracticeCoach, with the bridge-backed tips handler so "Ask Claude for tips" reaches the chat.
 
 import { createExtAppsBridge } from "@sheet-music-mcp/ui-kit/host/ExtAppsBridge";
 import { ScoreView } from "@sheet-music-mcp/ui-kit/score/ScoreView";
-import { serverRendererFactory } from "@sheet-music-mcp/ui-kit/score/serverRenderer";
 import { PracticeCoach } from "./coach.ts";
 import { DomUi } from "./dom.ts";
 import { PollScheduler } from "./polling.ts";
@@ -18,8 +17,9 @@ import "./style.css";
 const bridge = createExtAppsBridge({ name: "sheet-music-practice-coach", version: "0.1.0", displayModes: ["inline"] });
 const ui = new DomUi(document);
 const scoreDom = new ScoreDom(document);
-// Verovio WASM first; pitch-mcp has no render_page_svg, so a host that refuses WebAssembly gets no score (APP-4).
-const stage = new ScoreStage([() => ScoreView.create(), serverRendererFactory(bridge, "pitch-mcp")], scoreDom);
+// Verovio WASM only. pitch-mcp has no render_page_svg, so a host whose CSP refuses WebAssembly
+// gets the "notation engine could not start" notice and pitch feedback without the score (APP-4).
+const stage = new ScoreStage([() => ScoreView.create()], scoreDom);
 const capture = new AudioWorkletCapture();
 ui.setBrowserMicrophoneAvailable(capture.supported());
 

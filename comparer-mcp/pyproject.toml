@@ -1,6 +1,6 @@
 [project]
 name = "comparer-mcp"
-version = "0.4.1"
+version = "0.5.0"
 description = "MCP server for music-aware comparison of MusicXML files"
 readme = "README.md"
 authors = [

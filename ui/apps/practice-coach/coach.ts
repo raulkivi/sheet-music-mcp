@@ -10,6 +10,7 @@
 import type { HostBridge, HostContext, ToolInput, ToolResult } from "@sheet-music-mcp/ui-kit/host/HostBridge";
 import { AudioCaptureError, type AudioChunk, type BrowserAudioCapture, type MicrophoneSource } from "./audioCapture.ts";
 import { HistoryBuffer, type BarSummary, type Sample } from "./history.ts";
+import { PushQueue } from "./pushQueue.ts";
 import { reportHistogram } from "./histogram.ts";
 import { centsToNeedle, IN_TUNE_CENTS } from "./meter.ts";
 import {
@@ -119,12 +120,16 @@ export class PracticeCoach {
   private readonly history = new HistoryBuffer();
   private failures = 0;
   private lostNoticeShown = false;
+  private audioSkippedShown = false;
   private stopping = false;
   private lastReport: SummaryReport | undefined;
   private lastContext: TipsContext | undefined;
   private tipsInFlight = false;
   private work: Promise<void> = Promise.resolve();
   private pushWork: Promise<void> = Promise.resolve();
+  /** Browser audio waiting for its push, merged while a round trip is in flight (APP-11). */
+  private readonly pushQueue = new PushQueue();
+  private pumping = false;
   private microphoneStarting = false;
   private listeningSource: MicrophoneSource = "server";
   private listening = false;
@@ -204,6 +209,8 @@ export class PracticeCoach {
     this.listening = false;
     this.poller?.stop();
     await this.options.capture?.stop();
+    // Audio still waiting is not sent: Stop waits only for the push in flight.
+    this.pushQueue.clear();
     if (waitForPushes) await this.pushWork;
     if (this.sessionIsCurrent(captured)) {
       this.ui.showMode("stopping");
@@ -321,6 +328,8 @@ export class PracticeCoach {
     this.history.clear();
     this.failures = 0;
     this.lostNoticeShown = false;
+    this.audioSkippedShown = false;
+    this.pushQueue.clear();
     this.lastReport = undefined;
     this.lastContext = undefined;
     this.session = read.session;
@@ -452,32 +461,49 @@ export class PracticeCoach {
     this.ui.showNotice(NOTICES.browserFallback(reason));
   }
 
+  /**
+   * One push at a time: chunks that arrive during a round trip wait in `pushQueue` and go in
+   * the next push, merged, so a slow server never builds a backlog of calls (APP-11).
+   */
   private queueChunk(sessionId: string, chunk: AudioChunk): void {
     if (this.options.isHidden?.() === true) return;
     const captured = this.captureSession(sessionId);
     if (!captured) return;
-    this.pushWork = this.pushWork.then(async () => {
+    if (this.pushQueue.add(JSON.stringify(captured), chunk) && !this.audioSkippedShown) {
+      this.audioSkippedShown = true;
+      this.ui.showNotice(NOTICES.audioSkipped);
+    }
+    if (this.pumping) return;
+    this.pumping = true;
+    this.pushWork = this.pushWork.then(() => this.pump()).catch(() => this.pollFailed()).finally(() => {
+      this.pumping = false;
+    });
+  }
+
+  private async pump(): Promise<void> {
+    for (let next = this.pushQueue.take(); next; next = this.pushQueue.take()) {
+      const captured = JSON.parse(next.key) as CoachSessionToken;
       if (
         !this.sessionIsCurrent(captured) ||
         this.listeningSource !== "browser" ||
         !this.listening ||
         this.options.isHidden?.() === true
-      ) return;
+      ) continue;
       const read = readPosition(await this.call("push_audio_chunk", {
-        session_id: sessionId,
-        pcm_b64: chunk.pcmB64,
-        sample_rate: chunk.sampleRate,
+        session_id: captured.sessionId,
+        pcm_b64: next.chunk.pcmB64,
+        sample_rate: next.chunk.sampleRate,
       }));
-      if (!this.sessionIsCurrent(captured) || !this.listening) return;
+      if (!this.sessionIsCurrent(captured) || !this.listening) continue;
       if (read.kind === "position") {
         this.pollSucceeded();
         this.show(read.position);
       } else if (read.kind === "error" && read.code === "SESSION_NOT_FOUND") {
         await this.handleClosedSession();
-      } else {
+      } else if (!(read.kind === "error" && await this.analysisBroke(captured.sessionId, read.code))) {
         this.pollFailed();
       }
-    }).catch(() => this.pollFailed());
+    }
   }
 
   /** One poll: a failure is counted, never thrown, so the scheduler keeps its rhythm. */
@@ -492,9 +518,28 @@ export class PracticeCoach {
       await this.handleClosedSession();
       return;
     }
+    if (read.kind === "error" && await this.analysisBroke(session.sessionId, read.code)) return;
     if (read.kind !== "position") return this.pollFailed();
     this.pollSucceeded();
     this.show(read.position);
+  }
+
+  /**
+   * True, after stopping with the summary so far, when the server's live analysis broke: the
+   * session reports state "failed" and every position read fails until it is restarted. Other
+   * failures stay "lost contact", which retries.
+   */
+  private async analysisBroke(sessionId: string, code: string): Promise<boolean> {
+    if (code !== "PROCESSING_FAILED") return false;
+    if (readSessionState(await this.call("list_sessions", {}), sessionId) !== "failed") return false;
+    if (this.session?.sessionId !== sessionId || !this.listening) return true;
+    this.poller?.stop();
+    await this.options.capture?.stop();
+    this.pushQueue.clear();
+    this.listening = false;
+    await this.stop(false);
+    this.ui.showNotice(NOTICES.analysisFailed);
+    return true;
   }
 
   private async handleClosedSession(): Promise<void> {

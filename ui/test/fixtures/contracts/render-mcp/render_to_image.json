@@ -23,6 +23,7 @@
     "height_px": 1754,
     "image_path": "<dir>/score-<stamp>.png",
     "page": 1,
+    "score_id": "<score-id>",
     "total_pages": 1,
     "width_px": 1240
   }

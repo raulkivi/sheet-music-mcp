@@ -29,6 +29,8 @@ class DiffRecord:
     reference_xml: str
     target_xml: str
     options: dict | None
+    # The "changes" view of the comparison compare_scores made, for get_diff_changes (APP-6).
+    changes: Optional[dict] = field(default=None, repr=False, compare=False)
     _annotated: Optional[dict] = field(default=None, repr=False, compare=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
@@ -51,8 +53,10 @@ class DiffBook:
             ttl_seconds=ttl_seconds, max_entries=max_entries, clock=clock
         )
 
-    def remember(self, reference_xml: str, target_xml: str, options: dict | None) -> str:
-        return self._records.put(DiffRecord(reference_xml, target_xml, options))
+    def remember(
+        self, reference_xml: str, target_xml: str, options: dict | None, changes: Optional[dict] = None
+    ) -> str:
+        return self._records.put(DiffRecord(reference_xml, target_xml, options, changes))
 
     def get(self, diff_id: object) -> DiffRecord:
         """The record for ``diff_id``; raises ProcessingError (INVALID_PARAMETER) if unknown or expired."""

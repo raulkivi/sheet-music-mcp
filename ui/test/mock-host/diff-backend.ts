@@ -45,11 +45,34 @@ function exportedScores(): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify(structuredContent) }], structuredContent };
 }
 
+/** get_diff_changes (APP-6): the "changes" view of the recorded comparison, with its diff_id. */
+async function diffChanges(): Promise<CallToolResult> {
+  const data = JSON.parse(await fixture("diff-result.json")) as Record<string, unknown>;
+  const changes = data.changes as unknown[];
+  const structuredContent = {
+    detail: "changes",
+    similarity_score: data.similarity_score,
+    summary: data.summary,
+    changes,
+    count: changes.length,
+    total_changes: changes.length,
+    truncated: false,
+    diff_id: DIFF_ID,
+  };
+  return { content: [{ type: "text", text: `${changes.length} of ${changes.length} changes sent to the Diff Viewer.` }], structuredContent };
+}
+
+const TOOLS: Record<string, () => Promise<CallToolResult> | CallToolResult> = {
+  get_diff_scores: diffScores,
+  get_diff_changes: diffChanges,
+  export_diff_scores: exportedScores,
+};
+
 export const diffTools: ToolBackend = {
   async callTool(call) {
-    const known = call.name === "get_diff_scores" || call.name === "export_diff_scores";
-    if (!known) throw new Error(`mock host has no fixture for tool ${call.name}`);
+    const answer = TOOLS[call.name];
+    if (!answer) throw new Error(`mock host has no fixture for tool ${call.name}`);
     if (call.arguments?.diff_id !== DIFF_ID) return unknownId();
-    return call.name === "get_diff_scores" ? diffScores() : exportedScores();
+    return answer();
   },
 };
