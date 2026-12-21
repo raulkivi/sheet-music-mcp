@@ -188,44 +188,67 @@ class AudioSource(Protocol):
     def close(self) -> None: ...
 
 
+YIN_THRESHOLD = 0.15  # the first dip below this is the period (YIN step 4)
+NOISY_DIP_MARGIN = 0.05  # without one, the first dip within this of the deepest
+# A window quieter than this RMS (about -50 dBFS) has no pitch: room noise and mains hum are not
+# graded. A quiet singer close to a laptop microphone is around -40 dBFS.
+MIN_RMS = 0.003
+
+
 def _yin_pitch(buf: np.ndarray, sr: int) -> tuple[float, float]:
-    """Simple YIN pitch estimate. Returns (freq_hz, confidence)."""
-    # Autocorrelation-based fundamental frequency estimation
-    n = len(buf)
+    """YIN pitch estimate of one window: (freq_hz, confidence), (0, 0) without a period.
+
+    The difference function is computed with an FFT (the same values as the direct sum). The
+    first dip below YIN_THRESHOLD is taken at its minimum and interpolated. Without such a dip,
+    the first dip within NOISY_DIP_MARGIN of the deepest is taken with its real, lower confidence
+    (1 - its normalized difference), so a noisy note reads as uncertain instead of vanishing
+    (PIT-10).
+    """
+    x = np.asarray(buf, dtype=np.float64)
+    n = len(x)
     half = n // 2
-    # Difference function
-    d = np.zeros(half)
-    for tau in range(1, half):
-        d[tau] = np.sum((buf[:half] - buf[tau:tau + half]) ** 2)
+    if half < 3:
+        return 0.0, 0.0
+    # d[tau] = sum_j (x[j] - x[j + tau])^2 for j < half, as energy terms minus a cross term.
+    size = 1 << (n + half).bit_length()
+    spectrum_x = np.fft.rfft(x, size)
+    spectrum_head = np.fft.rfft(x[:half], size)
+    cross = np.fft.irfft(spectrum_x * np.conj(spectrum_head), size)[:half]
+    squares = np.concatenate(([0.0], np.cumsum(x * x)))
+    head_energy = squares[half]
+    tail_energy = squares[np.arange(half) + half] - squares[np.arange(half)]
+    d = np.maximum(head_energy + tail_energy - 2 * cross, 0.0)
+    d[0] = 0.0
     # Cumulative mean normalized difference
-    cmnd = np.zeros(half)
-    cmnd[0] = 1.0
-    running_sum = 0.0
-    for tau in range(1, half):
-        running_sum += d[tau]
-        cmnd[tau] = d[tau] * tau / running_sum if running_sum > 0 else 1.0
-    # Find first dip below threshold
-    threshold = 0.15
-    tau_est = 0
-    for tau in range(2, half):
-        if cmnd[tau] < threshold:
-            # Interpolating from the dip's first sample, not its minimum, read about 40 cents
-            # flat on every note; walk down to the minimum first (YIN step 4).
-            while tau + 1 < half and cmnd[tau + 1] < cmnd[tau]:
-                tau += 1
-            tau_est = tau
-            if tau + 1 < half:
-                # Parabolic interpolation through the minimum and its neighbours
-                left, centre, right = cmnd[tau - 1], cmnd[tau], cmnd[tau + 1]
-                curvature = left - 2 * centre + right
-                if curvature > 0:
-                    tau_est = tau + (left - right) / (2 * curvature)
-            break
+    running = np.cumsum(d[1:])
+    cmnd = np.ones(half)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        cmnd[1:] = np.where(running > 0, d[1:] * np.arange(1, half) / running, 1.0)
+    deepest = float(np.min(cmnd[2:]))
+    if deepest >= 1.0:
+        return 0.0, 0.0
+    # Without a dip below the threshold, the first dip almost as deep as the deepest: multiples
+    # of the period dip about as low in noise, and the first is the period.
+    threshold = YIN_THRESHOLD if deepest < YIN_THRESHOLD else deepest + NOISY_DIP_MARGIN
+    first = int(np.nonzero(cmnd[2:] < threshold)[0][0]) + 2
+    above = np.nonzero(cmnd[first:] >= threshold)[0]
+    last = first + int(above[0]) if len(above) else half
+    # The period is the minimum over the whole dip, not the first local minimum met walking in
+    # from the left: interpolating from the dip's first sample read about 40 cents flat on
+    # every clean note, and a noisy dip's first ripple reads sharp. The location comes from the
+    # raw difference (YIN step 5), the confidence from the normalized one.
+    tau = first + int(np.argmin(d[first:last]))
+    confidence = 1.0 - float(np.min(cmnd[first:last]))
+    tau_est = float(tau)
+    if tau + 1 < half:
+        # Parabolic interpolation through the minimum and its neighbours
+        left, centre, right = d[tau - 1], d[tau], d[tau + 1]
+        curvature = left - 2 * centre + right
+        if curvature > 0:
+            tau_est = tau + (left - right) / (2 * curvature)
     if tau_est < 2:
         return 0.0, 0.0
-    freq = sr / tau_est
-    confidence = 1.0 - cmnd[min(half - 1, int(round(tau_est)))]
-    return float(freq), max(0.0, float(confidence))
+    return float(sr / tau_est), max(0.0, confidence)
 
 
 class PitchFrames:
@@ -236,9 +259,16 @@ class PitchFrames:
     counts hops, so it is audio time, not wall-clock time.
     """
 
-    def __init__(self, sample_rate: int = TRACKER_SAMPLE_RATE, hop_size: int = HOP_SIZE, window: int = YIN_WINDOW):
+    def __init__(
+        self,
+        sample_rate: int = TRACKER_SAMPLE_RATE,
+        hop_size: int = HOP_SIZE,
+        window: int = YIN_WINDOW,
+        min_rms: float = MIN_RMS,
+    ):
         self._sample_rate = sample_rate
         self._hop_size = hop_size
+        self._min_rms = min_rms
         self._buffer = np.zeros(window, dtype=np.float32)
         self._pending = np.zeros(0, dtype=np.float32)
         self._hops = 0
@@ -254,7 +284,10 @@ class PitchFrames:
             # Shift the window and add the new hop
             self._buffer = np.roll(self._buffer, -len(hop))
             self._buffer[-len(hop):] = hop
-            freq, confidence = _yin_pitch(self._buffer, self._sample_rate)
+            if float(np.sqrt(np.mean(self._buffer.astype(np.float64) ** 2))) < self._min_rms:
+                freq, confidence = 0.0, 0.0  # too quiet to grade (PIT-10)
+            else:
+                freq, confidence = _yin_pitch(self._buffer, self._sample_rate)
             self._hops += 1
             frames.append((freq, confidence, self._hops * self._hop_size / self._sample_rate))
         self._pending = samples[offset:].copy()
