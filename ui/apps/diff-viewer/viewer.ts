@@ -40,6 +40,8 @@ export interface ScorePanes {
   showMeasure(measure: number): void;
   /** Marks an inclusive printed-bar range in both panes. */
   showRange?(start: number, end: number): void;
+  /** Empties both panes, so an earlier comparison's scores never stay under a new result. */
+  clear(): void;
 }
 
 export const NOTICES = {
@@ -141,11 +143,13 @@ export class DiffViewer {
 
   private async onToolResult(result: ToolResult): Promise<void> {
     if (result.isError) {
+      this.reset();
       this.ui.showNotice(NOTICES.compareFailed(errorEnvelope(result)?.code ?? "UNKNOWN_ERROR"));
       return;
     }
     const read = readDiff(result.structuredContent);
     if (!read.ok) {
+      this.reset();
       this.ui.showNotice(NOTICES.notAComparison);
       return;
     }
@@ -162,7 +166,23 @@ export class DiffViewer {
     this.ui.showReport(diff.report);
     if (diff.changes) this.refreshList();
     this.ui.showNotice(changesFailure ?? this.noticeFor(diff));
+    this.panes.clear();
     if (diff.diffId) await this.loadScores(diff.diffId);
+  }
+
+  /** Takes an earlier comparison off the page when a later result is not one (APP-14). */
+  private reset(): void {
+    if (this.diff === undefined) return;
+    this.diff = undefined;
+    this.exported = undefined;
+    this.selected.clear();
+    this.current = undefined;
+    this.ui.showExported(undefined);
+    this.ui.allowExport(false);
+    this.ui.showHeadline("");
+    this.ui.showReport(undefined);
+    this.refreshList();
+    this.panes.clear();
   }
 
   /** Adds the change list of `diff`'s comparison to it; a notice when that fails. */

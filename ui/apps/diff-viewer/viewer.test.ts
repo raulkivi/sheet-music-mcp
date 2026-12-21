@@ -105,6 +105,9 @@ class FakePanes implements ScorePanes {
   showMeasure(measure: number) {
     this.shown.push(measure);
   }
+  clear() {
+    this.loaded = undefined;
+  }
 }
 
 async function open(result: ToolResult, answers: FakeScript["toolAnswers"] = {}, panes = new FakePanes()) {
@@ -318,5 +321,57 @@ describe("DiffViewer: host context", () => {
     const ui = new FakeUi();
     await new DiffViewer(bridge, ui, new FakePanes()).start();
     expect(ui.theme).toEqual({ theme: "dark" });
+  });
+});
+
+describe("DiffViewer: a second result that fails (APP-14)", () => {
+  /** Opens on a comparison and returns a way to deliver a later tool result. */
+  async function openWithLater(first: ToolResult) {
+    const bridge = new FakeBridge({ toolResult: first, toolAnswers: { get_diff_scores: SCORES, export_diff_scores: EXPORTED } });
+    const listeners: ((result: ToolResult) => void)[] = [];
+    const subscribe = bridge.onToolResult.bind(bridge);
+    bridge.onToolResult = (listener) => {
+      listeners.push(listener);
+      return subscribe(listener);
+    };
+    const ui = new FakeUi();
+    const panes = new FakePanes();
+    const viewer = new DiffViewer(bridge, ui, panes);
+    await viewer.start();
+    await bridge.settled();
+    await viewer.idle();
+    const later = async (result: ToolResult) => {
+      for (const listener of listeners) listener(result);
+      await viewer.idle();
+    };
+    return { ui, panes, viewer, later };
+  }
+
+  it("clears the panes, the list and the headline and names the failure", async () => {
+    const { ui, panes, viewer, later } = await openWithLater(compared());
+    expect(panes.loaded).toBeDefined();
+    viewer.select(0);
+    await later(FAILURE);
+    expect(ui.notice).toBe(NOTICES.compareFailed("INVALID_PARAMETER"));
+    expect(panes.loaded).toBeUndefined();
+    expect(ui.list?.changes ?? []).toEqual([]);
+    expect(ui.headline ?? "").toBe("");
+    expect(ui.report).toBeUndefined();
+    expect(ui.exportAllowed).toBe(false);
+    expect(ui.selection).toEqual({ index: undefined, spoken: "" });
+  });
+
+  it("a result that is not a comparison clears the old one too", async () => {
+    const { ui, panes, later } = await openWithLater(compared());
+    await later({ structuredContent: { pdf_path: "/x" } });
+    expect(ui.notice).toBe(NOTICES.notAComparison);
+    expect(panes.loaded).toBeUndefined();
+    expect(ui.list?.changes ?? []).toEqual([]);
+  });
+
+  it("a new comparison without scores does not keep the old scores", async () => {
+    const { panes, later } = await openWithLater(compared());
+    await later(compared({ diff_id: undefined }));
+    expect(panes.loaded).toBeUndefined();
   });
 });
