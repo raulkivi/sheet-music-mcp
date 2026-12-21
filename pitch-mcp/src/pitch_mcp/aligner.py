@@ -26,7 +26,7 @@ from typing import Optional
 
 import numpy as np
 
-from .warping import assign_frames
+from .warping import assign_frames, matching_frames
 
 logger = logging.getLogger(__name__)
 
@@ -34,12 +34,16 @@ logger = logging.getLogger(__name__)
 def align(
     detected: list[tuple[float, float, float]],
     note_sequence: list[dict],
+    octave_shift: int = 0,
 ) -> list[dict]:
     """Align detected pitches to a reference note sequence.
 
     Args:
         detected: List of (time_sec, freq_hz, confidence) from pitch_detector.
         note_sequence: List of note dicts from utils.extract_note_sequence.
+        octave_shift: Whole octaves the singer sings away from the part (-1: an octave down);
+            notes are aligned and graded against their pitch moved by it (PIT-9). ``expected``,
+            ``expected_hz`` and ``sung_hz`` stay as written and as sung.
 
     Returns:
         List of per-note accuracy dicts:
@@ -75,7 +79,8 @@ def align(
     # faster tempo). Every other frame (a wrong note, an octave slip, a scoop) goes to the note
     # whose time it falls in on that warped clock, so a wrong note is graded against its own
     # note, never silently dropped (PIT-1).
-    frame_indices_by_note, warped = assign_frames(query_times, query_midi, note_sequence)
+    targets = shift_notes(note_sequence, octave_shift)
+    frame_indices_by_note, warped = assign_frames(query_times, query_midi, targets)
 
     # --- Step 3: Per-note accuracy, gated by temporal plausibility ---
     # The assignment gives every frame before the score's start or after its end to the first or
@@ -83,8 +88,8 @@ def align(
     # a note with none is not a real signal: report it as such rather than a spurious pitch
     # reading.
     results: list[dict] = []
-    for note, frame_idxs in zip(note_sequence, frame_indices_by_note):
-        frame_idxs = _frames_in_time(frame_idxs, warped, note)
+    for note, target, frame_idxs in zip(note_sequence, targets, frame_indices_by_note):
+        frame_idxs = _frames_in_time(frame_idxs, warped, target)
         if not frame_idxs:
             results.append(_no_signal_result(note))
             continue
@@ -93,7 +98,7 @@ def align(
         # averages across vibrato and stays robust to outliers.
         frame_idxs = stable_middle(sorted(frame_idxs, key=lambda f: query_times[f]))
         sung_hz = float(np.median(query_hz[frame_idxs]))
-        accuracy_cents = _hz_to_cents_deviation(sung_hz, note["freq_hz"])
+        accuracy_cents = _hz_to_cents_deviation(sung_hz, target["freq_hz"])
         status = _note_status(accuracy_cents, float(np.median(query_confidence[frame_idxs])))
 
         results.append(
@@ -110,6 +115,36 @@ def align(
         )
 
     return results
+
+
+OCTAVE_SHIFTS = (-1, 0, 1)
+# Auto octave shift: another octave wins only with this many times the frames matching at none,
+# and at least this share of all frames matching.
+SHIFT_MARGIN = 1.5
+SHIFT_MIN_SHARE = 0.3
+
+
+def shift_notes(note_sequence: list[dict], octave_shift: int) -> list[dict]:
+    """The notes with pitch moved by whole octaves (unchanged for 0)."""
+    if not octave_shift:
+        return note_sequence
+    factor = 2.0**octave_shift
+    return [{**n, "midi": n["midi"] + 12 * octave_shift, "freq_hz": n["freq_hz"] * factor} for n in note_sequence]
+
+
+def detect_octave_shift(detected: list[tuple[float, float, float]], note_sequence: list[dict]) -> int:
+    """The whole-octave offset (-1, 0 or +1) the take is sung at, or 0 when no offset is
+    clearly consistent: for each shift, the frames that match their note after a pitch-only
+    assignment are counted, and 0 is kept unless another shift matches clearly more."""
+    if not detected or not note_sequence:
+        return 0
+    query_midi = _hz_to_midi_continuous(np.array([f for _, f, _ in detected], dtype=np.float64))
+    ref_midis = np.array([n["midi"] for n in note_sequence], dtype=np.float64)
+    counts = {k: matching_frames(query_midi, ref_midis + 12 * k) for k in OCTAVE_SHIFTS}
+    best = max(OCTAVE_SHIFTS, key=lambda k: (counts[k], k == 0))
+    if best != 0 and counts[best] >= max(SHIFT_MARGIN * counts[0], SHIFT_MIN_SHARE * len(detected)):
+        return best
+    return 0
 
 
 # A note's onset (a scoop into the pitch) is this share of its readings, skipped before the median.

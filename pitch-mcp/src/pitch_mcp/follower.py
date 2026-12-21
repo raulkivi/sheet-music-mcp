@@ -21,6 +21,11 @@ How it decides:
   silence) once half of the current note has passed.
 - A wrong note, even one that equals a later note's pitch, stays graded against the current note
   while the clock says it is the current note's time.
+- The octave the take is sung at (``octave_shift``, PIT-9) is fixed, or with ``None`` (auto)
+  decided at the start: a first frame matching at the written octave starts the take there;
+  otherwise ``SHIFT_CONFIRM_FRAMES`` frames in a row matching an octave down (or up) start it at
+  that shift. It does not change during the take, so a single note slipped an octave is still
+  graded as an octave off.
 - When no nearby note matches for ``FALLBACK_FRAMES`` frames in a row and the current note's time
   is over, the follower moves to the note the clock says (the singer is lost or singing wrong
   notes). If that was wrong, it can go back to a note that has had no frames yet
@@ -45,6 +50,8 @@ EARLY_FRACTION = 0.5  # a later note is plausible once this share of the note be
 MIN_EARLY_SECONDS = 0.15
 SAME_PITCH_EARLY_SECONDS = 0.05  # a repeated note without a re-onset: move this close to its start
 OVERSTAY_FRACTION = 0.25  # the clock fallback waits this share of the note past its end
+SHIFT_CONFIRM_FRAMES = 6  # frames in a row an octave away before an auto shift is taken (0.14 s)
+AUTO_SHIFTS = (0, -1, 1)  # tried in this order
 
 
 @dataclass(frozen=True)
@@ -62,9 +69,12 @@ class NoteFollower:
     """Follows one take through ``notes`` (dicts with ``start_sec``, ``end_sec``, ``freq_hz`` and
     ``midi``). ``tempo_ratio`` is the singer's tempo over the score's (a ``tempo_bpm`` override)."""
 
-    def __init__(self, notes: Sequence[dict], tempo_ratio: float = 1.0):
+    def __init__(self, notes: Sequence[dict], tempo_ratio: float = 1.0, octave_shift: Optional[int] = 0):
         self._notes = list(notes)
         self._ratio = tempo_ratio if tempo_ratio and tempo_ratio > 0 else 1.0
+        self._auto_shift = octave_shift is None
+        self._shift = 0 if octave_shift is None else octave_shift
+        self._start_shift: Optional[tuple[int, int]] = None  # (shift, frames in a row) before start
         self._index = 0
         self._frames = [0] * len(self._notes)  # graded frames per note
         self._anchor: Optional[tuple[float, float]] = None  # (frame time, score time)
@@ -80,6 +90,12 @@ class NoteFollower:
     def index(self) -> int:
         """The note the take is on (0 before the first voiced frame)."""
         return self._index
+
+    @property
+    def octave_shift(self) -> int:
+        """The whole octaves the take is graded at (-1: sung an octave down); 0 until an auto
+        shift is decided."""
+        return self._shift
 
     @property
     def started(self) -> bool:
@@ -120,25 +136,45 @@ class NoteFollower:
     # -- decisions ---------------------------------------------------------------------------
 
     def _start(self, time: float, freq_hz: float) -> FollowStep:
-        """Before the clock runs: start it on the first frame matching one of the first notes.
-        A singer who matches none of them for FALLBACK_FRAMES frames starts on the first note."""
+        """Before the clock runs: start it on the first frame matching one of the first notes
+        (at the fixed shift, or in auto mode at the written octave, else after
+        SHIFT_CONFIRM_FRAMES frames at one octave away). A singer who matches none of them for
+        FALLBACK_FRAMES frames starts on the first note at the written octave."""
         if self._first_voiced is None:
             self._first_voiced = time
-        candidates = [
-            (self._cents(freq_hz, j) + SKIP_COST_CENTS * j, j)
-            for j in range(min(len(self._notes), LOOKAHEAD + 1))
-            if self._cents(freq_hz, j) <= MATCH_CENTS
-        ]
-        if candidates:
-            _, j = min(candidates)
-            self._anchor = (time, self._notes[j]["start_sec"])
-            self._index = j
-            self._frames[j] += 1
-            return FollowStep(j, skipped=tuple(range(j)))
+        for shift in AUTO_SHIFTS if self._auto_shift else (self._shift,):
+            j = self._first_match(freq_hz, shift)
+            if j is None:
+                continue
+            if shift == 0 or not self._auto_shift:
+                return self._begin(time, j, shift, reassign=0)
+            count = self._start_shift[1] + 1 if self._start_shift and self._start_shift[0] == shift else 1
+            self._start_shift = (shift, count)
+            if count >= SHIFT_CONFIRM_FRAMES:
+                return self._begin(time, j, shift, reassign=count - 1)
+            return self._stay()
+        self._start_shift = None
         self._unmatched_before_start += 1
         if self._unmatched_before_start >= FALLBACK_FRAMES:
             self._anchor = (self._first_voiced, self._notes[0]["start_sec"])
+            self._auto_shift = False
         return self._stay()
+
+    def _first_match(self, freq_hz: float, shift: int) -> Optional[int]:
+        candidates = [
+            (self._cents(freq_hz, j, shift) + SKIP_COST_CENTS * j, j)
+            for j in range(min(len(self._notes), LOOKAHEAD + 1))
+            if self._cents(freq_hz, j, shift) <= MATCH_CENTS
+        ]
+        return min(candidates)[1] if candidates else None
+
+    def _begin(self, time: float, j: int, shift: int, *, reassign: int) -> FollowStep:
+        self._shift, self._auto_shift = shift, False
+        self._anchor = (time, self._notes[j]["start_sec"])
+        self._frames[self._index] -= min(reassign, self._frames[self._index])
+        self._index = j
+        self._frames[j] += reassign + 1
+        return FollowStep(j, reassign=reassign, skipped=tuple(range(j)))
 
     def _repeat_due(self, now: float, freq_hz: float, onset: bool) -> bool:
         """The next note repeats this pitch and its time (or a re-onset) has come."""
@@ -215,5 +251,6 @@ class NoteFollower:
         before = self._notes[j - 1] if j > 0 else self._notes[j]
         return max(MIN_EARLY_SECONDS, EARLY_FRACTION * (before["end_sec"] - before["start_sec"]))
 
-    def _cents(self, freq_hz: float, j: int) -> float:
-        return abs(1200.0 * math.log2(freq_hz / self._notes[j]["freq_hz"]))
+    def _cents(self, freq_hz: float, j: int, shift: Optional[int] = None) -> float:
+        shift = self._shift if shift is None else shift
+        return abs(1200.0 * math.log2(freq_hz / (self._notes[j]["freq_hz"] * 2.0**shift)))

@@ -35,7 +35,11 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 def analyze_recording(
-    audio_path: str, musicxml_str: str, part_id: str, measures: Optional[Sequence[int]] = None
+    audio_path: str,
+    musicxml_str: str,
+    part_id: str,
+    measures: Optional[Sequence[int]] = None,
+    octave_shift: Optional[int] = None,
 ) -> dict:
     """Analyse a pre-recorded WAV file against a reference score.
 
@@ -45,6 +49,8 @@ def analyze_recording(
         part_id: Part to compare against: ID, name or voice (e.g. 'P1', 'Soprano', 'S').
         measures: Optional inclusive [start, end] printed measure numbers; the recording is
             compared against those bars only (it starts at ``start``).
+        octave_shift: Whole octaves the take is sung away from the part (-1, 0, +1), or None
+            to detect it (PIT-9); the result reports the shift used as ``octave_shift``.
 
     Returns:
         {
@@ -58,7 +64,7 @@ def analyze_recording(
     Raises:
         ProcessingError: on any failure with a structured error_code.
     """
-    from .aligner import align, summarize
+    from .aligner import align, detect_octave_shift, summarize
     from .pitch_detector import detect_pitches
     from .utils import extract_part_notes
 
@@ -104,7 +110,9 @@ def analyze_recording(
 
     # Align detected pitches to note sequence
     try:
-        note_results = align(detected, note_sequence)
+        if octave_shift is None:
+            octave_shift = detect_octave_shift(detected, note_sequence)
+        note_results = align(detected, note_sequence, octave_shift)
     except Exception as e:
         raise ProcessingError(f"Score alignment failed: {e}", "PROCESSING_FAILED")
 
@@ -118,7 +126,30 @@ def analyze_recording(
         "note_accuracy": note_results,
         "accuracy_histogram": summary["accuracy_histogram"],
         "highlights": summary["highlights"],
+        "octave_shift": octave_shift,
     }
+
+
+OCTAVE_SHIFT_CHOICES = ("auto", -1, 0, 1)
+
+
+def parse_octave_shift(value) -> Optional[int]:
+    """The ``octave_shift`` argument: None for "auto" (or absent), else -1, 0 or +1.
+
+    Raises ProcessingError (INVALID_PARAMETER, with the choices) for anything else.
+    """
+    if value is None or value == "auto":
+        return None
+    if isinstance(value, str) and value.strip().lstrip("+") in ("-1", "0", "1"):
+        return int(value.strip())
+    if isinstance(value, int) and not isinstance(value, bool) and value in (-1, 0, 1):
+        return value
+    raise ProcessingError(
+        f"octave_shift {value!r} is not supported.",
+        "INVALID_PARAMETER",
+        hint='"auto" detects the octave the take is sung at; -1, 0 or 1 fixes it.',
+        choices=list(OCTAVE_SHIFT_CHOICES),
+    )
 
 
 def _select(musicxml_str: str, measures: Optional[Sequence[int]]) -> str:
@@ -485,7 +516,13 @@ AUDIO_SOURCES = ("server_mic", "pushed")
 class ScoreSession:
     """Holds state for one active monitoring session."""
 
-    def __init__(self, musicxml_str: str, part_id: str, measures: Optional[Sequence[int]] = None):
+    def __init__(
+        self,
+        musicxml_str: str,
+        part_id: str,
+        measures: Optional[Sequence[int]] = None,
+        octave_shift: Optional[int] = None,
+    ):
         from .utils import extract_nominal_tempo_bpm, extract_part_notes
 
         self.session_id = str(uuid.uuid4())
@@ -530,7 +567,8 @@ class ScoreSession:
         self._current_position: Optional[dict] = None
         self._history: list[dict] = []  # one graded entry per voiced frame (and skipped note)
         self._tempo_bpm: Optional[int] = None  # set by start(); overrides score tempo
-        self._follower = NoteFollower(self.note_sequence)
+        self._octave_shift = octave_shift  # None: detected at the start of each take (PIT-9)
+        self._follower = NoteFollower(self.note_sequence, octave_shift=octave_shift)
 
     @property
     def part_name(self) -> str:
@@ -580,7 +618,7 @@ class ScoreSession:
             _release(previous)
         with self._lock:
             self._tempo_bpm = tempo_bpm
-            self._follower = NoteFollower(self.note_sequence, self._tempo_ratio())
+            self._follower = NoteFollower(self.note_sequence, self._tempo_ratio(), self._octave_shift)
             self._frames = PitchFrames()
             self._history = []
             self._current_position = None
@@ -634,7 +672,7 @@ class ScoreSession:
         from .aligner import _hz_to_cents_deviation, frame_status
 
         note = self.note_sequence[index]
-        cents = _hz_to_cents_deviation(freq_hz, note["freq_hz"])
+        cents = _hz_to_cents_deviation(freq_hz, note["freq_hz"] * 2.0**self._follower.octave_shift)
         status = frame_status(freq_hz, confidence, cents)
         return {
             "measure": note["measure"],
@@ -667,8 +705,9 @@ class ScoreSession:
                     "sung_pitch_hz": None,
                     "accuracy_cents": None,
                     "status": "no_signal",
+                    "octave_shift": self._follower.octave_shift,
                 }
-            return {"session_id": self.session_id, **self._current_position}
+            return {"session_id": self.session_id, **self._current_position, "octave_shift": self._follower.octave_shift}
 
     def stop(self) -> dict:
         """Stop the audio source and return a session summary."""
@@ -688,7 +727,8 @@ class ScoreSession:
             history = list(self._history)
 
         # An empty history gives zero counts and no highlights.
-        return {"session_id": self.session_id, "summary": summarize(_by_note(history))}
+        summary = {**summarize(_by_note(history)), "octave_shift": self._follower.octave_shift}
+        return {"session_id": self.session_id, "summary": summary}
 
 
 def _release(source: AudioSource) -> None:
@@ -969,7 +1009,12 @@ def _stop_reaper() -> None:
             _reaper = None
 
 
-def load_score(musicxml_str: str, part_id: str, measures: Optional[Sequence[int]] = None) -> dict:
+def load_score(
+    musicxml_str: str,
+    part_id: str,
+    measures: Optional[Sequence[int]] = None,
+    octave_shift: Optional[int] = None,
+) -> dict:
     """Load a reference score and create a new session.
 
     ``measures`` ([start, end], printed numbers) practises only those bars: the session's
@@ -984,7 +1029,7 @@ def load_score(musicxml_str: str, part_id: str, measures: Optional[Sequence[int]
             "duration_seconds": 142.0,
         }
     """
-    session = ScoreSession(musicxml_str, part_id, measures)
+    session = ScoreSession(musicxml_str, part_id, measures, octave_shift)
     _registry.add(session)
     _ensure_reaper()
 
@@ -1048,13 +1093,14 @@ def start_practice(
     part_id: str,
     tempo_bpm: Optional[int] = None,
     measures: Optional[Sequence[int]] = None,
+    octave_shift: Optional[int] = None,
 ) -> dict:
     """load_score + start_monitoring in one call; their fields together (session_id once).
 
     If the microphone fails to open, the session just loaded is discarded before the error is
     raised, so no orphan session is left behind.
     """
-    loaded = load_score(musicxml_str, part_id, measures)
+    loaded = load_score(musicxml_str, part_id, measures, octave_shift)
     try:
         started = start_monitoring(loaded["session_id"], tempo_bpm)
     except Exception:

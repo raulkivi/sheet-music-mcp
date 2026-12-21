@@ -38,6 +38,9 @@ TIME_TOLERANCE = 0.25
 MIN_TIME_TOLERANCE = 0.1
 # A run needs this many matching frames to anchor the warp.
 MIN_ANCHOR_FRAMES = 3
+# Below this share of matching frames the take tells little about its timing (sung in another
+# octave, or far out of tune): the warp is the identity, the score's own time.
+MIN_MATCHING_SHARE = 0.2
 # First pass: matching frames of one note further apart than this in time are separate blocks.
 # A run with more blocks than notes is ambiguous (a pitch sung twice) and anchors nothing yet.
 BLOCK_GAP_SECONDS = 0.15
@@ -63,6 +66,11 @@ def assign_frames(
 
     matching = _matching(query_midi, ref_midis, frame_note)
     return place_frames(frame_note, matching, warped, note_sequence, runs), warped
+
+
+def matching_frames(query_midi: np.ndarray, ref_midis: np.ndarray) -> int:
+    """How many frames match their note after a pitch-only assignment."""
+    return int(_matching(query_midi, ref_midis, monotonic_assignment(query_midi, ref_midis)).sum())
 
 
 def monotonic_assignment(
@@ -144,10 +152,14 @@ def time_warp(
     ``strict`` skips a run whose matching frames form more time blocks than it has notes (the
     pitch was sung somewhere else too, so the frames may not be its own). Between anchors the
     map is linear; beyond them it continues with the nearest segment's slope (slope 1 with one
-    anchor, the identity with none, as when no note was sung in tune).
+    anchor). With no anchor, or fewer than ``MIN_MATCHING_SHARE`` of the frames matching (a
+    take in another octave: a few coincidental matches would shift everything), it is the
+    identity.
     """
     ref_midis = np.array([n["midi"] for n in note_sequence], dtype=np.float64)
     matching = _matching(query_midi, ref_midis, frame_note)
+    if matching.sum() < MIN_MATCHING_SHARE * len(matching):
+        return piecewise_linear(np.array([]), np.array([]))
     run_of_note = np.empty(len(note_sequence), dtype=np.int64)
     for r, run in enumerate(runs):
         run_of_note[list(run)] = r

@@ -31,6 +31,7 @@ from .engine import (
     AUDIO_SOURCES,
     MAX_PUSH_SAMPLE_RATE,
     MIN_PUSH_SAMPLE_RATE,
+    OCTAVE_SHIFT_CHOICES,
     ProcessingError,
     analyze_recording,
     describe_session,
@@ -39,6 +40,7 @@ from .engine import (
     health_check,
     list_sessions,
     load_score,
+    parse_octave_shift,
     push_audio_chunk,
     start_monitoring,
     start_practice,
@@ -98,6 +100,18 @@ DEFAULT_UI_REGISTRY = UiRegistry(
 )
 ui_registry = DEFAULT_UI_REGISTRY
 
+OCTAVE_SHIFT_PROPERTY = {
+    "octave_shift": {
+        "enum": list(OCTAVE_SHIFT_CHOICES),
+        "default": "auto",
+        "description": (
+            "Whole octaves the singer sings away from the part: 'auto' (default) detects a "
+            "consistent offset (a tenor singing a soprano line an octave down) and grades relative "
+            "to it; -1, 0 or 1 fixes it. The result reports the shift used as octave_shift."
+        ),
+    }
+}
+
 
 async def list_tools():
     return [
@@ -128,6 +142,7 @@ async def list_tools():
                         "description": "(Deprecated: use `part`) Part to compare against.",
                     },
                     **MEASURES_PROPERTY,
+                    **OCTAVE_SHIFT_PROPERTY,
                 },
                 "required": ["audio_path"],
                 "anyOf": [{"required": ["part"]}, {"required": ["part_id"]}],
@@ -158,6 +173,7 @@ async def list_tools():
                         "description": "(Deprecated: use `part`) Part to monitor.",
                     },
                     **MEASURES_PROPERTY,
+                    **OCTAVE_SHIFT_PROPERTY,
                 },
                 "required": [],
                 "anyOf": [{"required": ["part"]}, {"required": ["part_id"]}],
@@ -188,6 +204,7 @@ async def list_tools():
                         "description": "Override tempo in BPM (default: score tempo)",
                     },
                     **MEASURES_PROPERTY,
+                    **OCTAVE_SHIFT_PROPERTY,
                 },
                 "required": ["part"],
                 **exactly_one(),
@@ -406,7 +423,7 @@ async def _plain_tool(name: str, arguments: dict, ctx=None) -> list:
             "server": "pitch-mcp",
             "version": __version__,
             "input_formats": ["musicxml", "mxl", "wav"],
-            "input_parameters": ["musicxml", "musicxml_path", "measures"],
+            "input_parameters": ["musicxml", "musicxml_path", "measures", "octave_shift"],
             "output_formats": ["json"],
             "tools": [
                 "analyze_recording",
@@ -458,7 +475,8 @@ async def _analyze_recording(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content("part is required.", "INVALID_INPUT"))
 
     try:
-        result = await _off_loop(analyze_recording, audio_path, musicxml, part_id, **_measures(arguments))
+        options = {**_measures(arguments), **_octave_shift(arguments)}
+        result = await _off_loop(analyze_recording, audio_path, musicxml, part_id, **options)
         return _result(present_analysis(result))
     except ProcessingError as e:
         return _error(processing_error_content(e))
@@ -477,7 +495,8 @@ async def _load_score(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content("part is required.", "INVALID_INPUT"))
 
     try:
-        result = await _off_loop(load_score, musicxml, part_id, **_measures(arguments))
+        options = {**_measures(arguments), **_octave_shift(arguments)}
+        result = await _off_loop(load_score, musicxml, part_id, **options)
         return _result(present_session(result, describe_session(result["session_id"])))
     except ProcessingError as e:
         return _error(processing_error_content(e))
@@ -496,8 +515,9 @@ async def _start_practice(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content("part is required.", "INVALID_INPUT"))
 
     try:
+        options = {**_measures(arguments), **_octave_shift(arguments)}
         result = await _off_loop(
-            start_practice, musicxml, part_id, tempo_bpm=arguments.get("tempo_bpm"), **_measures(arguments)
+            start_practice, musicxml, part_id, tempo_bpm=arguments.get("tempo_bpm"), **options
         )
         return _result(present_session(result, describe_session(result["session_id"])))
     except ProcessingError as e:
@@ -650,6 +670,14 @@ def _measures(arguments: dict) -> dict:
     """``{"measures": ...}`` when the call names a range, else nothing: the engine call without
     one is exactly the one earlier releases made."""
     return {"measures": arguments["measures"]} if arguments.get("measures") is not None else {}
+
+
+def _octave_shift(arguments: dict) -> dict:
+    """``{"octave_shift": ...}`` when the call names one, else nothing (the engine default is
+    auto). Raises ProcessingError (INVALID_PARAMETER) for a value outside the choices."""
+    if "octave_shift" not in arguments:
+        return {}
+    return {"octave_shift": parse_octave_shift(arguments["octave_shift"])}
 
 
 def _active_backend() -> str:
