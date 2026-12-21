@@ -33,6 +33,7 @@ from .practice import (
     scale_tempo,
     tune_midi,
     validate_options,
+    written_order,
 )
 
 logger = logging.getLogger(__name__)
@@ -184,6 +185,10 @@ def extract_midi(
         new_score.append(copy.deepcopy(part))
     for part in new_score.parts:
         to_sounding_pitch(part)
+    if measures is not None:
+        # A cut plays its bars once, as written: it may split a repeat or keep a jump without
+        # its target (docs/conventions.md, Measure Ranges).
+        written_order(new_score)
 
     # MusicXML usually carries the tempo only in the top part; borrow it so a
     # lower part exported alone doesn't fall back to MIDI's 120 BPM default.

@@ -208,11 +208,15 @@ class TestWrittenRepeats:
         starts = [beat for beat, _ in _played_bars(VOLTA, repeat=2)]
         assert starts == list(range(0, 14 * 4, 4))
 
+    # A cut plays its bars once, in written order (SYN-2; docs/conventions.md, Measure Ranges).
     def test_measure_range_inside_the_repeat(self):
-        assert _bars(SIMPLE_REPEAT, measures=[2, 3]) == [2, 3, 2, 3]
+        assert _bars(SIMPLE_REPEAT, measures=[2, 3]) == [2, 3]
 
     def test_measure_range_through_the_repeat(self):
-        assert _bars(SIMPLE_REPEAT, measures=[2, 4], metronome=True) == [2, 3, 2, 3, 4]
+        assert _bars(SIMPLE_REPEAT, measures=[2, 4], metronome=True) == [2, 3, 4]
+
+    def test_measure_range_with_repeat_option_plays_the_cut_again(self):
+        assert _bars(SIMPLE_REPEAT, measures=[2, 3], repeat=2) == [2, 3, 2, 3]
 
 
 # ---------------------------------------------------------------------------

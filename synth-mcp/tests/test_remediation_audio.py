@@ -74,3 +74,15 @@ class TestTranspositionOnAudio:
         path, _ = render(Score([tenor]).xml(), timbre="piano")
         found = fundamental_hz(path, 0.2, 1.2)  # 120 BPM: the whole note lasts 2 s
         assert abs(semitones(found, 57)) < 0.5, found  # A3 = 220 Hz, not A4 = 440 Hz
+
+
+class TestMeasureCutOnAudio:
+    """SYN-2: a cut that starts inside a repeat plays each bar once (durations differ by whole
+    bars; the release tail cancels out)."""
+
+    def test_cut_into_repeat_lasts_two_bars(self, render):
+        from .test_measure_cuts import repeated_score
+
+        _, two_bars = render(repeated_score(), measures=[3, 4])
+        _, one_bar = render(repeated_score(), measures=[4, 4])
+        assert two_bars - one_bar == pytest.approx(2.0, abs=0.05)  # one 4/4 bar at 120 BPM

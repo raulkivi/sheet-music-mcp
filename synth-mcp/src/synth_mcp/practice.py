@@ -6,6 +6,7 @@ in engine.py runs them in order:
 
     validate_options()        → repeat, count_in_bars, metronome, timbre checked; timbre → program
     resolve_gains()           → one gain per selected part, or None (no CC7 at all)
+    written_order()           → repeat marks of a measures cut removed: bars play once, as written
     expand_repeats()          → written repeats played out, before bars are counted for clicks
     repeat_music()            → the selected bars appended repeat − 1 more times
     add_clicks()              → count-in bars before the music, metronome clicks through it
@@ -137,6 +138,33 @@ def _check_gain(request, gain) -> None:
 # ---------------------------------------------------------------------------
 # Score transforms (music21 streams)
 # ---------------------------------------------------------------------------
+
+
+def written_order(score) -> None:
+    """Remove every repeat instruction from ``score``, in place, so it plays as written, once.
+
+    For a ``measures`` cut (docs/conventions.md, Measure Ranges: written order, repeats not
+    expanded). A cut can split a repeat or keep a jump without its target, which music21's
+    expansion at export rejects or plays wrongly. Repeat barlines become plain barlines of the
+    same style; volta brackets (endings) and jump marks (segno, coda, fine, D.C., D.S., also when
+    music21 read them from words) go.
+    """
+    import music21.bar
+    import music21.repeat
+    import music21.spanner
+
+    for bar in score.recurse().getElementsByClass("Measure"):
+        for side in ("leftBarline", "rightBarline"):
+            barline = getattr(bar, side)
+            if isinstance(barline, music21.bar.Repeat):
+                plain = barline.type if side == "rightBarline" else "regular"
+                setattr(bar, side, None if side == "leftBarline" else music21.bar.Barline(plain))
+    for mark in list(score.recurse().getElementsByClass(music21.repeat.RepeatExpression)):
+        mark.activeSite.remove(mark)
+    for bracket in list(score.recurse().getElementsByClass(music21.spanner.RepeatBracket)):
+        for site in list(bracket.sites):
+            if hasattr(site, "remove"):
+                site.remove(bracket)
 
 
 def expand_repeats(score):
