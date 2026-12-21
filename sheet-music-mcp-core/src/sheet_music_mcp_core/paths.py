@@ -197,16 +197,25 @@ def confine_output_path(output_path: str, suffixes: tuple[str, ...]) -> str:
 
     The path is chosen by the model, so it must not escape SHEET_MUSIC_OUTPUT_ROOT
     (default: ``default_output_root()``), carry another file type, or
-    overwrite an existing file.
+    overwrite an existing file. A path that cannot be resolved or checked (an unknown user in
+    ``~user``, a name too long for the file system, a NUL byte) is INVALID_PARAMETER, as in
+    ``confine_read_path``.
     """
     root = output_root()
-    candidate = Path(output_path).expanduser()
-    resolved = (candidate if candidate.is_absolute() else root / candidate).resolve()
+    try:
+        candidate = Path(output_path).expanduser()
+        resolved = (candidate if candidate.is_absolute() else root / candidate).resolve()
+    except (OSError, RuntimeError, ValueError):
+        raise PathPolicyError("output_path is not a usable path", "INVALID_PARAMETER") from None
     if not resolved.is_relative_to(root):
         raise PathPolicyError(f"output_path must be inside {root}", "INVALID_PARAMETER")
     if resolved.suffix.lower() not in suffixes:
         raise PathPolicyError(f"output_path must end with one of {', '.join(suffixes)}", "INVALID_PARAMETER")
-    if resolved.exists():
+    try:
+        exists = resolved.exists()
+    except (OSError, ValueError):
+        raise PathPolicyError("output_path is not a usable path", "INVALID_PARAMETER") from None
+    if exists:
         raise PathPolicyError(f"output_path already exists: {resolved}", "INVALID_PARAMETER")
     return str(resolved)
 

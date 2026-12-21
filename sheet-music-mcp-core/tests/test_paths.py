@@ -385,6 +385,19 @@ class TestConfineOutputPath:
             assert info.value.error_code == "INVALID_PARAMETER"
 
 
+    @pytest.mark.parametrize(
+        "path",
+        ["~nosuchuser-c9/a.pdf", "x" * 5000 + ".pdf", "a\x00b.pdf"],
+        ids=["unknown-user", "very-long-name", "nul-byte"],
+    )
+    def test_unusable_path_is_invalid_parameter(self, path, tmp_path, monkeypatch):
+        """Core C9: no RuntimeError, OSError or ValueError escapes; the envelope is returned."""
+        with pytest.raises(PathPolicyError) as info:
+            self._confine(path, tmp_path, monkeypatch)
+        assert info.value.error_code == "INVALID_PARAMETER"
+        assert str(info.value) == "output_path is not a usable path"
+
+
 class TestNewOutputPath:
     def test_named_by_stem_and_timestamp_under_scores(self, root):
         path = new_output_path("recognized", ".musicxml")

@@ -1,6 +1,6 @@
 # MCP Server Conventions
 
-**last changed:** 2026-12-20 · **source:** https://github.com/raulkivi/sheet-music-mcp
+**last changed:** 2026-12-21 · **source:** https://github.com/raulkivi/sheet-music-mcp
 
 Shared standards for all MCP servers in this project. Every server must follow these conventions
 so they compose cleanly in Phase 2 and are consistent for contributors.
@@ -442,7 +442,9 @@ In `path` mode a failed write is `PROCESSING_FAILED`, with a `hint` to set a wri
 
 ### Output files
 
-`confine_output_path()` checks that an `output_path` is free when the call starts; that is not
+`confine_output_path()` checks that an `output_path` is free when the call starts (a path it
+cannot resolve or check, such as `~nosuchuser/x.pdf`, a name too long for the file system or one
+with a NUL byte, is `INVALID_PARAMETER` "output_path is not a usable path"); that is not
 enough, because another call (or a planted symlink) can take the name before the file is written.
 Create every output file exclusively:
 
