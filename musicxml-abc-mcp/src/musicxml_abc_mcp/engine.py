@@ -30,6 +30,8 @@ from sheet_music_mcp_core.errors import ProcessingError  # re-exported for serve
 from sheet_music_mcp_core.measures import select_measures
 from sheet_music_mcp_core.parts import music21_part_infos, resolve_part
 
+from .abc_overlay import split_overlays
+
 logger = logging.getLogger(__name__)
 
 # music21 applies the ABC 2.1 rules (an accidental carries to later notes of its letter in the
@@ -132,26 +134,34 @@ def abc_to_musicxml(abc_str: str) -> dict:
     if not abc_str or not abc_str.strip():
         raise ProcessingError("ABC string is empty.", "INVALID_INPUT")
 
+    prepared = split_overlays(abc_str)
     try:
-        result = parse_abc(abc_str)
+        result = parse_abc(prepared.abc)
+        overlay_streams = [(overlay, parse_abc(overlay.abc)) for overlay in prepared.overlays]
     except Exception as e:
         raise ProcessingError(f"Failed to parse ABC: {e}", "INVALID_INPUT")
 
     # Handle both Score and Opus (multiple X: tunes)
     import music21.stream
+    tunes = list(result.scores) if isinstance(result, music21.stream.Opus) else [result]
+    for index, spacers in prepared.spacers.items():
+        if index < len(tunes):
+            _hide_spacers(tunes[index], spacers)
+    for overlay, stream in overlay_streams:
+        _hide_spacers(stream, overlay.spacers)
+    _place_overlays(tunes, overlay_streams)
     if isinstance(result, music21.stream.Opus):
         # Merge all scores into one
-        scores = list(result.scores)
-        if not scores:
+        if not tunes:
             raise ProcessingError("ABC produced an empty Opus.", "PROCESSING_FAILED")
         merged = music21.stream.Score()
-        for s in scores:
+        for s in tunes:
             for part in s.parts:
                 merged.append(part)
         result = merged
 
     try:
-        xml_str = music21.converter.toData(result, fmt="musicxml")
+        xml_str = _hidden_rests_as_forward(music21.converter.toData(result, fmt="musicxml"))
     except Exception as e:
         raise ProcessingError(f"Failed to export MusicXML: {e}", "PROCESSING_FAILED")
 
@@ -207,6 +217,94 @@ def parse_abc(abc_str: str):
     return music21.converter.parseData(abc_str, format="abc")
 
 
+def _place_overlays(tunes: list, overlay_streams: list) -> None:
+    """Put each overlay's notes into the bar it came from, as voices 1 (the bar), 2, 3, ..."""
+    placed: list = []
+    for overlay, stream in overlay_streams:
+        parts = list(tunes[overlay.tune].parts) if overlay.tune < len(tunes) else []
+        measures = _measures(parts[0]) if parts else []
+        if overlay.bar >= len(measures):
+            raise ProcessingError(
+                f"The overlay (&) in bar {overlay.bar + 1} could not be placed.", "INVALID_INPUT"
+            )
+        _add_voice(measures[overlay.bar], stream, overlay.voice)
+        placed.append(measures[overlay.bar])
+    for measure in dict.fromkeys(placed):
+        _end_voices_together(measure)
+
+
+_HIDDEN_REST = re.compile(r'<note print-object="no"[^>]*>(?:(?!</note>).)*?</note>', re.DOTALL)
+_FORWARD_CHILD = re.compile(r"<(duration|voice|staff)>\s*([^<]*?)\s*</\1>")
+
+
+def _hidden_rests_as_forward(xml: str) -> str:
+    """music21 writes a hidden rest as ``<note print-object="no"><rest/>``; an ABC ``x`` is a gap,
+    which MusicXML writes as ``<forward>`` (duration, voice and staff kept)."""
+
+    def forward(match: re.Match) -> str:
+        note = match.group(0)
+        if "<rest" not in note or "<chord" in note:
+            return note
+        children = "".join(f"<{tag}>{value}</{tag}>" for tag, value in _FORWARD_CHILD.findall(note))
+        return f"<forward>{children}</forward>"
+
+    return _HIDDEN_REST.sub(forward, xml)
+
+
+def _hide_spacers(stream, indices) -> None:
+    """Hide the rests that were invisible rests ``x`` (by position among the stream's rests):
+    music21 writes a hidden rest as ``<forward>``, a gap, as MusicXML does."""
+    if not indices:
+        return
+    rests = list(stream.recurse().getElementsByClass("Rest"))
+    for index in indices:
+        if index < len(rests):
+            rests[index].style.hideObjectOnPrint = True
+
+
+def _end_voices_together(measure) -> None:
+    """music21 pads every voice to the full bar with visible rests when it writes MusicXML; pad
+    the shorter voices to the longest one with hidden rests (written as ``<forward>``) and mark
+    the rest of the bar as padding, so the bar keeps exactly the notes of the ABC."""
+    import music21.note
+
+    voices = list(measure.voices)
+    longest = max(voice.highestTime for voice in voices)
+    for voice in voices:
+        if voice.highestTime < longest:
+            gap = music21.note.Rest(quarterLength=longest - voice.highestTime)
+            gap.style.hideObjectOnPrint = True
+            voice.insert(voice.highestTime, gap)
+    bar = measure.barDuration.quarterLength - measure.paddingLeft
+    if longest < bar:
+        measure.paddingRight = bar - longest
+
+
+def _measures(part) -> list:
+    """The part's measures; music21 leaves a tune with fewer than two plain bar lines unbarred,
+    so such a part is barred by its meter first."""
+    if not part.getElementsByClass("Measure"):
+        part.makeMeasures(inPlace=True)
+    return list(part.getElementsByClass("Measure"))
+
+
+def _add_voice(measure, stream, voice_number: int) -> None:
+    import music21.stream
+
+    if not measure.voices:
+        first = music21.stream.Voice(id="1")
+        for element in list(measure.notesAndRests):
+            offset = measure.elementOffset(element)
+            measure.remove(element)
+            first.insert(offset, element)
+        measure.insert(0, first)
+    voice = music21.stream.Voice(id=str(voice_number))
+    flat = stream.flatten()
+    for element in flat.notesAndRests:
+        voice.insert(flat.elementOffset(element), element)
+    measure.insert(0, voice)
+
+
 # ---------------------------------------------------------------------------
 # ABC serialization helpers
 # ---------------------------------------------------------------------------
@@ -230,19 +328,29 @@ class _Accidentals:
             self.key = {p.step: (p.alter or 0) for p in key_sig.alteredPitches}
         self.letter: dict[str, int] = {}
         self.octave: dict[tuple[str, int], int] = {}
+        self.earlier: list[tuple[dict, dict]] = []  # other voices of the bar
 
     def new_bar(self) -> None:
+        self.letter = {}
+        self.octave = {}
+        self.earlier = []
+
+    def new_voice(self) -> None:
+        """The next overlay voice of the bar: a fresh bar for this voice, but a natural is still
+        written where a reader carrying accidentals across voices would alter the note."""
+        self.earlier.append((self.letter, self.octave))
         self.letter = {}
         self.octave = {}
 
     def needs_natural(self, step: str, octave: int, alter: int) -> bool:
         """Record the note; True when alter 0 must be written as '='."""
         in_key = self.key.get(step, 0)
-        by_letter = self.letter.get(step, in_key)
-        by_octave = self.octave.get((step, octave), in_key)
+        readings = [self.letter.get(step, in_key), self.octave.get((step, octave), in_key)]
+        for letter, by_octave in self.earlier:
+            readings += [letter.get(step, in_key), by_octave.get((step, octave), in_key)]
         self.letter[step] = alter
         self.octave[(step, octave)] = alter
-        return alter == 0 and (by_letter != 0 or by_octave != 0)
+        return alter == 0 and any(reading != 0 for reading in readings)
 
 
 def _pitch_to_abc(pitch, accidentals: Optional[_Accidentals] = None) -> str:
@@ -340,7 +448,8 @@ def _note_to_abc_token(note_or_chord, accidentals: Optional[_Accidentals] = None
     dur = _duration_to_abc(note_or_chord.quarterLength)
 
     if isinstance(note_or_chord, music21.note.Rest):
-        return f"z{dur}"
+        # A hidden rest (MusicXML print-object="no") is ABC's invisible rest.
+        return f"{'x' if note_or_chord.style.hideObjectOnPrint else 'z'}{dur}"
 
     if isinstance(note_or_chord, music21.chord.Chord):
         pitches = note_or_chord.pitches
@@ -419,15 +528,11 @@ def _part_to_abc_tune(part, tune_num: int, score, part_name: str) -> tuple[str, 
     else:
         bar_lines: list[str] = []
         for measure in measures:
-            tokens: list[str] = []
             accidentals.new_bar()
-            for elem in measure.notesAndRests:
-                if _is_dynamic(elem):
-                    has_dynamics = True
-                    continue
-                tokens.append(_note_to_abc_token(elem, accidentals))
-            if tokens:
-                bar_lines.append(" ".join(tokens))
+            layers = [_layer_tokens(layer, accidentals, warnings, measure.number) for layer in _layers(measure)]
+            layers = [layers[0]] + [layer for layer in layers[1:] if layer]
+            if layers[0] or len(layers) > 1:
+                bar_lines.append(" & ".join(" ".join(layer) or "x" for layer in layers))
             else:
                 # Empty measure — fill with a whole-measure rest
                 if time_sig:
@@ -446,6 +551,44 @@ def _part_to_abc_tune(part, tune_num: int, score, part_name: str) -> tuple[str, 
         )
 
     return "\n".join(lines), warnings
+
+
+def _layers(measure) -> list[list]:
+    """The measure's voices as lists of notes and rests, voice 1 first; one list without voices.
+
+    Notes outside any voice belong to the first voice.
+    """
+    voices = list(measure.voices)
+    loose = list(measure.notesAndRests)
+    if not voices:
+        return [loose]
+    layers = [list(voice.notesAndRests) for voice in voices]
+    if loose:
+        layers[0] = sorted(layers[0] + loose, key=lambda element: element.offset)
+    return layers
+
+
+def _layer_tokens(elements: list, accidentals: "_Accidentals", warnings: list[str], number) -> list[str]:
+    """ABC tokens of one voice of a bar: a gap becomes an invisible rest ``x``; a note that
+    starts before the previous one ends cannot be written in one voice and is left out with a
+    warning."""
+    if accidentals.letter or accidentals.octave:
+        accidentals.new_voice()
+    tokens: list[str] = []
+    position = Fraction(0)
+    for element in elements:
+        offset = Fraction(element.offset).limit_denominator(1024)
+        if offset < position:
+            warnings.append(
+                f"Measure {number}: overlapping notes in one voice cannot be written in ABC; "
+                "the later ones were left out."
+            )
+            continue
+        if offset > position:
+            tokens.append("x" + _duration_to_abc(offset - position))
+        tokens.append(_note_to_abc_token(element, accidentals))
+        position = offset + Fraction(element.quarterLength).limit_denominator(1024)
+    return tokens
 
 
 def _wrap_bars(bars: list[str], line_width: int = 78) -> str:

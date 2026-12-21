@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import music21
 import pytest
+from sheet_music_mcp_core.testing import assert_same_content
 
 from musicxml_abc_mcp.abc_edit import apply_abc_edit
 from musicxml_abc_mcp.engine import abc_to_musicxml, musicxml_to_abc, validate_abc
@@ -79,3 +80,107 @@ class TestAccidentalsCarryInTheBar:
         result = apply_abc_edit(SCORE, "P1", [2, 2], _abc("^F2 F2 F4 |"))
         part = _score(result["musicxml"]).parts[0]
         assert [p.nameWithOctave for p in part.measure(2).pitches] == ["F#4", "F#4", "F#4"]
+
+
+def _two_voice_xml(voice2: str, *, measure2: str = "") -> str:
+    """One 4/4 bar: voice 1 E5 D5 (halves), then ``voice2`` after a backup to the bar start."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1">'
+        '<part-list><score-part id="P1"><part-name>S</part-name></score-part></part-list>'
+        '<part id="P1"><measure number="1"><attributes><divisions>1</divisions>'
+        "<key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>"
+        "<clef><sign>G</sign><line>2</line></clef></attributes>"
+        "<note><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note>"
+        "<note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note>"
+        f"<backup><duration>4</duration></backup>{voice2}</measure>{measure2}</part></score-partwise>"
+    )
+
+
+_VOICE2_WHOLE = (
+    "<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration>"
+    "<voice>2</voice><type>whole</type></note>"
+)
+
+
+class TestVoicesOnOneStaff:
+    """ABC-2: a bar with two voices exported as a full-bar rest."""
+
+    def test_both_voices_are_exported(self):
+        abc = musicxml_to_abc(_two_voice_xml(_VOICE2_WHOLE))["abc"]
+        body = abc.split("K:", 1)[1].split("\n", 1)[1]
+        assert "e4 d4 & C8" in body
+        assert "z" not in body
+
+    def test_two_voices_round_trip(self):
+        xml = _two_voice_xml(_VOICE2_WHOLE)
+        back = abc_to_musicxml(musicxml_to_abc(xml)["abc"])["musicxml"]
+        assert_same_content(_score(xml), _score(back), ignore_part_names=True)
+
+    def test_voice_starting_late_round_trips(self):
+        late = (
+            "<forward><duration>1</duration><voice>2</voice></forward>"
+            "<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>3</duration>"
+            "<voice>2</voice><type>half</type><dot/></note>"
+        )
+        xml = _two_voice_xml(late)
+        back = abc_to_musicxml(musicxml_to_abc(xml)["abc"])["musicxml"]
+        assert_same_content(_score(xml), _score(back), ignore_part_names=True)
+
+    def test_voice_ending_early_round_trips(self):
+        short = (
+            "<note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration>"
+            "<voice>2</voice><type>half</type></note>"
+        )
+        xml = _two_voice_xml(short)
+        back = abc_to_musicxml(musicxml_to_abc(xml)["abc"])["musicxml"]
+        assert_same_content(_score(xml), _score(back), ignore_part_names=True)
+
+    def test_overlay_bar_among_single_voice_bars(self):
+        plain = (
+            '<measure number="2"><note><pitch><step>C</step><octave>5</octave></pitch>'
+            "<duration>4</duration><type>whole</type></note></measure>"
+        )
+        xml = _two_voice_xml(_VOICE2_WHOLE, measure2=plain)
+        back = abc_to_musicxml(musicxml_to_abc(xml)["abc"])["musicxml"]
+        assert_same_content(_score(xml), _score(back), ignore_part_names=True)
+
+    def test_overlay_abc_imports_as_voices(self):
+        xml = abc_to_musicxml(_abc("e4 d4 & C8 | c8 |]"))["musicxml"]
+        first = _score(xml).parts[0].getElementsByClass("Measure")[0]
+        assert [[n.nameWithOctave for n in v.notes] for v in first.voices] == [["E5", "D5"], ["C4"]]
+        assert len(_score(xml).parts[0].getElementsByClass("Measure")) == 2
+
+    def test_accidental_in_one_voice_does_not_leak_into_the_other(self):
+        sharp = (
+            "<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>2</duration>"
+            "<voice>2</voice><type>half</type></note>"
+            "<note><pitch><step>F</step><octave>4</octave></pitch><duration>2</duration>"
+            "<voice>2</voice><type>half</type></note>"
+        )
+        xml = _two_voice_xml(sharp)
+        back = abc_to_musicxml(musicxml_to_abc(xml)["abc"])["musicxml"]
+        assert_same_content(_score(xml), _score(back), ignore_part_names=True)
+
+    def test_apply_abc_edit_writes_both_voices(self):
+        result = apply_abc_edit(SCORE, "P1", [2, 2], _abc("e4 d4 & C8 |"))
+        bar = _score(result["musicxml"]).parts[0].measure(2)
+        assert [[n.nameWithOctave for n in v.notes] for v in bar.voices] == [["E5", "D5"], ["C4"]]
+        assert result["warnings"] == [w for w in result["warnings"] if w["code"] != "MEASURE_DURATION_MISMATCH"]
+
+    def test_hidden_rest_is_written_as_an_invisible_rest(self):
+        hidden = (
+            '<note print-object="no"><rest/><duration>1</duration><voice>2</voice><type>quarter</type></note>'
+            "<note><pitch><step>C</step><octave>4</octave></pitch><duration>3</duration>"
+            "<voice>2</voice><type>half</type><dot/></note>"
+        )
+        abc = musicxml_to_abc(_two_voice_xml(hidden))["abc"]
+        assert "& x2 C6" in abc
+
+    def test_overlapping_notes_in_one_voice_are_named_not_hidden(self):
+        overlap = (
+            "<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration>"
+            "<voice>1</voice><type>whole</type></note>"
+        )
+        result = musicxml_to_abc(_two_voice_xml(overlap))
+        assert "e4 d4" in result["abc"]
+        assert any("overlapping notes" in warning for warning in result["warnings"])
