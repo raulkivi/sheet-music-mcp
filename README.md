@@ -74,9 +74,10 @@ The pages live in [ui/](ui/README.md); `ui/apps.config.mjs` lists them.
 The Rehearsal Studio, one page for library, score, practice, coaching, recognition, editing,
 comparison, export and setup workflows, is built and tested in `ui/` but shipped in no server
 wheel: it needs tools of several servers at once, which one MCP App cannot call. A local Studio
-host that starts the servers and serves the page on this computer is planned
-([design](ui/docs/rehearsal-studio-host-design.md)). Until it exists, the page's production entry
-uses `UnavailableStudioHost`, and the workflows run only against the deterministic test hosts.
+host is being built ([design](ui/docs/rehearsal-studio-host-design.md)): from a checkout,
+`npm run studio-host` in `ui/` starts the servers and serves the page on `http://127.0.0.1` only,
+and its Setup tab shows each server's health. The View, Practice and Coach workflows through it
+are not done yet; until they are, they run only against the deterministic test hosts.
 
 ## Security
 

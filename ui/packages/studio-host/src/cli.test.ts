@@ -1,27 +1,45 @@
-import { describe, expect, it } from "vitest";
+import { EventEmitter } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { afterEach, describe, expect, it } from "vitest";
 import type { CapabilitySnapshot } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { SERVER_IDS } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
-import { formatSnapshot, parseCliArgs, UsageError } from "./cli.ts";
+import { STUDIO_WIRE } from "@sheet-music-mcp/ui-kit/studio/HttpStudioHost";
+import { formatSnapshot, main, parseCliArgs, UsageError } from "./cli.ts";
+import { OWNER_FILE, RUN_FOLDER_PREFIX } from "./runFolders.ts";
 
 describe("parseCliArgs", () => {
-  it("defaults to the checkout that holds this package", () => {
-    expect(parseCliArgs([], "/repo")).toEqual({ kind: "checkout", repoRoot: "/repo", serverLogs: false });
+  it("defaults to serving the page for the checkout that holds this package", () => {
+    expect(parseCliArgs([], "/repo")).toEqual({ kind: "checkout", repoRoot: "/repo", serverLogs: false, mode: "serve", port: 0 });
   });
 
-  it("reads a config file, an output root and the server log switch", () => {
-    expect(parseCliArgs(["--config", "host.json", "--output-root", "/tmp/out", "--server-logs"], "/repo")).toEqual({
+  it("reads a config file, an output root, a port, the check mode and the server log switch", () => {
+    expect(parseCliArgs(["--config", "host.json", "--output-root", "/tmp/out", "--server-logs", "--port", "4180"], "/repo")).toEqual({
       kind: "config",
       configFile: "host.json",
       outputRoot: "/tmp/out",
       serverLogs: true,
+      mode: "serve",
+      port: 4180,
     });
-    expect(parseCliArgs(["--checkout", "/other"], "/repo")).toMatchObject({ kind: "checkout", repoRoot: "/other" });
+    expect(parseCliArgs(["--checkout", "/other", "--check"], "/repo")).toMatchObject({ kind: "checkout", repoRoot: "/other", mode: "check" });
   });
 
-  it("refuses unknown options, missing values and both sources at once", () => {
-    expect(() => parseCliArgs(["--listen", "0.0.0.0"], "/repo")).toThrow(UsageError);
+  it("has no option that changes the listening address (security 1)", () => {
+    for (const option of ["--listen", "--host", "--address", "--bind", "--listen=0.0.0.0", "--public"]) {
+      expect(() => parseCliArgs([option, "0.0.0.0"], "/repo"), option).toThrow(UsageError);
+    }
+  });
+
+  it("refuses unknown options, missing values, bad ports and both sources at once", () => {
     expect(() => parseCliArgs(["--config"], "/repo")).toThrow(UsageError);
     expect(() => parseCliArgs(["--config", "a.json", "--checkout", "/r"], "/repo")).toThrow(UsageError);
+    for (const port of ["-1", "65536", "80a", "1.5", ""]) {
+      expect(() => parseCliArgs(["--port", port], "/repo"), port).toThrow(UsageError);
+    }
   });
 
   it("recognizes help", () => {
@@ -51,5 +69,81 @@ describe("formatSnapshot", () => {
     expect(text).toMatch(/pitch-mcp\s+unreachable\s+-\s+0/);
     expect(text).toMatch(/omr-mcp\s+not configured\s+-\s+0/);
     expect(lines.at(-1)).toBe("Assistant: not configured (no assistant in this release)");
+  });
+});
+
+describe("main, serving the page", () => {
+  const folders: string[] = [];
+  afterEach(() => {
+    for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+  });
+
+  function folder(prefix: string): string {
+    const made = mkdtempSync(join(tmpdir(), prefix));
+    folders.push(made);
+    return made;
+  }
+
+  function get(url: string): Promise<{ status: number; body: string }> {
+    return new Promise((resolve, reject) => {
+      httpRequest(url, (response) => {
+        let body = "";
+        response.on("data", (chunk: Buffer) => (body += chunk.toString()));
+        response.on("end", () => resolve({ status: response.statusCode ?? 0, body }));
+      })
+        .on("error", reject)
+        .end();
+    });
+  }
+
+  it("removes leftover run folders, serves the page until Ctrl+C and never prints the token", async () => {
+    const temp = folder("studio-host-cli-tmp-");
+    const stale = join(temp, `${RUN_FOLDER_PREFIX}old`);
+    mkdirSync(stale);
+    writeFileSync(join(stale, OWNER_FILE), "999999999");
+    const old = new Date(Date.now() - 3 * 3_600_000);
+    utimesSync(stale, old, old);
+    const pageFile = join(folder("studio-host-cli-page-"), "rehearsal-studio.html");
+    writeFileSync(pageFile, "<!doctype html><html><head><script>1</script></head><body></body></html>");
+    const emptyCheckout = folder("studio-host-cli-checkout-");
+
+    const signals = new EventEmitter();
+    const stdout = new PassThrough();
+    let printed = "";
+    stdout.on("data", (chunk: Buffer) => (printed += chunk.toString()));
+    const exit = main(["--checkout", emptyCheckout], { signals, stdout, stderr: new PassThrough(), pageFile, tempDir: temp });
+
+    while (!/http:\/\/127\.0\.0\.1:\d+\//.test(printed)) await new Promise((resolve) => setTimeout(resolve, 10));
+    const url = /http:\/\/127\.0\.0\.1:\d+\//.exec(printed)![0];
+    expect(existsSync(stale)).toBe(false);
+    const runs = readdirSync(temp).filter((name) => name.startsWith(RUN_FOLDER_PREFIX));
+    expect(runs).toHaveLength(1);
+
+    const page = await get(url);
+    expect(page.status).toBe(200);
+    const token = new RegExp(`name="${STUDIO_WIRE.sessionMeta}" content="([^"]+)"`).exec(page.body)![1]!;
+    expect(token.length).toBeGreaterThanOrEqual(43);
+    expect(printed).not.toContain(token);
+
+    signals.emit("SIGINT");
+    expect(await exit).toBe(130);
+    expect(readdirSync(temp).filter((name) => name.startsWith(RUN_FOLDER_PREFIX))).toEqual([]);
+    await expect(get(url)).rejects.toThrow();
+    expect(printed).not.toContain(token);
+  });
+
+  it("explains how to build the page when it is missing", async () => {
+    const stderr = new PassThrough();
+    let text = "";
+    stderr.on("data", (chunk: Buffer) => (text += chunk.toString()));
+    const code = await main(["--checkout", folder("studio-host-cli-checkout-")], {
+      signals: new EventEmitter(),
+      stdout: new PassThrough(),
+      stderr,
+      pageFile: join(folder("studio-host-cli-none-"), "missing.html"),
+      tempDir: folder("studio-host-cli-tmp-"),
+    });
+    expect(code).toBe(2);
+    expect(text).toContain("npm run build");
   });
 });

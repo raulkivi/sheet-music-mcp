@@ -34,6 +34,7 @@ const VERSION = /^[0-9][0-9A-Za-z.+!_-]{0,63}$/;
 /**
  * Variables a server child inherits. uv needs a home, a path and, behind a proxy, the proxy and
  * certificate settings to fetch packages; nothing else is passed, so no unrelated secret leaks.
+ * The proxy settings (PROXY_ENV) reach only servers started from published packages.
  */
 export const INHERITED_ENV: readonly string[] = [
   "PATH",
@@ -65,6 +66,19 @@ export const INHERITED_ENV: readonly string[] = [
   "SSL_CERT_FILE",
   "SSL_CERT_DIR",
 ];
+
+/**
+ * Proxy settings. A server installed with uvx may need them to download itself; a checkout server
+ * runs from its synced environment and gets none, so it has no route out through the proxy.
+ */
+export const PROXY_ENV: ReadonlySet<string> = new Set([
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "no_proxy",
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -132,6 +146,7 @@ export interface LaunchOptions {
 export function launchSpec(server: ServerId, source: LaunchSource, options: LaunchOptions): LaunchSpec {
   const env: Record<string, string> = {};
   for (const name of INHERITED_ENV) {
+    if (source.kind === "checkout" && PROXY_ENV.has(name)) continue;
     const value = options.env[name];
     if (value !== undefined) env[name] = value;
   }

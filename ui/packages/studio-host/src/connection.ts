@@ -2,8 +2,8 @@
 // rest of the host sees only ServerConnection, so tests can substitute an in-memory fake.
 
 import { Client } from "@modelcontextprotocol/client";
-import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import type { LaunchSpec } from "./launchConfig.ts";
+import { ProcessTransport } from "./processTransport.ts";
 
 /** The parts of an MCP tool result the host reads. */
 export interface ToolCallResult {
@@ -19,7 +19,7 @@ export interface ServerConnection {
   readonly closed: Promise<void>;
   listTools(): Promise<string[]>;
   callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<ToolCallResult>;
-  /** Ends the child: closes its stdin, then SIGTERM, then SIGKILL. */
+  /** Ends the child and the processes it started: end of stdin, then SIGTERM, then SIGKILL. */
   close(): Promise<void>;
 }
 
@@ -50,6 +50,8 @@ export interface StdioConnectorOptions {
   serverLogs?: NodeJS.WritableStream;
   /** Called with each child's process id as soon as it is spawned. */
   onSpawn?: (pid: number) => void;
+  /** How long each stop step may take before the next, harder one. */
+  stopGraceMs?: number;
 }
 
 /** Default start budget: a first `uvx` run downloads the server and its dependencies. */
@@ -60,7 +62,6 @@ export const DEFAULT_MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
 export const APPS_EXTENSION = "io.modelcontextprotocol/ui";
 export const APP_MIME_TYPE = "text/html;profile=mcp-app";
 const STDERR_TAIL_CHARS = 4096;
-const CLOSE_GRACE_MS = 1_000;
 const MAX_TOOLS = 1_000;
 
 function errorCode(error: unknown): string | undefined {
@@ -72,34 +73,29 @@ function errorCode(error: unknown): string | undefined {
   return undefined;
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms).unref());
-}
-
 /** Starts servers as stdio children: no shell, the spec's command and arguments only. */
 export function stdioConnector(options: StdioConnectorOptions = {}): Connector {
   const startTimeoutMs = options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS;
   return async (spec, signal) => {
-    const transport = new StdioClientTransport({
+    const transport = new ProcessTransport({
       command: spec.command,
       args: spec.args,
       env: spec.env,
       ...(spec.cwd === undefined ? {} : { cwd: spec.cwd }),
-      stderr: "pipe",
       maxBufferSize: options.maxMessageBytes ?? DEFAULT_MAX_MESSAGE_BYTES,
+      ...(options.stopGraceMs === undefined ? {} : { stopGraceMs: options.stopGraceMs }),
     });
     // The pipe exists before start, so nothing early is lost, and it is always drained, so a
     // chatty server never blocks on a full pipe.
     let tail = "";
-    const stderr = transport.stderr as NodeJS.ReadableStream | null;
-    if (options.serverLogs !== undefined) stderr?.pipe(options.serverLogs, { end: false });
-    stderr?.on("data", (chunk: Buffer | string) => {
+    if (options.serverLogs !== undefined) transport.stderr.pipe(options.serverLogs, { end: false });
+    transport.stderr.on("data", (chunk: Buffer | string) => {
       tail = (tail + chunk.toString()).slice(-STDERR_TAIL_CHARS);
     });
     const start = transport.start.bind(transport);
     transport.start = async () => {
       await start();
-      if (transport.pid !== null) options.onSpawn?.(transport.pid);
+      if (transport.pid !== undefined) options.onSpawn?.(transport.pid);
     };
 
     const client = new Client(
@@ -148,7 +144,7 @@ export function stdioConnector(options: StdioConnectorOptions = {}): Connector {
       if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
     }
 
-    const pid = transport.pid ?? undefined;
+    const pid = transport.pid;
     return {
       pid,
       closed,
@@ -169,8 +165,9 @@ export function stdioConnector(options: StdioConnectorOptions = {}): Connector {
         )) as ToolCallResult;
       },
       async close() {
+        // The transport escalates to SIGKILL for the whole group, so this settles.
         await client.close().catch(() => {});
-        await Promise.race([closed, delay(CLOSE_GRACE_MS)]);
+        await transport.close();
       },
     };
   };

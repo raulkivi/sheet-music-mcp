@@ -1,16 +1,18 @@
-// Checkout script for phase 1: starts the configured servers, prints what discovery found, and
-// stops every server again. Run from ui/: npm run studio-host -- [options]
-// Phase 2 replaces the one-shot run with the loopback page server.
+// Checkout script for the local Studio host. Run from ui/: npm run studio-host -- [options]
+// By default it serves the Studio page on the loopback interface until Ctrl+C; with --check it
+// starts the servers, prints what discovery found and stops them (phase 1's one-shot run).
 
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { CapabilitySnapshot } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { SERVER_IDS } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { createStudioHost } from "./host.ts";
+import { startStudioServer } from "./http/server.ts";
 import { checkoutConfig, ConfigError, parseHostConfig, type HostConfig } from "./launchConfig.ts";
-import { stopOnSignals } from "./shutdown.ts";
+import { createRunFolder, removeStaleRunFolders } from "./runFolders.ts";
+import { stopOnSignals, type SignalSource } from "./shutdown.ts";
 
 export class UsageError extends Error {
   constructor(message: string) {
@@ -19,21 +21,37 @@ export class UsageError extends Error {
   }
 }
 
+interface RunOptions {
+  outputRoot?: string;
+  serverLogs: boolean;
+  mode: "serve" | "check";
+  /** 0 picks a free port. The address is always loopback and cannot be changed. */
+  port: number;
+}
+
 export type CliArgs =
   | { kind: "help" }
-  | { kind: "checkout"; repoRoot: string; outputRoot?: string; serverLogs: boolean }
-  | { kind: "config"; configFile: string; outputRoot?: string; serverLogs: boolean };
+  | ({ kind: "checkout"; repoRoot: string } & RunOptions)
+  | ({ kind: "config"; configFile: string } & RunOptions);
 
-export const USAGE = `Usage: npm run studio-host -- [--checkout DIR | --config FILE] [--output-root DIR] [--server-logs]
+export const USAGE = `Usage: npm run studio-host -- [--checkout DIR | --config FILE] [--port N] [--check] [--output-root DIR] [--server-logs]
 
-Starts the six sheet-music servers, prints whether each is reachable and healthy, then stops them.
+Serves the Rehearsal Studio on this computer (http://127.0.0.1 only) and starts the six
+sheet-music servers it needs. Press Ctrl+C to stop the page and every server.
 
   --checkout DIR     run every server from its folder in this checkout (default: this repository)
   --config FILE      JSON file naming, per server, {"source": "uvx", "version": "..."} or
                      {"source": "checkout", "directory": "..."}
+  --port N           the port on 127.0.0.1 (default: a free port)
+  --check            print whether each server is reachable and healthy, then stop
   --output-root DIR  where the servers write files (default: a new temporary folder, removed after)
   --server-logs      show the servers' own log output
 `;
+
+function parsePort(text: string): number {
+  if (!/^[0-9]{1,5}$/.test(text) || Number(text) > 65_535) throw new UsageError("--port needs a number from 0 to 65535.");
+  return Number(text);
+}
 
 /** Parses the command line; `defaultRepoRoot` is the checkout that holds this script. */
 export function parseCliArgs(argv: readonly string[], defaultRepoRoot: string): CliArgs {
@@ -41,6 +59,8 @@ export function parseCliArgs(argv: readonly string[], defaultRepoRoot: string): 
   let configFile: string | undefined;
   let outputRoot: string | undefined;
   let serverLogs = false;
+  let mode: RunOptions["mode"] = "serve";
+  let port = 0;
   const value = (index: number, option: string): string => {
     const next = argv[index + 1];
     if (next === undefined || next.startsWith("--")) throw new UsageError(`${option} needs a value.`);
@@ -64,17 +84,25 @@ export function parseCliArgs(argv: readonly string[], defaultRepoRoot: string): 
         outputRoot = value(index, option);
         index += 1;
         break;
+      case "--port":
+        port = parsePort(value(index, option));
+        index += 1;
+        break;
+      case "--check":
+        mode = "check";
+        break;
       case "--server-logs":
         serverLogs = true;
         break;
       default:
+        // There is deliberately no option for the listening address (loopback only).
         throw new UsageError(`Unknown option ${option}.`);
     }
   }
   if (checkout !== undefined && configFile !== undefined) {
     throw new UsageError("Use either --checkout or --config, not both.");
   }
-  const common = { ...(outputRoot === undefined ? {} : { outputRoot }), serverLogs };
+  const common: RunOptions = { ...(outputRoot === undefined ? {} : { outputRoot }), serverLogs, mode, port };
   if (configFile !== undefined) return { kind: "config", configFile, ...common };
   return { kind: "checkout", repoRoot: checkout ?? defaultRepoRoot, ...common };
 }
@@ -115,41 +143,104 @@ function loadConfig(args: Exclude<CliArgs, { kind: "help" }>): HostConfig {
   return parseHostConfig(raw, dirname(file));
 }
 
-export async function main(argv: readonly string[]): Promise<number> {
-  const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+export interface MainDeps {
+  signals: SignalSource;
+  stdout: NodeJS.WritableStream;
+  stderr: NodeJS.WritableStream;
+  /** The built Studio page. */
+  pageFile: string;
+  /** Where run folders are created and leftovers looked for. */
+  tempDir: string;
+}
+
+const UI_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+
+export function defaultDeps(): MainDeps {
+  return {
+    signals: process,
+    stdout: process.stdout,
+    stderr: process.stderr,
+    pageFile: resolve(UI_ROOT, "dist", "rehearsal-studio.html"),
+    tempDir: tmpdir(),
+  };
+}
+
+/** Runs the script; resolves with the exit status (130 or 143 after Ctrl+C or SIGTERM). */
+export async function main(argv: readonly string[], deps: MainDeps = defaultDeps()): Promise<number> {
+  const repoRoot = resolve(UI_ROOT, "..");
   let args: CliArgs;
   let config: HostConfig;
   try {
     args = parseCliArgs(argv, repoRoot);
     if (args.kind === "help") {
-      process.stdout.write(USAGE);
+      deps.stdout.write(USAGE);
       return 0;
     }
     config = loadConfig(args);
   } catch (error) {
     if (error instanceof UsageError || error instanceof ConfigError) {
-      process.stderr.write(`${error.message}\n\n${USAGE}`);
+      deps.stderr.write(`${error.message}\n\n${USAGE}`);
       return 2;
     }
     throw error;
   }
+  let page: string | undefined;
+  if (args.mode === "serve") {
+    if (!existsSync(deps.pageFile)) {
+      deps.stderr.write("The Studio page is not built yet. Run this from ui/ first: npm run build -- rehearsal-studio\n");
+      return 2;
+    }
+    page = readFileSync(deps.pageFile, "utf8");
+  }
 
-  const temporary = args.outputRoot === undefined ? mkdtempSync(resolve(tmpdir(), "sheet-music-studio-")) : undefined;
-  const outputRoot = args.outputRoot === undefined ? temporary! : resolve(args.outputRoot);
+  // Runs killed hard leave their output folders behind; remove those of earlier runs.
+  removeStaleRunFolders({ parent: deps.tempDir });
+  const temporary = args.outputRoot === undefined ? createRunFolder(deps.tempDir) : undefined;
+  const outputRoot = temporary ?? resolve(args.outputRoot!);
   const cleanup = () => {
     if (temporary !== undefined) rmSync(temporary, { recursive: true, force: true });
   };
   const host = createStudioHost({
     config,
     outputRoot,
-    connectorOptions: args.serverLogs ? { serverLogs: process.stderr } : {},
+    connectorOptions: args.serverLogs ? { serverLogs: deps.stderr } : {},
   });
+
+  if (page !== undefined) {
+    let server: Awaited<ReturnType<typeof startStudioServer>>;
+    try {
+      server = await startStudioServer({ host, page, port: args.port, log: (line) => deps.stderr.write(`${line}\n`) });
+    } catch (error) {
+      await host.stop();
+      cleanup();
+      deps.stderr.write(`The Studio host could not listen: ${error instanceof Error ? error.message : String(error)}\n`);
+      return 1;
+    }
+    deps.stdout.write(
+      `Rehearsal Studio: ${server.url}\nOpen this address in a browser on this computer. Servers start when the page first asks for them; a first start can take minutes while uv installs them.\nPress Ctrl+C to stop the Studio and every server.\n`,
+    );
+    return new Promise<number>((done) => {
+      const remove = stopOnSignals(
+        deps.signals,
+        async () => {
+          deps.stdout.write("\nStopping the Studio and the servers...\n");
+          await server.close();
+          await host.stop();
+          cleanup();
+          remove();
+          deps.stdout.write("Stopped all servers.\n");
+        },
+        done,
+      );
+    });
+  }
+
   let interrupted = false;
   const removeHandlers = stopOnSignals(
-    process,
+    deps.signals,
     async () => {
       interrupted = true;
-      process.stdout.write("\nStopping the servers...\n");
+      deps.stdout.write("\nStopping the servers...\n");
       await host.stop();
       cleanup();
     },
@@ -157,19 +248,19 @@ export async function main(argv: readonly string[]): Promise<number> {
   );
   try {
     const configured = Object.keys(config.servers).length;
-    process.stdout.write(
+    deps.stdout.write(
       `Starting ${configured} server${configured === 1 ? "" : "s"}. A first start can take minutes while uv installs them. Press Ctrl+C to stop.\n`,
     );
     const snapshot = await host.discover();
     // After Ctrl+C the signal handler stops the servers and exits; the half-done table is noise.
     if (interrupted) return new Promise<number>(() => {});
-    process.stdout.write(`\n${formatSnapshot(snapshot)}`);
+    deps.stdout.write(`\n${formatSnapshot(snapshot)}`);
   } finally {
     await host.stop();
     removeHandlers();
     cleanup();
   }
-  process.stdout.write("Stopped all servers.\n");
+  deps.stdout.write("Stopped all servers.\n");
   return 0;
 }
 
