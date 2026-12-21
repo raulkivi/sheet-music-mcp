@@ -1,6 +1,6 @@
 # pitch-mcp Requirements
 
-**Last changed:** 2026-12-04 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Purpose
 
@@ -35,6 +35,19 @@ Grading rules for the per-note breakdown:
   holding the final note) MUST NOT turn a well-sung first or last note into `no_signal`. Only frames
   within a note's time widened by max(0.15 s, 75% of its length) count for that note.
 - A note's deviation MUST be the median of its stable middle (FR-15), not of every frame.
+- The recording MUST NOT be assumed to start with the first note or to keep the written tempo
+  (PIT-1). Frames are assigned to notes in order by pitch, a time warp is fitted from the frames
+  that match their note within 50 cents, and the note windows above are applied in warped time.
+  A lead-in, a breath, a take 20% slow or fast, or a take stopped early grades the sung notes on
+  their own frames; a wrong note stays graded against its own note. When under 20% of the frames
+  match, the written timing is used unchanged.
+- `octave_shift` (`"auto"` by default, or -1, 0, 1) grades a take sung whole octaves away from the
+  part against the part moved by that many octaves (PIT-9); `"auto"` picks the shift that matches
+  clearly more frames than no shift. The result reports the shift used.
+- The reference notes MUST be the part's sounding pitches (a transposing part, such as a tenor
+  written an octave up, through `sheet_music_mcp_core.sounding`), with repeats expanded, tied notes
+  merged, grace notes skipped and the first voice of a part with several (PIT-8). If repeats cannot
+  be expanded the written order is used and a warning is logged.
 
 ### FR-2 — Score loading
 
@@ -86,6 +99,34 @@ Each response MUST include:
 The server MUST stop the microphone stream, clean up the session, and return a summary when requested.
 
 The summary MUST include total measures sung, average accuracy in cents, and an accuracy histogram.
+The histogram counts notes, one per note of the selection, as `analyze_recording` does; a note the
+take never reached counts as `no_signal`. `measures_covered` counts measures where the take was
+heard (a note not `no_signal`), on both paths.
+
+### FR-16 - Following a live take (remediation 2026-12)
+
+- The follower (`follower.NoteFollower`) MUST move by pitch, not by the clock alone (PIT-2..PIT-4):
+  equal pitches in a row are separate notes, a tied note is one note, a late start or a scoop does
+  not skip notes, and a wrong note that equals a later note does not jump the take ahead. It goes
+  back only to a note that has no frames yet.
+- Its clock starts at the first matching voiced frame and follows the singer's tempo; the score's
+  tempo map (`sheet_music_mcp_core.tempos`, quarter notes per minute, compound meters included)
+  sets the expected note lengths (PIT-5). `tempo_bpm` overrides it, in quarter notes per minute,
+  20 to 400; anything else is `INVALID_PARAMETER` (PIT-12).
+- A restarted take (a second `start_monitoring`) starts from nothing: the old source is released
+  first and the previous take's frames are cleared (PIT-6).
+- `octave_shift` (`"auto"` by default) works live too; `"auto"` settles after 6 confirming frames
+  at the start of the take and then stays (PIT-9).
+- The live detector MUST NOT report audible singing as `no_signal`: its level gate is -50 dBFS RMS
+  (`MIN_RMS`), and a noisy frame gets a lower confidence (`uncertain`) rather than a wrong pitch
+  (PIT-10).
+- Frames are kept per note, at most 4096 per note (older ones decimated), so a long take has
+  bounded memory (PIT-13). A failure in the audio callback marks the session `failed`: the next
+  `get_current_position` returns `PROCESSING_FAILED` and `list_sessions` shows `failed`. The device
+  queue is bounded (128 blocks); dropped blocks are counted, not queued forever.
+- A device that refuses 22 050 Hz is opened at its own rate and resampled (PIT-14).
+- Blocking work (analysis, score loading, opening and closing the device, pushed chunks) MUST run
+  off the event loop (PIT-7).
 
 ### FR-6 — Capability reporting
 
@@ -120,7 +161,8 @@ opaque score reference, `start_monitoring` / pushed chunks for capture, and the 
 
 A session that sees no activity for `PITCH_SESSION_IDLE_MINUTES` (IR-8, default 10) MUST be
 closed: its microphone stream stopped and its memory freed. Activity is `load_score` (creation),
-`start_monitoring` and `get_current_position`. Sessions that were loaded but never started expire
+`start_monitoring`, `get_current_position`, and voiced audio reaching the session (a singer who
+never polls is not timed out mid-take, PIT-11); silence alone is not activity. Sessions that were loaded but never started expire
 too. `0` disables the timeout.
 
 The summary of a timed-out session MUST stay available to `stop_monitoring` for 1 hour (IR-6), and
@@ -171,8 +213,8 @@ removed before the error is returned, so `list_sessions` shows no orphan.
 least 2 consecutive notes that are all flat (< −25 cents) or all sharp (> +25 cents), ranked by
 notes × |average cents|, each with a plain-words `text` such as
 `"flat on E5 in m.12–14 (-35 cents avg)"` (one pitch) or
-`"flat in m.12–14 (-35 cents avg over 4 notes)"`; sharp averages carry a `+`. Consecutive
-entries for the same note (measure, beat, expected pitch) count as one note with their
+`"flat in m.12–14 (-35 cents avg over 4 notes)"`; sharp averages carry a `+`. Consecutive live
+entries for the same note (note index, measure, beat, expected pitch) count as one note with their
 stable-middle median cents (FR-15), so the per-frame live history and the per-note offline results give the same highlights.
 A `no_signal` or on-pitch note ends a run. A summary with no data has `highlights: []`.
 Each highlight also carries `pitch`: the expected pitch name when every note of the run has the
@@ -188,9 +230,10 @@ a note's frames with it, for the highlights (FR-11) and for `notes` below.
 
 The `stop_monitoring` summary MUST carry `notes`: one entry per note sung, in order,
 `{measure, beat, expected, cents, status}` (`aligner.note_summaries`; `analyze_recording` already
-lists every note in `note_accuracy`). `cents` is the rounded stable-middle median, or null when no
+lists every note in `note_accuracy`, and its per-note results are never merged). `cents` is the rounded stable-middle median, or null when no
 reading was graded; `status` is `on_pitch` (within ±25 cents), `sharp` or `flat`, else `uncertain`
-(only uncertain readings) or `no_signal`. A note the singer never reached is absent. The field is
+(only uncertain readings) or `no_signal`. Every note of the selection is listed; a note the
+singer never reached is `no_signal`. The field is
 additive: every other summary field keeps its meaning. The Rehearsal Studio
 Coach counts notes from it (percentage on pitch, evidence per bar); the "possibly wrong note"
 threshold and the evidence minimum are the UI's policy, not the server's.
@@ -209,7 +252,9 @@ In real-time mode, the lag between a singer producing a note and the server repo
 
 ### NFR-3 — Audio format
 
-The offline analysis tool (`analyze_recording`) MUST accept 16-bit PCM WAV files. MP3 and FLAC MUST be rejected with a clear `UNSUPPORTED_FORMAT` error.
+The offline analysis tool (`analyze_recording`) MUST accept 16-bit PCM WAV files. Anything else
+(MP3, FLAC, 8-, 24- or 32-bit WAV, an empty file) MUST be rejected with a clear
+`UNSUPPORTED_FORMAT` error. The format is read from the file header, not the extension (PIT-15).
 
 ### NFR-4 — Session isolation
 
@@ -254,6 +299,7 @@ Input:
   part        string  required  part to compare against: ID, name or voice (e.g. "P1", "Soprano", "S")
   part_id     string            deprecated alias of `part` (removed next minor); one of the two is required
   measures    [int, int]        optional printed bar range [start, end]; the recording covers those bars (FR-9)
+  octave_shift "auto"|-1|0|1    optional, default "auto": octaves the take is sung away from the part (FR-1)
 
 Output:
   part_id             string   MusicXML score-part id of the analysed part (e.g. "P1")
@@ -279,6 +325,7 @@ Output:
     notes      integer
     avg_cents  integer       signed mean of the notes' cents
     text       string        e.g. "flat on E5 in m.12–14 (-35 cents avg)"
+  octave_shift        integer   the shift used (-1, 0 or 1)
 ```
 
 ### IR-3 — Tool: `load_score`
@@ -290,7 +337,8 @@ Input:
                                    exactly one of musicxml / musicxml_path (schema oneOf)
   part           string  required  part to monitor: ID, name or voice (e.g. "P1", "Soprano", "S")
   part_id        string            deprecated alias of `part` (removed next minor); one of the two is required
-  measures       [int, int]        optional printed bar range [start, end] to practise (FR-9)
+  measures       [int, int]        optional printed bar range [start, end] to practice (FR-9)
+  octave_shift   "auto"|-1|0|1     optional, default "auto" (FR-16)
 
 Output:
   session_id       string
@@ -309,8 +357,9 @@ Input:
   musicxml       string            MusicXML text of the score to practise
   musicxml_path  string            path to the score; exactly one of musicxml / musicxml_path
   part           string  required  part to sing: ID, name or voice (no deprecated `part_id`)
-  tempo_bpm      integer optional  override score tempo; default: score tempo
+  tempo_bpm      integer optional  override score tempo, quarter notes per minute, 20..400
   measures       [int, int]        optional printed bar range [start, end] (FR-9)
+  octave_shift   "auto"|-1|0|1     optional, default "auto" (FR-16)
 
 Output: load_score's fields plus start_monitoring's
   session_id, part_id, part_name, measure_count, duration_seconds, status ("started")
@@ -321,7 +370,7 @@ Output: load_score's fields plus start_monitoring's
 ```
 Input:
   session_id  string   required
-  tempo_bpm   integer  optional  override score tempo; default: score tempo
+  tempo_bpm   integer  optional  override score tempo, quarter notes per minute, 20..400
   source      string   optional  "server_mic" (default) | "pushed"
 
 Output:
@@ -375,7 +424,10 @@ Output:
   sung_pitch_hz   float
   accuracy_cents  float
   status          string   "on_pitch" | "sharp" | "flat" | "uncertain" | "no_signal"
+  octave_shift    integer  the shift in use (-1, 0 or 1)
 ```
+
+A session whose audio processing failed returns `PROCESSING_FAILED` (FR-16).
 
 Before the first detected pitch, `measure`, `beat` and `expected_note` are those of the
 session's first note (with `measures`, a note in the first selected bar or later).
@@ -400,12 +452,13 @@ Output:
     avg_accuracy_cents   float
     accuracy_histogram   object (same structure as analyze_recording)
     highlights           list[object] (same structure as analyze_recording; [] with no data)
-    notes                list[object] one per note sung (FR-15)
+    notes                list[object] one per note of the selection (FR-15)
       measure  integer
       beat     float
       expected string
       cents    integer|null  stable-middle median; null when nothing was graded
       status   string        "on_pitch" | "sharp" | "flat" | "uncertain" | "no_signal"
+    octave_shift         integer the shift used (-1, 0 or 1)
   timed_out   boolean  true when the idle timeout had already closed the session (FR-7)
 ```
 
@@ -490,7 +543,7 @@ Output:
     session_id    string
     part_id       string   MusicXML score-part id
     part_name     string
-    state         string   "loaded" (no microphone) | "monitoring" (microphone open)
+    state         string   "loaded" (no microphone) | "monitoring" (microphone open) | "failed" (audio processing failed)
     idle_seconds  float    seconds since the last activity, one decimal
 ```
 
@@ -515,7 +568,7 @@ Output:
   server                  string
   version                 string
   input_formats           list[string]   ["musicxml", "mxl", "wav"]
-  input_parameters        list[string]   ["musicxml", "musicxml_path"]  (the score parameter pair)
+  input_parameters        list[string]   ["musicxml", "musicxml_path", "measures", "octave_shift"]
   output_formats          list[string]   ["json"]
   tools                   list[string]
   pitch_backend           string         "librosa"
@@ -550,7 +603,7 @@ folders, `os.pathsep`-separated) and `SHEET_MUSIC_MAX_SCORE_BYTES` (default 16 M
 | `INVALID_INPUT` | MusicXML cannot be parsed (inline or from `musicxml_path`) |
 | `INVALID_PARAMETER` | Part name not found in score; both or neither of `musicxml` / `musicxml_path`; `musicxml_path` outside the read roots or with a wrong suffix; `measures` reversed, malformed or outside the score (with a `hint` naming its first and last bars) |
 | `SESSION_NOT_FOUND` | session_id is unknown; call `load_score` first. If the idle timeout closed it, the error adds a `hint`: "The session timed out after N minutes idle; call stop_monitoring for the summary, then load_score to start again." |
-| `PROCESSING_FAILED` | Microphone unavailable; no pitch detected; audio hardware error |
+| `PROCESSING_FAILED` | Microphone unavailable; no pitch detected; audio hardware error; a live session whose audio processing failed |
 
 ---
 
@@ -564,8 +617,8 @@ folders, `os.pathsep`-separated) and `SHEET_MUSIC_MAX_SCORE_BYTES` (default 16 M
   moved up an octave (`pitch_detector.undo_subharmonics`)
 - Real-time audio: sounddevice — installs without a build step; requires `libportaudio2` at runtime
 - Real-time pitch detection in the audio callback thread uses YIN autocorrelation — no heavy libraries in the audio thread
-- Score alignment: DTW via dtaidistance, on a pitch helix (one turn per octave) so an octave slip
-  stays with its own note
+- Score alignment: an ordered frame-to-note assignment with a capped pitch cost and a time warp
+  (`warping.py`); an octave slip stays with its own note because the pitch cost is capped
 - `aubio` is excluded: no Python 3.13 wheel
 - `crepe` is excluded from default install: build failure in uv due to missing `pkg_resources`
 - Audio callback MUST NOT perform I/O, locking, or heavy computation — keep it minimal
@@ -584,7 +637,12 @@ Unit tests MUST cover:
 - Note sequence extraction from a SATB MusicXML fixture
 - Session lifecycle: create, start, poll, stop, verify cleanup
 - `FILE_NOT_FOUND` error for missing audio file
-- `UNSUPPORTED_FORMAT` error for non-WAV input
+- `UNSUPPORTED_FORMAT` error for anything but 16-bit PCM WAV, by header (`tests/test_audio_format.py`)
+- Remediation (PIT-1..PIT-15) on synthesized takes: offline timing (lead-in, breath, 80% and
+  120% tempo, early stop, wrong note), live following (repeats, ties, late start with scoops, wrong
+  and skipped notes, restart), octave shift, tempo map and 6/8, sounding pitch, repeats and voices,
+  quiet and noisy singers, singing as activity, bounded history, failures surfaced, device rate,
+  handlers off the event loop
 - Unknown part error with `choices`; selection by ID, name and voice, same-named and unnamed parts (`tests/test_part_selection.py`)
 - Unknown session ID error
 - Idle timeout with a fake clock (`tests/test_session_timeout.py`): no reap before the timeout,
@@ -616,9 +674,8 @@ Unit tests MUST cover:
   `health_check` `structuredContent` against `HEALTH_OUTPUT_SCHEMA`, the Setup Doctor link with
   and without a UI build
 
-Unit tests MUST mock sounddevice (no real audio hardware in CI). `dtaidistance` is pure-Python-
-compatible and deterministic, so alignment unit tests run it directly rather than mocking it —
-that's what actually exercises the DTW correctness this module depends on.
+Unit tests MUST mock sounddevice (no real audio hardware in CI). Alignment tests run the real
+assignment and warp on synthesized audio or frames rather than mocking them.
 
 ### TR-2 — Integration tests
 

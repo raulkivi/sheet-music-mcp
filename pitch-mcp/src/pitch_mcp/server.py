@@ -30,7 +30,10 @@ from .health import build_health_report
 from .engine import (
     AUDIO_SOURCES,
     MAX_PUSH_SAMPLE_RATE,
+    MAX_TEMPO_BPM,
     MIN_PUSH_SAMPLE_RATE,
+    MIN_TEMPO_BPM,
+    OCTAVE_SHIFT_CHOICES,
     ProcessingError,
     analyze_recording,
     describe_session,
@@ -39,6 +42,7 @@ from .engine import (
     health_check,
     list_sessions,
     load_score,
+    parse_octave_shift,
     push_audio_chunk,
     start_monitoring,
     start_practice,
@@ -69,11 +73,13 @@ INSTRUCTIONS = (
     "as an ID, name or voice such as 'Alto'; it loads the score and opens the microphone, like "
     "load_score then start_monitoring), get_current_position repeatedly, then stop_monitoring "
     "for the summary and its highlights (where the singer went flat or sharp). "
-    "measures: [start, end] (printed bar numbers) practises or analyses only those bars. "
+    "measures: [start, end] (printed bar numbers) practices or analyzes only those bars; "
+    "octave_shift (default 'auto') grades a part sung an octave away, such as a man singing the soprano line. "
     "Always call stop_monitoring when done: it closes the microphone. Idle sessions close after "
     "PITCH_SESSION_IDLE_MINUTES (default 10); stop_monitoring still returns their summary, and "
     "list_sessions shows the open ones. analyze_recording scores a recorded 16-bit WAV instead. "
-    "Real-time monitoring needs PortAudio; see health_check. "
+    "start_practice needs PortAudio on the server (see health_check); without it the Practice "
+    "Coach page uses the browser microphone: load_score, then start_monitoring with source 'pushed'. "
     "Prefer musicxml_path over inline musicxml and pass on the score paths other tools return; "
     "describe_score lists the part IDs cheaply."
 )
@@ -98,6 +104,18 @@ DEFAULT_UI_REGISTRY = UiRegistry(
 )
 ui_registry = DEFAULT_UI_REGISTRY
 
+OCTAVE_SHIFT_PROPERTY = {
+    "octave_shift": {
+        "enum": list(OCTAVE_SHIFT_CHOICES),
+        "default": "auto",
+        "description": (
+            "Whole octaves the singer sings away from the part: 'auto' (default) detects a "
+            "consistent offset (a tenor singing a soprano line an octave down) and grades relative "
+            "to it; -1, 0 or 1 fixes it. The result reports the shift used as octave_shift."
+        ),
+    }
+}
+
 
 async def list_tools():
     return [
@@ -106,7 +124,7 @@ async def list_tools():
             title="Analyze a recording",
             annotations=ToolAnnotations(**READ_ONLY),
             description=(
-                "Analyse a pre-recorded WAV file against a reference score. "
+                "Analyze a pre-recorded WAV file against a reference score. "
                 "Returns per-note pitch accuracy, a summary histogram and highlights: the worst "
                 "runs of flat or sharp notes in plain words. With measures, the recording is "
                 "compared against those bars only."
@@ -128,6 +146,7 @@ async def list_tools():
                         "description": "(Deprecated: use `part`) Part to compare against.",
                     },
                     **MEASURES_PROPERTY,
+                    **OCTAVE_SHIFT_PROPERTY,
                 },
                 "required": ["audio_path"],
                 "anyOf": [{"required": ["part"]}, {"required": ["part_id"]}],
@@ -158,6 +177,7 @@ async def list_tools():
                         "description": "(Deprecated: use `part`) Part to monitor.",
                     },
                     **MEASURES_PROPERTY,
+                    **OCTAVE_SHIFT_PROPERTY,
                 },
                 "required": [],
                 "anyOf": [{"required": ["part"]}, {"required": ["part_id"]}],
@@ -185,9 +205,12 @@ async def list_tools():
                     },
                     "tempo_bpm": {
                         "type": "integer",
-                        "description": "Override tempo in BPM (default: score tempo)",
+                        "minimum": MIN_TEMPO_BPM,
+                        "maximum": MAX_TEMPO_BPM,
+                        "description": "Override tempo in quarter notes per minute (default: score tempo)",
                     },
                     **MEASURES_PROPERTY,
+                    **OCTAVE_SHIFT_PROPERTY,
                 },
                 "required": ["part"],
                 **exactly_one(),
@@ -214,7 +237,9 @@ async def list_tools():
                     },
                     "tempo_bpm": {
                         "type": "integer",
-                        "description": "Override tempo in BPM (default: score tempo)",
+                        "minimum": MIN_TEMPO_BPM,
+                        "maximum": MAX_TEMPO_BPM,
+                        "description": "Override tempo in quarter notes per minute (default: score tempo)",
                     },
                     "source": {
                         "type": "string",
@@ -307,8 +332,9 @@ async def list_tools():
             title="Practice sessions",
             annotations=ToolAnnotations(**READ_ONLY),
             description=(
-                "List the open practice sessions: session_id, part, state ('loaded' or "
-                "'monitoring' when the microphone is on) and idle_seconds. Sessions close after "
+                "List the open practice sessions: session_id, part, state ('loaded', "
+                "'monitoring' when the microphone is on, or 'failed' when the live analysis broke) "
+                "and idle_seconds. Sessions close after "
                 "PITCH_SESSION_IDLE_MINUTES idle (default 10, shown as idle_timeout_minutes; 0 = never)."
             ),
             input_schema={
@@ -322,7 +348,7 @@ async def list_tools():
             title="Score of a practice session",
             annotations=ToolAnnotations(**READ_ONLY),
             description=(
-                "For the Practice Coach app only: the MusicXML an open session practises, so the "
+                "For the Practice Coach app only: the MusicXML an open session practices, so the "
                 "app can draw it. Takes a session_id, never a path."
             ),
             input_schema={
@@ -369,6 +395,12 @@ async def list_tools():
     ]
 
 
+async def _off_loop(call, *args, **kwargs):
+    """Run blocking engine work (pitch analysis, music21 parsing, closing a stream) in a worker
+    thread, so other requests are served meanwhile (PIT-7). One place to change the policy."""
+    return await asyncio.to_thread(call, *args, **kwargs)
+
+
 async def _reference_score(arguments: dict, ctx) -> str:
     """The score from `musicxml` or `musicxml_path`, checked like inline MusicXML always was.
 
@@ -400,7 +432,7 @@ async def _plain_tool(name: str, arguments: dict, ctx=None) -> list:
             "server": "pitch-mcp",
             "version": __version__,
             "input_formats": ["musicxml", "mxl", "wav"],
-            "input_parameters": ["musicxml", "musicxml_path", "measures"],
+            "input_parameters": ["musicxml", "musicxml_path", "measures", "octave_shift"],
             "output_formats": ["json"],
             "tools": [
                 "analyze_recording",
@@ -452,7 +484,8 @@ async def _analyze_recording(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content("part is required.", "INVALID_INPUT"))
 
     try:
-        result = analyze_recording(audio_path, musicxml, part_id, **_measures(arguments))
+        options = {**_measures(arguments), **_octave_shift(arguments)}
+        result = await _off_loop(analyze_recording, audio_path, musicxml, part_id, **options)
         return _result(present_analysis(result))
     except ProcessingError as e:
         return _error(processing_error_content(e))
@@ -471,7 +504,8 @@ async def _load_score(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content("part is required.", "INVALID_INPUT"))
 
     try:
-        result = load_score(musicxml, part_id, **_measures(arguments))
+        options = {**_measures(arguments), **_octave_shift(arguments)}
+        result = await _off_loop(load_score, musicxml, part_id, **options)
         return _result(present_session(result, describe_session(result["session_id"])))
     except ProcessingError as e:
         return _error(processing_error_content(e))
@@ -490,8 +524,9 @@ async def _start_practice(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content("part is required.", "INVALID_INPUT"))
 
     try:
-        result = start_practice(
-            musicxml, part_id, tempo_bpm=arguments.get("tempo_bpm"), **_measures(arguments)
+        options = {**_measures(arguments), **_octave_shift(arguments)}
+        result = await _off_loop(
+            start_practice, musicxml, part_id, tempo_bpm=arguments.get("tempo_bpm"), **options
         )
         return _result(present_session(result, describe_session(result["session_id"])))
     except ProcessingError as e:
@@ -567,7 +602,7 @@ async def _stop_monitoring(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content(err, "INVALID_INPUT"))
 
     try:
-        return _result(present_stop(stop_monitoring(session_id)))
+        return _result(present_stop(await _off_loop(stop_monitoring, session_id)))
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
@@ -603,7 +638,9 @@ async def _push_audio_chunk(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content(err, "INVALID_INPUT"))
 
     try:
-        position = push_audio_chunk(session_id, arguments.get("pcm_b64", ""), arguments.get("sample_rate"))
+        position = await _off_loop(
+            push_audio_chunk, session_id, arguments.get("pcm_b64", ""), arguments.get("sample_rate")
+        )
         return _result(present_pushed_position(position))
     except ProcessingError as e:
         return _error(processing_error_content(e))
@@ -642,6 +679,14 @@ def _measures(arguments: dict) -> dict:
     """``{"measures": ...}`` when the call names a range, else nothing: the engine call without
     one is exactly the one earlier releases made."""
     return {"measures": arguments["measures"]} if arguments.get("measures") is not None else {}
+
+
+def _octave_shift(arguments: dict) -> dict:
+    """``{"octave_shift": ...}`` when the call names one, else nothing (the engine default is
+    auto). Raises ProcessingError (INVALID_PARAMETER) for a value outside the choices."""
+    if "octave_shift" not in arguments:
+        return {}
+    return {"octave_shift": parse_octave_shift(arguments["octave_shift"])}
 
 
 def _active_backend() -> str:

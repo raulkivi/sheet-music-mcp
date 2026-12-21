@@ -29,6 +29,8 @@ class SungNote:
     end_sec: float
     vibrato_hz: float = 0.0
     vibrato_cents: float = 0.0
+    scoop_sec: float = 0.0  # the note starts this long gliding up from scoop_cents below
+    scoop_cents: float = 0.0
 
 
 def reference_notes(musicxml: str, part: str = "Soprano") -> list[dict]:
@@ -65,9 +67,16 @@ def vibrato(notes: list[SungNote], index: int, rate_hz: float, depth_cents: floa
     return _replace(notes, index, vibrato_hz=rate_hz, vibrato_cents=depth_cents)
 
 
+def scoop(notes: list[SungNote], index: int, seconds: float, cents: float) -> list[SungNote]:
+    """Note ``index`` starts ``cents`` below its pitch and glides up to it over ``seconds``."""
+    return _replace(notes, index, scoop_sec=seconds, scoop_cents=cents)
+
+
 def _tone(note: SungNote, sample_rate: int) -> np.ndarray:
     t = np.arange(int(round((note.end_sec - note.start_sec) * sample_rate))) / sample_rate
     cents = note.vibrato_cents * np.sin(2 * np.pi * note.vibrato_hz * t)
+    if note.scoop_sec > 0:
+        cents = cents - note.scoop_cents * np.clip(1 - t / note.scoop_sec, 0, 1)
     freq = note.freq_hz * 2 ** (cents / 1200)
     phase = 2 * np.pi * np.cumsum(freq) / sample_rate  # integrate frequency: no phase jumps
     wave = sum(a * np.sin((k + 1) * phase) for k, a in enumerate(HARMONICS)) / sum(HARMONICS)
@@ -78,7 +87,7 @@ def _tone(note: SungNote, sample_rate: int) -> np.ndarray:
     return 0.5 * wave * envelope
 
 
-def render(notes: list[SungNote], sample_rate: int = SAMPLE_RATE) -> np.ndarray:
+def render(notes: list[SungNote], sample_rate: int = SAMPLE_RATE, amplitude: float = 0.5) -> np.ndarray:
     """The waveform (float, mono, -1..1) of the notes, each placed at its start time."""
     total = int((max(n.end_sec for n in notes) + TAIL_SECONDS) * sample_rate)
     audio = np.zeros(total)
@@ -86,7 +95,17 @@ def render(notes: list[SungNote], sample_rate: int = SAMPLE_RATE) -> np.ndarray:
         begin = int(round(note.start_sec * sample_rate))
         tone = _tone(note, sample_rate)
         audio[begin : begin + len(tone)] += tone[: total - begin]
-    return audio
+    return audio * (amplitude / 0.5)
+
+
+def retime(notes: list[SungNote], *, tempo=1.0, lead_in=0.0, breath_after=None, breath=0.0) -> list[SungNote]:
+    """The notes sung at ``tempo`` times the written speed, after ``lead_in`` seconds of
+    silence, with ``breath`` seconds of silence after note ``breath_after``."""
+    out = []
+    for i, n in enumerate(notes):
+        shift = lead_in + (breath if breath_after is not None and i > breath_after else 0.0)
+        out.append(replace(n, start_sec=n.start_sec / tempo + shift, end_sec=n.end_sec / tempo + shift))
+    return out
 
 
 def add_noise(audio: np.ndarray, snr_db: float, seed: int = 0) -> np.ndarray:

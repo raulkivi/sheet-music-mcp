@@ -8,7 +8,7 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 
 Versions: `sheet-music-mcp-core` 0.3.6; `musicxml-abc-mcp` 0.4.0; `omr-mcp` 0.4.0;
 `render-mcp` 0.4.0 (needs core 0.3.5); `comparer-mcp` 0.4.0; `synth-mcp` 0.4.0 (needs core
-0.3.6). The other servers pick the core up through their existing bound.
+0.3.6); `pitch-mcp` 0.5.0. The other servers pick the core up through their existing bound.
 
 ### Added
 
@@ -19,6 +19,13 @@ Versions: `sheet-music-mcp-core` 0.3.6; `musicxml-abc-mcp` 0.4.0; `omr-mcp` 0.4.
   a day. Files written to an `output_path` the caller chose, files a user placed in the folder,
   and delivered scores in `scores/` are never deleted. The core keeps a small ledger,
   `.sheet-music-artifacts.jsonl`, in the output root to know which files it may delete.
+
+- **Rehearsal Studio host, phase 1 (not released, no port opened).** A new package,
+  `ui/packages/studio-host`, starts the six servers as child processes from a checkout or from
+  published packages and reports which are reachable, their health and their tools
+  (`npm run studio-host` from `ui/`, Node 22.18 or later). It calls only `health_check`. The
+  design and its security model are in `ui/docs/rehearsal-studio-host-design.md`.
+- **`tools/check-fast`.** One command for the fast CI checks before pushing; see `AGENTS.md`.
 
 ### musicxml-abc-mcp 0.4.0 (ABC-1 to ABC-15)
 
@@ -175,6 +182,41 @@ Details per item are in `synth-mcp/docs/remediation-plan.md`.
 - **Known limits.** There is no limiter: mixes of more than four parts at high gain may clip. In
   an uncut score with repeats the Practice Player's playhead can disagree with the audio.
   `describe_mix` lists a piano's staves separately.
+
+### pitch-mcp 0.5.0 (PIT-1 to PIT-15)
+
+Checked on synthesized audio (harmonic tones through the real detectors) and on the synth-mcp
+round trip; not checked with a human voice or a real microphone. Details per item are in
+`pitch-mcp/docs/remediation-plan.md`.
+
+- **Offline grading follows the singer's timing.** A lead-in, a breath, a take 20 percent slow or
+  fast, or an early stop used to turn sung notes into `no_signal` or grade them against the wrong
+  note; notes are now graded on their own frames.
+- **Live tracking.** Repeated and tied notes are each graded; a late start or a scoop no longer
+  makes the tracker jump ahead; a wrong note that equals a later note is graded wrong, and the
+  skipped notes show as `no_signal`. A second `start_monitoring` starts an empty take.
+- **Score reading.** Repeats are expanded, one voice is kept, grace notes are skipped, and
+  transposing parts are graded at sounding pitch. 6/8 and other compound meters run at the right
+  speed (they ran 1.5 times too slow); `tempo_bpm` is quarter notes per minute, limited to 20 to
+  400.
+- **`octave_shift`** (new input on `analyze_recording`, `load_score` and `start_practice`):
+  `auto` (default), -1, 0 or 1. With `auto`, a take sung an octave off is graded on pitch and the
+  shift used is reported in the result.
+- **Detector.** Noisy frames read `uncertain`; they used to report a confident wrong pitch. Audio
+  below about -50 dBFS reads as no pitch.
+- **Sessions.** Singing counts as activity, so a session that is singing but not polled is not
+  closed. A crash in the audio path shows the session as `failed` and `get_current_position`
+  returns `PROCESSING_FAILED`; it used to be silent. A device that refuses 22050 Hz is opened at
+  its own rate and resampled.
+- **Audio files.** The WAV header decides, not the extension: 8-, 24- and 32-bit WAV, a renamed
+  MP3 or an empty file are `UNSUPPORTED_FORMAT`.
+- **Stop summary.** The histogram counts notes (it counted frames); unsung notes are listed as
+  `no_signal`; `measures_covered` counts only measures that were heard.
+- **Responsiveness.** Blocking work runs off the event loop. The unused `dtaidistance`
+  dependency is removed.
+- **Known limits.** A loud mains hum is still graded as singing. The live `auto` shift is fixed
+  by the first frames of a take. Offline, a take with under 20 percent matching frames falls
+  back to the written timing. The live tracker starts from the first note of the selection.
 
 ### Changed
 

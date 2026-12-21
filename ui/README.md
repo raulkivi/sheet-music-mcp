@@ -1,6 +1,6 @@
 # ui/ — MCP Apps pages
 
-**Last changed:** 2026-12-04 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 TypeScript workspace for the [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) UIs that the
 servers serve as `ui://` resources. Each app builds to one self-contained HTML file (JS, CSS and the
@@ -18,6 +18,7 @@ Verovio WASM inlined; no network references). See
 | `apps/setup-doctor/` | Setup Doctor for all six servers (`ui://<server>/setup-doctor`): shows the hosting server's own `health_check` report. Pure modules `report.ts` (report to view model and plain-text copy) and `clipboard.ts` (async clipboard, legacy copy, manual fallback), behavior in `doctor.ts`, markup in `dom.ts`; `e2e/` holds its Playwright tests |
 | `apps/abc-workbench/` | ABC Workbench for musicxml-abc-mcp (`ui://abc/workbench`). One job per module: `review.ts` (which hunks are kept; pure, on the kit's `abc/hunks.ts`), `validation.ts` (`validate_abc` result parsing and the 300 ms debounce state machine), `messages.ts` (tool contract parsing, fixed texts for the model), `workbench.ts` (behavior over `HostBridge`), `dom.ts` (markup only); specs in `e2e/` |
 | `apps/recognition-review/` | Recognition Review for omr-mcp (`ui://omr/recognition-review`): photo (`get_source_preview`), recognized score (`get_recognized_score`, Verovio), issue list, staff-estimate advice, engine switch, Accept. One job per module: `issues.ts` (`warnings[]` to the issue view model; the only source of issues, G1), `advice.ts` (`staff_systems_estimate` against `staves_detected` to advice, G2; engine names), `messages.ts` (the one fixed `ui/message`, the model-context template, re-run status texts), `review.ts` (result reading, headline; the multi-page note only the Studio still uses), `preview.ts` (preview chunks to a `data:` URL), `measures.ts`; `reviewer.ts` (behavior over `HostBridge`, `ReviewUi` and `ScorePane`), `dom.ts` and `score.ts` (markup and the Verovio pane). Re-running sends the original tool input with the other `engine` and `return: "path"` (`recognize_sheet`, or `recognize_sheets` for an `images` request); Accept after a re-run names the re-run's `musicxml_path` in its `ui/message` (`acceptMessage`, APP-2), because the model still holds the first result, or asks the model to recognize again with that engine when no file was delivered. A multi-page result offers a labeled Page select over every source page (APP-12): choosing one fetches that page's photo with `get_source_preview`, a page without a preview says "No photo of page N."; the score pane draws every score page. `e2e/` holds its Playwright specs |
+| `packages/studio-host/` | Local Rehearsal Studio host, phase 1 ([design](docs/rehearsal-studio-host-design.md)): `launchConfig.ts` (per server `uvx` or a checkout folder; fixed commands), `connection.ts` (stdio child through the MCP client, declaring MCP Apps support), `pool.ts` (start once, restart after exit, stop all), `host.ts` (`LocalStudioHost`: `discover` from `list_tools` and `health_check`; `invoke` for allow-listed tools only), `allowlist.ts`, `publicMessage.ts` (no absolute paths in errors), `shutdown.ts` (SIGINT and SIGTERM), `cli.ts` (checkout script). Tests start `test-fixtures/fake-mcp-server.mjs` with Node; `smoke.integration.test.ts` starts the real render-mcp and is skipped unless `uv` and `../render-mcp/.venv` exist |
 | `test/mock-host/` | Mock MCP Apps host: embeds the built HTML in a sandboxed iframe and speaks the host side with ext-apps' `AppBridge`; logs every message (`window.__host.log`). Stand-in servers per page: `tool-backends.ts` (render-mcp), `synth-mock.ts`, `pdf-mock.ts`, `pitch-backend.ts`, `abc-tools.ts`, `diff-backend.ts`, `studio-tools.ts`, `omr-tools.ts`. `mcp-relay.ts` runs the real render-mcp over stdio for specs that ask for it |
 | `test/e2e/` | Spec helpers, one job each: `host-helpers.ts` (`openHost`, `messages`, `pageLabel`), `axe.ts` (axe-core in a frame), `focus.ts` (focused control and its ring), `layout.ts` (sideways scroll, frame width), `view-frame.ts` (`ScoreViewerFrame` page object and the U4 `SIZES`), `coach-frame.ts` (`CoachFrame`, the Practice Coach's page object), `abc-frame.ts` (`AbcFrame`, the ABC Workbench's); and the `renderMcp` Playwright fixture (`host-fixture.ts`). The Diff Viewer, Recognition Review, Practice Player and Setup Doctor keep their page objects beside their specs (`apps/<page>/e2e/*-frame.ts`) |
 | `test/theme/` | U3 contrast (R3), Node only, one job per module: `contrast.ts` (colour parsing, WCAG ratio, `var()`/`color-mix` resolution), `css-vars.ts` (reads `style.css` by selector and property; `light-dark()` and `rgba()`), `host-sets.ts` (host sets: Claude light and dark, recorded, and a fallback set per theme for a host that sends nothing), `recordings/claude-desktop.json` (the recorded Claude Desktop variables), and `theme-contrast.test.ts` |
@@ -34,6 +35,11 @@ with unavailable outcomes (STU-2). The page is built and tested here but copied 
 wheel (STU-1, `unshipped` in `apps.config.mjs`); the planned local Studio host will serve it
 ([docs/rehearsal-studio-host-design.md](docs/rehearsal-studio-host-design.md)). Playwright fixtures
 and the test host are not bundled into the production entry and do not imply release readiness.
+
+The local Studio host in `packages/studio-host/` is being built in phases. Phase 1 starts the six
+servers from a checkout or with `uvx`, discovers their tools and health, calls only allow-listed
+tools and stops every server on exit; it opens no port yet. Run it with `npm run studio-host`
+(design sections 7 and 8: what it prints and its security model).
 
 Node 20 or later. Dependency versions are exact and locked in `package-lock.json`.
 
@@ -54,6 +60,7 @@ sequence, capability map and acceptance criteria are in
 | `npm run build` | Builds `dist/<name>.html` for every registered app, then fails if one references anything off-origin (AC-R1). `npm run build -- score-viewer` builds only the named app(s) and keeps the other pages in `dist/` |
 | `npm run test:e2e` | Builds the mock host's script, then runs Playwright against the built page in the mock host (run `build` first). No retries |
 | `npm run build:host` | Builds `test/mock-host/dist/host.js` and the test-only `dist/rehearsal-studio-test.html`; the latter injects the Playwright Studio host without changing the production Studio entry |
+| `npm run studio-host` | Starts the six servers through the local Studio host, prints which are reachable and healthy, and stops them (Node 22.18 or later; `-- --help` for options) |
 | `npm run copy-assets` | Copies each built page to every server registered for it, `<server>/src/<pkg>/ui/assets/<name>.html` |
 | `npm run measure` | Page size, time to first rendered page (desktop; phone viewport with 4x CPU throttle) and peak JS heap |
 | `npm run perf` | `measure`, then checks the numbers against `perf-budget.json`; exits 1 on a breach (run `build` first) |

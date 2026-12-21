@@ -24,6 +24,7 @@ from pitch_mcp.server import app, call_tool_result, list_tools
 from .conftest import COACH_HTML, REHEARSAL_HTML
 from .test_content_golden import ANALYSIS
 from .test_engine import MINIMAL_MUSICXML
+from .wav_files import pcm_wav
 from .test_practice import SIX_BARS, mic  # noqa: F401  (mic is a fixture)
 
 COACH_URI = "ui://pitch/practice-coach"
@@ -214,8 +215,7 @@ class TestPositionAndAnalysis:
         assert result.structured_content["status"] == "no_signal"
 
     def test_analysis_carries_every_note(self, monkeypatch, tmp_path):
-        audio = tmp_path / "take.wav"
-        audio.write_bytes(b"RIFF")
+        audio = pcm_wav(tmp_path / "take.wav")
         monkeypatch.setattr(server, "analyze_recording", lambda *a, **k: ANALYSIS)
 
         result = _with_client(
@@ -365,6 +365,6 @@ class TestSessionToolErrorsAreIsError:
             "sharp": 0,
             "flat": 0,
             "uncertain": 0,
-            "no_signal": 0,
+            "no_signal": 6,  # nothing sung: every note of the six bars is listed unsung
         }
         assert stopped.structured_content["timed_out"] is False

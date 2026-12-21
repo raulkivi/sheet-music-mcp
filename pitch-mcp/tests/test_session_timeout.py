@@ -487,3 +487,42 @@ class TestListSessionsTool:
 
         assert payload["timed_out"] is True
         assert "summary" in payload
+
+
+class TestSingingCountsAsActivity:
+    """PIT-11: a take that is being sung is not closed for want of polls (synthesized audio
+    through the live YIN, fake clock). Only voiced audio counts, so a forgotten microphone in a
+    silent room still closes."""
+
+    def _singing_session(self, clock):
+        from .live_singer import MemorySource
+
+        registry = SessionRegistry(idle_minutes=TIMEOUT_MIN, clock=clock)
+        session = ScoreSession(MINIMAL_MUSICXML, "Soprano")
+        registry.add(session)
+        source = MemorySource()
+        session.start(source=source)
+        return registry, session, source
+
+    def test_a_session_receiving_singing_and_no_polls_is_still_monitoring(self):
+        from .test_live_signal import sine
+
+        clock = FakeClock()
+        registry, session, source = self._singing_session(clock)
+        clock.advance(TIMEOUT_SEC - 60)
+        source.play(sine(440, seconds=0.5))
+        clock.advance(120)  # past the timeout since creation, well inside it since the singing
+        assert registry.reap(clock()) == []
+        assert registry.get(session.session_id) is session
+        assert session.is_monitoring
+        session.stop()
+
+    def test_silence_alone_does_not_keep_a_session_open(self):
+        import numpy as np
+
+        clock = FakeClock()
+        registry, session, source = self._singing_session(clock)
+        clock.advance(TIMEOUT_SEC - 60)
+        source.play(np.zeros(22050))
+        clock.advance(120)
+        assert registry.reap(clock()) == [session.session_id]

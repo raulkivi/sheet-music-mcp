@@ -31,6 +31,7 @@ from pitch_mcp.server import call_tool, list_tools
 from pitch_mcp.utils import note_name_to_hz
 
 from .test_engine import MINIMAL_MUSICXML
+from .wav_files import pcm_wav
 
 STEPS = "CDEFGA"
 
@@ -179,8 +180,7 @@ class TestAnalyzeRecordingMeasures:
     @pytest.fixture
     def sung_bars_3_4(self, monkeypatch, tmp_path):
         """A take of bars 3-4 (E5, F5 at 90 BPM) with the pitch detector faked."""
-        audio = tmp_path / "take.wav"
-        audio.write_bytes(b"RIFF")
+        audio = pcm_wav(tmp_path / "take.wav")
         bar = 4 * 60 / 90
         frames = [
             (start + t / 20, note_name_to_hz(name), 0.9)
