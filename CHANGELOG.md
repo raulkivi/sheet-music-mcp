@@ -6,9 +6,9 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 
 ## Unreleased
 
-Versions: `sheet-music-mcp-core` 0.3.8; `musicxml-abc-mcp` 0.5.1; `omr-mcp` 0.4.2;
-`render-mcp` 0.5.1; `comparer-mcp` 0.5.1; `synth-mcp` 0.4.2; `pitch-mcp` 0.5.3. Every server
-requires core 0.3.8 or later, so publish the core first.
+Versions: `sheet-music-mcp-core` 0.3.9; `musicxml-abc-mcp` 0.5.1; `omr-mcp` 0.5.0;
+`render-mcp` 0.5.1; `comparer-mcp` 0.5.1; `synth-mcp` 0.5.0; `pitch-mcp` 0.5.3. Every server
+requires core 0.3.8 or later and `omr-mcp` requires core 0.3.9, so publish the core first.
 
 ### Added
 
@@ -343,6 +343,16 @@ round trip; not checked with a human voice or a real microphone. Details per ite
 - render-mcp: the app-only score fetch prepares the score on the shared blocking pool.
 
 ### Changed
+
+- **omr-mcp 0.5.0: image and PDF paths only from the allowed folders (core 0.3.9).** omr-mcp now
+  reads sheet-music images and PDFs by path only from its output folder, the folders the MCP
+  client shares as roots, and the folders listed in `SHEET_MUSIC_INPUT_ROOTS`; this is the rule
+  score paths already follow. A path elsewhere, including a symlink or `..` path that leads
+  outside, is refused with `INVALID_PARAMETER` before anything is read or recognized, and the
+  hint names `SHEET_MUSIC_INPUT_ROOTS`. Images sent as base64 or `data:` URLs are not affected.
+  Check when upgrading: if you pass scan paths from your own folders, add those folders to
+  `SHEET_MUSIC_INPUT_ROOTS` in the server's `env` config. The core adds
+  `paths.confine_input_path`, the folder check alone, for inputs that are not scores.
 
 - **Rehearsal Studio (STU-1, STU-2).** The six server wheels no longer contain the Rehearsal
   Studio page and the servers no longer list `ui://<server>/rehearsal-studio`; the page shipped
