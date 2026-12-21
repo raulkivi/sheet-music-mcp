@@ -81,6 +81,27 @@ test("nothing in sanitized score SVG runs, fetches or becomes a live element in 
   expect(requests).toEqual([]);
 });
 
+// Style rules that try to hide or restyle the page around the score: unscoped, scoped with a
+// sibling combinator, mixed into a scoped list, or scoped to a root svg id the page also uses.
+const RESTYLE =
+  '<svg id="s"><style>body{display:none} *{visibility:hidden} #controls button{display:none} button{color:red;opacity:0}' +
+  " #s ~ button{display:none} #s + div{display:none} #s g, #outside{color:red;opacity:0}</style><g/></svg>" +
+  '<svg id="controls"><style>#controls button{display:none} #controls{visibility:hidden}</style></svg>';
+
+test("a hostile style in a sanitized score cannot hide or restyle the page outside the score", async ({ page }) => {
+  await page.setContent('<!doctype html><div id="controls"><button id="outside">Play</button></div><div id="target"></div>');
+  const look = (markup: string) =>
+    page.evaluate((html) => {
+      (document.getElementById("target") as HTMLElement).innerHTML = html;
+      const style = getComputedStyle(document.getElementById("outside") as HTMLElement);
+      return { display: style.display, visibility: style.visibility, color: style.color, opacity: style.opacity };
+    }, markup);
+  const untouched = await look("");
+  // The check must be able to fail: unsanitized, the style does hide the button.
+  expect(await look(RESTYLE)).not.toEqual(untouched);
+  expect(await look(sanitizeSvg(RESTYLE))).toEqual(untouched);
+});
+
 type Drawing = { counts: Record<string, number>; box: number[]; root: number[]; stroke: string };
 
 async function draw(page: Page, markup: string): Promise<Drawing> {

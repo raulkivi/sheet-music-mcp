@@ -3,7 +3,9 @@
 // lines, stems and bar lines have only a stroke width) and the cursor colors; render-mcp's
 // default output adds an @font-face with the text font inline as data. Anything else is dropped:
 // properties outside the list, values with characters or functions outside the lists, at-rules
-// other than @font-face, and selectors with characters outside the list. The input is text with
+// other than @font-face, selectors with characters outside the list, and rules not scoped to a
+// root svg of the score (`#<id> ...`, as Verovio writes them; kept as `svg#<id> ...`, so they
+// cannot match a page element that shares the id). The input is text with
 // character references already decoded; nothing here touches the DOM.
 
 /** Properties a declaration may set, in a style attribute or a style rule. */
@@ -170,12 +172,37 @@ function cleanFontFace(body: string): string {
 
 const selectorAllowed = (selector: string): boolean => selector !== "" && onlyCharacters(selector, SELECTOR_PUNCTUATION);
 
-function cleanRule(prelude: string, body: string): string {
+/** Whether an id can scope style rules: a plain CSS name, so `#id` means exactly that id. */
+export const scopeIdAllowed = (id: string): boolean => /^[A-Za-z_][\w-]*$/.test(id);
+
+/**
+ * One selector scoped to a root svg: `#<id>` and then whitespace or the end, written as
+ * `svg#<id> ...`; undefined otherwise. A sibling combinator right after the id (`#id ~ p`,
+ * `#id + p`) would reach outside the score, so it is refused.
+ */
+function scopedSelector(selector: string, scopes: ReadonlySet<string>): string | undefined {
+  if (!selector.startsWith("#")) return undefined;
+  let end = 1;
+  while (end < selector.length && !" \t\n\r\f".includes(selector[end] as string)) end++;
+  const id = selector.slice(1, end);
+  const rest = selector.slice(end).trim();
+  if (!scopes.has(id) || rest.startsWith("+") || rest.startsWith("~")) return undefined;
+  return rest ? `svg#${id} ${rest}` : `svg#${id}`;
+}
+
+/** A selector list with every selector scoped; undefined when any one is not. */
+function scopedSelectorList(list: string, scopes: ReadonlySet<string>): string | undefined {
+  const selectors = splitOutside(list, ",").map((selector) => scopedSelector(selector.trim(), scopes));
+  return selectors.every((selector) => selector !== undefined) ? selectors.join(", ") : undefined;
+}
+
+function cleanRule(prelude: string, body: string, scopes: ReadonlySet<string>): string {
   if (prelude.toLowerCase() === "@font-face") return cleanFontFace(body);
   // Any other at-rule fails here: the at sign is not a selector character.
   if (!selectorAllowed(prelude)) return "";
+  const selectors = scopedSelectorList(prelude, scopes);
   const declarations = cleanDeclarations(body);
-  return declarations ? `${prelude}{${declarations}}` : "";
+  return selectors && declarations ? `${selectors}{${declarations}}` : "";
 }
 
 function withoutComments(css: string): string {
@@ -202,10 +229,11 @@ function blockEnd(text: string, open: number): number {
 
 /**
  * A style sheet with only allowed rules, written compactly as `selector{property:value;...}`.
+ * `scopes` are the ids of the score's root svg elements (see scopedSelector).
  * Statements without a block (`@import ...;`, `@charset ...;`) are dropped, and so is text
  * after the last block. Text with a backslash is dropped whole: a CSS escape can spell any name.
  */
-export function cleanStyleSheet(css: string): string {
+export function cleanStyleSheet(css: string, scopes: ReadonlySet<string>): string {
   if (css.includes("\\")) return "";
   const text = withoutComments(css);
   let out = "";
@@ -213,7 +241,7 @@ export function cleanStyleSheet(css: string): string {
   for (let open = text.indexOf("{", at); open !== -1; open = text.indexOf("{", at)) {
     const close = blockEnd(text, open);
     const statements = splitOutside(text.slice(at, open), ";");
-    out += cleanRule((statements.at(-1) as string).trim(), text.slice(open + 1, close));
+    out += cleanRule((statements.at(-1) as string).trim(), text.slice(open + 1, close), scopes);
     at = close + 1;
   }
   return out;

@@ -3,6 +3,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { sanitizeSvg, setSvg } from "./sanitizeSvg.ts";
 import { ScoreView } from "./ScoreView.ts";
 
+// Verovio scopes every style rule with the root svg's id; the sanitizer keeps only such rules.
+const SCOPE = ' id="s"';
 const wrap = (inner: string, attrs = "") => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"${attrs}>${inner}</svg>`;
 
 describe("sanitizeSvg", () => {
@@ -39,10 +41,10 @@ describe("sanitizeSvg", () => {
 
   it("drops style attributes and rules that fetch something, keeps ones that do not", () => {
     const out = sanitizeSvg(
-      wrap('<style>@import url(https://evil.example/a.css); g.page{font-family:serif} @font-face{src:url(data:font/woff;base64,AA==)} .x{background:url(https://evil.example/b)}</style><g style="fill:red"/><g style="background:url(https://evil.example/c)"/>'),
+      wrap('<style>@import url(https://evil.example/a.css); #s g.page{font-family:serif} @font-face{src:url(data:font/woff;base64,AA==)} #s .x{background:url(https://evil.example/b)}</style><g style="fill:red"/><g style="background:url(https://evil.example/c)"/>', SCOPE),
     );
     expect(out).not.toMatch(/evil/);
-    expect(out).toContain("g.page{font-family:serif}");
+    expect(out).toContain("svg#s g.page{font-family:serif}");
     expect(out).toContain("url(data:font/woff;base64,AA==)");
     expect(out).toContain('style="fill:red"');
   });
@@ -50,15 +52,16 @@ describe("sanitizeSvg", () => {
   it("drops styles that hide a fetch behind CSS escapes or use a fetching function without url()", () => {
     const out = sanitizeSvg(
       wrap(
-        '<style>.a{background:u\\72l(https://evil.example/a)}</style>' +
-          '<style>.b{fill:red} .c{background:image-set("https://evil.example/b" 1x)} .d{color:blue}</style>' +
+        '<style>#s .a{background:u\\72l(https://evil.example/a)}</style>' +
+          '<style>#s .b{fill:red} #s .c{background:image-set("https://evil.example/b" 1x)} #s .d{color:blue}</style>' +
           '<style>@\\69mport "https://evil.example/c.css";</style>' +
           '<g style="background:u\\72l(https://evil.example/d)"/><g style="background:IMAGE-SET(\'https://evil.example/e\' 1x)"/>',
+        SCOPE,
       ),
     );
     expect(out).not.toMatch(/evil/);
-    expect(out).toContain(".b{fill:red}");
-    expect(out).toContain(".d{color:blue}");
+    expect(out).toContain("svg#s .b{fill:red}");
+    expect(out).toContain("svg#s .d{color:blue}");
   });
 
   it("drops presentation attributes that point outside the document, keeps internal references", () => {
@@ -76,17 +79,18 @@ describe("sanitizeSvg", () => {
   it("checks style element text as the browser reads it: character references decoded", () => {
     const out = sanitizeSvg(
       wrap(
-        '<style>@&#105;mport "https://evil.example/x.css"; g&#123;fill:&#117;rl(https://evil.example/y)&#125; .a&#x7b;cursor:url&#40;//evil.example/z)&#x7d;</style>' +
-          '<style>.b{background:u&#92;72l(https://evil.example/w)}</style>' +
-          '<style>.c{background:-webkit-cross-fade(url(#a), "https://evil.example/v", 50%)} .d{fill:&#114;ed}</style>' +
-          "<style>.e&gt;.f{fill:blue}</style>" +
-          "<style>.g{fill:url&lpar;https://evil.example/u)}</style>" +
+        '<style>@&#105;mport "https://evil.example/x.css"; #s g&#123;fill:&#117;rl(https://evil.example/y)&#125; #s .a&#x7b;cursor:url&#40;//evil.example/z)&#x7d;</style>' +
+          '<style>#s .b{background:u&#92;72l(https://evil.example/w)}</style>' +
+          '<style>#s .c{background:-webkit-cross-fade(url(#a), "https://evil.example/v", 50%)} #s .d{fill:&#114;ed}</style>' +
+          "<style>#s .e&gt;.f{fill:blue}</style>" +
+          "<style>#s .g{fill:url&lpar;https://evil.example/u)}</style>" +
           '<g style="fill:url&lpar;https://evil.example/t)" mask="url&lpar;https://evil.example/s)"/>',
+        SCOPE,
       ),
     );
     expect(out).not.toMatch(/evil/);
-    expect(out).toContain(".d{fill:red}");
-    expect(out).toContain(".e&gt;.f{fill:blue}");
+    expect(out).toContain("svg#s .d{fill:red}");
+    expect(out).toContain("svg#s .e&gt;.f{fill:blue}");
   });
 
   it("lets no attribute value end an HTML raw-text element and start a live tag", () => {
@@ -219,21 +223,58 @@ describe("sanitizeSvg allow-lists", () => {
           " @font-face { font-family: 'Leipzig'; src: url(data:application/font-woff2;charset=utf-8;base64,AAAA+/==) format('woff2'); font-weight: normal; }" +
           " @font-face { font-family: 'Far'; src: url(https://evil.example/f.woff2) format('woff2') }" +
           " @font-face { font-family: 'Html'; src: url(data:text/html,x) }" +
-          " #s g.tempo, #s g.dir {font-weight:bold;} #s path {stroke:currentColor} g[id=x]:not(.y) > path {fill:red}" +
-          " g\"x\" {fill:red} g@x {fill:red} g { background: red }</style>",
+          " #s g.tempo, #s g.dir {font-weight:bold;} #s path {stroke:currentColor} #s g[id=x]:not(.y) > path {fill:red}" +
+          " #s g\"x\" {fill:red} #s g@x {fill:red} #s g { background: red }</style>",
+        SCOPE,
       ),
     );
     expect(out).toBe(
       wrap(
         "<style>@font-face{font-family:'Leipzig';src:url(data:application/font-woff2;charset=utf-8;base64,AAAA+/==) format('woff2');font-weight:normal}" +
-          "#s g.tempo, #s g.dir{font-weight:bold}#s path{stroke:currentColor}g[id=x]:not(.y) &gt; path{fill:red}</style>",
+          "svg#s g.tempo, svg#s g.dir{font-weight:bold}svg#s path{stroke:currentColor}svg#s g[id=x]:not(.y) &gt; path{fill:red}</style>",
+        SCOPE,
       ),
     );
   });
 
   it("drops tags inside a style element with their content and keeps the rules in their order", () => {
-    const out = sanitizeSvg(wrap('<style>.a{fill:red}<g id="x"><path d="M0 0"/>.hidden{fill:blue}</g>.b{fill:green}<rect/></style><g id="after"/>'));
-    expect(out).toBe(wrap('<style>.a{fill:red}.b{fill:green}</style><g id="after"/>'));
+    const out = sanitizeSvg(wrap('<style>#s .a{fill:red}<g id="x"><path d="M0 0"/>#s .hidden{fill:blue}</g>#s .b{fill:green}<rect/></style><g id="after"/>', SCOPE));
+    expect(out).toBe(wrap('<style>svg#s .a{fill:red}svg#s .b{fill:green}</style><g id="after"/>', SCOPE));
+  });
+
+  it("keeps a style rule only when every selector starts with the id of a root svg, and writes it as svg#id", () => {
+    const style = (css: string) => sanitizeSvg(wrap(`<style>${css}</style>`, SCOPE));
+    const kept = (css: string) => wrap(`<style>${css}</style>`, SCOPE);
+    for (const unscoped of [
+      "body{display:none}",
+      "*{visibility:hidden}",
+      "#controls button{display:none}",
+      ".b{fill:red}",
+      "g #s{fill:red}",
+      "#s.x g{fill:red}",
+      "#sx g{fill:red}",
+      "#s ~ button{display:none}",
+      "#s + p{display:none}",
+      "#s g, body{display:none}",
+    ]) {
+      expect(style(unscoped), unscoped).toBe(kept(""));
+    }
+    expect(style("#s{fill:red}")).toBe(kept("svg#s{fill:red}"));
+    expect(style("#s  g.a ,#s > path{fill:red}")).toBe(kept("svg#s g.a, svg#s &gt; path{fill:red}"));
+    expect(style("@font-face{font-family:x;src:url(data:font/woff;base64,AA==)}")).toBe(kept("@font-face{font-family:x;src:url(data:font/woff;base64,AA==)}"));
+  });
+
+  it("scopes to the id of any root svg, also one that comes after the style element, but not to a nested svg or another element", () => {
+    const out = sanitizeSvg(
+      '<style>#late g{fill:red} #inner g{fill:blue} #grp g{fill:green}</style>' +
+        '<svg id="late"><svg id="inner"><g id="grp"/></svg></svg><svg id="second"><style>#second path{stroke:red}</style></svg>',
+    );
+    expect(out).toBe('<style>svg#late g{fill:red}</style><svg id="late"><svg id="inner"><g id="grp"/></svg></svg><svg id="second"><style>svg#second path{stroke:red}</style></svg>');
+  });
+
+  it("scopes only to root svg ids that are plain CSS names", () => {
+    const out = sanitizeSvg('<svg id="a.b"><style>#a.b g{fill:red}</style></svg><svg id="9x"><style>#9x g{fill:red}</style></svg>');
+    expect(out).toBe('<svg id="a.b"><style></style></svg><svg id="9x"><style></style></svg>');
   });
 });
 

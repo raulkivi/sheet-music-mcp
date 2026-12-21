@@ -2,7 +2,7 @@
 // Verovio pages of every MusicXML fixture (in the page's form, text font replaced, and in
 // render-mcp's default form, text font embedded) and the SVG the test hosts and fixtures hand out.
 // Sanitizing must lose nothing: the same elements, attributes, values and text, and the same style
-// rules up to whitespace.
+// rules up to whitespace and the `svg` the sanitizer puts before each rule's scoping id.
 import { readdirSync, readFileSync } from "node:fs";
 import createVerovioModule from "verovio/wasm";
 import { VerovioToolkit } from "verovio/esm";
@@ -43,7 +43,10 @@ function readAttributes(svg: string, from: number): { attributes: string[]; self
   }
 }
 
-/** Score SVG as a list of tags and text runs; a style element's text without whitespace and final semicolons. */
+/**
+ * Score SVG as a list of tags and text runs; a style element's text without whitespace and final
+ * semicolons, and with `svg#id` read as `#id` (the sanitizer writes each scoped selector that way).
+ */
 function tokens(svg: string): Token[] {
   const list: Token[] = [];
   let at = 0;
@@ -51,7 +54,7 @@ function tokens(svg: string): Token[] {
   while (at < svg.length) {
     const lt = svg.indexOf("<", at);
     const text = svg.slice(at, lt === -1 ? svg.length : lt);
-    if (text && inStyle) list.push({ kind: "style", value: text.replace(/\s/g, "").replaceAll(";}", "}") });
+    if (text && inStyle) list.push({ kind: "style", value: text.replace(/\s/g, "").replaceAll(";}", "}").replaceAll("svg#", "#") });
     else if (text) list.push({ kind: "text", value: text });
     if (lt === -1) break;
     if (svg[lt + 1] === "/") {
@@ -113,7 +116,12 @@ describe("sanitizeSvg on every recorded score SVG", () => {
       view.load(score.xml);
       for (const width of WIDTHS) {
         view.layout(width);
-        for (let page = 1; page <= view.pageCount; page++) expectNothingLost(`${score.name} ${width}px page ${page}`, view.svg(page));
+        for (let page = 1; page <= view.pageCount; page++) {
+          const svg = view.svg(page);
+          expectNothingLost(`${score.name} ${width}px page ${page}`, svg);
+          const id = /<svg [^>]*id="([^"]+)"/.exec(svg)?.[1];
+          expect(sanitizeSvg(svg), score.name).toContain(`svg#${id} g.ending, svg#${id} g.fing`);
+        }
       }
     }
   });

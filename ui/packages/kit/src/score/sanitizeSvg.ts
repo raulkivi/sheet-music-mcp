@@ -4,13 +4,14 @@
 // - elements on the allow-list (svgAllowList.ts); every other element goes with its content;
 // - attributes on the allow-list: never an event handler, links only to `#id` (and inline raster
 //   data on image), CSS values only with listed characters and functions (cssAllowList.ts);
-// - style elements and attributes only with allowed rules and declarations;
+// - style elements and attributes only with allowed rules and declarations; style rules only when
+//   scoped to the id of a root svg of this document (collected over the whole document first);
 // - comments, doctypes and processing instructions dropped, CDATA kept as escaped text.
 // Every tag is written again with quoted values, and `<` and `>` are escaped inside them, so what
 // the browser parses is what was checked. No DOM needed: it is a small tokenizer, so it runs the
 // same in Node tests and in the page.
 import { decodeReferences, hasUnknownReference } from "./characterReferences.ts";
-import { cleanDeclarations, cleanStyleSheet, cssValueAllowed } from "./cssAllowList.ts";
+import { cleanDeclarations, cleanStyleSheet, cssValueAllowed, scopeIdAllowed } from "./cssAllowList.ts";
 import { allowedElement, attributeKind, linkAllowed } from "./svgAllowList.ts";
 
 const WHITESPACE = " \t\n\r\f";
@@ -48,9 +49,9 @@ function cleanAttribute(element: string, name: string, value: string): string | 
  * A style element's text with only the allowed rules. In SVG the browser decodes character
  * references in style text, so they are decoded before the check and the result is escaped again.
  */
-function cleanStyleText(source: string): string {
+function cleanStyleText(source: string, scopes: ReadonlySet<string>): string {
   const css = decodeReferences(source);
-  return hasUnknownReference(css) ? "" : escapeText(cleanStyleSheet(css));
+  return hasUnknownReference(css) ? "" : escapeText(cleanStyleSheet(css, scopes));
 }
 
 /** The index just after the name that starts at `from`; `from` itself when no name starts there. */
@@ -149,19 +150,29 @@ function sectionEnd(source: string, from: number, close: string): number {
   return end === -1 ? source.length : end + close.length;
 }
 
+/** The id of a root svg start tag, when it can scope style rules. */
+function scopeId(attributes: readonly Attribute[]): string | undefined {
+  const id = attributes.find((a) => a.name.toLowerCase() === "id");
+  const value = id === undefined ? "" : decodeReferences(id.value);
+  return scopeIdAllowed(value) ? value : undefined;
+}
+
 /** `svg` with everything that is not known to be safe removed; the drawing itself is kept as it was. */
 export function sanitizeSvg(svg: string): string {
-  let out = "";
+  // Output pieces; a style element's text stays raw until the end, when every root svg id is known.
+  const out: (string | { css: string })[] = [];
+  const scopes = new Set<string>();
+  let svgDepth = 0;
   let i = 0;
-  // Inside a style element: its text is collected and cleaned as CSS when the element ends; tags
+  // Inside a style element: its text is collected and cleaned as CSS once the document is read; tags
   // inside it are not CSS, so they are dropped with their content and the rules keep their order.
   let styleText: string | undefined;
   const emit = (text: string): void => {
-    if (styleText === undefined) out += text;
+    if (styleText === undefined) out.push(text);
     else styleText += text;
   };
   const endStyle = (): void => {
-    out += cleanStyleText(styleText ?? "");
+    out.push({ css: styleText ?? "" });
     styleText = undefined;
   };
   while (i < svg.length) {
@@ -189,7 +200,8 @@ export function sanitizeSvg(svg: string): string {
       const element = nameEnd(name, 0) === name.length ? allowedElement(name) : undefined;
       if (styleText !== undefined && element !== "style") continue;
       if (styleText !== undefined) endStyle();
-      if (element) out += `</${element}>`;
+      if (element === "svg") svgDepth = Math.max(0, svgDepth - 1);
+      if (element) out.push(`</${element}>`);
     } else {
       const tag = readTag(svg, i);
       if (!tag) {
@@ -204,12 +216,16 @@ export function sanitizeSvg(svg: string): string {
         continue;
       }
       const attributes = tag.attributes.map((a) => cleanAttribute(element, a.name, a.value)).filter((a) => a !== undefined);
-      out += `<${element}${attributes.map((a) => ` ${a}`).join("")}${tag.selfClosing ? "/" : ""}>`;
+      out.push(`<${element}${attributes.map((a) => ` ${a}`).join("")}${tag.selfClosing ? "/" : ""}>`);
       if (element === "style" && !tag.selfClosing) styleText = "";
+      if (element !== "svg") continue;
+      const id = svgDepth === 0 ? scopeId(tag.attributes) : undefined;
+      if (id !== undefined) scopes.add(id);
+      if (!tag.selfClosing) svgDepth++;
     }
   }
   if (styleText !== undefined) endStyle();
-  return out;
+  return out.map((piece) => (typeof piece === "string" ? piece : cleanStyleText(piece.css, scopes))).join("");
 }
 
 /** Puts the sanitized SVG into `target`: the one place score markup is assigned to the DOM. */
