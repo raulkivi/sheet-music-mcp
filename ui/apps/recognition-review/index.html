@@ -30,7 +30,10 @@
       </section>
       <div class="panes">
         <section class="pane" aria-labelledby="photo-title">
-          <h2 id="photo-title">Photo</h2>
+          <div class="pane-head">
+            <h2 id="photo-title">Photo</h2>
+            <span class="page-pick" hidden><label for="photo-page">Page</label> <select id="photo-page"></select></span>
+          </div>
           <div id="photo" class="pane-body" role="region" aria-label="Photo of the page" tabindex="0">
             <img id="photo-img" alt="Photo of the scanned sheet music page" hidden />
             <p id="photo-empty" class="empty">No photo to show.</p>

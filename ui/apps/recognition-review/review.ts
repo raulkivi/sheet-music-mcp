@@ -88,7 +88,7 @@ export function headline(
   return `Recognized with ${engineLabel(review.engine)}${detail}. ${issueSummary(issues)}`;
 }
 
-/** v1 reviews page 1 only (decision DA9). */
+/** One page at a time (decision DA9). The Rehearsal Studio still uses this note; the Review page offers every page instead (APP-12). */
 export function pageNote(pageCount: number): string | undefined {
   return pageCount > 1 ? `This result has ${pageCount} pages; the review shows page 1.` : undefined;
 }

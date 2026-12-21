@@ -6,7 +6,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import type { ToolBackend } from "./tool-backends.ts";
 
-export const OMR_SCENARIOS = ["review", "review-clean", "review-error"] as const;
+export const OMR_SCENARIOS = ["review", "review-clean", "review-error", "review-pages"] as const;
 export type OmrScenario = (typeof OMR_SCENARIOS)[number];
 
 export const isOmrScenario = (name: string): name is OmrScenario => (OMR_SCENARIOS as readonly string[]).includes(name);
@@ -16,6 +16,7 @@ export const OMR_INPUT = { image: "/home/user/scans/page1.png" };
 
 export const OEMER_JOB = "job-oemer";
 export const AUDIVERIS_JOB = "job-audiveris";
+export const PAGED_JOB = "job-pages";
 
 const text = (data: unknown): CallToolResult["content"] => [{ type: "text", text: JSON.stringify(data, null, 2) }];
 
@@ -52,10 +53,26 @@ function recognition(engine: "oemer" | "audiveris"): CallToolResult {
 export const OEMER_RESULT = recognition("oemer");
 export const AUDIVERIS_RESULT = recognition("audiveris");
 
+/** Pages that `get_source_preview` serves for the three-page job; page 3 has no preview. */
+const PAGED_PREVIEWS = [1, 2];
+
+/** A three-page Audiveris recognition (APP-12): every page is listed, two have a photo. */
+export const PAGED_RESULT: CallToolResult = (() => {
+  const base = AUDIVERIS_RESULT.structuredContent as Record<string, unknown>;
+  const structuredContent = {
+    ...base,
+    job_id: PAGED_JOB,
+    metadata: { ...(base.metadata as Record<string, unknown>), page_count: 3 },
+    pages: [1, 2, 3].map((index) => ({ index, staves_detected: 4, measures: 4, has_preview: PAGED_PREVIEWS.includes(index) })),
+  };
+  return { content: AUDIVERIS_RESULT.content, structuredContent };
+})();
+
 export const OMR_OPENING: Record<OmrScenario, CallToolResult> = {
   review: OEMER_RESULT,
   "review-clean": AUDIVERIS_RESULT,
   "review-error": toolError("The image could not be read.", "INVALID_INPUT"),
+  "review-pages": PAGED_RESULT,
 };
 
 function toolError(error: string, code: string): CallToolResult {
@@ -69,7 +86,9 @@ async function fixtureBytes(name: string): Promise<Uint8Array> {
 const base64 = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes));
 
 async function recognizedScore(jobId: unknown): Promise<CallToolResult> {
-  if (jobId !== OEMER_JOB && jobId !== AUDIVERIS_JOB) return toolError("Unknown or expired job_id", "INVALID_PARAMETER");
+  if (jobId !== OEMER_JOB && jobId !== AUDIVERIS_JOB && jobId !== PAGED_JOB) {
+    return toolError("Unknown or expired job_id", "INVALID_PARAMETER");
+  }
   const name = jobId === OEMER_JOB ? "recognition-flattened.musicxml" : "satb-4bars.musicxml";
   const musicxml = await (await fetch(`/fixtures/${name}`)).text();
   return {
@@ -79,9 +98,12 @@ async function recognizedScore(jobId: unknown): Promise<CallToolResult> {
 }
 
 async function sourcePreview(args: Record<string, unknown>): Promise<CallToolResult> {
-  if (args.job_id !== OEMER_JOB && args.job_id !== AUDIVERIS_JOB) return toolError("Unknown or expired job_id", "INVALID_PARAMETER");
+  if (args.job_id !== OEMER_JOB && args.job_id !== AUDIVERIS_JOB && args.job_id !== PAGED_JOB) {
+    return toolError("Unknown or expired job_id", "INVALID_PARAMETER");
+  }
   const page = Number(args.page ?? 1);
-  if (page !== 1) return toolError(`Page ${page} has no preview.`, "INVALID_PARAMETER");
+  const served = args.job_id === PAGED_JOB ? PAGED_PREVIEWS : [1];
+  if (!served.includes(page)) return toolError(`Page ${page} has no preview.`, "INVALID_PARAMETER");
   const bytes = await fixtureBytes("recognition-photo.png");
   const offset = Number(args.offset ?? 0);
   const length = Math.min(Number(args.length ?? bytes.length), Math.max(0, bytes.length - offset));

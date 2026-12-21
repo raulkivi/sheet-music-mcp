@@ -24,6 +24,7 @@ const STOPS: { name: string; query: Record<string, string>; reach(view: ReviewFr
     },
   },
   { name: "clean", query: { scenario: "review-clean" }, reach: (view) => view.drawn() },
+  { name: "three pages (APP-12)", query: { scenario: "review-pages" }, reach: (view) => view.drawn() },
   {
     name: "re-run done",
     query: {},

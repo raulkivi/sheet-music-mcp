@@ -180,3 +180,21 @@ test.describe("accept", () => {
     expect(JSON.stringify(sent[0]!.params)).toContain("not the first recognition");
   });
 });
+
+test.describe("APP-12: a multi-page recognition", () => {
+  test("a three-page job offers three pages and shows the photo of the one chosen", async ({ page }) => {
+    const view = await ReviewFrame.open(page, { scenario: "review-pages" });
+    await view.drawn();
+    const pages = view.content.getByLabel("Page", { exact: true });
+    await expect(pages.locator("option")).toHaveText(["Page 1 of 3", "Page 2 of 3", "Page 3 of 3"]);
+    await expect(view.content.locator("#notices")).not.toContainText("shows page 1");
+
+    await pages.selectOption("2");
+    await expect.poll(async () => (await calls(page)).filter((c) => c.name === "get_source_preview").map((c) => c.arguments.page)).toEqual([1, 2]);
+    await expect(view.photo()).toBeVisible();
+
+    await pages.selectOption("3");
+    await expect(view.photo()).toBeHidden();
+    await expect(view.content.locator("#photo-empty")).toHaveText("No photo of page 3.");
+  });
+});

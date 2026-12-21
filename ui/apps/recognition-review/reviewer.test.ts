@@ -47,6 +47,7 @@ class FakeUi implements ReviewUi {
   issues: Issue[] = [];
   selection: { index: number | undefined; spoken: string } | undefined;
   photo: string | undefined;
+  pages: { pages: number[]; current: number | undefined } | undefined;
   status = "";
   busy = false;
   engine: { engine: string; other: string } | undefined;
@@ -59,6 +60,7 @@ class FakeUi implements ReviewUi {
   showIssues(issues: Issue[]) { this.issues = issues; }
   showSelection(index: number | undefined, spoken: string) { this.selection = { index, spoken }; }
   showPhoto(url: string | undefined) { this.photo = url; }
+  showPages(pages: number[], current: number | undefined) { this.pages = { pages, current }; }
   showStatus(text: string) { this.status = text; }
   showBusy(busy: boolean) { this.busy = busy; }
   showEngine(engine: string, other: string) { this.engine = { engine, other }; }
@@ -156,11 +158,29 @@ describe("RecognitionReview showing a result", () => {
     expect(ui.notices).toEqual([NOTICES.notARecognition]);
   });
 
-  it("notes that only page 1 is reviewed for a multi-page result (DA9)", async () => {
-    const { ui } = await open({
-      toolResult: recognition({ pages: [{ index: 1, has_preview: true }, { index: 2, has_preview: true }] }),
+  it("offers every page of a multi-page result and shows the photo of the one chosen (APP-12)", async () => {
+    const THREE = recognition({
+      pages: [1, 2, 3].map((index) => ({ index, has_preview: index !== 3 })),
     });
-    expect(ui.notices).toEqual(["This result has 2 pages; the review shows page 1."]);
+    const { ui, bridge, review } = await open({
+      toolResult: THREE,
+      toolAnswers: {
+        get_recognized_score: SCORE,
+        get_source_preview: (args: Record<string, unknown>) => ({
+          structuredContent: { ...PREVIEW.structuredContent, page: args.page },
+        }),
+      },
+    });
+    expect(ui.notices).toEqual([]);
+    expect(ui.pages).toEqual({ pages: [1, 2, 3], current: 1 });
+    await review.showPage(2);
+    expect(ui.pages).toEqual({ pages: [1, 2, 3], current: 2 });
+    const previews = bridge.calls.filter((c) => (c.params as { name: string }).name === "get_source_preview");
+    expect((previews.at(-1)?.params as { arguments: { page: number } }).arguments.page).toBe(2);
+    expect(ui.photo).toMatch(/^data:image\/png;base64,/);
+    await review.showPage(3);
+    expect(ui.photo).toBeUndefined();
+    expect(ui.status).toBe(NOTICES.noPhoto(3));
   });
 
   it("keeps working when the notation engine cannot start", async () => {
