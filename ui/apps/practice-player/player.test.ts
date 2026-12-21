@@ -610,6 +610,52 @@ describe("mixer", () => {
   });
 });
 
+describe("transport during a re-render (APP-7)", () => {
+  /** A read_audio_chunk for the new track that waits until `release` is called. */
+  function slowDownload() {
+    let release!: () => void;
+    let started!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const requested = new Promise<void>((resolve) => (started = resolve));
+    const read = chunk() as (args: Record<string, unknown>) => ToolResult;
+    const answer: ToolAnswer = async (args) => {
+      if (args.audio_id === "a2") {
+        started();
+        await gate;
+      }
+      return read(args);
+    };
+    return { answer, requested, release: () => release() };
+  }
+
+  it("pause during the download leaves the audio paused", async () => {
+    const download = slowDownload();
+    const { player, audio, ui } = await open({ answers: { read_audio_chunk: download.answer } });
+    await player.togglePlay();
+    player.toggleMute("P2");
+    await download.requested;
+    await player.togglePlay(); // pause while the new mix downloads
+    download.release();
+    await player.idle();
+    expect(audio.blobs).toHaveLength(2);
+    expect(audio.playing).toBe(false);
+    expect(ui.view.playing).toBe(false);
+  });
+
+  it("play during the download leaves the new audio playing", async () => {
+    const download = slowDownload();
+    const { player, audio, ui } = await open({ answers: { read_audio_chunk: download.answer } });
+    player.toggleMute("P2");
+    await download.requested;
+    await player.togglePlay(); // play while the new mix downloads
+    download.release();
+    await player.idle();
+    expect(audio.blobs).toHaveLength(2);
+    expect(audio.playing).toBe(true);
+    expect(ui.view.playing).toBe(true);
+  });
+});
+
 describe("count-in and timbre", () => {
   it("count-in off renders with 0 bars", async () => {
     const { player, args, ui } = await open();

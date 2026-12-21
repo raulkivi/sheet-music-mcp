@@ -452,8 +452,8 @@ export class PracticePlayer {
       if (!parsed.ok) {
         throw new AudioLoadError(parsed.kind === "error" ? parsed.message : NOTICES.empty, parsed.kind === "error" ? parsed.code : "EMPTY");
       }
-      await this.swapIn(old, parsed.track, wanted.countInBars);
       this.notice = undefined;
+      await this.swapIn(old, parsed.track, wanted.countInBars);
       this.snapshot();
       this.deps.ui.announce("Mix updated");
       this.tellModel();
@@ -469,21 +469,32 @@ export class PracticePlayer {
     }
   }
 
-  /** Replaces the audio, keeping the place in the music and whether it plays. */
+  /**
+   * Replaces the audio, keeping the place in the music and whether it plays. The place and the
+   * play state are read after the download, just before the swap: the user may play, pause or
+   * seek while the new mix downloads (APP-7).
+   */
   private async swapIn(old: Track, next: Track, countInBars: number): Promise<void> {
     const { audio } = this.deps;
+    const blob = await loadAudio(this.bridge, next.audioId);
     const music = this.follower?.musicSeconds ?? 0;
     const position = audio.position;
     const place = scoreSeconds(position, old.tempoFactor, this.preRoll, music);
-    const wasPlaying = this.playing;
-    await this.attachAudio(next);
+    await audio.load(blob);
     this.track = next;
     this.preRoll = preRollOf(next, this.xml, countInBars);
     audio.setRate(playbackRate(this.tempo, next.tempoFactor));
     // In the count-in there is no place in the music: keep the same moment of the clicks.
     const clicks = Math.min((position * old.tempoFactor) / next.tempoFactor, this.preRoll);
     audio.seek(place === undefined ? clicks : audioSeconds(place, next.tempoFactor, this.preRoll));
-    if (wasPlaying) await audio.play();
+    if (this.playing) {
+      try {
+        await audio.play();
+      } catch {
+        this.playing = false;
+        this.notice = NOTICES.cannotPlay;
+      }
+    }
     this.updatePosition(true);
   }
 
