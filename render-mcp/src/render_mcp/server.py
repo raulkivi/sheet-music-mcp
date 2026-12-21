@@ -94,10 +94,18 @@ DEFAULT_UI_REGISTRY = UiRegistry(
 )
 ui_registry = DEFAULT_UI_REGISTRY
 
-# Keeps the last score the viewer paged through parsed (engine.SvgPageRenderer). It runs in a
-# worker thread and one Verovio toolkit is not thread-safe, so calls take turns.
+# Keeps the last score the viewer paged through parsed (engine.SvgPageRenderer).
 page_renderer = SvgPageRenderer()
-_page_renderer_lock = asyncio.Lock()
+
+# Rendering blocks for up to seconds per score, so it runs off the event loop (REN-4, core C6).
+# Verovio keeps process-wide font state and one toolkit is not thread-safe, so renders take turns.
+_render_lock = asyncio.Lock()
+
+
+async def _run_render(function, *args, **kwargs):
+    """``function(*args, **kwargs)`` in a worker thread, one render at a time."""
+    async with _render_lock:
+        return await asyncio.to_thread(function, *args, **kwargs)
 
 # PDFs the Score Viewer downloads: written inside the output root, read back by id in chunks.
 pdf_store = FileArtifactStore()
@@ -316,7 +324,9 @@ async def _render_pdf(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content(str(e), "INVALID_PARAMETER"))
 
     try:
-        pdf_path, page_count = render_to_pdf(musicxml, resolved_output, **_measures_argument(arguments))
+        pdf_path, page_count = await _run_render(
+            render_to_pdf, musicxml, resolved_output, **_measures_argument(arguments)
+        )
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
@@ -347,7 +357,9 @@ async def _render_image(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content(str(e), "INVALID_PARAMETER"))
 
     try:
-        result = render_to_image(musicxml, page, fmt, dpi, resolved_output, **_measures_argument(arguments))
+        result = await _run_render(
+            render_to_image, musicxml, page, fmt, dpi, resolved_output, **_measures_argument(arguments)
+        )
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
@@ -364,16 +376,14 @@ async def _render_page_svg(arguments: dict, ctx) -> CallToolResult:
     if failure:
         return failure
     try:
-        # Verovio layout of a large score takes long enough to stall other requests.
-        async with _page_renderer_lock:
-            page = await asyncio.to_thread(
-                page_renderer.render,
-                musicxml,
-                arguments["page"],
-                arguments["width_px"],
-                arguments["zoom"],
-                arguments.get("text_font", "embedded"),
-            )
+        page = await _run_render(
+            page_renderer.render,
+            musicxml,
+            arguments["page"],
+            arguments["width_px"],
+            arguments["zoom"],
+            arguments.get("text_font", "embedded"),
+        )
     except ProcessingError as e:
         return _error(processing_error_content(e))
     content, structured = present_page_svg(page)
@@ -400,7 +410,7 @@ async def _get_pdf(arguments: dict, ctx) -> CallToolResult:
         return failure
     try:
         path = new_output_path("score", ".pdf", subdir="pdf")
-        pdf_path, page_count = await asyncio.to_thread(render_to_pdf, musicxml, str(path))
+        pdf_path, page_count = await _run_render(render_to_pdf, musicxml, str(path))
         pdf_id = pdf_store.put(Path(pdf_path), "application/pdf")
         byte_length = pdf_store.info(pdf_id).byte_length
     except ProcessingError as e:

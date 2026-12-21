@@ -498,9 +498,10 @@ def _verovio_toolkit():
 
     import verovio
 
-    toolkit = verovio.toolkit()
     # verovio sets its default resource path per thread, on the importing thread only; a toolkit
-    # made on a worker thread would otherwise look for fonts at the wheel's build-time path.
+    # made on a worker thread would otherwise look for fonts at the wheel's build-time path (and
+    # print font errors on construction, hence no fonts until the path is set).
+    toolkit = verovio.toolkit(False)
     toolkit.setResourcePath(str(files("verovio") / "data"))
     return toolkit
 
