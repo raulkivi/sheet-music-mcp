@@ -129,7 +129,11 @@ def check_image_file(image_path: str) -> None:
             fmt = img.format
             img.verify()
     except Exception as e:
-        raise ProcessingError(f"Invalid image file: {e}", "INVALID_INPUT") from None
+        # Pillow's message names the file; keep it in the log and out of the tool result.
+        logger.warning("Unreadable image: %s", e)
+        raise ProcessingError(
+            "Invalid image file: it could not be read as a PNG or JPEG image", "INVALID_INPUT"
+        ) from None
     if fmt not in _ACCEPTED_PILLOW_FORMATS:
         raise ProcessingError(
             f"Unsupported image format: {fmt}. Supported: PNG, JPEG", "UNSUPPORTED_FORMAT"
