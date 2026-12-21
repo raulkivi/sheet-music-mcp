@@ -46,6 +46,9 @@ _MERGE_MESSAGES = tuple(
     )
 )
 _PART_ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,31}")
+# Codes whose items may name a part (a validated part id).
+_PART_CODES = {"EMPTY_MEASURE", "MEASURE_COUNT_MISMATCH"}
+_LOW_RESOLUTION_MESSAGE = re.compile(r"(Page \d+: )?low resolution; recognition may fail")
 
 
 def public_recognition_metadata(value: object) -> dict[str, Any]:
@@ -145,13 +148,17 @@ def public_recognition_warnings(value: object) -> list[dict[str, Any]]:
                 )
         elif code == "EMPTY_MEASURE" and _nonnegative_integer(measure) and measure > 0:
             message = f"Measure {measure} has no notes or rests."
+        elif code == "LOW_RESOLUTION" and isinstance(raw_message, str):
+            # The engine's own note, with the page prefix of a multi-page batch (OMR-14).
+            if _LOW_RESOLUTION_MESSAGE.fullmatch(raw_message):
+                message = raw_message
         elif code == "MEASURE_COUNT_MISMATCH" and isinstance(raw_message, str):
             if any(pattern.fullmatch(raw_message) for pattern in _MERGE_MESSAGES):
                 message = raw_message
 
         item = {"code": code, "severity": severity, "message": message}
         part = warning.get("part") if isinstance(warning, Mapping) else None
-        if code == "MEASURE_COUNT_MISMATCH" and isinstance(part, str) and _PART_ID.fullmatch(part):
+        if code in _PART_CODES and isinstance(part, str) and _PART_ID.fullmatch(part):
             item["part"] = part
         if code == "EMPTY_MEASURE" and _nonnegative_integer(measure) and measure > 0:
             item["measure"] = measure

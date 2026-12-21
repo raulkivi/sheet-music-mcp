@@ -912,7 +912,10 @@ async def _plain_tool(name: str, arguments: dict, ctx=None) -> list:
         except Exception:
             backend_version = "unknown"
 
-        _engine_status = _engine_health_check()["checks"].get("audiveris", {})
+        checks = _engine_health_check()["checks"]
+        _engine_status = checks.get("audiveris", {})
+        # The real import status, not an assumption (OMR-14).
+        oemer_ok = checks.get("oemer", {}).get("status") == "ok"
 
         result = {
             "server": "omr-mcp",
@@ -938,8 +941,9 @@ async def _plain_tool(name: str, arguments: dict, ctx=None) -> list:
             "backend_version": backend_version,
             "engines": {
                 "oemer": {
-                    "status": "ok",
-                    "note": "Default engine. Fast; flattens multi-staff (SATB) scores into one part.",
+                    "status": "ok" if oemer_ok else "not_installed",
+                    "note": "Default engine. Fast; flattens multi-staff (SATB) scores into one part."
+                    + ("" if oemer_ok else " It cannot be imported: run health_check for details."),
                 },
                 "audiveris": {
                     "status": _engine_status.get("status", "not_installed"),

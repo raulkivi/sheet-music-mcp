@@ -46,7 +46,8 @@ def build_warnings(
         {"code": "LOW_RESOLUTION", "severity": "warning", "message": note} for note in engine_notes
     ]
     items.extend(dict(item) for item in structured)
-    if staves_per_system and parts < staves_per_system:
+    staves = _staff_count(musicxml, parts)
+    if staves_per_system and staves < staves_per_system:
         # info, not warning: the image count is a heuristic, and a piano or short score has more
         # staves than parts without anything being merged (owner decision 2026-11-11).
         items.append(
@@ -59,6 +60,26 @@ def build_warnings(
         )
     items.extend(_empty_measures(musicxml))
     return items
+
+
+def _staff_count(musicxml: str, parts: int) -> int:
+    """Staves in the score: per part its largest ``<staves>`` (1 when absent), summed. A piano or
+    organ part on a grand staff counts 2, so it is not mistaken for merged voices (OMR-14).
+    ``parts`` when the score cannot be parsed."""
+    try:
+        root = parse_score(musicxml)
+    except ScoreFormatError:
+        return parts
+    total = 0
+    for part in root.iter("part"):
+        most = 1
+        for staves in part.iter("staves"):
+            try:
+                most = max(most, int((staves.text or "").strip()))
+            except ValueError:
+                continue
+        total += most
+    return total or parts
 
 
 def _empty_measures(musicxml: str) -> list[dict]:
