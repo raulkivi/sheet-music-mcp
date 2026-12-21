@@ -85,6 +85,16 @@
             </div>
           </div>
 
+          <details id="kept-scores" class="kept-scores" hidden>
+            <summary>Library <span id="kept-scores-count"></span></summary>
+            <p class="muted">Scores this Studio keeps between runs on this computer.</p>
+            <p id="kept-scores-usage" class="muted"></p>
+            <p id="kept-scores-full" class="kept-scores-full" role="alert" hidden></p>
+            <p id="kept-scores-empty" class="muted">No scores kept yet.</p>
+            <ul id="kept-scores-list" class="kept-scores-list" aria-label="Kept scores"></ul>
+            <p id="kept-scores-status" class="muted" role="status"></p>
+          </details>
+
           <nav id="workflow-tabs" class="workflow-tabs" role="tablist" aria-label="Studio workflows">
             <button id="tab-import" role="tab" type="button" data-workflow="import" aria-controls="panel-import" aria-selected="false" tabindex="-1">Import</button>
             <button id="tab-review" role="tab" type="button" data-workflow="review" aria-controls="panel-review" aria-selected="false" tabindex="-1">Review</button>

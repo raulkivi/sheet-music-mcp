@@ -198,7 +198,7 @@ flowchart LR
   host -->|"stdio"| abc["musicxml-abc-mcp venv"]
   host -->|"stdio"| pitch["pitch-mcp venv"]
   host -->|"stdio"| comparer["comparer-mcp venv"]
-  host --> lib[("Library folder<br/>score versions, kept exports")]
+  host --> lib[("Library folder<br/>kept score versions")]
   host -.->|"optional, owner decision"| kratt["Assistant endpoint"]
 ```
 
@@ -377,7 +377,8 @@ Phase 3 as built (2026-12-21), and where it differs from the row above:
   (mode 0700, files mode 0600, created exclusively) under ids the host chooses (`ref-` and 32 hex
   digits). A product of a call with a `parent` continues the parent's lineage at the next version;
   an older version is then stale. The store lives for one run and is removed at the stop with the
-  run folder. Decision 5's dedicated library folder that outlives a run is not built yet.
+  run folder. Decision 5's library folder that outlives a run came later (section 5, "The Studio
+  library"): the store adopts the kept scores at the start and reads their content from there.
 - Artifacts (`artifactCopy.ts`): when a tool answers an artifact id (`get_pdf`'s `pdf_id`), the host
   reads it at once through the chunk tool, 1 MiB at a time, checks every chunk (offset, base64,
   length, end), keeps it in the store and hands the page a reference in place of the server's id.
@@ -612,6 +613,60 @@ Follow-ups after phase 5 (2026-12-21):
   refusal has a fixed message (`UNSUPPORTED_FORMAT`, or `FILE_TOO_LARGE` for a score over the
   limit), with nothing from the archive in it. The page's file picker accepts `.mxl`; the page
   has no drop zone.
+- The library (`library.ts`, `libraryLocation.ts`; owner decisions of 2026-12-21): scores kept
+  between runs. See "The Studio library" below.
+
+The Studio library (follow-up after phase 5):
+
+- Where: the operating system's per-user application data folder, in
+  `sheet-music-studio/library` (Linux and other Unix systems: `$XDG_DATA_HOME` when it is an
+  absolute path, else `~/.local/share`; macOS: `~/Library/Application Support`; Windows:
+  `%LOCALAPPDATA%`, else the profile's `AppData\Local`). `--library DIR` moves it and
+  `--no-library` turns it off (they cannot be combined); `--check` runs keep nothing. The location
+  is launch configuration only: no request can read, set or change it, and the page never learns
+  it. The script prints it on its own console (`Library: <folder>` or `Library: off`).
+- What: scores only. A score the page uploads (plain or `.mxl`), the score an ABC edit produces
+  (`apply_abc_edit`) and a recognized score (`get_recognized_score`) are kept with their id,
+  lineage, version, label, kind, provenance, size and the time they were kept (`toolRules.ts`
+  `KEPT_SCORES`). Audio, PDFs, page images, previews and comparisons are never kept; they are made
+  again when needed. A kept score keeps its reference id in later runs, so the page's stored
+  recent scores and resume data still work after a restart.
+- How: the folder must be a real directory (not a symbolic link) owned by the current user and
+  not writable by the group or others (POSIX); the host creates it with mode 0700 when it is
+  missing, and refuses it otherwise (with `--library` the start stops; for the default folder the
+  run keeps nothing and says why on the console). Each score is one file under a random name the
+  host chooses, created exclusively with mode 0600 and `O_NOFOLLOW`; it is read through an
+  `lstat` check and an `O_NOFOLLOW` open, and must still be the same regular file of the recorded
+  size. `index.json` is written atomically (a new temporary file, then a rename). On load every
+  entry is checked: unknown keys are dropped, the id must have the host's format (`ref-` and 32
+  hex digits), the file name the host's own format, the file must be a regular file in the folder
+  with the recorded size, and its content must pass the score check (`checkScoreText`) again. A
+  corrupt, linked or oversized (over 16 MiB) index is ignored with a note on the console; it never
+  stops the host.
+- Caps: at most 2 GiB together, and one score at most the 16 MiB score limit, both checked before
+  anything is written; the run folder's own 1 GiB cap stays separate. When the library is full a
+  new score is refused (`FILE_TOO_LARGE`, "The Studio library is full (2 GiB), so this score
+  cannot be kept.", with the hint to delete scores from the Library list) and nothing of it is
+  kept, in the library or in the run. Nothing is ever removed from the library automatically; the
+  run folder is still swept at stop and start as before.
+- The API: two routes behind the same token, Host and Origin checks as every other,
+  `/api/library` (`listLibrary`: the kept scores newest first, the bytes used, the cap and whether
+  it is full; `available: false` when the run keeps nothing) and `/api/library/delete`
+  (`deleteFromLibrary`: one version, or every version of its lineage with `wholeLineage`). A
+  deleted, forged or never issued id answers `RESOURCE_NOT_FOUND`. The kit declares them in
+  `StudioLibrary.ts`, an optional port beside `StudioHost`.
+- The page: a "Library" list (`apps/rehearsal-studio/hostLibrary.ts`, `hostLibraryDom.ts`) above
+  the workflow tabs, shown only when the host keeps scores. Each row shows the label, version and
+  date, with Open, Delete and, for a score with more than one kept version, Delete all versions;
+  every delete asks for confirmation. It shows the space used and, when the library is full, says
+  so and asks to delete scores. Kept scores are also added to the page's own score list.
+- Known limits: one Studio host per library folder at a time (two hosts over one folder can lose
+  each other's index changes); only the library folder itself is checked, not the folders above
+  it; a file the index no longer names (left by a host killed between writing the file and the
+  index) is not removed; when a score cannot be written to the library it is refused, not kept for
+  the run only; the page uses the same reference ids across runs, so anyone who learns an id from
+  an earlier run's page can use it in a later run of the same host (it still needs the run's
+  token).
 
 Dependencies outside this plan: Core C3 cleanup for generated files
 (`sheet-music-mcp-core/docs/remediation-plan.md:25`) and the MCP Apps plan phases 1 and 2
@@ -628,7 +683,7 @@ the suggested default was taken; the owner may revise those.
 | 2 | Host language and location | TypeScript in `ui/packages/studio-host`, because the contract types live in `ui/` and the stdio client is already used there | Default taken, owner may revise |
 | 3 | How servers are launched | Both, from one config file: `uvx <server>` for published packages, `uv run --directory <server>` for local checkouts | Default taken, owner may revise |
 | 4 | Assistant (Kratt) | No assistant in the first release (`assistant: "not_configured"`); revisit after coaching works | Owner |
-| 5 | Library location and retention | Generated server outputs follow the 30-day rule (`SHEET_MUSIC_OUTPUT_RETENTION_DAYS`, being added to the core). The host's own library folder is dedicated and kept until the user deletes it | Owner (retention); default taken for the library folder, owner may revise |
+| 5 | Library location and retention | Generated server outputs follow the 30-day rule (`SHEET_MUSIC_OUTPUT_RETENTION_DAYS`, being added to the core). The host's library keeps scores only, in the per-user application data folder (`sheet-music-studio/library`), private to the user, at most 2 GiB, kept until the user deletes them; `--library DIR` moves it and `--no-library` turns it off (decided 2026-12-21; section 5, "The Studio library") | Owner |
 | 6 | Stop shipping the Studio page in the six wheels (STU-1 option A) | Yes, in phase 0 (saves about 53 MB across six wheels, `rehearsal-studio-remediation-plan.md:31`) | Default taken, owner may revise |
 | 7 | Distribution of the host | The first release is checkout only: a script run from a checkout of this repository, with no npm package and no publishing workflow (decided 2026-12-21; earlier default: an npm package once phase 7 passes) | Owner |
 | 8 | First release scope | View, Practice and Coach (phases 0 to 4); import, edit and compare later | Owner |
@@ -647,6 +702,8 @@ npm run studio-host                                   # serve the Studio; all si
 npm run studio-host -- --port 4180                    # a fixed port on 127.0.0.1 (default: a free one)
 npm run studio-host -- --config studio-host.json      # per server: uvx or a checkout folder
 npm run studio-host -- --server-logs                  # also show the servers' own logs
+npm run studio-host -- --library ~/choir-scores       # keep scores between runs in this folder
+npm run studio-host -- --no-library                   # keep no scores after the run stops
 npm run studio-host -- --check                        # print each server's health once, then stop
 ```
 
@@ -702,7 +759,8 @@ Setup Doctor report says why a server is degraded or not ready. Ctrl+C at any po
 with status 130. In both modes each run gets a new temporary folder, removed afterwards, that holds
 the host's references (uploads and copied results). Server output goes there too, unless
 `--output-root` names another folder; folders left by runs that were killed hard are removed at the
-next start (section 8).
+next start (section 8). Scores kept in the library (section 5, "The Studio library") live outside
+the run folder and are never removed by a stop or a start.
 
 ## 8. Security model
 
@@ -729,6 +787,10 @@ test fails when the measure is removed.
 | Reference content lives only in `<run folder>/references` (mode 0700), in files mode 0600 created exclusively (never through an existing file or link), under names the host chooses; the folder is removed at the stop. | `referenceStore.test.ts` "keeps content in its own folder", "never writes through a file or link that is already there", "refuses to open an existing folder"; `cli.test.ts` "keeps references in its own run folder, removed at the stop" |
 | Uploads: MusicXML scores (UTF-8, no NUL, a `score-partwise` or `score-timewise` root), PNG or JPEG page images and PDFs, each checked by its content (signature bytes; the kind asked for must match; SVG, HTML and anything else refused), at most 16 MiB each; the client's file name becomes only a label (base name, control characters removed, at most 100 characters). Server artifacts the host copies are bounded to 64 MiB and checked chunk by chunk; a refused or aborted copy keeps nothing. | `uploads.test.ts` (including "refuses SVG, HTML, other images and anything else, whatever the name or the kind asked for", "prepareUpload: compressed MusicXML (.mxl)"); `recognition.test.ts` "keeps page images and PDFs under names it chooses, typed by their content"; `artifactCopy.test.ts`; `host.test.ts` "stores an uploaded score in its own folder under a name it chooses", "refuses content that is not a score, a kind it does not import, and a file over the bound", "refuses an artifact larger than the bound and keeps nothing of it", "discards the product of a call aborted while its artifact is read" |
 | Compressed MusicXML (`.mxl`) is unpacked by the host and only the contained score is kept; the archive reaches no server and is not stored. Recognized by its first bytes; one disk, no ZIP64, at most 64 entries, no encryption, stored or deflate only; the score found through `META-INF/container.xml` (a bounded linear scan) or as the single top-level score; entry names never used as paths, and an archive with a climbing, rooted, backslash or NUL name or a repeated name refused; inflating stops at the declared size, at most 16 MiB, and the size and CRC-32 must match; the score then passes the plain upload's checks. No new runtime dependency. | `mxl.test.ts` (each limit: "refuses more than 64 entries", "refuses encrypted entries", "refuses ZIP64 and multi-disk archives", "refuses compression methods other than stored and deflate", "refuses entry names that climb, start at the root, use backslashes or hold NUL, wherever they are", "stops inflating at the cap", "refuses a CRC-32 or a size that does not match the content"); `uploads.test.ts` "checks the contained score exactly as a plain upload"; `host.test.ts` "unpacks a compressed MusicXML (.mxl) upload and keeps only the contained score, never the archive"; `e2e/local-host.spec.ts` ".mxl file picked in the browser" |
+| The library's location is launch configuration only (`--library`, `--no-library` or the per-user default): no request can read, set or change it, and neither the listing, an error nor anything else sent to the page names it. The API has a list route and a delete route only. | `libraryLocation.test.ts`; `cli.test.ts` "moves the library with --library and turns it off with --no-library", "keeps its library in the folder --library names, prints it to the console only and never removes it"; `http/routes.test.ts` "offers the StudioHost methods only"; `libraryHost.test.ts` (no path in any answer); `e2e/local-host.spec.ts` "a score kept in the library is found again after the host restarts" (no path on the wire) |
+| The library folder must be a real directory owned by the current user and not writable by the group or others (POSIX); the host creates it with mode 0700. Scores are files mode 0600 under host-chosen random names, created exclusively without following a link, and read only while they are the same regular file. | `library.test.ts` "creates its folder privately", "never writes through a file or link that is already at the chosen name", "reads a kept score only while it is the same regular file"; `cli.test.ts` "refuses an unsafe --library" |
+| The library index is written atomically and checked entry by entry on load (unknown keys dropped; id and file name in the host's formats; a regular file in the folder with the recorded size; content passing the score check again); a corrupt, linked or oversized index is ignored with a note and never stops the host. | `library.test.ts` "checks every index entry", "ignores a corrupt, linked or oversized index with a note, and never throws"; `libraryHost.test.ts` "does not offer a kept score whose file was changed behind the host's back" |
+| The library keeps scores only, at most 2 GiB together and one score at most 16 MiB, both checked before writing; a score that does not fit is refused with a message that names no path, and nothing of it is kept. A deleted or forged id is `RESOURCE_NOT_FOUND`; deleting one version keeps the others unless the whole lineage is asked for. Nothing is removed automatically. | `library.test.ts` "enforces the total cap and the per-score cap before writing anything", "removes one version and keeps the others, or the whole lineage when asked"; `libraryHost.test.ts` "keeps scores only", "refuses a new score when the library is full", "deletes one version and keeps the others; a deleted or forged id is then not found", "deletes a whole lineage when asked", "finds uploaded and edited scores again in a new run"; `http/server.test.ts` "is required on every API request" (the library routes included) |
 | `deliver` writes nothing on the computer: it names the file, and the page offers the content as a browser download. | `host.test.ts` "names a delivery from the base name it was given, with the kind's extension, and writes nothing"; kit `HttpStudioHost.test.ts` "never reports a delivery it cannot offer"; `apps/rehearsal-studio/browserFiles.test.ts` |
 | At most 12 tool calls run at once and 48 wait; more are refused as busy. Every tool call, discovery's included, has a timeout (120 s) and is aborted when it runs out. | `callLimiter.test.ts`; `host.test.ts` "gives every tool call a timeout", "bounds the number of tool calls running at once" |
 | Errors returned to the page carry no absolute path (POSIX, home, Windows, UNC or `file:` URL) and at most 500 characters, including the reason a server did not start. A host method that throws reaches the page as a fixed message, never its text or stack. | `publicMessage.test.ts`; `host.test.ts` "strips absolute paths"; `pool.test.ts` "keeps absolute paths out of the reason"; `http/server.test.ts` "keeps a host failure's message, paths and stack out of the answer" |

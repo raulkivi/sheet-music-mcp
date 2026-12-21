@@ -44,7 +44,12 @@ describe("localStudioConnection", () => {
   });
 
   it("mounts the Coach with the browser microphone only: the local host never opens the server's", () => {
-    expect(localStudioConnection(documentWith("abc").doc, fakeWindow().win)?.options).toEqual({ serverMicrophone: false });
+    expect(localStudioConnection(documentWith("abc").doc, fakeWindow().win)?.options).toMatchObject({ serverMicrophone: false });
+  });
+
+  it("offers the host's library list: the same HTTP host, which answers whether this run keeps scores", () => {
+    const connection = localStudioConnection(documentWith("abc").doc, fakeWindow().win);
+    expect(connection?.options.library).toBe(connection?.host);
   });
 
   it("gives the host the page's file picker and download for import and export", async () => {

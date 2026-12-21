@@ -228,6 +228,44 @@ describe("HttpStudioHost over HTTP", () => {
   });
 });
 
+describe("HttpStudioHost library (scores kept between runs)", () => {
+  const kept = { ...score, id: "ref-1", lineage: "ref-1" };
+  const listing = { ok: true, available: true, items: [{ reference: kept, createdAt: "2026-12-21T10:00:00.000Z", sizeBytes: 120 }], usedBytes: 120, capBytes: 2048, full: false };
+
+  it("lists the library and deletes from it on their own paths, with the token in a header", async () => {
+    const answers: Record<string, unknown> = {
+      [STUDIO_WIRE.paths.library]: listing,
+      [STUDIO_WIRE.paths.libraryDelete]: { ok: true, removed: ["ref-1"] },
+    };
+    const { studio, calls } = host((url) => json(answers[new URL(url).pathname]));
+    expect(await studio.listLibrary()).toEqual(listing);
+    expect(await studio.deleteFromLibrary({ reference: kept, wholeLineage: true })).toEqual({ ok: true, removed: ["ref-1"] });
+    expect(calls.map((call) => [new URL(call.url).pathname, JSON.parse(String(call.init.body))])).toEqual([
+      [STUDIO_WIRE.paths.library, {}],
+      [STUDIO_WIRE.paths.libraryDelete, { request: { reference: kept, wholeLineage: true } }],
+    ]);
+    for (const call of calls) {
+      expect((call.init.headers as Record<string, string>)[STUDIO_WIRE.tokenHeader]).toBe(TOKEN);
+      expect(call.url).not.toContain(TOKEN);
+    }
+  });
+
+  it("takes a listing that keeps nothing, and refuses a malformed listing or delete answer", async () => {
+    expect(await host(() => json({ ok: true, available: false })).studio.listLibrary()).toEqual({ ok: true, available: false });
+    for (const answer of [
+      { ok: true, available: true, items: [{ reference: { ...kept, id: "/home/me/a.musicxml" }, createdAt: "x", sizeBytes: 1 }], usedBytes: 1, capBytes: 2, full: false },
+      { ok: true, available: true, items: [], usedBytes: -1, capBytes: 2, full: false },
+      { ok: true },
+    ]) {
+      expect(await host(() => json(answer)).studio.listLibrary()).toMatchObject({ ok: false, error: { code: "SERVER_UNAVAILABLE" } });
+    }
+    expect(await host(() => json({ ok: true, removed: [7] })).studio.deleteFromLibrary({ reference: kept })).toMatchObject({ ok: false, error: { code: "SERVER_UNAVAILABLE" } });
+    expect(await host(() => Promise.reject(new TypeError("down"))).studio.listLibrary()).toMatchObject({ ok: false, error: { code: "SERVER_UNAVAILABLE" } });
+    const refused = { ok: false, error: { error: "This score is not in the Studio library.", code: "RESOURCE_NOT_FOUND", recoverable: false } };
+    expect(await host(() => json(refused)).studio.deleteFromLibrary({ reference: kept })).toEqual(refused);
+  });
+});
+
 describe("HttpStudioHost importFiles: the browser's picker, then one upload per file", () => {
   it("uploads each picked file's bytes with its kind and encoded name, the token in a header", async () => {
     const second = { ...score, id: "score-2", lineage: "score-2" };

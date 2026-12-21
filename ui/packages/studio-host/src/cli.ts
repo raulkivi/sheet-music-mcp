@@ -3,17 +3,20 @@
 // starts the servers, prints what discovery found and stops them (phase 1's one-shot run).
 
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { CapabilitySnapshot } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { SERVER_IDS } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { createStudioHost } from "./host.ts";
+import { ScoreLibrary } from "./library.ts";
+import { defaultLibraryFolder } from "./libraryLocation.ts";
 import { startStudioServer } from "./http/server.ts";
 import { checkoutConfig, ConfigError, parseHostConfig, type HostConfig } from "./launchConfig.ts";
 import { ReferenceStore } from "./referenceStore.ts";
 import { defaultPreflightDeps, preflight, type PreflightDeps } from "./preflight.ts";
 import { createRunFolder, removeStaleRunFolders } from "./runFolders.ts";
+import { DEFAULT_MAX_UPLOAD_BYTES } from "./uploads.ts";
 import { stopOnSignals, type SignalSource } from "./shutdown.ts";
 
 export class UsageError extends Error {
@@ -29,14 +32,19 @@ interface RunOptions {
   mode: "serve" | "check";
   /** 0 picks a free port. The address is always loopback and cannot be changed. */
   port: number;
+  /** Where scores are kept between runs: the per-user folder, another folder, or nowhere. */
+  library: LibraryChoice;
 }
+
+export type LibraryChoice = { kind: "default" } | { kind: "folder"; folder: string } | { kind: "off" };
 
 export type CliArgs =
   | { kind: "help" }
   | ({ kind: "checkout"; repoRoot: string } & RunOptions)
   | ({ kind: "config"; configFile: string } & RunOptions);
 
-export const USAGE = `Usage: npm run studio-host -- [--checkout DIR | --config FILE] [--port N] [--check] [--output-root DIR] [--server-logs]
+export const USAGE = `Usage: npm run studio-host -- [--checkout DIR | --config FILE] [--port N] [--check] [--output-root DIR]
+                            [--library DIR | --no-library] [--server-logs]
 
 Serves the Rehearsal Studio on this computer (http://127.0.0.1 only) and starts the six
 sheet-music servers it needs. Press Ctrl+C to stop the page and every server.
@@ -47,6 +55,9 @@ sheet-music servers it needs. Press Ctrl+C to stop the page and every server.
   --port N           the port on 127.0.0.1 (default: a free port)
   --check            print whether each server is reachable and healthy, then stop
   --output-root DIR  where the servers write files (default: this run's temporary folder, removed after)
+  --library DIR      keep scores between runs in DIR (default: sheet-music-studio/library in this
+                     user's application data folder)
+  --no-library       keep no scores after the run stops
   --server-logs      show the servers' own log output
 `;
 
@@ -63,6 +74,8 @@ export function parseCliArgs(argv: readonly string[], defaultRepoRoot: string): 
   let serverLogs = false;
   let mode: RunOptions["mode"] = "serve";
   let port = 0;
+  let libraryFolder: string | undefined;
+  let noLibrary = false;
   const value = (index: number, option: string): string => {
     const next = argv[index + 1];
     if (next === undefined || next.startsWith("--")) throw new UsageError(`${option} needs a value.`);
@@ -90,6 +103,13 @@ export function parseCliArgs(argv: readonly string[], defaultRepoRoot: string): 
         port = parsePort(value(index, option));
         index += 1;
         break;
+      case "--library":
+        libraryFolder = value(index, option);
+        index += 1;
+        break;
+      case "--no-library":
+        noLibrary = true;
+        break;
       case "--check":
         mode = "check";
         break;
@@ -104,7 +124,9 @@ export function parseCliArgs(argv: readonly string[], defaultRepoRoot: string): 
   if (checkout !== undefined && configFile !== undefined) {
     throw new UsageError("Use either --checkout or --config, not both.");
   }
-  const common: RunOptions = { ...(outputRoot === undefined ? {} : { outputRoot }), serverLogs, mode, port };
+  if (libraryFolder !== undefined && noLibrary) throw new UsageError("Use either --library or --no-library, not both.");
+  const library: LibraryChoice = noLibrary ? { kind: "off" } : libraryFolder === undefined ? { kind: "default" } : { kind: "folder", folder: libraryFolder };
+  const common: RunOptions = { ...(outputRoot === undefined ? {} : { outputRoot }), serverLogs, mode, port, library };
   if (configFile !== undefined) return { kind: "config", configFile, ...common };
   return { kind: "checkout", repoRoot: checkout ?? defaultRepoRoot, ...common };
 }
@@ -155,6 +177,8 @@ export interface MainDeps {
   tempDir: string;
   /** What the prerequisite checks look at; this computer when omitted. */
   preflight?: PreflightDeps;
+  /** The library folder when the launch names none; without it the default keeps nothing. */
+  libraryFolder?: string;
 }
 
 const UI_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -166,7 +190,32 @@ export function defaultDeps(): MainDeps {
     stderr: process.stderr,
     pageFile: resolve(UI_ROOT, "dist", "rehearsal-studio.html"),
     tempDir: tmpdir(),
+    libraryFolder: defaultLibraryFolder(process.platform, process.env, homedir()),
   };
+}
+
+/**
+ * Opens the run's library: undefined when the launch keeps nothing, `false` when a folder the
+ * launch named cannot be used (the start stops). The folder is printed on the console only.
+ */
+function openLibrary(choice: LibraryChoice, deps: MainDeps): ScoreLibrary | undefined | false {
+  const folder = choice.kind === "folder" ? resolve(choice.folder) : choice.kind === "default" ? deps.libraryFolder : undefined;
+  if (folder === undefined) {
+    deps.stdout.write("Library: off (scores are not kept after this run)\n");
+    return undefined;
+  }
+  const opened = ScoreLibrary.open(folder, { maxItemBytes: DEFAULT_MAX_UPLOAD_BYTES });
+  for (const note of opened.notes) deps.stderr.write(`${note}\n`);
+  if (opened.library === undefined) {
+    if (choice.kind === "folder") {
+      deps.stderr.write(`The library folder ${folder} cannot be used. Name another folder with --library, or use --no-library.\n`);
+      return false;
+    }
+    deps.stdout.write("Library: off (scores are not kept after this run)\n");
+    return undefined;
+  }
+  deps.stdout.write(`Library: ${folder}\n`);
+  return opened.library;
 }
 
 /** Runs the script; resolves with the exit status (130 or 143 after Ctrl+C or SIGTERM). */
@@ -201,6 +250,10 @@ export async function main(argv: readonly string[], deps: MainDeps = defaultDeps
   for (const line of [...checked.problems, ...checked.notes]) deps.stderr.write(`${line}\n`);
   if (checked.problems.length > 0) return 2;
 
+  // The library keeps scores between runs; it is never swept. The --check run keeps nothing.
+  const library = args.mode === "serve" ? openLibrary(args.library, deps) : undefined;
+  if (library === false) return 2;
+
   // Runs killed hard leave their run folders behind; remove those of earlier runs.
   removeStaleRunFolders({ parent: deps.tempDir });
   // This run's own folder: the reference store (uploads, copied artifacts) and, unless
@@ -212,6 +265,7 @@ export async function main(argv: readonly string[], deps: MainDeps = defaultDeps
     config,
     outputRoot,
     store: ReferenceStore.create(runFolder),
+    ...(library === undefined ? {} : { library }),
     connectorOptions: args.serverLogs ? { serverLogs: deps.stderr } : {},
   });
 

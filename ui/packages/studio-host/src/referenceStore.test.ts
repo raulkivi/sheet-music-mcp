@@ -144,3 +144,57 @@ describe("ReferenceStore", () => {
     expect(store.hasRoomFor(1)).toBe(false);
   });
 });
+
+describe("ReferenceStore with content kept elsewhere (the library)", () => {
+  const kept: StudioReference = {
+    id: `ref-${"a".repeat(32)}`,
+    kind: "score",
+    lineage: `ref-${"a".repeat(32)}`,
+    version: 2,
+    mediaType: SCORE_TYPE,
+    provenance: { origin: "host" },
+    label: "Kept",
+  };
+
+  it("adopts a reference whose content another keeper reads, and continues its lineage", () => {
+    const store = ReferenceStore.create(runFolder());
+    expect(store.adopt(kept, 9, () => Buffer.from("<kept/>"))).toBe(true);
+    expect(store.find(kept)).toEqual(kept);
+    expect(store.content(kept).toString("utf8")).toBe("<kept/>");
+    expect(store.size(kept)).toBe(9);
+    expect(readdirSync(store.folder)).toEqual([]);
+    // Adopted content does not count against the run's own storage.
+    expect(store.hasRoomFor(1024 * 1024 * 1024)).toBe(true);
+    const next = addScore(store, "<score-partwise/>", { continues: kept });
+    expect(next).toMatchObject({ lineage: kept.lineage, version: 3 });
+    expect(store.isStale(kept)).toBe(true);
+  });
+
+  it("refuses to adopt a malformed reference or an id it already issued", () => {
+    const store = ReferenceStore.create(runFolder());
+    expect(store.adopt({ ...kept, id: "/etc/passwd" }, 1, () => Buffer.alloc(0))).toBe(false);
+    expect(store.adopt(kept, 1, () => Buffer.alloc(0))).toBe(true);
+    expect(store.adopt(kept, 1, () => Buffer.alloc(0))).toBe(false);
+  });
+
+  it("fails the read of adopted content that is gone", () => {
+    const store = ReferenceStore.create(runFolder());
+    store.adopt(kept, 1, () => undefined);
+    expect(() => store.content(kept)).toThrow();
+  });
+
+  it("forgets a reference: it is not found any more, its run file is removed, and the lineage's latest version is recomputed", () => {
+    const store = ReferenceStore.create(runFolder());
+    const first = addScore(store);
+    const second = addScore(store, "<score-partwise/>", { continues: first });
+    expect(store.isStale(first)).toBe(true);
+    store.forget(second.id);
+    expect(store.find(second)).toBeUndefined();
+    expect(readdirSync(store.folder)).toEqual([first.id]);
+    expect(store.isStale(first)).toBe(false);
+    store.adopt(kept, 1, () => Buffer.from("x"));
+    store.forget(kept.id);
+    expect(store.find(kept)).toBeUndefined();
+    store.forget("ref-unknown");
+  });
+});

@@ -5,6 +5,7 @@
 // Coach listens through the browser's (fake) microphone and pushes its audio through the host.
 // Phase 5: a page image is uploaded and recognized as a long job (repeat, re-run and cancel), an
 // ABC edit becomes the next score version, and two scores are compared; no path crosses the wire.
+// The library: a score uploaded to one host is found again by the next host over the same folder.
 // The servers are the Node fake MCP server of the studio-host tests, so no Python is needed. Run
 // `npm run build` first, as for every spec.
 
@@ -22,6 +23,7 @@ import { startStudioServer, type StudioServer } from "../../../packages/studio-h
 import type { LaunchSpec } from "../../../packages/studio-host/src/launchConfig.ts";
 import { ServerPool } from "../../../packages/studio-host/src/pool.ts";
 import { ReferenceStore } from "../../../packages/studio-host/src/referenceStore.ts";
+import { ScoreLibrary } from "../../../packages/studio-host/src/library.ts";
 import { fakeSpec, zip } from "../../../packages/studio-host/src/testing.ts";
 
 const RENDER_MCP = fileURLToPath(new URL("../../../../render-mcp", import.meta.url));
@@ -285,6 +287,84 @@ test("a page from another origin can neither read the API nor open the live sock
 
 // Phase 5 with fake omr-mcp, render-mcp, musicxml-abc-mcp and comparer-mcp: Import through
 // recognition, Edit and Compare in the page, through the host.
+test("a score kept in the library is found again after the host restarts, opened and deleted", async ({ browser }) => {
+  const libraryFolder = join(mkdtempSync(join(tmpdir(), "studio-host-e2e-library-")), "library");
+  const runs: string[] = [];
+  const startHost = async () => {
+    const run = mkdtempSync(join(tmpdir(), "studio-host-e2e-library-run-"));
+    runs.push(run);
+    const opened = ScoreLibrary.open(libraryFolder, { maxItemBytes: 16 * 1024 * 1024 });
+    expect(opened.notes).toEqual([]);
+    const pool = new ServerPool({ resolve: (id) => FAKES[id], connect: stdioConnector({ startTimeoutMs: 10_000 }) });
+    const kept = new LocalStudioHost({ pool, store: ReferenceStore.create(run), library: opened.library! });
+    return { host: kept, server: await startStudioServer({ host: kept, page: readFileSync(PAGE, "utf8") }) };
+  };
+  const stopHost = async (running: { host: LocalStudioHost; server: StudioServer }) => {
+    await running.server.close();
+    await running.host.stop();
+  };
+  try {
+    const first = await startHost();
+    const before = await browser.newPage();
+    try {
+      await before.goto(first.server.url);
+      const chooser = before.waitForEvent("filechooser");
+      await before.getByRole("button", { name: "Add scores" }).click();
+      await (await chooser).setFiles(SCORE);
+      await chooseScore(before, /satb-4bars|Practice SATB/);
+      await before.locator("#kept-scores > summary").click();
+      await expect(before.locator("#kept-scores-list .kept-score")).toHaveCount(1);
+    } finally {
+      await before.close();
+      await stopHost(first);
+    }
+
+    // A new host and a new browser profile: only the library folder remembers the score.
+    const second = await startHost();
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      const traffic: string[] = [];
+      page.on("response", async (response) => {
+        if (response.url().includes("/api/")) traffic.push(await response.text().catch(() => ""));
+      });
+      const violations = cspViolations(page);
+      await page.goto(second.server.url);
+      const library = page.locator("#kept-scores");
+      await expect(library).toBeVisible();
+      await library.locator("summary").click();
+      const row = library.locator(".kept-score");
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText(/satb-4bars|Practice SATB/);
+      await expect(row).toContainText("version 1");
+      await expect(row.locator(".kept-score-date")).toHaveText(/^\d{4}-\d\d-\d\d \d\d:\d\d$/);
+      await expect(library).toContainText("of 2 GiB used.");
+
+      await row.getByRole("button", { name: /^Open / }).click();
+      await page.getByRole("tab", { name: "View", exact: true }).click();
+      await expect(page.locator("#score-page > svg")).toBeVisible();
+
+      page.once("dialog", (dialog) => void dialog.accept());
+      await row.getByRole("button", { name: /^Delete / }).click();
+      await expect(library.locator(".kept-score")).toHaveCount(0);
+      await expect(page.locator("#kept-scores-status")).toHaveText("Deleted 1 score from the library.");
+      await expect(page.locator("#active-score")).toHaveText("No score selected.");
+      // The page never sees where the library lives.
+      expect(traffic.join("\n")).not.toContain(libraryFolder);
+      expect(violations).toEqual([]);
+    } finally {
+      await context.close();
+      await stopHost(second);
+    }
+    // A third host finds nothing: the delete reached the folder.
+    const opened = ScoreLibrary.open(libraryFolder, { maxItemBytes: 16 * 1024 * 1024 });
+    expect(opened.library?.records()).toEqual([]);
+  } finally {
+    for (const run of runs) rmSync(run, { recursive: true, force: true });
+    rmSync(dirname(libraryFolder), { recursive: true, force: true });
+  }
+});
+
 test.describe("Import, Edit and Compare through the host (phase 5)", () => {
   // Each fake recognition runs for 4 seconds, long enough for the page to cancel it.
   const WORKFLOW_FAKES: Partial<Record<ServerId, LaunchSpec>> = {

@@ -509,6 +509,35 @@ export class StudioShell {
   }
 
   /** True once discovery reports omr-mcp's `pdf` feature; PDF handouts are refused before that. */
+  /** Lists scores the host kept from earlier runs (its library) in the page's score list. */
+  addKeptScores(references: readonly StudioReference[]): void {
+    if (references.length === 0) return;
+    this.state = studioReducer(this.state, { type: "library/added", references });
+    this.ui.render(this.state);
+  }
+
+  /** Opens a kept score as the active score. */
+  async openKeptScore(reference: StudioReference): Promise<void> {
+    this.addKeptScores([reference]);
+    await this.selectScore(reference.id);
+  }
+
+  /** Forgets scores deleted from the host's library; an active one is closed. */
+  async forgetScores(ids: readonly string[]): Promise<void> {
+    const active = this.state.preferences.activeScore;
+    if (active !== null && ids.includes(active.id)) {
+      // Later results for the closed score must not land on whatever opens next.
+      ++this.contextRequest;
+      this.invalidateExportPreparation();
+      this.comparison?.clear();
+      this.editor?.reset();
+      this.ui.showAcceptedEdit?.(undefined);
+    }
+    this.state = studioReducer(this.state, { type: "library/removed", ids });
+    this.ui.render(this.state);
+    await this.savePreferences();
+  }
+
   pdfImportSupported(): boolean {
     return this.actionAvailable("run_import", this.state.transient.capabilities, "pdf");
   }

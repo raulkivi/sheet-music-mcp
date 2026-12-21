@@ -257,6 +257,40 @@ describe("Studio reducer", () => {
     expect(next.preferences.activeScore).toEqual(scoreB);
   });
 
+  it("forgets removed library scores everywhere: list, recent scores, resume, active score and counterpart", () => {
+    const make = (id: string, version = 1) => ({
+      id,
+      kind: "score" as const,
+      lineage: "lineage-a",
+      version,
+      mediaType: "application/vnd.recordare.musicxml+xml",
+      provenance: { origin: "host" },
+      label: "Ave verum",
+    });
+    const first = make("score-a");
+    const second = make("score-b", 2);
+    const other = { ...make("score-c"), lineage: "lineage-c" };
+    let state = studioReducer(createInitialState(), { type: "library/added", references: [first, second, other] });
+    state = studioReducer(state, { type: "score/selected", reference: other });
+    state = studioReducer(state, { type: "score/selected", reference: first });
+    state = studioReducer(state, { type: "counterpart/selected", reference: second });
+
+    const removed = studioReducer(state, { type: "library/removed", ids: ["score-a", "score-b"] });
+    expect(removed.transient.library.scores.map(({ id }) => id)).toEqual(["score-c"]);
+    expect(removed.preferences.recentScores.map(({ id }) => id)).toEqual(["score-c"]);
+    expect(removed.preferences.resume.map(({ scoreId }) => scoreId)).toEqual(["score-c"]);
+    expect(removed.preferences.activeScore).toBeNull();
+    expect(removed.preferences.selectedPart).toBeNull();
+    expect(removed.transient.library.counterpart).toBeNull();
+    expect(removed.transient.liveMessage).toBe("2 scores deleted from the library.");
+
+    // Another score stays active; an unknown id changes nothing but the message.
+    const kept = studioReducer(state, { type: "library/removed", ids: ["score-c"] });
+    expect(kept.preferences.activeScore).toEqual(first);
+    expect(kept.transient.library.counterpart).toEqual(second);
+    expect(() => studioReducer(state, { type: "library/removed", ids: [42 as unknown as string] })).toThrow();
+  });
+
   it("rejects the active score as a comparison counterpart", () => {
     const score = {
       id: "score-a",
