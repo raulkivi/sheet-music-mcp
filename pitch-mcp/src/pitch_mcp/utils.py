@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 from sheet_music_mcp_core.parts import PartInfo, music21_part_infos, resolve_part
+from sheet_music_mcp_core.tempos import tempo_map
 
 
 # ---------------------------------------------------------------------------
@@ -233,7 +234,7 @@ def _note_name_to_midi(note_name: str) -> int:
 
 
 def extract_nominal_tempo_bpm(musicxml_str: str) -> float:
-    """Return the score's tempo (BPM) at the start of the piece.
+    """Return the score's tempo at the start of the piece, in quarter notes per minute.
 
     Falls back to 120 BPM if no metronome mark is present, matching
     `_build_metronome_map`'s own default.
@@ -250,32 +251,14 @@ def extract_nominal_tempo_bpm(musicxml_str: str) -> float:
 
 
 def _build_metronome_map(score) -> list[tuple[float, float]]:
-    """Build a list of (offset_ql, seconds_per_ql) pairs for tempo changes.
+    """A list of (offset_ql, seconds_per_ql) pairs for the tempo changes, sorted by offset.
 
-    Returns entries sorted by offset so we can binary-search for any offset.
+    The tempo comes from the core tempo map in quarter notes per minute (PIT-5): a mark counts
+    its beat unit (dotted quarter = 60 is 90 quarters per minute), a bare ``<sound tempo>`` (also
+    what select_measures carries into a cut score) is already in quarters, and a score without a
+    usable mark runs at 120.
     """
-    import music21.tempo
-
-    marks = list(score.flatten().getElementsByClass(music21.tempo.MetronomeMark))
-    if not marks:
-        # Default 120 BPM: 0.5 seconds per quarter note
-        return [(0.0, 0.5)]
-
-    # Sort by offset
-    marks.sort(key=lambda m: float(m.offset))
-
-    result: list[tuple[float, float]] = []
-    for mark in marks:
-        # A bare <sound tempo> (also what select_measures carries into a cut score) parses as
-        # a mark with number None and numberSounding set, in quarter notes per minute.
-        bpm = mark.number or mark.numberSounding or 120.0
-        sec_per_ql = 60.0 / bpm  # seconds per quarter note
-        result.append((float(mark.offset), sec_per_ql))
-
-    if not result or result[0][0] > 0:
-        result.insert(0, (0.0, 60.0 / 120.0))  # assume 120 BPM from start
-
-    return result
+    return [(offset, 60.0 / bpm) for offset, bpm in tempo_map(score)]
 
 
 def _offset_to_seconds(offset_ql: float, metronome_map: list[tuple[float, float]]) -> float:
