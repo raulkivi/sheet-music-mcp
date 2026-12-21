@@ -112,3 +112,32 @@ def test_short_tuplet_specifiers_are_kept():
     bars = split_bars("X:1\nM:4/4\nL:1/8\nK:C\n(3::2CDE (3:2CDE F2 | C8 |")
     assert len(bars) == 2
     assert "(3::2CDE (3:2CDE" in bars[0]
+
+
+@pytest.mark.parametrize(
+    ("meter", "unit"), [("2/4", "1/16"), ("3/8", "1/16"), ("4/4", "1/8"), ("6/8", "1/8"), ("C", "1/8"), ("none", "1/8"), ("2+3/8", "1/16")]
+)
+def test_default_unit_length_follows_the_tunes_meter(meter, unit):
+    # ABC 2.1 section 3.1.7: without L:, a meter below 3/4 means L:1/16. The bar tune is written
+    # with a free meter, so the unit length the tune's own M: implies is written out.
+    bars = split_bars(f"X:1\nM:{meter}\nK:C\nC4 | D4 |]")
+    assert all(f"\nL:{unit}\n" in bar for bar in bars)
+
+
+def test_an_explicit_unit_length_wins_over_the_meter():
+    assert "\nL:1/4\n" in split_bars("X:1\nM:2/4\nL:1/4\nK:C\nC2 |]")[0]
+
+
+def test_an_edit_without_unit_length_reads_the_meters_default():
+    from musicxml_abc_mcp.abc_edit import apply_abc_edit
+
+    note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>"
+    score = (
+        '<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1">'
+        "<part-name>S</part-name></score-part></part-list><part id=\"P1\">"
+        '<measure number="1"><attributes><divisions>1</divisions><time><beats>2</beats>'
+        f"<beat-type>4</beat-type></time></attributes>{note}</measure></part></score-partwise>"
+    )
+    result = apply_abc_edit(score, "P1", [1, 1], "X:1\nM:2/4\nK:C\nC4 D4 |]")
+    assert result["warnings"] == []
+    assert result["musicxml"].count("<type>quarter</type>") == 2

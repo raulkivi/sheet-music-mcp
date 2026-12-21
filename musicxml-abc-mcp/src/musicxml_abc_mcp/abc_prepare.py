@@ -85,8 +85,9 @@ def default_unit_length(meter: str | None) -> str:
     value = (meter or "").strip()
     if value in ("C", "C|", "none", ""):
         return "1/8"
-    try:
-        ratio = Fraction(value.replace(" ", ""))
+    numerator, _, denominator = value.replace(" ", "").partition("/")
+    try:  # an additive meter (2+3/8) counts its beats
+        ratio = Fraction(sum(int(beats) for beats in numerator.split("+")), int(denominator))
     except (ValueError, ZeroDivisionError):
         return "1/8"
     return "1/16" if ratio < Fraction(3, 4) else "1/8"

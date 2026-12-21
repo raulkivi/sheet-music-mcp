@@ -14,6 +14,8 @@ import re
 
 from sheet_music_mcp_core.errors import ProcessingError
 
+from .abc_prepare import default_unit_length
+
 __all__ = ["FREE_METER", "split_bars"]
 
 # Longer than any real bar (16 whole notes), so music21 keeps each bar as one measure; much
@@ -36,7 +38,7 @@ def split_bars(abc: str) -> list[str]:
     """One standalone ABC tune per bar of ``abc``, in order.
 
     Header fields other than L: and K: are dropped (the score keeps its own title, meter and
-    tempo); L: and K: changes in the body, as field lines or inline ``[K:...]``, apply to the
+    tempo); without L:, the unit length the header's M: implies is written out. L: and K: changes in the body, as field lines or inline ``[K:...]``, apply to the
     bars after them. Comments and lyrics lines are dropped. Raises ProcessingError
     (INVALID_INPUT) for empty ABC, a missing K: line, several tunes or voices, or no bars.
     """
@@ -79,9 +81,11 @@ def _split_header(lines: list[str]) -> tuple[dict[str, str], list[str]]:
         field = _FIELD.match(stripped)
         if field is None:
             break
-        if field.group(1) in ("L", "K"):
+        if field.group(1) in ("L", "K", "M"):
             state[field.group(1)] = field.group(2).strip()
         if field.group(1) == "K":
+            meter = state.pop("M", "")
+            state.setdefault("L", default_unit_length(meter))
             return state, lines[index + 1 :]
     raise ProcessingError("The ABC has no K: (key) line.", "INVALID_INPUT", hint=f"{_HINT} K: ends the header.")
 
