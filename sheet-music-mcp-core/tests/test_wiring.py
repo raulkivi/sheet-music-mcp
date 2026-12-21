@@ -93,6 +93,24 @@ def test_rejects_arguments_that_fail_the_schema():
     assert payload["error"].startswith("Input validation error:")
 
 
+def test_unknown_tool_is_invalid_parameter():
+    """Core C10: a tool name the server does not list is the caller's mistake, not a failure."""
+    called = []
+
+    async def call_tool(name, arguments):
+        called.append(name)
+        return await _call_tool(name, arguments)
+
+    result = _with_client(_server(call_tool), lambda c: c.call_tool("no_such_tool", {}))
+
+    assert result.is_error
+    assert json.loads(result.content[0].text) == {
+        "error": "Unknown tool: no_such_tool",
+        "error_code": "INVALID_PARAMETER",
+    }
+    assert called == []
+
+
 def test_tool_exception_becomes_error_result():
     result = _with_client(_server(), lambda c: c.call_tool("echo", {"word": "boom"}))
 
@@ -111,15 +129,6 @@ def test_escaped_processing_error_keeps_its_code_hint_and_choices():
         "hint": "h",
         "choices": ["Alto (P2)"],
     }
-
-
-def test_unknown_tool_becomes_error_result():
-    result = _with_client(_server(), lambda c: c.call_tool("nope", {}))
-
-    assert result.is_error
-    payload = json.loads(result.content[0].text)
-    assert payload["error_code"] == "PROCESSING_FAILED"
-    assert "nope" in payload["error"]
 
 
 def test_call_tool_result_is_passed_through():

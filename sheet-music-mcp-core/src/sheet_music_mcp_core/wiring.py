@@ -56,7 +56,7 @@ def make_handlers(
 ):
     """Return ``(on_list_tools, on_call_tool)`` for ``Server(...)``.
 
-    Validation failures (INVALID_PARAMETER) and exceptions a tool did not handle itself
+    An unknown tool name and validation failures (INVALID_PARAMETER) and exceptions a tool did not handle itself
     (PROCESSING_FAILED, or a ProcessingError's own code, hint and choices) come back as ``isError``
     results carrying the ``{error, error_code}`` envelope.
 
@@ -79,13 +79,15 @@ def make_handlers(
     async def on_call_tool(ctx, params: CallToolRequestParams) -> CallToolResult:
         arguments = params.arguments or {}
         tool = next((t for t in await list_tools() if t.name == params.name), None)
-        if tool is not None:
-            try:
-                jsonschema.validate(instance=arguments, schema=tool.input_schema)
-            except jsonschema.ValidationError as e:
-                return _error_result(
-                    error_content(f"Input validation error: {_describe(e)}", "INVALID_PARAMETER")
-                )
+        if tool is None:
+            # A name the server does not list is the caller's mistake (core C10).
+            return _error_result(error_content(f"Unknown tool: {params.name}", "INVALID_PARAMETER"))
+        try:
+            jsonschema.validate(instance=arguments, schema=tool.input_schema)
+        except jsonschema.ValidationError as e:
+            return _error_result(
+                error_content(f"Input validation error: {_describe(e)}", "INVALID_PARAMETER")
+            )
         try:
             if pass_context:
                 result = await call_tool(params.name, arguments, ctx)
