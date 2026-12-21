@@ -7,4 +7,4 @@ them; ``content``, ``references``, ``ui`` and
 ``wiring`` do.
 """
 
-__version__ = "0.3.9"
+__version__ = "0.3.10"

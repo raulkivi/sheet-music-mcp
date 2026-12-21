@@ -6,9 +6,9 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 
 ## Unreleased
 
-Versions: `sheet-music-mcp-core` 0.3.9; `musicxml-abc-mcp` 0.5.1; `omr-mcp` 0.5.0;
-`render-mcp` 0.5.2; `comparer-mcp` 0.5.1; `synth-mcp` 0.5.1; `pitch-mcp` 0.6.0. Every server
-requires core 0.3.8 or later, and `omr-mcp` and `pitch-mcp` require core 0.3.9, so publish the
+Versions: `sheet-music-mcp-core` 0.3.10; `musicxml-abc-mcp` 0.5.1; `omr-mcp` 0.5.1;
+`render-mcp` 0.5.2; `comparer-mcp` 0.5.1; `synth-mcp` 0.5.1; `pitch-mcp` 0.6.1. Every server
+requires core 0.3.8 or later, and `omr-mcp` and `pitch-mcp` require core 0.3.10, so publish the
 core first.
 
 ### Added
@@ -378,6 +378,23 @@ round trip; not checked with a human voice or a real microphone. Details per ite
   Check when upgrading: if you pass scan paths from your own folders, add those folders to
   `SHEET_MUSIC_INPUT_ROOTS` in the server's `env` config. The core adds
   `paths.confine_input_path`, the folder check alone, for inputs that are not scores.
+
+- **pitch-mcp 0.6.1: recording limits and plainer errors.** `analyze_recording` refuses a
+  recording larger than `PITCH_MAX_AUDIO_BYTES` (default 200 MiB) or longer than
+  `PITCH_MAX_AUDIO_SECONDS` (default 1800 seconds) with `FILE_TOO_LARGE`; an invalid value
+  falls back to the default with a logged warning. Errors about the recording no longer repeat
+  its path: "audio_path: file not found" (`FILE_NOT_FOUND`) and "audio_path: the file could not
+  be read" (`UNSUPPORTED_FORMAT`); the details are in the server log. Check when upgrading:
+  raise the limits if you analyze longer takes.
+
+- **Images, PDFs and recordings are opened once (core 0.3.10, omr-mcp 0.5.1, pitch-mcp 0.6.1).**
+  A file read by path is opened a single time without following a symlink, so a file or folder
+  swapped for a link after the folder check is refused like a path outside the allowed folders
+  (new core helper `paths.open_confined_input`). omr-mcp's engines now read a private temporary
+  copy of each input, removed afterwards. Check when upgrading omr-mcp: a missing `.pdf` path is
+  now `FILE_NOT_FOUND` (it was `UNSUPPORTED_FORMAT`), and the wording of the unsupported-format
+  and file-too-large messages changed; the codes are the same. On Windows a short window
+  remains, described in `docs/conventions.md`.
 
 - **pitch-mcp 0.6.0: recordings only from the allowed folders.** `analyze_recording` now reads
   `audio_path` only from the output folder, the folders the MCP client shares as roots, and the
