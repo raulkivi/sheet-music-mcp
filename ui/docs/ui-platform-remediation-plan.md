@@ -69,8 +69,59 @@ from the 2026-12-20 audit. Page-specific items are in the
 | UIP-3 | Done. The specification default was verified (no `blob:`, no worker rule); `spec` is now exact, `spec-wasm` adds only the WebAssembly keyword, `spec-wasm-blob` names the looser host. Under the exact default the worklet cannot load and the coach falls back with a notice. Every page's specs pass under `spec-wasm`. The coach-same-origin sandbox was left as it is: the specification requires `allow-same-origin` on the sandbox proxy, so it is not looser than a host. | ui: make the mock host's strict policy exactly the specification default (UIP-3) |
 | UIP-4 | Done. `npm run test:e2e` stops first with the install command and the variable to set. The README already named the variable. | ui: stop the e2e run early when no browser is installed (UIP-4) |
 | UIP-5 | Done in the kit (both events, both bridges) and the Practice Coach (stops its session on teardown, leaves loading on cancel). Other pages are not wired yet (Practice Player audio, loading states): page work for the MCP Apps plan. | ui: let pages react when the host closes or cancels them (UIP-5) |
-| UIP-6 | Done. One kit function (`setSvg`, `sanitizeSvg`) for all six sinks; no DOM needed. | ui: pass every score SVG through one sanitizing kit function (UIP-6) |
+| UIP-6 | Done. One kit function (`setSvg`, `sanitizeSvg`) for all six sinks; no DOM needed. After three review rounds each found a gap in the block-lists, it became an allow-list design (see UIP-6 allow-lists below). | ui: pass every score SVG through one sanitizing kit function (UIP-6); ui: keep only allow-listed SVG elements, attributes and CSS in score SVG (UIP-6) |
 | UIP-7 | Done with UIP-1: `serverRendererFactory(bridge, server)` refuses to start where the server has no `render_page_svg`. | (same commit as UIP-1) |
 | UIP-8 | Covered by the release plan's wheel check (Q5) that main gained meanwhile; an interim check written here was removed after the merge. | ui: check every wheel holds its UI pages before it is published (UIP-8); ui: drop the interim wheel page check; the release plan's wheel check covers it (UIP-8) |
 | UIP-9 | Done. The core registry names the missing pages; each of the six servers adds a `UI pages` warning to `health_check` (so the Setup Doctor shows it) and logs one warning at startup. Needs the next core release before servers raise their core minimum. | ui: report pages that are not built in health_check and at startup (UIP-9) |
 | P3 | Page size budget in the build (`size-budget.json`) and a sync script for the SMuFL map. The shared accessibility check already exists (`axe.ts`, `touch-targets.ts`, `focus.ts`); left as it is. | ui: budget each page's size in the build and sync the SMuFL map from one source (UIP P3) |
+
+### UIP-6 allow-lists
+
+`sanitizeSvg` keeps only what is known to be safe; anything else is dropped. The lists come from
+what Verovio writes (in the page and in render-mcp, text font replaced or embedded), checked by
+`test/sanitize-svg-fixtures.test.ts`, which sanitizes the pages of every MusicXML fixture in the
+repository and the SVG the test hosts hand out and requires the same elements, attributes, values,
+text and style rules afterwards.
+
+- **Elements** (`svgAllowList.ts`): `svg`, `g`, `defs`, `symbol`, `use`, `path`, `rect`, `circle`,
+  `ellipse`, `line`, `polyline`, `polygon`, `text`, `tspan`, `title`, `desc`, `style`, `clipPath`,
+  `mask`, `linearGradient`, `radialGradient`, `stop`, `image` and `a`. Verovio uses `svg`, `g`,
+  `defs`, `desc`, `title`, `style`, `path`, `use`, `ellipse`, `text` and `tspan`; the rest are inert
+  drawing elements, and `a` stays because its links are limited like every other link. Any other
+  element (script, foreignObject, animate, set, math, HTML elements, prefixed names) goes with its
+  content. Names are matched without regard to case and written in their SVG spelling.
+- **Attributes**: `id`, `class`, `lang`, `xml:lang`, `xml:space`, `version`, `type`, `role`, `xmlns`,
+  `xmlns:*`, `aria-*` and `data-*` as text; geometry attributes and presentation attributes (the
+  CSS properties below) only with a safe CSS value; `href` and `xlink:href` only to `#id`, or to
+  inline PNG, JPEG, GIF or WebP data on `image`; `style` with its allowed declarations. No event,
+  animation or other attribute passes.
+- **CSS** (`cssAllowList.ts`): properties for paint, stroke, opacity, color, font, text layout,
+  visibility, clipping, masking, markers and transforms. A value may hold letters, digits, spaces and
+  `# . , % + - _ ( ) ' " / !` only (no colon, backslash, at sign, braces, semicolon or angle
+  bracket), closed strings, and the functions `rgb`, `rgba`, `hsl`, `hsla`, `translate*`, `scale*`,
+  `rotate`, `matrix`, `skewX`, `skewY` and `url(#id)`. Style elements are kept, because Verovio's
+  rules give paths their stroke color (staff lines, stems and bar lines carry only a stroke width)
+  and text its weight and style; they keep plain rules whose selectors use only listed characters,
+  and `@font-face` only with a font inline as data (render-mcp's default text font). A rule is kept
+  only when every selector in its list starts with `#<id>` of a root `svg` of the same document,
+  followed by whitespace or the end, as Verovio writes them (the ids are collected over the whole
+  document, so a style element before the svg works; only plain CSS names count). A sibling
+  combinator right after the id is refused. Each kept selector is written as `svg#<id> ...`, so it
+  matches only inside an svg with that id, never a page element that shares the id. Other at-rules,
+  comments and text with a backslash are dropped. Tags inside a style element are dropped with their
+  content; the rules keep their order.
+- **Kept from before**: `<` and `>` escaped in every attribute value, values re-quoted, comments,
+  doctypes and processing instructions dropped, CDATA kept as escaped text, character references
+  decoded before any check.
+
+Known limits: a scoped rule can still reach another svg on the page with the same id (another score
+page); `id` values are kept as they are, so a score could reuse an id the page itself uses; and the
+root svg keeps Verovio's `overflow="visible"` and may carry a transform, so score content can be
+drawn beyond its own box. Every page that shows a score clips its container (`overflow: auto`, or
+`overflow-x: auto`, which makes the other axis `auto` too): Score Viewer and Practice Player on
+`#score`, Practice Coach on `.score-wrap`, Diff Viewer and Recognition Review on `.pane-body`, and
+the Rehearsal Studio on `.studio-score`. Under
+the MCP Apps default policy (no server declares `_meta.ui.csp`: `default-src 'none'`, `img-src 'self'
+data:`, `connect-src 'none'`, no `font-src`) and the Studio host's policy, a fetch from CSS to another
+origin would be blocked anyway; the allow-list does not rely on it.
+

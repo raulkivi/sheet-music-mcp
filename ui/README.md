@@ -166,9 +166,14 @@ folder), the host plays the model and runs `render_to_pdf` there, and the view's
   Coach, Diff Viewer and ABC Workbench readers must accept them. A linked tool without a fixture is
   listed there with the reason; the list may only shrink. A known gap is an expected failure
   (`it.fails`) that names its plan item.
-- **Score SVG goes through `setSvg` / `sanitizeSvg`** (kit, `score/sanitizeSvg.ts`): scripts, foreign
-  objects, event attributes and links other than internal references and inline images are removed
-  before `innerHTML` sees it.
+- **Score SVG goes through `setSvg` / `sanitizeSvg`** (kit, `score/sanitizeSvg.ts`) before `innerHTML`
+  sees it. It keeps only what is on its allow-lists (`score/svgAllowList.ts`, `score/cssAllowList.ts`):
+  the SVG elements and attributes score output uses, links to `#id` (and inline raster data on
+  `image`), and CSS whose properties, characters and functions are listed, with style rules only when
+  scoped to the score's root svg id (written back as `svg#<id>`); everything else is dropped.
+  `test/sanitize-svg-fixtures.test.ts` checks that it loses nothing from the Verovio output of every
+  MusicXML fixture; `apps/score-viewer/e2e/sanitize-svg-browser.spec.ts` checks attack inputs and a real
+  page in the browser.
 - **Closing and canceling.** `HostBridge.onTeardown` and `onToolCancelled` are the host's
   `ui/resource-teardown` and `ui/notifications/tool-cancelled`; `FakeBridge.teardown()` and
   `cancelTool()` drive them in unit tests.
