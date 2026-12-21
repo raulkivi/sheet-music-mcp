@@ -52,13 +52,15 @@ logger = logging.getLogger(__name__)
 INSTRUCTIONS = (
     "Converts MusicXML to compact ABC notation so you can read or edit a score as text "
     "(musicxml_to_abc, optionally one part) and converts edited ABC back to MusicXML "
-    "(abc_to_musicxml). Check edits with validate_abc first. The round trip keeps the notes but "
-    "drops dynamics and complex articulations. "
+    "(abc_to_musicxml). Check edits with validate_abc first. The round trip keeps notes, ties, "
+    "voices, keys, meters, tempos and repeats but drops dynamics, lyrics, slurs and articulations "
+    "(named in warnings). "
     "Pass measures [start, end] (printed bar numbers, pickup 0) to musicxml_to_abc to export only "
     "those bars. "
     "To change a few bars of one part, export them with musicxml_to_abc (part, measures), edit the "
     "ABC and pass it to apply_abc_edit with the same part and measures: other parts, dynamics, "
-    "lyrics and layout outside those bars are kept. "
+    "lyrics and layout outside those bars are kept, and so are the markings of notes the edit "
+    "leaves unchanged. "
     "Prefer musicxml_path over inline musicxml text, pass on the musicxml_path that "
     "abc_to_musicxml returns for large scores, and use describe_score to learn part IDs cheaply."
 )
