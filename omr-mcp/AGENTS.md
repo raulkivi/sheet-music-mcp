@@ -11,7 +11,7 @@ Converts sheet music images (PNG/JPEG) to MusicXML. Two selectable OMR backends:
 
 Entry point of the choir pipeline: all other servers consume the MusicXML produced here.
 
-**Status:** Phases 1–4 code complete, including the Audiveris backend option (shipped 2026-08-16). UX Wave 2 (score references) and the Rehearsal Studio recognition job workflow are done. The package serves the shared Rehearsal Studio as `ui://omr/rehearsal-studio`. 517 unit tests pass (+152 skipped: integration/manual, and one check that needs a non-root user; the default suite mocks real oemer/Audiveris invocation).
+**Status:** Phases 1–4 code complete, including the Audiveris backend option (shipped 2026-08-16). UX Wave 2 (score references) and the Rehearsal Studio recognition job workflow are done. The package serves the shared Rehearsal Studio as `ui://omr/rehearsal-studio`. The default run passes with integration, manual and non-root-only checks skipped; the default suite mocks real oemer/Audiveris invocation (its golden path runs the real page merge on a fixture).
 
 - Remediation OMR-1 to OMR-14 is done (2026-12-21; outcomes in `docs/remediation-plan.md`): the
   multi-page merge keeps parts aligned (`page_merge.py`), jobs live until one hour after they
@@ -96,7 +96,7 @@ omr-mcp/
 
 ```bash
 # From this directory
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # unit tests (517, +152 skipped; fast; subprocess/network mocked)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # unit tests (fast; subprocess/network mocked)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration  # real oemer (~3–5 min/page; first run downloads ~100 MB)
 ```
 

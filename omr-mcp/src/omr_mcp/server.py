@@ -3,8 +3,9 @@ from mcp.server import Server
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from sheet_music_mcp_core.annotations import READ_ONLY, SESSION_STATE, WRITES_FILE_DOWNLOADS
 from sheet_music_mcp_core.artifacts import MAX_CHUNK_BYTES, FileArtifactStore, chunk_payload
+from sheet_music_mcp_core.blocking import run_blocking
 from sheet_music_mcp_core.content import error_content, file_link, processing_error_content
-from sheet_music_mcp_core.errors import ProcessingError
+from sheet_music_mcp_core.errors import ProcessingError, public_message
 from sheet_music_mcp_core.health import HEALTH_OUTPUT_SCHEMA, setup_doctor_resource
 from sheet_music_mcp_core.paths import max_score_bytes
 from sheet_music_mcp_core.references import RETURN_PROPERTY, SCORE_MIME_TYPE, deliver_score
@@ -481,7 +482,7 @@ async def _run_with_progress(fn, *args, ctx=None, message_prefix: str, interval_
     exposes no internal progress callback, so this is an elapsed-time heartbeat, not a true
     percentage. Also keeps the event loop responsive during the multi-minute oemer run, which a
     direct synchronous call would otherwise block entirely."""
-    task = asyncio.create_task(asyncio.to_thread(fn, *args, **kwargs))
+    task = asyncio.create_task(run_blocking(fn, *args, **kwargs))
 
     # ctx is None when call_tool() is invoked directly, as in unit tests.
     progress_token = (ctx.meta or {}).get("progress_token") if ctx else None
@@ -556,9 +557,9 @@ async def _present_recognition(
         return _error(_deliver_recognized(result, mode))
     app = _shows_app(ctx)
     if app:
-        previews, estimates = await asyncio.to_thread(_prepare_review, image_paths)
+        previews, estimates = await run_blocking(_prepare_review, image_paths)
     else:
-        estimates = await asyncio.to_thread(_estimate_all, image_paths)
+        estimates = await run_blocking(_estimate_all, image_paths)
     counted = [n for n in estimates if n is not None]
     warnings = build_warnings(
         result["musicxml"],
@@ -595,7 +596,7 @@ async def _recognize_sheet(arguments: dict, ctx) -> CallToolResult:
     image = arguments["image"]
     format_hint = arguments.get("format")
     engine = arguments.get("engine", "oemer")
-    resolved, error = await asyncio.to_thread(_resolve_images, [image], format_hint)
+    resolved, error = await run_blocking(_resolve_images, [image], format_hint)
     if error is not None:
         return error
     assert resolved is not None
@@ -620,8 +621,7 @@ async def _recognize_sheet(arguments: dict, ctx) -> CallToolResult:
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
-        logger.error(f"Error processing image: {str(e)}")
-        return _error(error_content(f"Failed to process image: {str(e)}", "PROCESSING_FAILED"))
+        return _error(error_content(public_message(e, "Failed to process image", logger=logger), "PROCESSING_FAILED"))
     finally:
         _cleanup_owned_paths(resolved.owned_paths)
 
@@ -647,14 +647,13 @@ async def _recognize_sheet_to_file(arguments: dict, ctx) -> CallToolResult:
         written = None if failed else result.get("output_path")
         if not failed:
             result = {**result, "score_summary": _written_score_summary(written)}
-            result["warnings"] = await asyncio.to_thread(_file_warnings, result, input_path)
+            result["warnings"] = await run_blocking(_file_warnings, result, input_path)
         content = [TextContent(type="text", text=json.dumps(result, indent=2))]
         if written and os.path.isfile(written):
             content.append(file_link(written, MUSICXML_MIME_TYPE))
         return CallToolResult(content=content, is_error=failed)
     except Exception as e:
-        logger.error(f"Error processing image: {str(e)}")
-        return _error(error_content(f"Failed to process image: {str(e)}", "PROCESSING_FAILED"))
+        return _error(error_content(public_message(e, "Failed to process image", logger=logger), "PROCESSING_FAILED"))
 
 
 async def _recognize_sheets(arguments: dict, ctx) -> CallToolResult:
@@ -662,7 +661,7 @@ async def _recognize_sheets(arguments: dict, ctx) -> CallToolResult:
     engine = arguments.get("engine", "oemer")
     if not isinstance(images, list):
         return _error(error_content("'images' must be a list", "INVALID_PARAMETER"))
-    resolved_paths, error = await asyncio.to_thread(_resolve_images, images, allow_empty=True)
+    resolved_paths, error = await run_blocking(_resolve_images, images, allow_empty=True)
     if error is not None:
         return error
     assert resolved_paths is not None
@@ -681,8 +680,7 @@ async def _recognize_sheets(arguments: dict, ctx) -> CallToolResult:
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
-        logger.error(f"Error processing images: {str(e)}")
-        return _error(error_content(f"Failed to process images: {str(e)}", "PROCESSING_FAILED"))
+        return _error(error_content(public_message(e, "Failed to process images", logger=logger), "PROCESSING_FAILED"))
     finally:
         _cleanup_owned_paths(resolved_paths.owned_paths)
 
@@ -758,7 +756,7 @@ async def _start_recognition(arguments: dict, ctx) -> CallToolResult:
     engine = arguments.get("engine", "oemer")
     if engine not in {"oemer", "audiveris"}:
         return _error(error_content(f"Unknown engine: {engine!r}", "INVALID_PARAMETER"))
-    images, error = await asyncio.to_thread(_resolve_job_images, arguments)
+    images, error = await run_blocking(_resolve_job_images, arguments)
     if error is not None:
         return error
     assert images is not None

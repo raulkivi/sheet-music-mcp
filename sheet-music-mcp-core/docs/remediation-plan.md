@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Proposed. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
+**Status:** Phases 1 to 3 (C1 to C13) done; the P3 improvements are open. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
 
 ## Scope
 
@@ -30,19 +30,27 @@ servers then adopt. Priorities and working rules are defined in the index.
 
 | ID | Problem | Change | First failing test |
 |----|---------|--------|--------------------|
-| C6 | Blocking work runs on the event loop. `load_score` reads, unzips and parses inline; synth, pitch and abc never use a thread (`references.py:129-158`). | Add `run_blocking()` in the wiring and use it for score loading and engine calls; document it in `docs/conventions.md`. | A ticker keeps running while a slow fake handler body executes. |
+| C6 | Fixed: blocking work ran on the event loop. `load_score` read, unzipped and parsed inline, the retention sweep ran inside `put`, abc never used a thread, and five servers each had their own `asyncio.to_thread` wrapper. | New MCP-free `blocking` module (`run_blocking()`, re-exported by `wiring`; `submit_background()`) on one shared pool of `min(32, CPUs + 4)` threads, the former default executor size. `load_score` and `describe_score` read and parse through it; the sweep is started on it and `put` no longer waits (ledger appends during a sweep are kept). All six servers use it; their wrappers are gone (render keeps its lock). Documented in `docs/conventions.md` (Blocking work). | A ticker keeps running while a slow fake handler body executes. |
 | C7 | Fixed: `load_score` returned inline text unchecked, so `SHEET_MUSIC_MAX_SCORE_BYTES` and the defusedxml parser applied to paths only. | New `scores.check_score_text()` applies the byte limit (`FILE_TOO_LARGE`) and `parse_score`; `load_score` runs it on inline text, naming the parameter in errors as for paths. | Inline over the limit is `FILE_TOO_LARGE` (counted in UTF-8 bytes); inline entity declarations, malformed XML and non-MusicXML give the same error as the same file. |
 | C8 | Fixed: `scores.py` decoded a score with any declared codec, so `punycode` took about 20 s on 600 KB and `undefined` raised an uncaught `UnicodeError`. | Declared encodings are allow-listed by canonical codec name (UTF-8/16/32, ASCII, ISO-8859-x, windows-125x); decode errors are caught. | `punycode`, `idna`, `utf-7`, `unicode_escape` and `undefined` return `INVALID_INPUT` in under 1 s; allowed encodings keep non-ASCII lyrics. |
-| C9 | `confine_output_path` lets `RuntimeError` and `OSError` escape for `~nosuchuser`, a very long name or a NUL byte (`paths.py:128-129`). | Wrap as `confine_read_path` does. | All three return `INVALID_PARAMETER`. |
-| C10 | An unknown tool name returns `PROCESSING_FAILED`; a non-string part request raises `AttributeError`. | Return `INVALID_PARAMETER` for both. | Both cases return the documented envelope. |
+| C9 | Fixed: `confine_output_path` let `RuntimeError`, `OSError` and `ValueError` escape for `~nosuchuser`, a very long name or a NUL byte. | Resolving and the existence check are wrapped as `confine_read_path` does: `INVALID_PARAMETER` "output_path is not a usable path". | All three return `INVALID_PARAMETER`. |
+| C10 | Fixed: an unknown tool name returned `PROCESSING_FAILED`; a non-string part request raised `AttributeError`. | `make_handlers` returns `INVALID_PARAMETER` (`Unknown tool: <name>`) without calling the server; the part resolvers raise `PartSelectionError` (`INVALID_PARAMETER`, with the part choices). | Both cases return the documented envelope. |
 
 ## Phase 3: robustness (P2)
 
 | ID | Problem | Change | First failing test |
 |----|---------|--------|--------------------|
-| C11 | The private output folder is not enforced: an existing `scores/` at 0777 stays so, intermediate folders get the default mode, and PDF and WAV files are world-readable (`paths.py:149`). | Check owner and mode or fix them; create parents explicitly; write all generated files 0600. | A pre-existing 0777 folder is 0700 after a delivery; a nested subfolder is 0700 at every level. |
-| C12 | `load_score` returns text with a stale encoding declaration, and `deliver_score` writes it as UTF-8. Latent today (`references.py:154-158`). | Normalize the declaration to UTF-8 on read. | An ISO-8859-1 file with a non-ASCII part name survives load, deliver and load. |
-| C13 | Namespaced MusicXML passes `parse_score`, but `describe_score` returns no parts and no measures without an error. | Strip or honor the namespace, or return `INVALID_INPUT`. | A namespaced score describes its parts, or is rejected. |
+| C11 | Fixed: the private output folder was not enforced: an existing `scores/` at 0777 stayed so and intermediate folders got the default mode. (Generated files were already 0600 since C2: every server writes through `OutputCommitter`.) | `new_output_path` creates each missing level 0700 (`paths.make_private_folders`), makes existing levels below the root 0700 and refuses a level owned by another user (`PermissionError`); an existing output root keeps its mode. `OutputCommitter` creates missing folders the same way. | A pre-existing 0777 folder is 0700 after a delivery; a nested subfolder is 0700 at every level. |
+| C12 | Fixed: `load_score` returned text with a stale encoding declaration, and `deliver_score` wrote it as UTF-8, so the next read decoded it wrongly. | `read_score_file` and `check_score_text` rewrite a declared encoding other than UTF-8 to `UTF-8` (a UTF-8 declaration in any spelling is left as written). | An ISO-8859-1 file with a non-ASCII part name survives load, deliver and load. |
+| C13 | Fixed: namespaced MusicXML passed `parse_score`, but `describe_score` returned no parts and no measures without an error (and music21 refuses such a score). | `parse_score` returns `INVALID_INPUT` for a root element in an XML namespace, with a hint to remove the `xmlns` declaration; MusicXML defines no namespace. | A namespaced score describes its parts, or is rejected. |
+
+## Follow-up (done with Phase 3)
+
+- Error messages no longer carry raw exception text with server paths: the new
+  `errors.public_message()` logs the detail and returns it with paths replaced by `<path>`. It is
+  used by `make_handlers`, the catch-all handlers of every server and the engine sites that wrap a
+  library exception (parse, export, synthesis, detection, alignment, rendering, OMR, previews).
+  Error codes are unchanged.
 
 ## Improvements (P3)
 

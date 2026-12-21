@@ -75,7 +75,7 @@ class TestReadScoreFile:
 
         result = read_score_file(path, max_bytes=LIMIT)
 
-        assert result == text
+        assert result == SATB  # the declaration now says UTF-8 (core C12)
         assert describe_score(result)["title"] == "Test Chorale"
 
     def test_declared_latin1_is_decoded(self, tmp_path):
@@ -139,7 +139,9 @@ class TestReadScoreFile:
 
         result = read_score_file(path, max_bytes=LIMIT)
 
-        assert result == text
+        # The text is a str now, written back as UTF-8, so it declares UTF-8 (core C12).
+        expected = text if codec == "utf-8" else text.replace(f'encoding="{declared}"', 'encoding="UTF-8"')
+        assert result == expected
         assert parse_score(result).find(".//lyric/text").text == lyric
 
     def test_utf16_with_bom_keeps_non_ascii_lyrics(self, tmp_path):
@@ -334,6 +336,27 @@ class TestParseScore:
         assert info.value.error_code == "INVALID_INPUT"
         assert "secret-root-name" not in str(info.value)
         assert "score-partwise" in str(info.value)
+
+    @pytest.mark.parametrize(
+        "namespaced",
+        [
+            SATB.replace("<score-partwise ", '<score-partwise xmlns="http://www.musicxml.org/ns/secret" ', 1),
+            SATB.replace("<score-partwise ", '<mx:score-partwise xmlns:mx="http://example.org/secret" ', 1)
+            .replace("</score-partwise>", "</mx:score-partwise>"),
+        ],
+        ids=["default-namespace", "prefixed"],
+    )
+    def test_a_namespaced_score_is_invalid_input(self, namespaced):
+        """Core C13: MusicXML has no namespace; a namespaced score used to describe as empty."""
+        with pytest.raises(ScoreFormatError) as info:
+            parse_score(namespaced)
+        with pytest.raises(ScoreFormatError):
+            describe_score(namespaced)
+
+        assert info.value.error_code == "INVALID_INPUT"
+        assert "namespace" in str(info.value)
+        assert "secret" not in str(info.value)
+        assert info.value.hint
 
     def test_is_a_processing_error(self):
         assert issubclass(ScoreFormatError, ProcessingError)

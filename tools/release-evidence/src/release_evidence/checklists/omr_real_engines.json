@@ -1,0 +1,11 @@
+{
+  "source": "docs/remediation/release-and-quality-plan.md Q7; omr-mcp/AGENTS.md. Ids are stable: never renumber a row; retire it and add a new id.",
+  "setup": "From omr-mcp: uv sync --extra dev, then run a multi-page score (three or more pages of a four-part choral score, 300 dpi or more) through recognize_images and recognize_image_to_file with engine oemer and again with engine audiveris (Audiveris installed). Use a score you may use; put no file names or paths in the notes.",
+  "rows": [
+    {"id": "O1", "text": "oemer on a multi-page score: every page is recognized and the merged score has the pages' measures in order, none dropped", "required": true},
+    {"id": "O2", "text": "Audiveris on the same multi-page score: every page is recognized, the parts stay aligned across pages, measure numbers keep rising", "required": true},
+    {"id": "O3", "text": "The merged MusicXML opens in a notation program and shows plausible pitches and rhythm for the first and last page (note the engine in the row note)", "required": true},
+    {"id": "O4", "text": "health_check reports the real oemer and Audiveris versions (put them in the row note)", "required": true},
+    {"id": "O5", "text": "A page below the Audiveris minimum resolution is refused with a clear error and no engine run", "required": true}
+  ]
+}

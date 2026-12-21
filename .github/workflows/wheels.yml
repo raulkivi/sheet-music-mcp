@@ -1,0 +1,48 @@
+# Builds every server wheel with its UI pages and checks the contents (Q5 in
+# docs/remediation/release-and-quality-plan.md): the package, the entry point, one built page per
+# name ui/apps.config.mjs lists for the server, no Rehearsal Studio page, no tests. The clean-install
+# smoke (core from PyPI, import, list tools) runs in publish.yml, after the core minimum is checked.
+name: Wheels
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  wheel:
+    name: ${{ matrix.server }} wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [comparer-mcp, musicxml-abc-mcp, omr-mcp, pitch-mcp, render-mcp, synth-mcp]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build the UI pages into the servers
+        working-directory: ui
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm run copy-assets
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Build the wheel
+        run: uv build --wheel --out-dir dist "${{ matrix.server }}"
+      - name: Check the wheel
+        env:
+          SERVER: ${{ matrix.server }}
+        run: |
+          pages=()
+          for page in $(node ui/scripts/server-pages.mjs "$SERVER"); do pages+=(--page "$page"); done
+          uv run --project tools/release-evidence --frozen --no-dev release-evidence check-wheel dist/*.whl "$SERVER" "${pages[@]}"

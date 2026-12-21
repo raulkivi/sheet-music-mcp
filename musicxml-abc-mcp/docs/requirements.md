@@ -215,6 +215,12 @@ All conversion MUST use pure Python libraries. No external tools or processes ar
 
 The server MUST communicate via MCP stdio transport.
 
+### NFR-6: Responsiveness
+
+Conversions, validation, bar edits and the health check's round trip MUST run off the event loop
+(the core's `run_blocking`, Core C6), so the server keeps answering during a slow one
+(`tests/test_event_loop.py`).
+
 ---
 
 ## Interface Requirements

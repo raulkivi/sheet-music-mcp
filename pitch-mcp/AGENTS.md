@@ -44,7 +44,7 @@ Project-wide rules are in [../AGENTS.md](../AGENTS.md).
 
 ```bash
 # From this directory
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # 653 unit tests (integration/manual skipped by default)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # unit tests (integration/manual skipped by default)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration   # offline analysis + synth round trip (round trip needs SYNTH_SOUNDFONT_PATH=/usr/share/sounds/sf2/TimGM6mb.sf2)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m manual        # real mic tests; skip in CI
 ```
@@ -241,7 +241,7 @@ MXL test fixtures are in `../tests/fixtures/scores/` (12 SATB files, original, g
   grades them at stop and lists every note, unsung ones as `no_signal`.
 - **`octave_shift` defaults to `"auto"`.** Offline it is chosen from the whole take; live it settles
   after 6 confirming frames at the start of the take and stays for the take.
-- **Blocking work leaves the event loop** through `server._off_loop` (`asyncio.to_thread`): analysis,
+- **Blocking work leaves the event loop** through the core's `blocking.run_blocking` (Core C6): analysis,
   score loading, starting and stopping, pushed chunks.
 
 ---

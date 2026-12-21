@@ -34,6 +34,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: tools/release-evidence/uv.lock
+      - run: uv lock --check
       - run: uv sync --frozen
       # The tests make their own temporary git repositories; they never touch this checkout's notes.
       - run: uv run --frozen --no-sync pytest -q

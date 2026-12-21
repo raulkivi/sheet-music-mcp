@@ -7,7 +7,7 @@
 Renders MusicXML scores to PDF (for printing) or PNG (for display in web/mobile apps).
 Backend: Verovio (in-process Python) + cairosvg + pypdf, the only backend (MuseScore removed, REN-12).
 
-**Status:** Phase 1 + UX Waves 1–3 complete. MCP Apps pages built: Score Viewer (`ui://render/score-viewer`; SVG and PDF download, part filter and highlight; app-only `render_page_svg`, `get_pdf`, `read_pdf_chunk`, `get_score_xml`) and Setup Doctor (`ui://render/setup-doctor`); the Rehearsal Studio page is not served here (STU-1). Remediation REN-1 to REN-13 done (`docs/remediation-plan.md`). 407 tests in the default run + 49 integration.
+**Status:** Phase 1 + UX Waves 1–3 complete. MCP Apps pages built: Score Viewer (`ui://render/score-viewer`; SVG and PDF download, part filter and highlight; app-only `render_page_svg`, `get_pdf`, `read_pdf_chunk`, `get_score_xml`) and Setup Doctor (`ui://render/setup-doctor`); the Rehearsal Studio page is not served here (STU-1). Remediation REN-1 to REN-13 done (`docs/remediation-plan.md`).
 
 Shared rules for all servers: [../AGENTS.md](../AGENTS.md).
 
@@ -106,7 +106,7 @@ MXL fixtures: `../tests/fixtures/scores/` (12 SATB files, original, generated).
 
 ```bash
 # From this directory
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # 397 tests (integration deselected)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # default run (integration deselected)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration  # 49 integration tests (3 skip without a UI build)
 
 uv sync --frozen --extra dev                            # install dependencies
@@ -122,7 +122,7 @@ uv sync --frozen --extra dev                            # install dependencies
 - **cairosvg cannot use Verovio's text font.** Text-font glyphs (tempo notes) must go through `smufl_outlines.outline_text_glyphs` before cairosvg, or they print as boxes. cairosvg copies attributes into child nodes, so `cairo_output._PenAnchored` guards against re-entry with `_in_pen_group`.
 - **Verovio's auto header shows only the title.** Composer and lyricist appear only via `<credit>`; `score_header.with_header_credits` adds them when the score has none.
 - **Multi-page PDF:** each SVG page becomes a single-page PDF via cairosvg, then pypdf merges them. Single-page scores skip the merge.
-- **Renders take turns.** `server._run_render` runs every render in `asyncio.to_thread` behind one lock; route new render calls through it.
+- **Renders take turns.** `server._run_render` runs every render through the core's `run_blocking` (Core C6) behind one lock; route new render calls through it.
 - **Schema `oneOf`, not `required`.** The render tools have no `required` list; `musicxml` / `musicxml_path` are an `exactly_one` pair. A direct `call_tool` with neither returns `INVALID_PARAMETER` (from `load_score`), not `INVALID_INPUT`.
 - **Measure ranges and parts are cut in the engine.** `render_to_pdf` / `render_to_image` apply `keep_parts` and `select_measures` before rendering; keep the `_render_*` functions unaware of them. The server passes `measures`, `parts`, `page_size` and `background` only when given, so default engine calls keep their old signature; fakes in tests take `**options`. `page` counts pages of the cut score. Bad ranges are `INVALID_PARAMETER` with a `hint` ("This score has measures A–B."); the render handlers use `processing_error_content` so the hint survives.
 - **`call_tool` vs `call_tool_result`.** The server wires `call_tool_result()`; `call_tool()` returns its `content` only (older tests index it as a list). Render errors are `isError`.
@@ -130,7 +130,7 @@ uv sync --frozen --extra dev                            # install dependencies
 - **Text font table.** `src/render_mcp/smufl-text-map.json` must stay byte-identical to `ui/packages/kit/src/score/smufl-text-map.json` (a test checks it); edit both.
 - **Layout parity.** `engine.page_layout()` mirrors `ui/packages/kit/src/score/paging.ts` `layoutFor()` (JS rounding). Both are checked against `ui/packages/kit/src/score/layout-cases.json`.
 - **Verovio reads almost anything.** Scores reach the engine only through the core: `load_score()` for `render_to_*`, `check_score_text()` (via `_checked_inline`, which also returns the text without a leading BOM or blank lines) for the app-only tools. Then `score_check.renderable_score()` rejects what Verovio would draw blank. Both apply `SHEET_MUSIC_MAX_SCORE_BYTES` and the defusedxml parser to inline text.
-- **Verovio's resource path is per thread.** `render_page_svg` renders in a worker thread (`asyncio.to_thread`, one at a time behind a lock). `engine._verovio_toolkit()` sets the resource path itself, or a toolkit made off the importing thread finds no fonts.
+- **Verovio's resource path is per thread.** `render_page_svg` renders in a worker thread (the core's `run_blocking`, one at a time behind a lock). `engine._verovio_toolkit()` sets the resource path itself, or a toolkit made off the importing thread finds no fonts.
 - **Integration tests use the shared fixtures** in `../tests/fixtures/scores/` (committed; regenerate with `generate_scores.py` there).
 
 ---

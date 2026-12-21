@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Proposed. Index: [README.md](README.md).
+**Status:** In progress. Q1 to Q10 are done as far as the Outcome table says; the open parts are listed there. Index: [README.md](README.md).
 
 ## Scope
 
@@ -63,3 +63,20 @@ through a real engine.
 - The default run of every package contains at least one unmocked engine test.
 - The integration run has no skip or failure caused by missing fixtures.
 - A release cannot be published against an unpublished core or without its pages.
+
+## Outcome (2026-12-21)
+
+"Exists" means a test or file that was already on the base; the evidence column names it.
+
+| Item | Outcome | Evidence | Still open |
+|------|---------|----------|------------|
+| Q3 | Every server has an unmocked golden-path test in the default run. Already there: abc (`test_round_trip_corpus.py`, digest over 12 fixtures), comparer (`test_known_edits.py`, one edit each), pitch (`test_offline_timing.py`, real pYIN and DTW on rendered takes). Added: render (`test_golden_path.py`, real Verovio: every fixture note drawn once, a changed accidental draws one more; real PDF and PNG), synth (`test_golden_path.py`: real `extract_midi` notes equal the notes computed from the MusicXML text), omr (`test_golden_path.py`: fake engine pages cut from a fixture go through the real `recognize_images` merge and equal the original). | Default suites, no `integration` mark. No golden-path test failed, so none is `xfail`. | omr: reading notes from an image stays in `-m integration` (oemer, Audiveris). synth: audio stays in integration (FluidSynth). The check "fails on REN-1, ABC-1, CMP-1, SYN-1, PIT-1" was not run against the pre-fix code. |
+| Q4 | `release-evidence core-bound PACKAGE` and the `core-bound` job, which `publish` needs. | `tools/release-evidence/tests/test_core_bound.py`; the live check would fail today for every server (bounds 0.3.3 to 0.3.6, PyPI has 0.3.1). | Release order: tag the core first. Versions are not bumped by this change. |
+| Q5 | `wheels.yml` builds all six wheels with their pages and runs `release-evidence check-wheel` (package, entry point, pages from `ui/apps.config.mjs`, no Rehearsal Studio page, no tests). `publish.yml` adds the clean install (core from PyPI), import, stdio tool and `ui://` listing before upload. | `tools/release-evidence/tests/test_wheel_check.py` builds every wheel; a clean install was run by hand with a local core wheel for comparer-mcp. | The install check does not run on pull requests, because a bound ahead of PyPI would fail every one; it needs Q4's guarantee. |
+| Q6 | The locks already match: `uv lock --check` passes in all seven packages and the evidence tool at this base. `tests.yml` and `release-evidence.yml` now run it. | `uv lock --check` output, no `uv.lock` change. | The uv version is not pinned in the workflows. |
+| Q7 | Suites `omr-real-engines` (oemer and Audiveris, multi-page), `synth-by-ear` (FluidSynth), `apps-host-comparer` and `apps-host-abc` (real MCP Apps host), a generic `checklist` command, and a publish gate that checks every suite a package needs. | `test_suites.py`, `test_cli.py` (`TestChecklist`). | The owner must record evidence before the next release of omr, synth, comparer and abc. No real-host rows yet for pitch's Practice Coach, synth's Practice Player and omr's Recognition Review. |
+| Q8 | Test counts removed from the server `AGENTS.md` files, two READMEs and the root rule says not to write them. | `grep` for counts finds none. | - |
+| Q9 | Corrected: omr FR-1 timing (measured, not 30 seconds), synth architecture (`part.id`). Already correct on the base: render default output name (`render/score-<timestamp>.<ext>`), pitch README browser microphone, comparer architecture ("As implemented" notes). | See the docs diffs. | abc: the docstring on ties is in `src/` and was not checked or changed here. |
+| Q10 | Windows is stated unsupported in `README.md`. | README, Platforms. | The Windows job and call-site fixes are not done; `omr_engine.py` already guards `os.killpg`. |
+
+Not started: the process improvements (pull request template section, feature matrix, scheduled integration job).

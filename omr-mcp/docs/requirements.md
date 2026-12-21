@@ -18,7 +18,7 @@ The server MUST accept a single sheet music image and return a valid MusicXML st
 
 - Accepted input forms: absolute file path to a PNG or JPEG file; base64-encoded image data with MIME type
 - The returned MusicXML MUST be a complete `<score-partwise>` document
-- Processing time MUST be under 30 seconds for a typical single-page score on CPU hardware
+- Processing time is measured, not promised: about 90 to 100 seconds per page for `oemer` (once its model checkpoints are cached) and 7 to 15 seconds per page for `audiveris` on CPU hardware (README, Performance notes). The first `oemer` run also downloads its model checkpoints
 
 ### FR-2 — Save result to file
 

@@ -55,7 +55,7 @@ class TestHead:
 
 class TestSuiteFor:
     @pytest.mark.parametrize("package, out", [
-        ("pitch-mcp", "pitch-mic"), ("render-mcp", "claude-desktop-host"), ("synth-mcp", ""),
+        ("pitch-mcp", "pitch-mic"), ("render-mcp", "claude-desktop-host"), ("sheet-music-mcp-core", ""),
     ])
     def test_prints_the_suite_or_nothing(self, repo, package, out):
         assert _run(repo, "suite-for", package) == (0, out)
@@ -163,3 +163,29 @@ class TestHostChecklist:
         code, _ = _run(repo, "host-checklist", "--claude-version", "1.4.0", answers=ALL_PASS[1:])
         record = find_record(read_note(SubprocessGit(repo), _head(repo)), "claude-desktop-host")
         assert record.versions["claude-desktop"] == "1.4.0"
+
+
+class TestChecklist:
+    def test_a_suite_walk_records_its_rows_and_asked_versions(self, repo):
+        answers = ["0.9.1", "9.9", *["p", ""] * 5, "ran on a laptop"]
+        code, out = _run(repo, "checklist", "omr-real-engines", answers=answers)
+        assert code == 0 and "PASS" in out
+        record = find_record(read_note(SubprocessGit(repo), _head(repo)), "omr-real-engines")
+        assert [t.title.split()[0] for t in record.tests] == ["O1", "O2", "O3", "O4", "O5"]
+        assert record.versions == {"omr-mcp": "unknown", "oemer": "0.9.1", "audiveris": "9.9"}
+
+    def test_a_version_given_up_front_is_not_asked(self, repo):
+        _run(repo, "checklist", "synth-by-ear", "--version", "fluidsynth=2.3.4", "--version", "soundfont=TimGM6mb",
+             answers=[*["p", ""] * 5, ""])
+        record = find_record(read_note(SubprocessGit(repo), _head(repo)), "synth-by-ear")
+        assert record.versions["fluidsynth"] == "2.3.4" and record.versions["soundfont"] == "TimGM6mb"
+
+    def test_a_skipped_required_row_blocks_the_real_engine_suite(self, repo):
+        answers = ["1", "1", "p", "", "s", "no Audiveris", *["p", ""] * 3, ""]
+        _, out = _run(repo, "checklist", "omr-real-engines", answers=answers)
+        assert "[test-skipped]" in out
+
+    def test_suite_for_lists_every_suite_of_a_package(self, repo):
+        _, out = _run(repo, "suite-for", "synth-mcp")
+        assert out == "synth-by-ear"
+        assert _run(repo, "suite-for", "sheet-music-mcp-core")[1] == ""

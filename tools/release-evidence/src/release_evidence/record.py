@@ -17,7 +17,14 @@ SCHEMA = 1
 STATES = ("passed", "failed", "skipped")
 PLATFORMS = ("linux", "macos", "windows", "other")
 INPUT_DEVICES = ("built-in", "usb", "bluetooth", "headset", "audio-interface", "other", "unspecified")
-KNOWN_SUITES = ("pitch-mic", "claude-desktop-host")
+KNOWN_SUITES = (
+    "pitch-mic",
+    "claude-desktop-host",
+    "omr-real-engines",
+    "synth-by-ear",
+    "apps-host-comparer",
+    "apps-host-abc",
+)
 
 FIELDS = ("schema", "suite", "commit", "dirty", "versions", "environment", "tests", "ranAt", "notes")
 _ID = re.compile(r"^([A-Z]+\d+) \S")

@@ -34,6 +34,8 @@ _CONTAINER = "META-INF/container.xml"
 _CONTAINER_MAX_BYTES = 64 * 1024
 _BYTE_DECLARATION = re.compile(rb"""^\s*<\?xml[^>]*?encoding\s*=\s*["']([A-Za-z0-9._:-]{1,40})["']""")
 _TEXT_DECLARATION = re.compile(r"""^(\s*<\?xml\b[^>]*?)\s+encoding\s*=\s*(["'])[^"']*\2""")
+# The encoding pseudo-attribute of a declaration, with its value as group "name".
+_TEXT_ENCODING = re.compile(r"""^(\s*<\?xml\b[^>]*?\sencoding\s*=\s*)(["'])(?P<name>[^"']*)\2""")
 # Declared encodings a score may use, as canonical codec names: Unicode, ASCII, ISO-8859-x and
 # windows-125x. Others (punycode, idna, utf-7, unicode_escape, undefined ...) are refused: some
 # decode in quadratic time or raise errors other than UnicodeDecodeError.
@@ -93,14 +95,15 @@ def read_score_file(path: str | os.PathLike, *, max_bytes: int) -> str:
     ``.xml`` member outside ``META-INF/``. A member whose uncompressed size exceeds ``max_bytes`` is
     rejected from its header before extracting, and every read is bounded, so neither a large file
     nor a zip bomb is loaded (FILE_TOO_LARGE). The text is decoded from its BOM or declared
-    encoding (default UTF-8); a BOM and whitespace before the first tag are removed. Declared encodings are limited to UTF-8/16/32,
-    ASCII, ISO-8859-x and windows-125x. Bad archives, other encodings or undecodable text:
-    INVALID_INPUT.
+    encoding (default UTF-8); a BOM and whitespace before the first tag are removed, and a declared
+    encoding other than UTF-8 is rewritten to ``UTF-8``: the text is a str now and is written as
+    UTF-8 (core C12). Declared encodings are limited to UTF-8/16/32, ASCII, ISO-8859-x and
+    windows-125x. Bad archives, other encodings or undecodable text: INVALID_INPUT.
     Callers confine the path first (``paths.confine_read_path``).
     """
     path = Path(path)
     data = _read_mxl(path, max_bytes) if path.suffix.lower() == ".mxl" else _read_plain(path, max_bytes)
-    return _without_lead(_decode(data))
+    return _declare_utf8(_without_lead(_decode(data)))
 
 
 def _read_plain(path: Path, max_bytes: int) -> bytes:
@@ -192,13 +195,33 @@ def check_score_text(text: str, *, max_bytes: int) -> str:
     Larger than ``max_bytes`` UTF-8 bytes: FILE_TOO_LARGE, measured before parsing. Then
     ``parse_score``: not well-formed, not MusicXML, entity declarations or external references:
     INVALID_INPUT. The text is returned as ``read_score_file`` returns a file's: without a leading
-    BOM or whitespace before the first tag, otherwise unchanged.
+    BOM or whitespace before the first tag and with a declared encoding other than UTF-8 rewritten
+    to ``UTF-8``, otherwise unchanged.
     """
     if len(text) > max_bytes or len(text.encode("utf-8", "surrogatepass")) > max_bytes:
         raise _too_large(max_bytes)
     text = _without_lead(text)
     parse_score(text)
-    return text
+    return _declare_utf8(text)
+
+
+def _declare_utf8(text: str) -> str:
+    """``text`` with an XML declaration naming another encoding rewritten to declare ``UTF-8``.
+
+    A decoded score is a str, written back as UTF-8 (``deliver_score``), so a declaration such as
+    ISO-8859-1 would make the next read decode it wrongly. A UTF-8 declaration, in any spelling,
+    and text without one are returned unchanged.
+    """
+    match = _TEXT_ENCODING.match(text)
+    if match is None:
+        return text
+    try:
+        if codecs.lookup(match.group("name")).name == "utf-8":
+            return text
+    except LookupError:
+        pass
+    quote = match.group(2)
+    return f"{match.group(1)}{quote}UTF-8{quote}{text[match.end():]}"
 
 
 def _without_lead(text: str) -> str:
@@ -237,8 +260,9 @@ def parse_score(text: str | bytes) -> Element:
     """Parse MusicXML safely and return the root element (``score-partwise`` or ``score-timewise``).
 
     Entity declarations and external references are refused, so entity-expansion and XXE attacks
-    fail. Bytes are decoded like files (BOM, then declared encoding, then UTF-8). Raises
-    ScoreFormatError (INVALID_INPUT) without echoing document text.
+    fail. Bytes are decoded like files (BOM, then declared encoding, then UTF-8). A root element in
+    an XML namespace is not MusicXML (core C13). Raises ScoreFormatError (INVALID_INPUT) without
+    echoing document text.
     """
     if isinstance(text, bytes):
         text = _decode(text)
@@ -256,6 +280,15 @@ def parse_score(text: str | bytes) -> Element:
         raise ScoreFormatError("The score text could not be decoded") from None
     if _local(root.tag) not in SCORE_ROOTS:
         raise ScoreFormatError("Not a MusicXML score: the root element must be score-partwise or score-timewise")
+    if root.tag.startswith("{"):
+        # MusicXML elements have no namespace; music21 and the describers would find nothing (C13).
+        raise ScoreFormatError(
+            "Not a MusicXML score: its elements are in an XML namespace",
+            hint=(
+                "Remove the xmlns declaration (and any element prefix) from the score-partwise or "
+                "score-timewise element."
+            ),
+        )
     return root
 
 

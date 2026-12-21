@@ -8,7 +8,9 @@ from mcp.server import Server
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 from sheet_music_mcp_core.annotations import READ_ONLY, WRITES_FILE
 from sheet_music_mcp_core.artifacts import MAX_CHUNK_BYTES, FileArtifactStore, chunk_payload
+from sheet_music_mcp_core.blocking import run_blocking
 from sheet_music_mcp_core.content import error_content, processing_error_content
+from sheet_music_mcp_core.errors import public_message
 from sheet_music_mcp_core.health import HEALTH_OUTPUT_SCHEMA, setup_doctor_resource
 from sheet_music_mcp_core.measures import MEASURES_PROPERTY
 from sheet_music_mcp_core.paths import max_score_bytes, new_output_path
@@ -111,9 +113,9 @@ _render_lock = asyncio.Lock()
 
 
 async def _run_render(function, *args, **kwargs):
-    """``function(*args, **kwargs)`` in a worker thread, one render at a time."""
+    """``function(*args, **kwargs)`` on the core's blocking pool, one render at a time."""
     async with _render_lock:
-        return await asyncio.to_thread(function, *args, **kwargs)
+        return await run_blocking(function, *args, **kwargs)
 
 # PDFs the Score Viewer downloads: written inside the output root, read back by id in chunks.
 pdf_store = FileArtifactStore()
@@ -429,8 +431,7 @@ async def _render_pdf(arguments: dict, ctx) -> CallToolResult:
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
-        logger.error("render_to_pdf unexpected error: %s", e)
-        return _error(error_content(f"Rendering failed: {e}", "PROCESSING_FAILED"))
+        return _error(error_content(public_message(e, "Rendering failed", logger=logger), "PROCESSING_FAILED"))
 
     if output_path is None:
         _retain(pdf_path, "application/pdf")
@@ -474,8 +475,7 @@ async def _render_image(arguments: dict, ctx) -> CallToolResult:
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
-        logger.error("render_to_image unexpected error: %s", e)
-        return _error(error_content(f"Rendering failed: {e}", "PROCESSING_FAILED"))
+        return _error(error_content(public_message(e, "Rendering failed", logger=logger), "PROCESSING_FAILED"))
 
     if output_path is None:
         _retain(result["image_path"], "image/png" if fmt == "png" else "image/svg+xml")
@@ -556,8 +556,7 @@ async def _get_pdf(arguments: dict, ctx) -> CallToolResult:
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
-        logger.error("get_pdf unexpected error: %s", e)
-        return _error(error_content(f"Rendering failed: {e}", "PROCESSING_FAILED"))
+        return _error(error_content(public_message(e, "Rendering failed", logger=logger), "PROCESSING_FAILED"))
     content, structured = present_pdf_handle(pdf_id, byte_length, page_count, detect_backend())
     return CallToolResult(content=content, structured_content=structured)
 
@@ -568,8 +567,7 @@ async def _read_pdf_chunk(arguments: dict, ctx) -> CallToolResult:
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
-        logger.error("read_pdf_chunk unexpected error: %s", e)
-        return _error(error_content(f"Unexpected error: {e}", "PROCESSING_FAILED"))
+        return _error(error_content(public_message(e, "Unexpected error", logger=logger), "PROCESSING_FAILED"))
     content, structured = present_pdf_chunk(chunk)
     return CallToolResult(content=content, structured_content=structured)
 

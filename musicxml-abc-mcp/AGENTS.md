@@ -8,7 +8,7 @@ Converts between MusicXML and ABC notation. ABC is compact and text-based, so an
 
 **Status:** Phase 1 + UX Wave 1 + UX Wave 2 (score references) + UX Wave 3 (`measures`) complete.
 Remediation ABC-1 to ABC-15 done ([docs/remediation-plan.md](docs/remediation-plan.md)).
-550 unit tests pass (`-m "not integration"`) + 6 integration. MCP Apps ABC Workbench server side done (`structuredContent`, output schemas, app-only `get_abc`); the page is built (`ui/apps/abc-workbench/`: hunk review, live `validate_abc`, accept via `apply_abc_edit` with the export's `abc_id`, else `abc_to_musicxml`). `apply_abc_edit` (C16) replaces bars of one part and keeps the rest of the score byte-identical.
+The default run (`-m "not integration"`) passes; the integration tests are separate. MCP Apps ABC Workbench server side done (`structuredContent`, output schemas, app-only `get_abc`); the page is built (`ui/apps/abc-workbench/`: hunk review, live `validate_abc`, accept via `apply_abc_edit` with the export's `abc_id`, else `abc_to_musicxml`). `apply_abc_edit` (C16) replaces bars of one part and keeps the rest of the score byte-identical.
 The Rehearsal Studio page is not served by this server (STU-1); the local Studio host will serve it.
 
 ---
@@ -96,7 +96,7 @@ musicxml-abc-mcp/
 
 ```bash
 # From this directory
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v               # 533 unit tests (integration deselected)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v               # default run (integration deselected)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration # round-trip conversion tests
 ```
 
@@ -169,6 +169,9 @@ Install dependencies: `uv sync --extra dev` (`--extra dev`, not `--group dev`).
   the letter, so both ABC 1.x and 2.1 readers get the right pitch (ABC-1).
 - **`X:` header required.** music21's ABC parser requires the tune-number header. It adds it
   automatically on output but may reject input that lacks it.
+- **Blocking work goes through the core's `blocking.run_blocking`** (Core C6): every engine call
+  in a handler (`musicxml_to_abc`, `abc_to_musicxml`, `validate_abc`, `apply_abc_edit`,
+  `health_check`). Route new engine calls through it.
 
 ---
 

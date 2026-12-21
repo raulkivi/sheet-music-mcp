@@ -141,9 +141,8 @@ VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m manual
 ```
 
-The default run is 510 unit tests (plus 2 skipped), run against mocks and synthetic (in-memory)
-WAV data; none require real audio hardware or pre-recorded fixtures. The other 18 are marked
-`integration` (16) or `manual` (2) and are excluded from a plain `pytest tests/` run by
+The default run uses mocks and synthetic (in-memory) WAV data; none of it requires real audio
+hardware or pre-recorded fixtures. The others are marked `integration` or `manual` and are excluded from a plain `pytest tests/` run by
 `tests/conftest.py`; select them explicitly with `-m integration` / `-m manual`:
 
 - `integration`: 4 offline-analysis tests against the committed `tests/fixtures/` pair, and 12

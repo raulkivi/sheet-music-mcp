@@ -27,6 +27,8 @@ Each server is a separate PyPI package, listed in the [MCP Registry](https://reg
 
 All servers use stdio and need Python 3.11+ (3.12+ for `pitch-mcp`) and [uv](https://docs.astral.sh/uv/).
 
+**Platforms.** CI runs on Linux only, so Linux is the supported platform. Windows is not supported: no job tests it and the 2026-12-20 audit reported that `render-mcp` does not import there. The path rules in `docs/conventions.md` name Windows folders so a later port stays consistent, not because it works today. macOS is not tested in CI either.
+
 ## Quick start
 
 Add the servers you need to your MCP client configuration (`claude_desktop_config.json`, Cursor's `mcp.json` and similar):

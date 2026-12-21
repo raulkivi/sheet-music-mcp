@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Callable, TypeVar
 
 from .errors import ProcessingError
-from .paths import PathPolicyError
+from .paths import PathPolicyError, make_private_folders
 
 __all__ = ["OutputCommitter", "copy_exclusive"]
 
@@ -73,7 +73,7 @@ class OutputCommitter:
         """Call ``write(temporary)``, then publish the temporary file as ``target``.
 
         The temporary file is created empty (mode 0600) in the target's folder with the target's
-        suffix; the folder is created (0700) if missing. Returns what ``write`` returned.
+        suffix; missing folder levels are created (0700 each). Returns what ``write`` returned.
 
         Raises PathPolicyError (INVALID_PARAMETER) when ``target`` exists, as a file, folder or
         symlink, at the start or by the time of publishing; ProcessingError (PROCESSING_FAILED,
@@ -97,7 +97,7 @@ class OutputCommitter:
 
     def _temporary(self, target: Path) -> Path:
         try:
-            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            make_private_folders(target.parent)
             fd, name = tempfile.mkstemp(prefix=".tmp-", suffix=target.suffix, dir=target.parent)
         except OSError:
             raise _not_writable(target) from None

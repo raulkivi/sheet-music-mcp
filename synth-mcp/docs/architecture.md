@@ -59,9 +59,9 @@ MCP protocol layer. Contains no business logic.
   `audio/wav`) via `sheet_music_mcp_core.content.file_link`
 - Checks `SYNTH_SOUNDFONT_PATH` at `list_capabilities` time to report soundfont status, and reads
   the FluidSynth version through the binding (`health.fluidsynth_version`), never a subprocess
-- Runs music21 and FluidSynth work off the event loop: `_run_blocking` (`asyncio.to_thread`) is the
-  one call site for part resolution, `_midi_for` (`extract_midi` plus `check_length`), rendering
-  and the starting-pitches clip; swap in a shared helper there
+- Runs music21 and FluidSynth work off the event loop through the core's `run_blocking` (Core C6):
+  part resolution, `_midi_for` (`extract_midi` plus `check_length`), rendering and the
+  starting-pitches clip
 - Entry point via `mcp.server.stdio.stdio_server()`
 - Registers the Practice Player and Setup Doctor in one `UiRegistry` over this
   package's own `ui/assets` directory.
@@ -227,7 +227,7 @@ call_tool("synthesize", {musicxml | musicxml_path, parts, tempo_factor, output_p
   │     ├─ practice.tune_midi(...) if gains, timbre or clicks               (C8, C10, C11)
   │     └─ return MIDI bytes
   ├─ engine: check_length(midi_bytes) -> INVALID_PARAMETER over the limit   (SYN-7)
-  │   (extract_midi and check_length run in one asyncio.to_thread call)
+  │   (extract_midi and check_length run in one run_blocking call)
   │
   ├─ engine: synthesize_midi(midi_bytes, output_path)
   │     ├─ write MIDI bytes to /tmp/synth_XXXXX.mid
@@ -300,8 +300,9 @@ call_tool("get_parts", {musicxml | musicxml_path})
   ├─ engine: parse_parts(musicxml)
   │     ├─ music21.converter.parseData(musicxml)
   │     └─ for each part:
-  │           id = part.id          (music21 9.x: part.id is the part name, e.g. "Soprano")
-  │           name = part.partName
+  │           id = <score-part id> via core music21_part_infos ("P1"; music21's part.id is the
+  │                part name, so it is never used)
+  │           name = the part name
   │           measure_count = len(part.getElementsByClass("Measure"))
   └─ return {parts: [{id, name, measure_count}, ...]}
 ```
@@ -357,7 +358,7 @@ fs.delete()                        ← cleanup
 
 Reverb and chorus are never left to the library: FluidSynth 2.4 changed their defaults (reverb room size 0.2 -> 0.5, level 0.9 -> 0.7, ...), which made a Choir Aahs tail ring about a second longer on Ubuntu 26.04 than on 24.04. `EFFECT_SETTINGS` pins the 2.3 values, so a render sounds the same on both. Num settings must be Python floats and int settings ints: pyfluidsynth picks the setter by type and FluidSynth ignores a mismatch.
 
-`fluid_player_join` is a C-level blocking call. It blocks its Python thread until synthesis is complete, so `server.py` runs it (and the music21 work before it) through `asyncio.to_thread` and the event loop keeps answering (SYN-7).
+`fluid_player_join` is a C-level blocking call. It blocks its Python thread until synthesis is complete, so `server.py` runs it (and the music21 work before it) through the core's `run_blocking` and the event loop keeps answering (SYN-7).
 
 ---
 
