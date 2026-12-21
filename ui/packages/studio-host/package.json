@@ -1,0 +1,14 @@
+{
+  "name": "@sheet-music-mcp/studio-host",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local Rehearsal Studio host: starts the six MCP servers over stdio and implements StudioHost.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
+    "@sheet-music-mcp/ui-kit": "0.0.0"
+  }
+}
