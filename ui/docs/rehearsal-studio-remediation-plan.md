@@ -5,8 +5,8 @@
 **Status:** In progress: STU-1 and STU-2 done (2026-12-21); STU-6 host design approved, and its phase 1
 (host core: server launch and discovery, `ui/packages/studio-host`) and phase 2 (the loopback page
 server, `HttpStudioHost`, the session token and the Host and Origin checks) and phase 3 (View and
-PDF export through the host: tool allow-list, reference store, upload, read and download) done
-(2026-12-21). STU-3 is done for the page the local host serves; the mock host part remains. STU-4
+PDF export through the host: tool allow-list, reference store, upload, read and download) and
+phase 4 (Practice and the Coach through the host, browser microphone only) done (2026-12-21). STU-3 is done for the page the local host serves; the mock host part remains. STU-4
 is in part done through the local host. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
 Design background: [rehearsal-studio-implementation-plan.md](../../docs/design/rehearsal-studio-implementation-plan.md)
 and [rehearsal-studio-ux-plan.md](../../docs/design/rehearsal-studio-ux-plan.md).
@@ -26,9 +26,10 @@ means for users and what must change before the Studio can be called working.
   workflow disabled.
 - The score library and import, the versioned reference store, cross-server calls, read and
   deliver, and the assistant exist in `FakeStudioHost` and the Playwright studio host. The local
-  Studio host (phase 3) carries score upload, a versioned reference store for one run, read,
-  download and the View and PDF export calls to render-mcp; Practice, Coach, recognition, edit,
-  compare and the assistant are not carried yet.
+  Studio host (phases 3 and 4) carries score upload, a versioned reference store for one run, read,
+  download, the View and PDF export calls to render-mcp, Practice audio from synth-mcp and the
+  Coach on pitch-mcp with the browser microphone; recognition, edit, compare and the assistant
+  are not carried yet, and neither is the server microphone.
 - The resource declares no permissions, while the mock host grants microphone and clipboard. The
   local Studio host (phase 2) serves the page with a `Permissions-Policy` that allows the
   microphone and clipboard writes for its own origin only.
@@ -57,12 +58,12 @@ does not serve the main use (photo to practice track needs three servers).
 | STU-1 (done) | P1 | A disabled page ships in six wheels and appears in resource lists. | Per the decision: remove it from `copy-assets` and `rehearsal_studio_resource()`, or keep it behind an explicit build flag. | Packaging test: the wheel holds no Studio page unless the flag is set. |
 | STU-2 (done) | P1 | `UnavailableStudioHost` rejects against the interface contract. | Return the documented unavailable outcome from every method. | Vitest: each method resolves with the unavailable outcome. |
 | STU-3 (part done) | P1 | The resource declares no permissions. Done for the local host's page (`Permissions-Policy`, `ui/packages/studio-host/src/http/responseHeaders.ts`); the mock host still grants both without a declaration. | Declare microphone and clipboard-write to match what the workflows need; make the mock host grant only what is declared. | Playwright: with only declared permissions, capture and copy work in the test host. |
-| STU-4 (part done) | P2 | Workflows are validated only against fixtures, so nothing proves they work with real tool results. Done for View and PDF export through the local host: render-mcp's recorded `render_page_svg` result replays through the host (`ui/packages/studio-host/src/host.test.ts`), and a browser test runs View and PDF export against the real render-mcp (`ui/apps/rehearsal-studio/e2e/local-host.spec.ts`, skipped without its environment). The Playwright studio host still uses its own fixtures. | Drive the Playwright studio host from the same contract fixtures as the pages (UI platform UIP-2). | A changed presenter shape fails a Studio workflow test. |
+| STU-4 (part done) | P2 | Workflows are validated only against fixtures, so nothing proves they work with real tool results. Done for View, PDF export, Practice and the Coach through the local host: render-mcp's recorded `render_page_svg` result replays through the host (`ui/packages/studio-host/src/host.test.ts`), and browser tests run View and PDF export against the real render-mcp and Practice and a Coach take against the real synth-mcp and pitch-mcp (`ui/apps/rehearsal-studio/e2e/local-host.spec.ts`, each skipped without its environment). The Playwright studio host still uses its own fixtures. | Drive the Playwright studio host from the same contract fixtures as the pages (UI platform UIP-2). | A changed presenter shape fails a Studio workflow test. |
 | STU-5 | P2 | The Studio inherits the defects of the pages it embeds. | Finish the P0 and P1 items of the MCP Apps plan before any production host. | The Studio e2e suite includes the path-input, repeat and re-run cases. |
 | STU-6 | P2 | The production host has no specification: transport, identity of the six servers, where the library and reference store live, how the assistant is reached. | Write the host specification as an architecture document before code, with the `StudioHost` interface as the contract. | Not a code item. Reviewed and merged document. |
 
 Host design for STU-6 (approved, option C): [rehearsal-studio-host-design.md](rehearsal-studio-host-design.md).
-Phases 1 to 3 of its delivery plan are done; phases 4 to 7 remain.
+Phases 1 to 4 of its delivery plan are done; phases 5 to 7 remain.
 
 ## Dependencies
 
