@@ -11,8 +11,10 @@ file or as a symlink, and never follows a symlink there.
 Publishing uses a hard link (``os.link`` never replaces nor follows its destination), then removes
 the temporary name. Where hard links are not supported (some network, FAT or exFAT file systems),
 it falls back to copying the temporary file into a target opened with ``O_CREAT | O_EXCL`` (and
-``O_NOFOLLOW`` where the platform has it), which gives the same guarantee. The temporary file is
-removed on every path, success or failure.
+``O_NOFOLLOW`` where the platform has it). On POSIX that gives the same guarantee, since
+``O_EXCL`` refuses a symlink at the target; on Windows, which has no ``O_NOFOLLOW``, the fallback
+is best effort. The temporary file is removed on every path, success or failure; a process killed
+mid-write can leave a private ``.tmp-*`` file behind.
 """
 
 from __future__ import annotations

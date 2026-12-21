@@ -23,6 +23,10 @@ exploitation is known.
 - **Exclusive output files (C2).** render and synth publish output files through the core
   `OutputCommitter`: a file is never replaced and a symlink at the target is never followed.
   Default file names are unique even within one instant.
+- **omr default output (OMR-6).** `recognize_sheet_to_file` without `output_path` writes to
+  `<output root>/scores/<input name>-<timestamp>.musicxml`, not next to the input image, and never
+  replaces a file. An explicit `output_path` is checked before recognition starts. Source previews
+  are written the same way.
 - **Inline scores (C7, REN-8).** Inline MusicXML gets the same size limit
   (`SHEET_MUSIC_MAX_SCORE_BYTES`, default 16 MiB, counted in UTF-8 bytes) and the same safe parser
   as score files, in every tool that takes a score.
@@ -34,6 +38,8 @@ exploitation is known.
 - Scores kept in the folder the server starts in are refused unless that folder is configured:
   set `SHEET_MUSIC_OUTPUT_ROOT` to it or add it to `SHEET_MUSIC_INPUT_ROOTS`. Explicit settings
   behave as before. A relative `output_path` now resolves inside the data folder.
+- omr: `recognize_sheet_to_file` no longer writes `<input>.musicxml` beside the input; read the
+  path from the result.
 - render default outputs moved from `/tmp/render-mcp-<uid>/` to `<output root>/render/`.
 - Writing to an `output_path` that appears while the file is being produced now fails with
   `INVALID_PARAMETER`; before, synth replaced the file.
