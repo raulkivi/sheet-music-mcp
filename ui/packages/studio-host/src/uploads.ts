@@ -3,7 +3,22 @@
 // chooses every file name, so nothing here is used as a path.
 
 import { leaksLocalPath, type ReferenceKind } from "@sheet-music-mcp/ui-kit/studio/references";
-import { studioError, type StudioError } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import { studioError, type ImportOutcome, type RequestOptions, type StudioError } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+
+/** The largest file the page may upload: a 16 MiB score (docs/conventions.md). */
+export const DEFAULT_MAX_UPLOAD_BYTES = 16 * 1024 * 1024;
+
+/** One file the page uploaded: the kind it asked for, its name (a label only) and its bytes. */
+export interface UploadedFile {
+  kind: string;
+  name: string;
+  bytes: Uint8Array;
+}
+
+/** The host side of the page's upload, which the HTTP layer calls with the request's body. */
+export interface StudioUploads {
+  importUpload(file: UploadedFile, options?: RequestOptions): Promise<ImportOutcome>;
+}
 
 /** The kinds the upload takes (phase 3: MusicXML scores; images and PDF come with recognition). */
 export const UPLOAD_KINDS: readonly ReferenceKind[] = Object.freeze(["score"]);

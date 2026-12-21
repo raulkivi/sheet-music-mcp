@@ -1,6 +1,8 @@
-// Request bodies: JSON objects only, bounded in size before and while they arrive.
+// Request bodies, bounded in size before and while they arrive: JSON objects for the API, raw
+// bytes (application/octet-stream) for the upload.
 
 import type { IncomingMessage } from "node:http";
+import { sizeText } from "../sizeText.ts";
 
 /** A body the host refuses; `status` is the HTTP status to answer with. */
 export class BodyError extends Error {
@@ -21,21 +23,29 @@ function tooLarge(maxBytes: number): BodyError {
   return new BodyError(413, `The request is larger than ${Math.ceil(maxBytes / 1024)} KiB.`);
 }
 
-/** Reads the body as a JSON object of at most `maxBytes`; an empty body is `{}`. */
-export async function readJsonBody(request: IncomingMessage, maxBytes: number): Promise<Record<string, unknown>> {
-  const type = (request.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
-  if (type !== "application/json") throw new BodyError(415, "The request must be JSON.");
+function contentType(request: IncomingMessage): string {
+  return (request.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
+}
+
+/** The body's bytes, refused with 413 past `maxBytes` (declared or arrived) and `tooLargeError`'s message. */
+async function readBounded(request: IncomingMessage, maxBytes: number, tooLargeError: () => BodyError): Promise<Buffer> {
   const declared = Number(request.headers["content-length"] ?? "0");
-  if (Number.isFinite(declared) && declared > maxBytes) throw tooLarge(maxBytes);
+  if (Number.isFinite(declared) && declared > maxBytes) throw tooLargeError();
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
     size += buffer.length;
-    if (size > maxBytes) throw tooLarge(maxBytes);
+    if (size > maxBytes) throw tooLargeError();
     chunks.push(buffer);
   }
-  const text = Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
+}
+
+/** Reads the body as a JSON object of at most `maxBytes`; an empty body is `{}`. */
+export async function readJsonBody(request: IncomingMessage, maxBytes: number): Promise<Record<string, unknown>> {
+  if (contentType(request) !== "application/json") throw new BodyError(415, "The request must be JSON.");
+  const text = (await readBounded(request, maxBytes, () => tooLarge(maxBytes))).toString("utf8");
   if (text.trim() === "") return {};
   let value: unknown;
   try {
@@ -45,4 +55,10 @@ export async function readJsonBody(request: IncomingMessage, maxBytes: number): 
   }
   if (!isRecord(value)) throw new BodyError(400, "The request must be a JSON object.");
   return value;
+}
+
+/** Reads an uploaded file's bytes (application/octet-stream) of at most `maxBytes`. */
+export async function readUploadBody(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
+  if (contentType(request) !== "application/octet-stream") throw new BodyError(415, "Upload the file as application/octet-stream.");
+  return readBounded(request, maxBytes, () => new BodyError(413, `The file is larger than ${sizeText(maxBytes)}.`));
 }

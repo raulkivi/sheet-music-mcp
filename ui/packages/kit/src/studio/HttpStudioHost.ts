@@ -36,10 +36,14 @@ export const STUDIO_WIRE = {
   /** The live WebSocket's subprotocol; the token follows as a second one, `token.<token>`. */
   protocol: "sheet-music-studio.v1",
   tokenProtocolPrefix: "token.",
+  /** The upload's headers: the reference kind asked for, and the file's name (percent-encoded; a label only). */
+  fileKindHeader: "x-studio-file-kind",
+  fileNameHeader: "x-studio-file-name",
   paths: {
     discover: "/api/discover",
     read: "/api/read",
     deliver: "/api/deliver",
+    /** The upload: one file per request, its bytes as application/octet-stream. */
     importFiles: "/api/import",
     ask: "/api/ask",
     live: "/api/live",

@@ -35,13 +35,11 @@ import { launchSpec, type HostConfig } from "./launchConfig.ts";
 import { ServerPool } from "./pool.ts";
 import { publicMessage } from "./publicMessage.ts";
 import { ReferenceStore } from "./referenceStore.ts";
+import { sizeText } from "./sizeText.ts";
 import { resultData, resultError } from "./toolResults.ts";
-import { checkUpload, uploadLabel } from "./uploads.ts";
+import { checkUpload, DEFAULT_MAX_UPLOAD_BYTES, uploadLabel, type StudioUploads, type UploadedFile } from "./uploads.ts";
 
-export { MAX_ARGS_BYTES };
-
-/** The largest file the page may upload: a 16 MiB score (docs/conventions.md). */
-export const DEFAULT_MAX_UPLOAD_BYTES = 16 * 1024 * 1024;
+export { DEFAULT_MAX_UPLOAD_BYTES, MAX_ARGS_BYTES, type StudioUploads, type UploadedFile };
 
 const NO_ASSISTANT = "No assistant is configured for this Studio.";
 const PAGE_PICKS_FILES = "The Studio page picks files itself and uploads them to the host.";
@@ -60,18 +58,6 @@ const CANCELED: InvokeOutcome = { ok: false, state: "canceled", error: CANCELED_
 
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
-}
-
-/** One file the page uploaded: the kind it asked for, its name (a label only) and its bytes. */
-export interface UploadedFile {
-  kind: string;
-  name: string;
-  bytes: Uint8Array;
-}
-
-/** The host side of the page's upload, which the HTTP layer calls with the request's body. */
-export interface StudioUploads {
-  importUpload(file: UploadedFile, options?: RequestOptions): Promise<ImportOutcome>;
 }
 
 export interface LocalStudioHostOptions {
@@ -261,11 +247,6 @@ export class LocalStudioHost implements StudioHost, StudioUploads {
   stop(): Promise<void> {
     return this.#pool.stop();
   }
-}
-
-/** "16 MiB" or "1 KiB": the bound as the page shows it. */
-export function sizeText(bytes: number): string {
-  return bytes >= 1024 * 1024 ? `${Math.floor(bytes / (1024 * 1024))} MiB` : `${Math.floor(bytes / 1024)} KiB`;
 }
 
 export interface CreateStudioHostOptions {
