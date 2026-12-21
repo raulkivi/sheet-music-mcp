@@ -70,10 +70,14 @@ describe("the fixtures against the server inventory", () => {
     expect(Object.keys(NOT_RECORDED).filter((id) => !linked.includes(id)), "not a linked tool").toEqual([]);
   });
 
-  // comparer-mcp 0.4.0 added result fields and operations that serverInventory.ts does not list
-  // yet; the Studio and MCP Apps work updates it. Until then the comparer fixtures must differ, and
-  // once the inventory is updated this entry fails and is removed.
-  const LAGGING_INVENTORY = new Set(["compare_musicxml", "compare_musicxml_files", "compare_scores_changes", "compare_scores_full", "compare_scores_summary"].map((n) => `comparer-mcp/${n}`));
+  // Result fields the servers added that serverInventory.ts does not list yet: comparer-mcp 0.4.0
+  // (new operations and fields) and pitch-mcp's `octave_shift`. The Studio and MCP Apps work
+  // updates the inventory. Until then these fixtures must differ from it; once the inventory is
+  // updated the entry fails and is removed.
+  const LAGGING_INVENTORY = new Set([
+    ...["compare_musicxml", "compare_musicxml_files", "compare_scores_changes", "compare_scores_full", "compare_scores_summary"].map((n) => `comparer-mcp/${n}`),
+    ...["analyze_recording", "get_current_position"].map((n) => `pitch-mcp/${n}`),
+  ]);
 
   function drift(fixture: Fixture): { unlisted: string[]; lacking: string[] } {
     const keys = Object.keys(fixture.result.structuredContent ?? {}).sort();
