@@ -22,7 +22,7 @@ import { startStudioServer, type StudioServer } from "../../../packages/studio-h
 import type { LaunchSpec } from "../../../packages/studio-host/src/launchConfig.ts";
 import { ServerPool } from "../../../packages/studio-host/src/pool.ts";
 import { ReferenceStore } from "../../../packages/studio-host/src/referenceStore.ts";
-import { fakeSpec } from "../../../packages/studio-host/src/testing.ts";
+import { fakeSpec, zip } from "../../../packages/studio-host/src/testing.ts";
 
 const RENDER_MCP = fileURLToPath(new URL("../../../../render-mcp", import.meta.url));
 const SCORE = fileURLToPath(new URL("../../../test/fixtures/satb-4bars.musicxml", import.meta.url));
@@ -126,6 +126,30 @@ async function viewAndExport(page: Page, url: string): Promise<void> {
 
 test("a score picked in the browser is uploaded, shown in View and exported as a PDF download", async ({ page }) => {
   await viewAndExport(page, server.url);
+});
+
+test("a compressed MusicXML (.mxl) file picked in the browser is unpacked by the host and shown in View", async ({ page }) => {
+  const violations = cspViolations(page);
+  const folder = mkdtempSync(join(tmpdir(), "studio-host-e2e-mxl-"));
+  try {
+    const archive = join(folder, "Compressed SATB.mxl");
+    writeFileSync(archive, zip([
+      { name: "META-INF/container.xml", data: '<container><rootfiles><rootfile full-path="score/satb.musicxml"/></rootfiles></container>' },
+      { name: "score/satb.musicxml", data: readFileSync(SCORE) },
+    ]));
+    await page.goto(server.url);
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Add scores" }).click();
+    const picker = await chooser;
+    expect(await picker.element().getAttribute("accept")).toContain(".mxl");
+    await picker.setFiles(archive);
+    await chooseScore(page, /Compressed SATB/);
+    await page.getByRole("tab", { name: "View", exact: true }).click();
+    await expect(page.locator("#score-page > svg")).toBeVisible();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+  expect(violations).toEqual([]);
 });
 
 /** The tool calls the page sends on its live socket. */

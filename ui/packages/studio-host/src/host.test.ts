@@ -13,7 +13,7 @@ import { createStudioHost, LocalStudioHost } from "./host.ts";
 import type { LaunchSpec } from "./launchConfig.ts";
 import { ServerPool } from "./pool.ts";
 import { ReferenceStore } from "./referenceStore.ts";
-import { fakeSpec, isRunning } from "./testing.ts";
+import { fakeSpec, isRunning, zip } from "./testing.ts";
 
 const CLOCK = () => new Date("2026-12-21T10:00:00.000Z");
 
@@ -431,6 +431,34 @@ describe("LocalStudioHost.importUpload (phase 3)", () => {
     expect(isStudioReference(reference)).toBe(true);
     expect(readdirSync(store.folder)).toEqual([reference!.id]);
     expect(readFileSync(join(store.folder, reference!.id), "utf8")).toBe(SCORE_TEXT);
+  });
+
+  it("unpacks a compressed MusicXML (.mxl) upload and keeps only the contained score, never the archive", async () => {
+    const store = newStore();
+    const host = hostWith(stubConnection({}), "render-mcp", store);
+    const archive = zip([
+      { name: "META-INF/container.xml", data: '<container><rootfiles><rootfile full-path="score.xml"/></rootfiles></container>' },
+      { name: "score.xml", data: SCORE_TEXT },
+    ]);
+    const outcome = await host.importUpload({ kind: "score", name: "Ave verum.mxl", bytes: archive });
+    expect(outcome).toMatchObject({ ok: true, references: [{ kind: "score", mediaType: SCORE_TYPE, label: "Ave verum" }] });
+    if (!outcome.ok) return;
+    expect(readdirSync(store.folder)).toEqual([outcome.references[0]!.id]);
+    expect(readFileSync(join(store.folder, outcome.references[0]!.id), "utf8")).toBe(SCORE_TEXT);
+    expect(await host.read(outcome.references[0]!)).toMatchObject({ ok: true, content: { encoding: "text", text: SCORE_TEXT } });
+  });
+
+  it("refuses an .mxl whose score is not safe MusicXML or is larger than the score bound, and keeps nothing", async () => {
+    const store = newStore();
+    const pool = new ServerPool({ resolve: () => undefined, connect: async () => stubConnection({}) });
+    const host = new LocalStudioHost({ pool, store, maxUploadBytes: 1024 });
+    const unsafe = zip([{ name: "score.xml", data: '<!DOCTYPE score-partwise [<!ENTITY x "y">]><score-partwise/>' }]);
+    expect(await host.importUpload({ kind: "score", name: "a.mxl", bytes: unsafe })).toMatchObject({ ok: false, error: { code: "UNSUPPORTED_FORMAT" } });
+    // 3000 bytes of score compress to far less than the 1 KiB upload bound, but are refused once inflated.
+    const large = zip([{ name: "score.xml", data: `<score-partwise>${" ".repeat(3000)}</score-partwise>` }]);
+    expect(large.length).toBeLessThan(1024);
+    expect(await host.importUpload({ kind: "score", name: "a.mxl", bytes: large })).toMatchObject({ ok: false, error: { code: "FILE_TOO_LARGE" } });
+    expect(readdirSync(store.folder)).toEqual([]);
   });
 
   it("refuses content that is not a score, a kind it does not import, and a file over the bound", async () => {

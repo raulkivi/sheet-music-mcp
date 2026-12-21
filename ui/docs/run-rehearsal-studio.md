@@ -60,7 +60,12 @@ Other options (`npm run studio-host -- --help` lists them all):
 ## What works
 
 - **Setup** lists the six servers and their health. The assistant shows as not configured.
-- **Add scores** takes an uncompressed MusicXML file (`.musicxml` or `.xml`, at most 16 MiB).
+- **Add scores** takes a MusicXML file: uncompressed (`.musicxml` or `.xml`) or compressed (`.mxl`).
+  A file is at most 16 MiB, and the score inside an `.mxl` at most 16 MiB once unpacked. The
+  Studio keeps only the score from an `.mxl`, not the archive. It reads ordinary `.mxl` files;
+  an archive that is encrypted, split over several files, uses ZIP64 or an unusual compression,
+  or holds more than 64 files is refused with a message that says so. Export such a score as
+  uncompressed MusicXML instead.
 - **View** draws the score.
 - **Export** downloads the score as a PDF.
 - **Practice** renders a part with the soundfont and plays it in the browser. **Starting pitches**
@@ -80,7 +85,6 @@ Other options (`npm run studio-host -- --help` lists them all):
 
 ## What does not work yet
 
-- Compressed MusicXML (`.mxl`): it is refused with a message that says so. Export it uncompressed.
 - Keeping your scores between runs: scores and exports are removed when the Studio stops. Download
   what you want to keep.
 - Keeping a recognition running across a page reload: reloading the page cancels it. At most two

@@ -53,7 +53,7 @@ import {
   type RecognitionJob,
 } from "./recognitionJobs.ts";
 import { droppedResults, idResult, keepsScoreText, scoreFields, scoreInText } from "./toolRules.ts";
-import { checkScoreText, checkUpload, DEFAULT_MAX_UPLOAD_BYTES, sourceMediaType, uploadLabel, type StudioUploads, type UploadedFile } from "./uploads.ts";
+import { checkScoreText, DEFAULT_MAX_UPLOAD_BYTES, prepareUpload, sourceMediaType, uploadLabel, type StudioUploads, type UploadedFile } from "./uploads.ts";
 
 export { DEFAULT_MAX_UPLOAD_BYTES, MAX_ARGS_BYTES, type StudioUploads, type UploadedFile };
 
@@ -613,15 +613,17 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
     if (file.bytes.length > this.#maxUploadBytes) {
       return { ok: false, error: studioError("FILE_TOO_LARGE", `The file is larger than ${sizeText(this.#maxUploadBytes)}.`) };
     }
-    const refused = checkUpload(file.kind, file.bytes);
-    if (refused !== undefined) return { ok: false, error: refused };
-    if (!this.#store.hasRoomFor(file.bytes.length)) return { ok: false, error: STORAGE_FULL };
+    // A compressed MusicXML score is unpacked here; only the score inside it is kept.
+    const prepared = prepareUpload(file.kind, file.bytes, this.#maxUploadBytes);
+    if (!prepared.ok) return { ok: false, error: prepared.error };
+    const bytes = prepared.bytes;
+    if (!this.#store.hasRoomFor(bytes.length)) return { ok: false, error: STORAGE_FULL };
     const kind = file.kind as ReferenceKind;
     const label = uploadLabel(file.name);
     const reference = this.#store.add({
       kind,
-      mediaType: kind === "source-image" ? (sourceMediaType(file.bytes) ?? REFERENCE_MEDIA_TYPES[kind]) : REFERENCE_MEDIA_TYPES[kind],
-      bytes: file.bytes,
+      mediaType: kind === "source-image" ? (sourceMediaType(bytes) ?? REFERENCE_MEDIA_TYPES[kind]) : REFERENCE_MEDIA_TYPES[kind],
+      bytes,
       provenance: { origin: "host" },
       ...(label === undefined ? {} : { label }),
     });

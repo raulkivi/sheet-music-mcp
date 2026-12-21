@@ -60,7 +60,7 @@ describe("browserFiles.pick", () => {
     const pending = browserFiles(doc).pick(["score"], true);
     const [input] = created;
     expect(input).toMatchObject({ tag: "input", type: "file", multiple: true, hidden: true, attached: true, clicked: true });
-    expect(input!.accept).toBe(".musicxml,.xml,application/vnd.recordare.musicxml+xml");
+    expect(input!.accept).toBe(".musicxml,.xml,.mxl,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml");
     const file = { name: "a.musicxml", arrayBuffer: async () => new ArrayBuffer(0) };
     input!.files = [file];
     input!.fire("change");
