@@ -367,7 +367,7 @@ Engine errors are raised as `ProcessingError(message, error_code)`. The server l
 | `music21` ≥9.0 | MusicXML parsing, part/note model, MIDI export |
 | `pyfluidsynth` ≥1.3 | Python bindings for libfluidsynth |
 | `mcp` | MCP protocol SDK |
-| `sheet-music-mcp-core>=0.3.2,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, score references and MCP Apps UI resources (`rehearsal_studio_resource` included); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
+| `sheet-music-mcp-core>=0.3.3,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, score references and MCP Apps UI resources (`rehearsal_studio_resource` included); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
 
 **System library:** `libfluidsynth.so.3` (Linux) / `libfluidsynth.dylib` (macOS) must be installed separately. pyfluidsynth loads it via ctypes at import time; if missing, import fails and the server exits.
 

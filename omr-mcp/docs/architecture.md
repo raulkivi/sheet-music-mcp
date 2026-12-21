@@ -321,7 +321,7 @@ All errors are returned as JSON text content rather than raising MCP protocol er
 | `Pillow` | Image validation and info extraction |
 | `defusedxml` | Safe XML parsing (prevents XXE attacks) |
 | `mcp` | MCP protocol SDK |
-| `sheet-music-mcp-core>=0.3.2,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, score references and MCP Apps UI resources (`rehearsal_studio_resource` included); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
+| `sheet-music-mcp-core>=0.3.3,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, score references and MCP Apps UI resources (`rehearsal_studio_resource` included); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
 
 No system libraries are required for the default (`oemer`) path. ONNX Runtime is bundled with the
 oemer pip package. `engine="audiveris"` is not a Python dependency — it's a self-contained binary

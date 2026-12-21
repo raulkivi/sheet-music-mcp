@@ -406,7 +406,7 @@ Render-tool errors are `isError` results; their `content` is the error JSON and 
 | `pypdf` ≥4.0 | PDF page count reading, multi-page PDF assembly |
 | `Pillow` | PNG dimension reading |
 | `mcp` | MCP protocol SDK |
-| `sheet-music-mcp-core>=0.3.2,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, MCP Apps UI resources (`rehearsal_studio_resource` included), score references (`load_score`, `describe_score`) and output path confinement; see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
+| `sheet-music-mcp-core>=0.3.3,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, MCP Apps UI resources (`rehearsal_studio_resource` included), score references (`load_score`, `describe_score`) and output path confinement; see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
 
 **System library:** `libcairo2` must be installed. Standard on Ubuntu desktop; no sudo required.
 

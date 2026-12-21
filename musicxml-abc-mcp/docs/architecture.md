@@ -346,7 +346,7 @@ C2 D2 E2 F2 | G2 A2 B2 c2 | ...
 | `music21` ≥9.0 | MusicXML parsing, ABC parsing, MusicXML export |
 | `fractions.Fraction` | Duration arithmetic (stdlib) |
 | `mcp` | MCP protocol SDK |
-| `sheet-music-mcp-core>=0.3.2,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, score references and MCP Apps UI resources (`rehearsal_studio_resource` included); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
+| `sheet-music-mcp-core>=0.3.3,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, score references and MCP Apps UI resources (`rehearsal_studio_resource` included); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |
 
 No system libraries required. Pure Python.
 

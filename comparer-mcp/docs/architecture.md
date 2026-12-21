@@ -469,7 +469,7 @@ result = compare_files("version_a.musicxml", "version_b.musicxml")
 | Package | Purpose | License |
 |---------|---------|---------|
 | `mcp>=2.2.0,<3.0.0` | MCP server framework | MIT |
-| `sheet-music-mcp-core>=0.3.2,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, score references and MCP Apps UI resources (`rehearsal_studio_resource` included); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) | MIT |
+| `sheet-music-mcp-core>=0.3.3,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, score references and MCP Apps UI resources (`rehearsal_studio_resource` included); see [docs/conventions.md](../../docs/conventions.md#shared-core-library) | MIT |
 | `music21` | MusicXML parsing, score object model, stream alignment | BSD-3 |
 | `numpy` | Distance matrix in alignment (transitive via music21) | BSD-3 |
 

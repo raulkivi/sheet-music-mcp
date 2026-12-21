@@ -1,6 +1,6 @@
 [project]
 name = "render-mcp"
-version = "0.3.0"
+version = "0.3.1"
 description = "MCP server that renders MusicXML to PDF or PNG"
 readme = "README.md"
 authors = [
@@ -25,7 +25,7 @@ dependencies = [
     "cairosvg>=2.7.0",
     "pypdf>=4.0.0",
     "Pillow>=10.0.0",
-    "sheet-music-mcp-core>=0.3.2,<0.4.0",
+    "sheet-music-mcp-core>=0.3.3,<0.4.0",
 ]
 
 [project.optional-dependencies]
