@@ -186,3 +186,17 @@ class TestHighDpi:
         out = tmp_path / "tall.png"
         result = render_to_image(many_parts(40), 1, "png", 600, str(out))
         assert (result["width_px"], result["height_px"]) == (4961, 7016)
+
+
+class TestEveryTempoUnitInPdf:
+    """REN-1 and REN-13: every beat unit prints as an outline in the PDF, never as a box."""
+
+    @pytest.mark.parametrize("unit", ["breve", "whole", "half", "quarter", "eighth", "16th", "32nd", "64th", "128th"])
+    def test_no_private_use_character(self, tmp_path, unit):
+        score = fixture("satb05_bb_major_68_dotted_tempo.musicxml").replace(
+            "<beat-unit>quarter</beat-unit>", f"<beat-unit>{unit}</beat-unit>", 1
+        )
+        out = tmp_path / "tempo.pdf"
+        render_to_pdf(score, str(out))
+        text = pdf_text(out)
+        assert "= 60" in text and not PRIVATE_USE.search(text)

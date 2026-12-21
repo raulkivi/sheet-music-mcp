@@ -269,3 +269,23 @@ def test_renders_from_a_worker_thread():
 
     assert page["page_count"] >= 1
     assert "<svg" in page["svg"]
+
+
+def tempo_score(beat_unit: str, dotted: bool = False) -> str:
+    dot = "<beat-unit-dot/>" if dotted else ""
+    return VALID_MUSICXML.replace(
+        "</attributes>",
+        '</attributes><direction placement="above"><direction-type><metronome>'
+        f"<beat-unit>{beat_unit}</beat-unit>{dot}<per-minute>90</per-minute></metronome></direction-type></direction>",
+    )
+
+
+class TestEveryTempoUnit:
+    """REN-13: every beat unit MusicXML allows reaches the page as a symbol, none as a box."""
+
+    @pytest.mark.parametrize("unit", ["breve", "whole", "half", "quarter", "eighth", "16th", "32nd", "64th", "128th"])
+    @pytest.mark.parametrize("dotted", [False, True], ids=["plain", "dotted"])
+    def test_system_text_has_no_private_use_character(self, unit, dotted):
+        svg = SvgPageRenderer().render(tempo_score(unit, dotted), page=1, width_px=1000, zoom=1, text_font="system")["svg"]
+
+        assert not re.search("[\ue000-\uf8ff]", svg), [hex(ord(c)) for c in re.findall("[\ue000-\uf8ff]", svg)]
