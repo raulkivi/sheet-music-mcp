@@ -1,6 +1,6 @@
 # render-mcp Requirements
 
-**Last changed:** 2026-12-03 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Purpose
 
@@ -19,6 +19,15 @@ The server MUST render a complete MusicXML score to a multi-page PDF file.
 - Every measure in the score MUST appear in the PDF
 - Page layout (staff spacing, margins) MUST be consistent across pages
 - The output MUST be a valid PDF that can be opened and printed by standard PDF viewers
+- Every page MUST have the chosen paper size, A4 (default, 595 x 842 pt) or Letter (612 x 792 pt)
+  (`page_size`, REN-6). A system taller than the paper is scaled down to fit, never cut off
+- The page header MUST show the title (`movement-title`, else `work-title`) and the lyricist,
+  composer and arranger from `identification/creator`, when the score has no `<credit>` of its
+  own (`score_header.py`; Verovio's automatic header shows only the title)
+- Text drawn in Verovio's SMuFL text font (the tempo-mark note, e.g. "(note) = 90") MUST print
+  as the glyph, not as a missing-glyph box (REN-1): the glyphs are drawn as outlines from
+  Verovio's own Leipzig data (`smufl_outlines.py`). A glyph with no outline is
+  `PROCESSING_FAILED`, never a silent box
 
 ### FR-2 — Single-page image rendering
 
@@ -26,7 +35,11 @@ The server MUST render a single page of a score to a PNG or SVG file.
 
 - The caller specifies a 1-indexed page number
 - Page numbers outside the valid range MUST be rejected with a clear error stating the valid range
-- PNG output MUST respect the requested DPI (range 72–600; default 150)
+- PNG output MUST respect the requested DPI (range 72–600; default 150) on the chosen paper size
+  (A4 at 150 DPI is 1240 x 1754 px)
+- PNG pages MUST be opaque white by default; `background: "transparent"` keeps the alpha channel
+  (REN-5)
+- The same paper size, header and glyph rules as FR-1 apply to PNG
 - SVG output is resolution-independent
 
 ### FR-3 — Output path
@@ -34,6 +47,21 @@ The server MUST render a single page of a score to a PNG or SVG file.
 The server MUST write the output file to the specified path. If no path is provided, the server MUST auto-generate a new, unique path `<output root>/render/score-<timestamp>.<ext>`. The file MUST be created exclusively: a file or symlink that appears at the path before the file is published makes the call fail with `INVALID_PARAMETER`, and is never replaced or followed.
 
 The response MUST include the final output path.
+
+Default-named outputs (no `output_path`) are recorded in the core artifact ledger, so the core's
+retention sweep (`SHEET_MUSIC_OUTPUT_RETENTION_DAYS`, default 30 days) deletes them after the
+retention period (REN-9). Outputs written to a caller's `output_path` are never swept.
+
+### FR-3c — Score check before rendering
+
+Verovio draws a blank page, reported as success, for scores it cannot use. Before rendering,
+every render tool (`render_to_pdf`, `render_to_image`, `render_page_svg`, `get_pdf`) runs
+`score_check.renderable_score()` (REN-3):
+
+- A `score-timewise` score is converted to partwise and rendered.
+- A namespaced root, an empty `part-list`, a `part` not declared in the part list and a listed
+  part without measures are `INVALID_INPUT`, with a hint.
+- A page on which Verovio drew no measure is `PROCESSING_FAILED`, never an empty page.
 
 ### FR-3a — Score references
 
@@ -60,7 +88,8 @@ The server MUST expose a tool that returns:
 - Server name and version
 - Supported input and output formats
 - Active rendering backend name and version
-- List of available tools
+- List of available tools (every registered tool) and the app-only tools among them
+- The render parameters and the paper sizes
 
 ### FR-5 — Score Viewer UI resource (MCP Apps)
 
@@ -90,8 +119,18 @@ The viewer offers a part filter ("Show": all parts or one) and a highlight (dims
 staves), and a "Download PDF" beside "Download SVG". The filter is applied in the page: the
 viewer cuts the MusicXML to the chosen part and hands that score to whichever render path runs, so
 no server change is needed and `render_page_svg`, `get_pdf` and Verovio WASM all see the same
-filtered score and page alike (AC-R3). Highlight is CSS on Verovio's staff groups and needs no
+filtered score and page alike (AC-R3). Text-only clients get the same filter from the server
+with the `parts` parameter of `render_to_pdf` and `render_to_image` (FR-7a). Highlight is CSS on Verovio's staff groups and needs no
 re-render. The PDF download uses `get_pdf` and `read_pdf_chunk` (IR-8).
+
+### FR-7a — Part selection for text-only clients
+
+`render_to_pdf` and `render_to_image` MUST accept an optional `parts`: a list of part IDs, names
+or voices (`"P1"`, `"Soprano"`, `"S"`), resolved with the core's shared resolver
+([conventions: Part Selection](../../docs/conventions.md#part-selection)). Only those parts are drawn; the others
+are removed from the part list and the music (`part_filter.py`). A request that matches no part
+is `INVALID_PARAMETER` naming the choices. Without `parts` every part is drawn. The highlight
+stays in the viewer only.
 
 ### FR-8 — Setup Doctor UI resource (MCP Apps)
 
@@ -158,9 +197,8 @@ The server MUST implement MCP using `mcp.server.stdio.stdio_server()`.
 [conventions: Measure Ranges](../../docs/conventions.md#measure-ranges)).
 
 - The engine cuts the score once with `sheet_music_mcp_core.measures.select_measures()` before
-  backend dispatch, so MuseScore and Verovio receive the same cut score (key, time, clef,
-  divisions and tempo in force at `start` are carried into the first kept bar). The backends
-  know nothing of ranges.
+  rendering (key, time, clef, divisions and tempo in force at `start` are carried into the
+  first kept bar). Verovio knows nothing of ranges.
 - `page` counts pages of the cut score.
 - A reversed range, a range outside the score or a range holding no bar is `INVALID_PARAMETER`
   with `hint` naming the score's first and last bar numbers ("This score has measures 1–6.").
@@ -178,6 +216,8 @@ Input (exactly one of musicxml / musicxml_path, schema `oneOf`):
   musicxml       string  MusicXML document as a string
   musicxml_path  string  path to a .musicxml, .xml or .mxl file inside the read roots (preferred)
   measures       [int, int]  optional  inclusive printed bar range, e.g. [17, 24]; whole score if omitted
+  parts          [string]  optional  part IDs, names or voices to draw; all parts if omitted (FR-7a)
+  page_size      string  optional  "A4" (default) or "Letter"
   output_path    string  optional  path to write PDF; auto-generated if omitted
 
 Output:
@@ -200,9 +240,12 @@ Input (exactly one of musicxml / musicxml_path, schema `oneOf`):
   musicxml       string   MusicXML document as a string
   musicxml_path  string   path to a .musicxml, .xml or .mxl file inside the read roots (preferred)
   measures     [int, int]  optional  inclusive printed bar range; whole score if omitted
+  parts        [string] optional  part IDs, names or voices to draw; all parts if omitted (FR-7a)
+  page_size    string   optional  "A4" (default) or "Letter"
   page         integer  optional  1-indexed page number (of the cut score); default: 1
   format       string   optional  "png" or "svg"; default: "png"
   dpi          integer  optional  72–600; default: 150; only applies to PNG
+  background   string   optional  "white" (default) or "transparent"; only applies to PNG
   output_path  string   optional  path to write image; auto-generated if omitted
 
 Output:
@@ -252,9 +295,12 @@ Output:
   server            string
   version           string
   input_formats     list[string]   ["musicxml", "mxl"]
-  input_parameters  list[string]   ["musicxml", "musicxml_path", "measures"]
+  input_parameters  list[string]   ["musicxml", "musicxml_path", "measures", "parts",
+                                    "page_size", "background"]
+  page_sizes        list[string]   ["A4", "Letter"]
   output_formats    list[string]   ["pdf", "png", "svg"]
-  tools             list[string]
+  tools             list[string]   every registered tool, health_check included
+  app_only_tools    list[string]   ["render_page_svg", "get_pdf", "read_pdf_chunk"]
   backend           string         active backend, e.g. "verovio"
   backend_version   string
   verovio_available boolean
@@ -268,11 +314,11 @@ Output:
 
 | Code | Condition |
 |------|-----------|
-| `INVALID_INPUT` | MusicXML cannot be parsed or declares entities or external references (inline or read from `musicxml_path`) |
-| `INVALID_PARAMETER` | Page out of range; unsupported format; DPI out of range; `measures` reversed, outside the score or holding no bar (with `hint`); both or neither of `musicxml` / `musicxml_path`; `musicxml_path` outside the read roots or with another suffix; `output_path` outside the output root, or existing by the time the file is written |
+| `INVALID_INPUT` | MusicXML cannot be parsed or declares entities or external references (inline or read from `musicxml_path`); a score Verovio would draw blank (FR-3c) |
+| `INVALID_PARAMETER` | Page out of range; unsupported format; DPI out of range; unknown `page_size` or `background`; a `parts` entry matching no part; `measures` reversed, outside the score or holding no bar (with `hint`); both or neither of `musicxml` / `musicxml_path`; `musicxml_path` outside the read roots or with another suffix; `output_path` outside the output root, or existing by the time the file is written |
 | `FILE_NOT_FOUND` | `musicxml_path` inside the roots does not exist |
 | `FILE_TOO_LARGE` | `musicxml` (UTF-8 bytes) or `musicxml_path` larger than `SHEET_MUSIC_MAX_SCORE_BYTES` (default 16 MiB), in every tool that takes a score |
-| `PROCESSING_FAILED` | No backend available; rendering error |
+| `PROCESSING_FAILED` | Verovio or cairosvg missing; rendering error; a page with no measure drawn; a text-font glyph with no outline |
 | `UI_ASSET_MISSING` | `resources/read` of the Score Viewer without a UI build (JSON-RPC `-32603`, envelope in `data`) |
 | `RESOURCE_NOT_FOUND` | `resources/read` of an unknown URI (JSON-RPC `-32602`, envelope in `data`) |
 
@@ -298,7 +344,11 @@ read_pdf_chunk input (all required):  pdf_id string, offset integer >= 0, length
 ```
 
 `get_pdf` writes the PDF under `<output root>/pdf/` and stores it in a `FileArtifactStore`
-(1 h TTL, 64 entries, lost on restart); the first bytes of the file are `%PDF`. Errors use the
+(1 h TTL, 64 entries, lost on restart); the first bytes of the file are `%PDF`. The same score
+(by SHA-256) gets the same `pdf_id` back while that entry is live and its file unchanged, so
+repeated downloads write one file (REN-9, `pdf_reuse.py`). Handle expiry never deletes the file;
+the core's retention sweep does. `get_pdf` takes no `measures`, `parts` or `page_size`: the
+viewer cuts the score before the call (FR-7), and the PDF is on A4. Errors use the
 `{"error", "error_code"}` envelope: a non-score or one declaring entities `INVALID_INPUT`, a
 score over `SHEET_MUSIC_MAX_SCORE_BYTES` `FILE_TOO_LARGE`, an unknown, expired or malformed id
 `INVALID_PARAMETER`, a failed
@@ -330,7 +380,8 @@ content: one text block, e.g. "Page 2 of 5 rendered as SVG (84 kB) for the Score
 
 Text font: Verovio draws tempo-mark notes (♩ = 90) with a SMuFL text font. `embedded` keeps
 today's output byte for byte (Verovio's `data:` woff2). `system` strips that `@font-face` rule and
-rewrites the glyphs to Unicode musical symbols (U+2669, U+266A, U+1D15E, U+1D15D and a dot) in `font-family: system-ui, serif`,
+rewrites the glyphs to Unicode musical symbols (U+2669, U+266A, U+1D15E, U+1D15D, U+1D15C for the
+breve, U+1D161 to U+1D164 for the 16th to 128th note, and a dot) in `font-family: system-ui, serif`,
 using `smufl_text.to_system_text` and the table shared with the kit. An unknown value is
 `INVALID_PARAMETER` with a hint naming both. Decision: no `smuflTextFont` mode renders the glyph under
 the MCP Apps default CSP (`default-src 'none'`): `embedded` is a `data:` font that policy blocks,
@@ -351,15 +402,21 @@ failures → `INVALID_PARAMETER`.
 
 ## Rendering Pipeline
 
-### Primary backend: Verovio + cairosvg + pypdf
+### Verovio + cairosvg + pypdf (the only backend)
 
-1. Verovio renders each page to SVG in-process
-2. cairosvg converts each SVG to PNG (for image output) or to a single-page PDF
-3. pypdf merges single-page PDFs into a multi-page document
+1. The score check (FR-3c), part selection (FR-7a) and measure range (FR-3b) prepare the text.
+2. Verovio lays the score out on the paper size, 0.1 mm per unit, and renders each page to SVG.
+3. Each page is fitted to the paper (`paper.py`) and its text-font glyphs are drawn as outlines
+   (`smufl_outlines.py`).
+4. cairosvg converts each SVG to PNG (for image output) or to a single-page PDF
+   (`cairo_output.py`).
+5. pypdf merges single-page PDFs into a multi-page document; skipped for one page.
 
-DPI mapping: Verovio SVGs have fixed pixel dimensions. Use `scale = dpi / 96.0` in cairosvg (not `dpi=`), as 96 px/in is the CSS reference resolution.
+Units: a Verovio page unit is 0.1 mm, so 254 units make an inch. PDF uses `dpi=254` in cairosvg so
+an A4 page is 595 x 842 pt; PNG uses `scale = dpi / 254`.
 
-For single-page scores, the pypdf merge step is skipped.
+Renders run in a worker thread (`asyncio.to_thread`) one at a time (a lock), because Verovio's
+font state is process-wide and one toolkit is not thread-safe (REN-4).
 
 ---
 
@@ -369,7 +426,8 @@ For single-page scores, the pypdf merge step is skipped.
 - Package manager: uv
 - Primary backend: Verovio (in-process Python bindings)
 - PDF pipeline: cairosvg per page → pypdf merge
-- No MuseScore CLI dependency in Phase 1
+- No MuseScore dependency: the MuseScore branch was removed (REN-12). It activated silently when
+  a binary was on the path and returned page 1 for an out-of-range page
 - System library: `libcairo2` must be installed (standard on Ubuntu desktop; available without sudo)
 
 ---
@@ -398,8 +456,10 @@ Unit tests MUST cover:
   (`tests/test_health_report.py`, `tests/test_health_mapping.py`)
 - `get_pdf` / `read_pdf_chunk`: handle, chunked read, expiry and errors (`tests/test_get_pdf.py`)
 
-Unit tests MUST mock Verovio and cairosvg for the file-writing tools. They MUST NOT produce real
-output files. The `render_page_svg` engine tests (`tests/test_page_svg.py`) run real Verovio in
+Unit tests of the file-writing tools mock Verovio and cairosvg where they test handler logic, and
+write only under `tmp_path` (`SHEET_MUSIC_OUTPUT_ROOT` points there). Fast real-render checks
+(glyph outlines, score check, header, paper fit, part selection on SVG) run in the default
+suite. The `render_page_svg` engine tests (`tests/test_page_svg.py`) run real Verovio in
 process, since the contract is Verovio's page count and re-flow; they write no files and take
 well under a second.
 
@@ -411,6 +471,9 @@ Integration tests MUST:
 - Produce a non-empty PDF file and verify it is readable by pypdf
 - Produce a non-empty PNG file and verify its dimensions are plausible (width > 100, height > 100)
 - Test multi-page output (score with 2+ pages)
+- Check real output (`tests/test_real_output.py`): no private-use character in PDF text, the
+  tempo glyph drawn, A4 and Letter page sizes, the title and composer in the PDF text, an opaque
+  white PNG corner, a 40-staff system fitted to one page at 600 DPI
 - Check the built wheel ships `render_mcp/ui/assets/score-viewer.html` with no off-origin
   references (`tests/test_packaging.py`; skipped with the build command when the UI is not built)
 
