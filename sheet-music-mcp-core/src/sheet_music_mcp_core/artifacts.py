@@ -5,14 +5,25 @@ An app iframe cannot open ``audio_path``, and a whole WAV is too large for one t
 tool returns ``chunk_payload(...)``. App-only tools never take paths (proposal §7): an id is a random
 token looked up in a per-process table, so a traversal-looking id is just an unknown id.
 
+Dropping an id (expiry, eviction) never deletes its file. Files the store owns (named by
+``paths.new_output_path`` in this process, stored inside its root) are listed in a ledger, and a
+sweep deletes listed files older than the retention age (``paths.output_retention_seconds``,
+default 30 days) on the first ``put`` per root and then at most once per 24 hours (remediation C3).
+Nothing else is ever deleted.
+
 No MCP imports: engines may use it.
 """
 
 from __future__ import annotations
 
 import base64
+import errno
+import json
+import logging
+import math
 import os
 import stat
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,9 +41,16 @@ __all__ = [
     "ArtifactInfo",
     "ArtifactStore",
     "FileArtifactStore",
+    "FileDeleter",
+    "LEDGER_NAME",
+    "MAX_LEDGER_LINES_PER_SWEEP",
+    "SWEEP_INTERVAL_SECONDS",
+    "SafeFileDeleter",
     "InMemoryArtifactStore",
     "chunk_payload",
 ]
+
+_logger = logging.getLogger(__name__)
 
 MAX_CHUNK_BYTES = 1_048_576
 DEFAULT_TTL_SECONDS = 3600.0
@@ -176,6 +194,208 @@ class _FileRecord:
 _OPEN_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0)
 
 
+LEDGER_NAME = ".sheet-music-artifacts.jsonl"
+SWEEP_INTERVAL_SECONDS = 86400.0
+MAX_LEDGER_LINES_PER_SWEEP = 10_000
+_MAX_LEDGER_LINE_CHARS = 4096
+
+_DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+_DIR_FD_SUPPORTED = (
+    hasattr(os, "O_DIRECTORY")
+    and hasattr(os, "O_NOFOLLOW")
+    and {os.open, os.stat, os.unlink} <= os.supports_dir_fd
+)
+
+
+@runtime_checkable
+class FileDeleter(Protocol):
+    """The one place the store deletes a file, injectable so tests can swap it.
+
+    ``delete`` returns True if it removed the file and False if it refused (outside ``root``, a
+    symlink, not a regular file, another device, inode or size, already gone). Size is checked too
+    because a file system may give a replacement file the freed inode number. It may raise
+    ``OSError``; the sweep logs that, keeps the ledger line and carries on.
+    """
+
+    def delete(self, path: Path, root: Path, device: int, inode: int, size: int) -> bool: ...
+
+
+class SafeFileDeleter:
+    """Deletes ``path`` only if it is the recorded regular file, inside ``root``, reached without symlinks.
+
+    Where the platform allows, it walks from ``root`` one folder at a time with ``O_NOFOLLOW`` and
+    unlinks relative to the last folder, so a folder swapped for a symlink between check and delete
+    is refused rather than followed.
+    """
+
+    def delete(self, path: Path, root: Path, device: int, inode: int, size: int) -> bool:
+        path, root = Path(path), Path(root)
+        if not path.is_absolute() or not root.is_absolute() or not path.is_relative_to(root):
+            return False
+        parts = path.relative_to(root).parts
+        if not parts or any(part in ("", ".", "..") for part in parts):
+            return False
+        try:
+            if _DIR_FD_SUPPORTED:
+                return self._delete_at(root, parts, (device, inode, size))
+            return self._delete_by_path(path, (device, inode, size))
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        except OSError as e:
+            if e.errno == errno.ELOOP:  # a symlink where a folder should be
+                return False
+            raise
+
+    @staticmethod
+    def _delete_at(root: Path, parts: tuple[str, ...], identity: tuple[int, int, int]) -> bool:
+        fd = os.open(root, _DIR_FLAGS)
+        try:
+            for name in parts[:-1]:
+                next_fd = os.open(name, _DIR_FLAGS, dir_fd=fd)
+                os.close(fd)
+                fd = next_fd
+            status = os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)
+            if not _is_recorded_file(status, identity):
+                return False
+            os.unlink(parts[-1], dir_fd=fd)
+            return True
+        finally:
+            os.close(fd)
+
+    @staticmethod
+    def _delete_by_path(path: Path, identity: tuple[int, int, int]) -> bool:
+        if path.resolve() != path:
+            return False
+        if not _is_recorded_file(os.lstat(path), identity):
+            return False
+        os.unlink(path)
+        return True
+
+
+def _is_recorded_file(status: os.stat_result, identity: tuple[int, int, int]) -> bool:
+    """A regular file with the recorded ``(device, inode, size)``."""
+    return stat.S_ISREG(status.st_mode) and (status.st_dev, status.st_ino, status.st_size) == identity
+
+
+class _Ledger:
+    """``<root>/LEDGER_NAME``: one JSON line per owned file, so any later sweep can find it.
+
+    Lines are ``{"path": <relative to root>, "dev", "ino", "size": int, "created": <epoch seconds>}``;
+    a line without ``created`` ages by the file's mtime. Appends are single writes with
+    ``O_APPEND``. A sweep reads at most ``MAX_LEDGER_LINES_PER_SWEEP`` lines, drops lines of files
+    it deleted or that are gone, replaced or invalid, copies the unread rest unchanged, and swaps
+    the result in through a temporary name and ``os.replace``. A line appended by another process
+    during that rewrite is lost, which only means its file is never swept: the safe direction.
+    """
+
+    _lock = threading.Lock()
+
+    @classmethod
+    def append(cls, root: Path, path: Path, identity: tuple[int, int, int], created: float) -> None:
+        device, inode, size = identity
+        relative = path.relative_to(root).as_posix()
+        line = json.dumps({"path": relative, "dev": device, "ino": inode, "size": size, "created": created})
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+        with cls._lock:
+            fd = os.open(root / LEDGER_NAME, flags, 0o600)
+            try:
+                os.write(fd, (line + "\n").encode("utf-8"))
+            finally:
+                os.close(fd)
+
+    @classmethod
+    def sweep(cls, root: Path, retention_seconds: float | None, now: float, deleter: FileDeleter) -> int:
+        """Delete listed files older than ``retention_seconds`` (None: delete nothing, only compact)."""
+        ledger = root / LEDGER_NAME
+        with cls._lock:
+            try:
+                fd = os.open(ledger, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0))
+            except FileNotFoundError:
+                return 0
+            temporary = ledger.with_name(f"{ledger.name}.{os.getpid()}.tmp")
+            flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+            removed = 0
+            with os.fdopen(fd, "r", encoding="utf-8", errors="replace") as source, os.fdopen(
+                os.open(temporary, flags, 0o600), "w", encoding="utf-8"
+            ) as target:
+                for index, line in enumerate(_bounded_lines(source)):
+                    if line is None:
+                        continue  # overlong: never written by the store
+                    if index >= MAX_LEDGER_LINES_PER_SWEEP:
+                        target.write(line + "\n")  # left for the next sweep
+                        continue
+                    keep, deleted = cls._sweep_line(root, line, retention_seconds, now, deleter)
+                    removed += deleted
+                    if keep:
+                        target.write(line + "\n")
+            os.replace(temporary, ledger)
+        return removed
+
+    @staticmethod
+    def _sweep_line(
+        root: Path, line: str, retention_seconds: float | None, now: float, deleter: FileDeleter
+    ) -> tuple[bool, int]:
+        """``(keep the line, files deleted)`` for one ledger line."""
+        entry = _parse_entry(root, line)
+        if entry is None:
+            return False, 0
+        path, identity, created = entry
+        try:
+            if path.resolve() != path:
+                return False, 0  # a symlink on the way: not ours to touch, forget it
+            status = os.lstat(path)
+        except (OSError, RuntimeError):
+            return False, 0  # gone: forget it
+        if not _is_recorded_file(status, identity):
+            return False, 0  # replaced since: not ours any more
+        age = now - (status.st_mtime if created is None else created)
+        if retention_seconds is None or age < retention_seconds:
+            return True, 0
+        try:
+            deleted = deleter.delete(path, root, *identity)
+        except OSError as e:
+            _logger.warning("Could not delete old generated file %s: %s", path, e)
+            return True, 0
+        return False, int(bool(deleted))
+
+
+def _bounded_lines(handle):
+    """Lines without their newline; None for a line longer than ``_MAX_LEDGER_LINE_CHARS``."""
+    while True:
+        line = handle.readline(_MAX_LEDGER_LINE_CHARS + 1)
+        if not line:
+            return
+        if len(line) > _MAX_LEDGER_LINE_CHARS and not line.endswith("\n"):
+            while line and not line.endswith("\n"):  # skip the rest of the overlong line
+                line = handle.readline(_MAX_LEDGER_LINE_CHARS + 1)
+            yield None
+            continue
+        yield line.rstrip("\n")
+
+
+def _parse_entry(root: Path, line: str) -> tuple[Path, tuple[int, int, int], float | None] | None:
+    """A ledger line as ``(absolute path, (dev, ino, size), created)``, or None if malformed or outside ``root``."""
+    try:
+        entry = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(entry, dict):
+        return None
+    relative = entry.get("path")
+    identity = (entry.get("dev"), entry.get("ino"), entry.get("size"))
+    if not isinstance(relative, str) or not all(
+        isinstance(value, int) and not isinstance(value, bool) for value in identity
+    ):
+        return None
+    parts = Path(relative).parts
+    if not parts or Path(relative).is_absolute() or any(part in ("", ".", "..") for part in parts):
+        return None
+    created = entry.get("created")
+    if isinstance(created, bool) or not isinstance(created, (int, float)) or not math.isfinite(created):
+        created = None
+    return root.joinpath(*parts), identity, created  # type: ignore[return-value]
+
+
 class FileArtifactStore(_BaseStore):
     """Artifacts are files inside the output root, re-checked on every read.
 
@@ -183,6 +403,15 @@ class FileArtifactStore(_BaseStore):
     the file's real path, so a later swap of any component is detectable. Each read reopens the file
     with ``O_NOFOLLOW`` and compares device, inode and size with what ``put`` saw, so a replaced,
     grown or symlinked file reads as "no longer available" rather than as someone else's bytes.
+
+    Dropping an id (expiry, eviction) only ends the in-app handle; the file stays. A file is owned
+    if ``paths.new_output_path`` minted its name in this process; caller-chosen paths and files a
+    user placed in the output root never are. Owned files are listed in ``<root>/LEDGER_NAME`` with
+    their creation time. With ``auto_sweep``, the first ``put`` for a root and then at most one
+    ``put`` per ``SWEEP_INTERVAL_SECONDS`` (by ``clock``) sweep the ledger: ``deleter`` removes
+    listed files older than the retention age (by ``wall_clock``) if each is still the same file.
+    ``retention_seconds`` overrides ``SHEET_MUSIC_OUTPUT_RETENTION_DAYS`` (default 30 days); 0 or
+    less disables deletion. A failed delete is logged and skipped; nothing else is ever deleted.
     """
 
     def __init__(
@@ -192,14 +421,54 @@ class FileArtifactStore(_BaseStore):
         ttl_seconds: float = DEFAULT_TTL_SECONDS,
         max_entries: int = DEFAULT_MAX_ENTRIES,
         clock: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], float] = time.time,
+        deleter: FileDeleter | None = None,
+        auto_sweep: bool = True,
+        retention_seconds: float | None = None,
     ):
         super().__init__(ttl_seconds, max_entries, clock)
         # None follows SHEET_MUSIC_OUTPUT_ROOT at each put, like paths.new_output_path does.
         self._root = None if output_root is None else Path(output_root).expanduser().resolve()
+        self._clock = clock
+        self._wall_clock = wall_clock
+        self._deleter: FileDeleter = deleter if deleter is not None else SafeFileDeleter()
+        self._auto_sweep = auto_sweep
+        self._retention_override = retention_seconds
+        self._last_sweep: dict[Path, float] = {}
+        self._sweep_lock = threading.Lock()
+
+    def sweep(self) -> int:
+        """Delete owned files under the output root older than the retention age; return how many."""
+        return _Ledger.sweep(
+            self._root or paths.output_root(), self._retention(), self._wall_clock(), self._deleter
+        )
+
+    def _retention(self) -> float | None:
+        if self._retention_override is None:
+            return paths.output_retention_seconds()
+        return self._retention_override if self._retention_override > 0 else None
+
+    def _maybe_sweep(self, root: Path) -> None:
+        if not self._auto_sweep:
+            return
+        now = self._clock()
+        with self._sweep_lock:
+            last = self._last_sweep.get(root)
+            if last is not None and now - last < SWEEP_INTERVAL_SECONDS:
+                return
+            self._last_sweep[root] = now
+        try:
+            removed = _Ledger.sweep(root, self._retention(), self._wall_clock(), self._deleter)
+        except Exception:
+            _logger.exception("Sweep of old generated files failed")
+            return
+        if removed:
+            _logger.info("Removed %d old generated file(s) from %s", removed, root)
 
     def put(self, path: Path, kind: str) -> str:
         kind = _check_kind(kind)
         root = self._root or paths.output_root()
+        self._maybe_sweep(root)
         candidate = Path(path).expanduser()
         absolute = Path(os.path.abspath(candidate if candidate.is_absolute() else root / candidate))
         try:
@@ -224,6 +493,11 @@ class FileArtifactStore(_BaseStore):
             os.close(fd)
         if not stat.S_ISREG(status.st_mode):
             raise ArtifactError(f"Artifact path is not a regular file: {resolved}", "FILE_NOT_FOUND")
+        if paths.is_generated_output(resolved):
+            try:
+                _Ledger.append(root, resolved, (status.st_dev, status.st_ino, status.st_size), self._wall_clock())
+            except OSError as e:
+                _logger.warning("Could not record %s for the retention sweep: %s", resolved, e)
         return self._add(_FileRecord(kind, status.st_size, resolved, root, status.st_dev, status.st_ino))
 
     def _read(self, record: _FileRecord, offset: int, length: int) -> bytes:

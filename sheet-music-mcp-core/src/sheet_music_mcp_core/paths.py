@@ -6,11 +6,13 @@ with their own suffix list.
 
 from __future__ import annotations
 
+import logging
+import math
 import os
 import re
 import sys
 import threading
-from collections import deque
+from collections import OrderedDict, deque
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable, Mapping, Sequence
@@ -23,17 +25,22 @@ __all__ = [
     "max_score_bytes",
     "APP_FOLDER",
     "default_output_root",
+    "output_retention_seconds",
     "output_root",
     "input_roots",
     "read_roots",
     "confine_read_path",
     "confine_output_path",
     "new_output_path",
+    "is_generated_output",
 ]
 
 SCORE_SUFFIXES = (".musicxml", ".xml", ".mxl")
 APP_FOLDER = "sheet-music-mcp"
 DEFAULT_MAX_SCORE_BYTES = 16 * 1024 * 1024
+DEFAULT_OUTPUT_RETENTION_DAYS = 30.0
+
+_logger = logging.getLogger(__name__)
 
 
 class PathPolicyError(ProcessingError, ValueError):
@@ -89,6 +96,30 @@ def default_output_root(
             hint="Set SHEET_MUSIC_OUTPUT_ROOT to a writable folder in the server configuration.",
         ) from None
     return base / APP_FOLDER
+
+
+def output_retention_seconds() -> float | None:
+    """``SHEET_MUSIC_OUTPUT_RETENTION_DAYS`` in seconds: how long generated files are kept.
+
+    30 days when unset or empty. Fractions are allowed. 0 or a negative number disables automatic
+    deletion (returns None). Anything else that is not a finite number falls back to 30 days with
+    a logged warning.
+    """
+    raw = os.environ.get("SHEET_MUSIC_OUTPUT_RETENTION_DAYS", "").strip()
+    if not raw:
+        return DEFAULT_OUTPUT_RETENTION_DAYS * 86400
+    try:
+        days = float(raw)
+    except ValueError:
+        days = math.nan
+    if not math.isfinite(days):
+        _logger.warning(
+            "SHEET_MUSIC_OUTPUT_RETENTION_DAYS=%r is not a number of days; using %g",
+            raw,
+            DEFAULT_OUTPUT_RETENTION_DAYS,
+        )
+        return DEFAULT_OUTPUT_RETENTION_DAYS * 86400
+    return days * 86400 if days > 0 else None
 
 
 def output_root() -> Path:
@@ -204,6 +235,7 @@ def new_output_path(stem: str, suffix: str, *, subdir: str = "scores") -> Path:
             counter += 1
             path = folder / f"{base}-{counter}{suffix}"
         _issued.append(path)
+    _remember_generated(path)
     return path
 
 
@@ -212,6 +244,27 @@ def new_output_path(stem: str, suffix: str, *, subdir: str = "scores") -> Path:
 # file is written.
 _issued: deque[Path] = deque(maxlen=1024)
 _issued_lock = threading.Lock()
+
+
+# Paths minted by new_output_path in this process, newest last. The artifact store deletes a file
+# on expiry only if its name came from here, so a caller-chosen output path is never deleted.
+# Bounded: a name not stored within the last _GENERATED_LIMIT mints is simply not owned.
+_GENERATED_LIMIT = 4096
+_generated: OrderedDict[Path, None] = OrderedDict()
+_generated_lock = threading.Lock()
+
+
+def _remember_generated(path: Path) -> None:
+    with _generated_lock:
+        _generated[path] = None
+        while len(_generated) > _GENERATED_LIMIT:
+            _generated.popitem(last=False)
+
+
+def is_generated_output(path: str | os.PathLike) -> bool:
+    """Whether ``path`` (as given, not resolved) was returned by ``new_output_path`` in this process."""
+    with _generated_lock:
+        return Path(path) in _generated
 
 
 def _timestamp() -> str:

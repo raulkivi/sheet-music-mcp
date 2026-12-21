@@ -192,6 +192,18 @@ class TestExplicitOutputIsCommittedExclusively:
         assert target.read_bytes() == b"theirs"
         assert _temporary_files(root) == []
 
+    def test_engine_output_that_is_not_utf8_writes_no_file(self, root, image, tmp_path, monkeypatch):
+        target = root / "mine.musicxml"
+        broken = tmp_path / "engine" / "result-1.musicxml"
+        fake = FakeRunner(tmp_path, during=lambda: broken.write_bytes(b"\xff\xfe not utf-8 \xff"))
+        monkeypatch.setitem(eng._ENGINE_RUNNERS, "oemer", fake)
+
+        result = recognize_image_to_file(str(image), str(target))
+
+        assert result["error_code"] == "PROCESSING_FAILED"
+        assert not target.exists()
+        assert _temporary_files(root) == []
+
     def test_unwritable_target_is_an_error_without_temporary_files(self, root, image, runner):
         def broken(source, target):
             raise PermissionError("no")
