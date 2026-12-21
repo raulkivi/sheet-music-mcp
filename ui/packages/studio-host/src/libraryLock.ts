@@ -4,9 +4,15 @@
 // a second host runs without a library.
 //
 // - The lock is LIBRARY_LOCK in the library folder, created exclusively (O_CREAT|O_EXCL|
-//   O_NOFOLLOW, mode 0600) and holding small JSON: the host's pid, a random instance id and the
-//   start time. A lock path that is a link, a folder or another user's file is never touched; the
+//   O_NOFOLLOW, mode 0600) and holding small JSON: the host's pid, a random instance id, the
+//   start time and the computer's host name. A lock path that is a link, a folder or another user's file is never touched; the
 //   library is then not used.
+// - A pid means something only on the computer (and pid namespace) that wrote it. A lock naming
+//   another host name is held, whatever its pid: a library folder shared between computers or
+//   containers is never taken over automatically. A version-1 lock without a host name (written
+//   before locks named one) is checked by its pid, as before. The host name is an optional field
+//   of version 1, not a new version: an older Studio still reads a new lock as a lock (and does
+//   not take a live one over after the grace), and a newer Studio reads an older one.
 // - A lock is stale when its pid is not a running process (signal 0; "not permitted" counts as
 //   running), or when its content is not a lock and it is older than a short grace (a host may be
 //   between creating and writing it). A stale lock is moved aside under a unique name, checked to
@@ -15,12 +21,15 @@
 // - After writing, the host reads the lock again and goes on only when it names its own instance
 //   id; otherwise another host won and this one runs without a library.
 // - Release removes the lock only while it names this instance. A crash leaves a stale lock.
-// - Limits: a pid reused by an unrelated process makes a stale lock look held; that only stops the
+// - Limits: two computers or containers with the same host name over one folder are told apart
+//   by pid only, as before. A check before a write and the write itself are two steps, as in any
+//   advisory lock, so the per-write check is best effort. A pid reused by an unrelated process makes a stale lock look held; that only stops the
 //   next host from keeping scores (remove the lock file when no Studio runs). Network file systems
 //   may not honor exclusive create, and Windows has no O_NOFOLLOW (an lstat check stands in).
 
 import { randomBytes } from "node:crypto";
 import { closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, openSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 
 /** The lock file's name in the library folder. */
@@ -32,6 +41,8 @@ const LOCK_FORMAT = "sheet-music-studio-library-lock";
 const LOCK_VERSION = 1;
 const INSTANCE = /^[0-9a-f]{32}$/;
 const MAX_LOCK_BYTES = 1024;
+/** A host name the lock holds: 1 to 255 plain visible ASCII characters (no space). */
+const HOST_NAME = /^[\x21-\x7e]{1,255}$/;
 /** A lock whose content is not a lock yet is younger than this may still be being written. */
 const WRITE_GRACE_MS = 5_000;
 const NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
@@ -46,6 +57,8 @@ export interface LockOptions {
   isRunning?: (pid: number) => boolean;
   /** The current user's id; the process's own on POSIX. */
   uid?: number;
+  /** This computer's host name; os.hostname() by default. Left out of the lock when it is not plain. */
+  hostName?: string;
   /** Tests only: runs right after this host wrote its lock, before it reads it back. */
   afterWrite?: () => void;
 }
@@ -63,6 +76,8 @@ export function processIsRunning(pid: number, signal: (pid: number, code: 0) => 
 interface LockContent {
   pid: number;
   instance: string;
+  /** The host name of the computer that wrote the lock; absent in a lock that names none. */
+  host?: string;
 }
 
 function parsed(bytes: Buffer): LockContent | undefined {
@@ -73,12 +88,16 @@ function parsed(bytes: Buffer): LockContent | undefined {
     return undefined;
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
-  const { format, version, pid, instance, started } = value as Record<string, unknown>;
+  const record = value as Record<string, unknown>;
+  const { format, version, pid, instance, started } = record;
   if (format !== LOCK_FORMAT || version !== LOCK_VERSION) return undefined;
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid < 1) return undefined;
   if (typeof instance !== "string" || !INSTANCE.test(instance)) return undefined;
   if (typeof started !== "string" || Number.isNaN(Date.parse(started))) return undefined;
-  return { pid, instance };
+  if (!Object.hasOwn(record, "host")) return { pid, instance };
+  const host = record.host;
+  if (typeof host !== "string" || !HOST_NAME.test(host)) return undefined;
+  return { pid, instance, host };
 }
 
 type Found =
@@ -158,7 +177,17 @@ export class LibraryLock {
     const uid = options.uid ?? process.getuid?.();
     const isRunning = options.isRunning ?? ((pid: number) => processIsRunning(pid));
     const now = options.now ?? (() => new Date());
-    const body = Buffer.from(JSON.stringify({ format: LOCK_FORMAT, version: LOCK_VERSION, pid: options.pid ?? process.pid, instance, started: now().toISOString() }), "utf8");
+    let host: string | undefined;
+    try {
+      const name = options.hostName ?? hostname();
+      if (HOST_NAME.test(name)) host = name;
+    } catch {
+      // No host name: the lock names none and is checked by its pid, as before.
+    }
+    const body = Buffer.from(
+      JSON.stringify({ format: LOCK_FORMAT, version: LOCK_VERSION, pid: options.pid ?? process.pid, instance, started: now().toISOString(), ...(host === undefined ? {} : { host }) }),
+      "utf8",
+    );
     try {
       // One try, and one more after a stale lock was moved aside.
       for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -172,7 +201,11 @@ export class LibraryLock {
         if (found.kind === "unusable") return { refused: "unusable" };
         if (found.kind === "missing") continue;
         const content = parsed(found.bytes);
-        const stale = content === undefined ? now().getTime() - found.mtimeMs > WRITE_GRACE_MS : !isRunning(content.pid);
+        // A lock another computer wrote is held: its pid says nothing here.
+        const stale =
+          content === undefined
+            ? now().getTime() - found.mtimeMs > WRITE_GRACE_MS
+            : (content.host === undefined || content.host === host) && !isRunning(content.pid);
         if (!stale || !LibraryLock.#moveAside(folder, path, found.bytes, uid)) return { refused: "in_use" };
       }
     } catch {
