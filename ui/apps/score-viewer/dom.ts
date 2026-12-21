@@ -5,6 +5,7 @@ import type { RendererEngine } from "@sheet-music-mcp/ui-kit/score/ScoreRenderer
 import { applyTheme } from "@sheet-music-mcp/ui-kit/theme";
 import { applyDeviceCapabilities } from "@sheet-music-mcp/ui-kit/device";
 import type { ViewerUi } from "./viewer.ts";
+import { setSvg } from "@sheet-music-mcp/ui-kit/score/sanitizeSvg";
 
 export interface Controls {
   next(): void;
@@ -115,8 +116,7 @@ export class DomUi implements ViewerUi {
 
   showPage(svg: string, page: number, pageCount: number): void {
     const { el } = this;
-    // Verovio escapes score text, and markup assigned through innerHTML never runs scripts.
-    el.score.innerHTML = svg;
+    setSvg(el.score, svg);
     el.score.hidden = false;
     el.notice.hidden = true;
     el.pageLabel.textContent = `Page ${page} / ${pageCount}`;

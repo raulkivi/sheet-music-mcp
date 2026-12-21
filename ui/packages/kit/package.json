@@ -18,6 +18,7 @@
     "./score/ScoreView": "./src/score/ScoreView.ts",
     "./score/ScoreRenderer": "./src/score/ScoreRenderer.ts",
     "./score/ServerScoreRenderer": "./src/score/ServerScoreRenderer.ts",
+    "./score/sanitizeSvg": "./src/score/sanitizeSvg.ts",
     "./score/serverRenderer": "./src/score/serverRenderer.ts",
     "./score/openScore": "./src/score/openScore.ts",
     "./score/paging": "./src/score/paging.ts",

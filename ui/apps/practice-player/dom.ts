@@ -7,6 +7,7 @@ import type { PlayheadPoint } from "./playhead.ts";
 import { PRESETS, type PresetName } from "./mixer.ts";
 import type { PartView, PlayerPosition, PlayerUi, PlayerView } from "./ports.ts";
 import { TIMBRES, type Timbre } from "./track.ts";
+import { setSvg } from "@sheet-music-mcp/ui-kit/score/sanitizeSvg";
 
 export interface Controls {
   togglePlay(): Promise<void>;
@@ -190,8 +191,7 @@ export class DomUi implements PlayerUi {
   }
 
   showPage(svg: string): void {
-    // Verovio escapes score text, and markup assigned through innerHTML never runs scripts.
-    this.el.score.innerHTML = svg;
+    setSvg(this.el.score, svg);
     this.markStaves();
   }
 

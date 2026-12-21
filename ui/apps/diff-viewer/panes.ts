@@ -5,6 +5,7 @@
 import { ScoreView } from "@sheet-music-mcp/ui-kit/score/ScoreView";
 import { measureIndex } from "./messages.ts";
 import type { ScorePanes } from "./viewer.ts";
+import { sanitizeSvg } from "@sheet-music-mcp/ui-kit/score/sanitizeSvg";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MIN_WIDTH = 200;
@@ -85,8 +86,7 @@ class Pane {
     const view = this.view!;
     const pages: string[] = [];
     for (let page = 1; page <= view.pageCount; page++) pages.push(view.svg(page));
-    // Verovio escapes score text, and markup assigned through innerHTML never runs scripts.
-    this.body.innerHTML = pages.join("");
+    this.body.innerHTML = pages.map(sanitizeSvg).join("");
   }
 
   private innerWidth(): number {
