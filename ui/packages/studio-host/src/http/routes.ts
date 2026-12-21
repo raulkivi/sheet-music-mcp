@@ -19,11 +19,17 @@ function field(body: Record<string, unknown>, name: string): never | Record<stri
   return value;
 }
 
-export function apiRoutes(host: StudioHost): ReadonlyMap<string, ApiHandler> {
-  return new Map<string, ApiHandler>([
-    [STUDIO_WIRE.paths.discover, (_body, signal) => host.discover({ signal })],
-    [STUDIO_WIRE.paths.read, (body, signal) => host.read(field(body, "reference") as never, { signal })],
-    [STUDIO_WIRE.paths.deliver, (body, signal) => host.deliver(field(body, "request") as never, { signal })],
-    [STUDIO_WIRE.paths.ask, (body, signal) => host.ask(field(body, "request") as never, { signal })],
-  ]);
+/** The JSON routes' paths; nothing else is served under the API. */
+export const API_ROUTE_PATHS: readonly string[] = [STUDIO_WIRE.paths.discover, STUDIO_WIRE.paths.read, STUDIO_WIRE.paths.deliver, STUDIO_WIRE.paths.ask];
+
+/**
+ * Runs the route at `path`, or returns undefined when there is none. Each route is a fixed call:
+ * the path only chooses among them, it never names what is called.
+ */
+export function runApiRoute(host: StudioHost, path: string, body: Record<string, unknown>, signal: AbortSignal): Promise<unknown> | undefined {
+  if (path === STUDIO_WIRE.paths.discover) return host.discover({ signal });
+  if (path === STUDIO_WIRE.paths.read) return host.read(field(body, "reference") as never, { signal });
+  if (path === STUDIO_WIRE.paths.deliver) return host.deliver(field(body, "request") as never, { signal });
+  if (path === STUDIO_WIRE.paths.ask) return host.ask(field(body, "request") as never, { signal });
+  return undefined;
 }

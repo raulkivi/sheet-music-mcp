@@ -43,6 +43,10 @@ describe("checkUpload", () => {
       `<!DOCTYPE score-partwise SYSTEM "http://127.0.0.1/x.dtd">${body}`,
       `<!DOCTYPE score-partwise PUBLIC "-//Other//DTD X//EN" "http://example.com/x.dtd">${body}`,
       `<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "x.dtd" [<!ENTITY % a SYSTEM "y">]>${body}`,
+      `<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://example.com/x.dtd">${body}`,
+      `<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "file:///etc/passwd">${body}`,
+      `<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "../../x.dtd">${body}`,
+      `<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org.example.com/dtds/partwise.dtd">${body}`,
       `<!doctype score-partwise SYSTEM "x">${body}`,
       `<!DOCTYPE score-partwise><!DOCTYPE score-partwise SYSTEM "x">${body}`,
       `<!ENTITY a "b">${body}`,
@@ -51,6 +55,10 @@ describe("checkUpload", () => {
       expect(checkUpload("score", Buffer.from(text)), text).toMatchObject({ code: "UNSUPPORTED_FORMAT" });
     }
     expect(checkUpload("score", Buffer.from(`<!DOCTYPE score-partwise>${body}`))).toBeUndefined();
+    for (const address of ["http://www.musicxml.org/dtds/partwise.dtd", "https://www.musicxml.org/dtds/timewise.dtd", "partwise.dtd"]) {
+      const text = `<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "${address}">${body}`;
+      expect(checkUpload("score", Buffer.from(text)), address).toBeUndefined();
+    }
     expect(checkUpload("score", Buffer.from(`<?xml version="1.0"?>\n<!-- note -->\n${SCORE.split("\n").slice(1).join("\n")}`))).toBeUndefined();
   });
 

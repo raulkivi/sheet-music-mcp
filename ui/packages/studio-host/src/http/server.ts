@@ -18,7 +18,7 @@ import { allowedOrigin } from "./originHeader.ts";
 import { inlineScriptHashes, withSessionToken } from "./pageDocument.ts";
 import { BodyError, readJsonBody, readUploadBody } from "./requestBody.ts";
 import { apiHeaders, pageHeaders } from "./responseHeaders.ts";
-import { apiRoutes } from "./routes.ts";
+import { API_ROUTE_PATHS, runApiRoute } from "./routes.ts";
 import { createSessionToken, tokenMatches } from "./sessionToken.ts";
 import { acceptWebSocket, headerList, type WebSocketPeer } from "./webSocket.ts";
 
@@ -117,7 +117,6 @@ export async function startStudioServer(options: StudioServerOptions): Promise<S
   const token = createSessionToken();
   const page = withSessionToken(options.page, token);
   const scriptHashes = inlineScriptHashes(options.page);
-  const routes = apiRoutes(options.host);
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const maxUploadBytes = options.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
   const maxLiveSockets = options.maxLiveSockets ?? DEFAULT_MAX_LIVE_SOCKETS;
@@ -167,8 +166,7 @@ export async function startStudioServer(options: StudioServerOptions): Promise<S
       return refuse(request, response, 401, "The Studio session token is missing or wrong.");
     }
     const upload = path === STUDIO_WIRE.paths.importFiles;
-    const handler = upload ? undefined : routes.get(path);
-    if (!upload && typeof handler !== "function") return refuse(request, response, 404, "Not found.");
+    if (!upload && !API_ROUTE_PATHS.includes(path)) return refuse(request, response, 404, "Not found.");
 
     const controller = new AbortController();
     response.on("close", () => {
@@ -182,8 +180,7 @@ export async function startStudioServer(options: StudioServerOptions): Promise<S
         run = () => options.host.importUpload({ kind, name, bytes }, { signal: controller.signal });
       } else {
         const body = await readJsonBody(request, maxBodyBytes);
-        if (typeof handler !== "function") return refuse(request, response, 404, "Not found.");
-        run = () => handler(body, controller.signal);
+        run = async () => runApiRoute(options.host, path, body, controller.signal);
       }
     } catch (error) {
       if (error instanceof BodyError) {
