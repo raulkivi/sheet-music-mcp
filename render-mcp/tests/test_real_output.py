@@ -176,3 +176,13 @@ class TestTallSystem:
         render_to_pdf(many_parts(40), str(out))
         for page in pypdf.PdfReader(out).pages:
             assert (round(float(page.mediabox.width)), round(float(page.mediabox.height))) == (595, 842)
+
+
+class TestHighDpi:
+    """REN-10: 600 dpi on a 40-staff page used to fail with a raw cairo message. The paper now
+    bounds every page (A4 at 600 dpi is 4961 x 7016 px), so the highest DPI always renders."""
+
+    def test_600_dpi_on_a_forty_staff_page_renders_the_paper_size(self, tmp_path):
+        out = tmp_path / "tall.png"
+        result = render_to_image(many_parts(40), 1, "png", 600, str(out))
+        assert (result["width_px"], result["height_px"]) == (4961, 7016)
