@@ -34,6 +34,26 @@ describe("checkUpload", () => {
     expect(checkUpload("score", Buffer.from('<score-timewise version="4.0"></score-timewise>'))).toBeUndefined();
   });
 
+  it("refuses a document type that declares its own content or names a file outside the MusicXML public types", () => {
+    const body = '<score-partwise version="4.0"><part-list/></score-partwise>';
+    const refused = [
+      `<!DOCTYPE score-partwise [<!ENTITY a "b">]>${body}`,
+      `<!DOCTYPE score-partwise [ ]>${body}`,
+      `<!DOCTYPE score-partwise SYSTEM "file:///etc/passwd">${body}`,
+      `<!DOCTYPE score-partwise SYSTEM "http://127.0.0.1/x.dtd">${body}`,
+      `<!DOCTYPE score-partwise PUBLIC "-//Other//DTD X//EN" "http://example.com/x.dtd">${body}`,
+      `<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "x.dtd" [<!ENTITY % a SYSTEM "y">]>${body}`,
+      `<!doctype score-partwise SYSTEM "x">${body}`,
+      `<!DOCTYPE score-partwise><!DOCTYPE score-partwise SYSTEM "x">${body}`,
+      `<!ENTITY a "b">${body}`,
+    ];
+    for (const text of refused) {
+      expect(checkUpload("score", Buffer.from(text)), text).toMatchObject({ code: "UNSUPPORTED_FORMAT" });
+    }
+    expect(checkUpload("score", Buffer.from(`<!DOCTYPE score-partwise>${body}`))).toBeUndefined();
+    expect(checkUpload("score", Buffer.from(`<?xml version="1.0"?>\n<!-- note -->\n${SCORE.split("\n").slice(1).join("\n")}`))).toBeUndefined();
+  });
+
   it("refuses content that is not uncompressed MusicXML", () => {
     const refused: Array<[string, Buffer]> = [
       ["empty", Buffer.alloc(0)],

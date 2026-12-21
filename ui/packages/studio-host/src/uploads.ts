@@ -52,9 +52,19 @@ function skipSpace(text: string, at: number): number {
   return index;
 }
 
-/** Index of the first element's `<`, past the XML declaration, processing instructions, comments and the doctype; -1 when one never ends. */
+// The only document type a score may carry: none of its own declarations (no internal subset) and
+// either no external type or one of the MusicXML public types. Servers refuse the rest as well;
+// the host does not hand them such a file in the first place.
+const SAFE_DOCTYPE =
+  /^<!DOCTYPE[ \t\r\n]+score-(?:partwise|timewise)(?:[ \t\r\n]+PUBLIC[ \t\r\n]+"-\/\/Recordare\/\/DTD MusicXML [0-9A-Za-z. ]*\/\/EN"[ \t\r\n]+"[^"<>[\]]*")?[ \t\r\n]*>$/;
+
+/**
+ * Index of the first element's `<`, past the XML declaration, processing instructions, comments
+ * and at most one safe doctype; -1 when one never ends or the doctype is not a safe one.
+ */
 function rootStart(text: string): number {
   let at = skipSpace(text, 0);
+  let doctypes = 0;
   for (;;) {
     let close: string;
     if (text.startsWith("<?", at)) close = "?>";
@@ -63,6 +73,10 @@ function rootStart(text: string): number {
     else return at;
     const end = text.indexOf(close, at + 2);
     if (end < 0) return -1;
+    if (close === ">") {
+      doctypes += 1;
+      if (doctypes > 1 || !SAFE_DOCTYPE.test(text.slice(at, end + 1))) return -1;
+    }
     at = skipSpace(text, end + close.length);
   }
 }
