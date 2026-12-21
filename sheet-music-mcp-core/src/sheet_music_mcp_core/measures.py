@@ -88,7 +88,8 @@ def select_measures(text: str | bytes, measures: Sequence[int] | None, *, run: i
 
     Every part keeps the measures at the positions kept in the first part. The first kept measure
     (of each run of kept measures) gets the divisions, key, time, clefs, staves, transposition
-    and tempo in force before it, where it does not set them itself; its ``<print>`` breaks are
+    and tempo in force before it (the score's tempo, whichever part set it, in each part that has
+    a tempo of its own before the cut), where it does not set them itself; its ``<print>`` breaks are
     dropped unless it is the score's first measure. Header elements are kept and bars are taken
     as written (repeats are not expanded). Returns MusicXML text with an XML declaration, or
     ``text`` unchanged when ``measures`` is None. Raises MeasureRangeError or ScoreFormatError.
@@ -99,14 +100,17 @@ def select_measures(text: str | bytes, measures: Sequence[int] | None, *, run: i
     root = parse_score(text)
     keep = set(MeasureIndex.from_score(root).positions(start, end, run=run))
     if _local(root.tag) == "score-partwise":
-        for part in root.findall("part"):
-            part_measures = part.findall("measure")
-            _carry_state(part_measures, keep)
+        parts = [(part, part.findall("measure")) for part in root.findall("part")]
+        tempos = _score_tempos([measures for _, measures in parts])
+        for part, part_measures in parts:
+            _carry_state(part_measures, keep, tempos)
             _remove_others(part, part_measures, keep)
     else:
         top_measures = root.findall("measure")
-        for containers in _timewise_parts(top_measures).values():
-            _carry_state(containers, keep)
+        containers_by_part = list(_timewise_parts(top_measures).values())
+        tempos = _score_tempos(containers_by_part)
+        for containers in containers_by_part:
+            _carry_state(containers, keep, tempos)
         _remove_others(root, top_measures, keep)
     return _DECLARATION + ElementTree.tostring(root, encoding="unicode")
 
@@ -186,17 +190,53 @@ class _State:
         return elements
 
 
-def _carry_state(containers: list[Element | None], keep: set[int]) -> None:
+def _score_tempos(parts: list[list[Element | None]]) -> list[int | float | None]:
+    """The score's tempo at the start of each measure position, whichever part set it.
+
+    Tempo is one for the whole score, though a change is often written in one part only. A tempo
+    at the very start of a measure (before its first note) counts for that measure; elsewhere the
+    tempo in force after the measure before. Where several parts set one, the topmost part wins.
+    """
+    tempos: list[int | float | None] = []
+    current = None
+    for position in range(max((len(containers) for containers in parts), default=0)):
+        measures = [containers[position] for containers in parts if position < len(containers)]
+        measures = [measure for measure in measures if measure is not None]
+        at_start = next((bpm for measure in measures if (bpm := _start_tempo(measure)) is not None), None)
+        tempos.append(at_start if at_start is not None else current)
+        for measure in reversed(measures):
+            for child in measure:
+                if (bpm := _tempo(child)) is not None:
+                    current = bpm
+    return tempos
+
+
+def _start_tempo(measure: Element) -> int | float | None:
+    """The tempo set before the measure's first note, if any."""
+    for child in measure:
+        if child.tag in _TIMED:
+            return None
+        if (bpm := _tempo(child)) is not None:
+            return bpm
+    return None
+
+
+def _carry_state(
+    containers: list[Element | None], keep: set[int], score_tempos: list[int | float | None] | None = None
+) -> None:
     """Give the first measure of each run of kept measures the state in force before it.
 
     One pass: a measure is read after the state is applied to it, which leaves the state as the
-    measure itself now sets it.
+    measure itself now sets it. A part that carries a tempo carries the score's (``score_tempos``),
+    so a change written in another part is not lost; a part that never had one gets none.
     """
     state = _State()
     for position, container in enumerate(containers):
         if container is None:
             continue
         if position > 0 and position in keep and position - 1 not in keep:
+            if score_tempos is not None and state.tempo is not None:
+                state.tempo = score_tempos[position]
             _apply(container, state)
         state.read(container)
 
@@ -239,12 +279,7 @@ def _rank(tag: str) -> int:
 
 
 def _starts_with_tempo(measure: Element) -> bool:
-    for child in measure:
-        if child.tag in _TIMED:
-            return False
-        if _tempo(child) is not None:
-            return True
-    return False
+    return _start_tempo(measure) is not None
 
 
 def _tempo(element: Element) -> int | float | None:

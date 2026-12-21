@@ -481,7 +481,9 @@ Tools that play, show, export or practise part of a score take `measures: [start
 - **Written order.** Repeats are not expanded and voltas are not skipped.
 - **Cut, don't filter.** Use `sheet_music_mcp_core.measures.select_measures(text, measures)` on the
   MusicXML text before the engine parses it. The cut score keeps the key, time, clef, divisions,
-  transposition and tempo in force at `start`, so the engine needs no range logic of its own.
+  transposition and tempo in force at `start`, so the engine needs no range logic of its own. The
+  tempo is the score's, whichever part wrote the change (each part that had a tempo before `start`
+  carries it).
 - **Schema.** Add `measures.MEASURES_PROPERTY`. Values arriving outside the top-level schema (direct
   engine calls, an `options` object) go through `measures.parse_range()`.
 - **Numbering that restarts.** A run of bar numbers ends where the number goes down (a second
