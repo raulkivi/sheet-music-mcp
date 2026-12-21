@@ -4,6 +4,16 @@ import { noTools, placeholderTools, relayedTools } from "./tool-backends.ts";
 const SCORE = "<score-partwise version='4.0'></score-partwise>";
 
 describe("placeholderTools", () => {
+  it("answers synth's get_score_xml by audio_id and render's by score_id (both servers name the tool alike)", async () => {
+    const track = await placeholderTools.callTool({ name: "synthesize", arguments: { musicxml: SCORE } });
+    const audioId = (track.structuredContent as { audio_id: string }).audio_id;
+    const bySynth = await placeholderTools.callTool({ name: "get_score_xml", arguments: { audio_id: audioId } });
+    expect(bySynth.isError).toBeUndefined();
+    expect(bySynth.structuredContent).toEqual({ audio_id: audioId, musicxml: SCORE });
+    const byRender = await placeholderTools.callTool({ name: "get_score_xml", arguments: { score_id: "unknown" } });
+    expect(JSON.parse((byRender.content![0] as { text: string }).text)).toMatchObject({ error_code: "INVALID_PARAMETER" });
+  });
+
   it("accepts render_page_svg's text_font argument and rejects unknown values like the server", async () => {
     const ok = await placeholderTools.callTool({ name: "render_page_svg", arguments: { musicxml: SCORE, page: 1, width_px: 800, zoom: 1, text_font: "system" } });
     expect(ok.isError).toBeUndefined();

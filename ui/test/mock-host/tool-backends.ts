@@ -73,7 +73,8 @@ export const placeholderTools: ToolBackend = {
       return { content: [{ type: "text", text: "Health report" }], structuredContent: { ...HEALTH_REPORTS.ready, checks: [...HEALTH_REPORTS.ready.checks] } };
     }
     if (PDF_TOOLS.has(call.name)) return pdf.callTool(call);
-    if (call.name === SCORE_XML_TOOL) return scores.callTool(call);
+    // render-mcp and synth-mcp both have get_score_xml: render's takes a score_id, synth's an audio_id.
+    if (call.name === SCORE_XML_TOOL && call.arguments?.score_id !== undefined) return scores.callTool(call);
     if (SYNTH_TOOLS.has(call.name)) return synth.callTool(call);
     throw new NoSuchTool(call.name);
   },
