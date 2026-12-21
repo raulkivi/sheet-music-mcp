@@ -450,8 +450,18 @@ Tools that play, show, export or practise part of a score take `measures: [start
   transposition and tempo in force at `start`, so the engine needs no range logic of its own.
 - **Schema.** Add `measures.MEASURES_PROPERTY`. Values arriving outside the top-level schema (direct
   engine calls, an `options` object) go through `measures.parse_range()`.
+- **Numbering that restarts.** A run of bar numbers ends where the number goes down (a second
+  movement numbered from 1). A range is bounded by the score's lowest and highest number; a range
+  printed in more than one run is `INVALID_PARAMETER` with a `hint` listing the runs, unless the
+  caller names the run (`select_measures(..., run=N)`, 1-based).
+- **Measure identity.** Use `sheet_music_mcp_core.measure_index.MeasureIndex` instead of parsing
+  `number` yourself. Build it with `from_measures(elements)` (raw `<measure>` elements),
+  `from_score(root)` (first part) or `from_music21(part_or_score)`. Each `MeasureRef` holds
+  `position` (0-based written order), `label` (printed text, may be `"12a"`, `"X1"` or `""`),
+  `number` (leading integer or `None`), `implicit`, `bar` (the number ranges use) and `run`.
+  `positions(start, end, run=None)` returns the positions a range keeps.
 - **Errors.** `start > end`, a range outside the score or a range holding no bar is
-  `INVALID_PARAMETER` with a `hint` naming the score's first and last bar numbers.
+  `INVALID_PARAMETER` with a `hint` naming the score's lowest and highest bar numbers.
 - **Name.** Always `measures`. comparer-mcp's `options.measure_range` is a deprecated alias.
 
 ---
@@ -490,15 +500,19 @@ code every server needs, so it is written and tested once.
 | `content` | `error_content()`, `processing_error_content()`, `file_link()`, `png_block()`, `audio_block()` | yes |
 | `paths` | Read roots, `confine_read_path()`, `confine_output_path()`, `new_output_path()`, `PathPolicyError` (see [Score References](#score-references)) | no |
 | `scores` | `read_score_file()` (`.musicxml`, `.xml`, `.mxl`), `describe_score()`, `score_summary()`, `first_pitches()`, `ScoreFormatError`; parses with `defusedxml`, not music21 | no |
-| `measures` | `MEASURES_PROPERTY`, `parse_range()`, `printed_numbers()`, `select_measures()`, `MeasureRangeError` (see [Measure Ranges](#measure-ranges)) | no |
+| `sounding` | `sounding_pitches(element) -> list[Pitch]`: new music21 pitches a note (one), chord (each) or rest (none) sounds, after the `<transpose>` in force at it (music21 keeps one `Instrument.transposition` per change, found through the element's context); nothing is applied when the enclosing part is already `atSoundingPitch`, and the input is never changed. `transposition_at(element)` returns that written-to-sounding interval or `None`. An octave clef alone needs no shift: MusicXML writes those notes at sounding octave. music21 objects are duck-typed, not imported | no |
+| `tempos` | `tempo_map(score_or_part) -> [(offset_ql, quarter_bpm), ...]`: tempo changes in offset order, starting at 0.0 with `DEFAULT_QUARTER_BPM` (120) until the first mark; marks repeated across parts count once and a mark that does not change the tempo adds no entry. `quarter_bpm(mark)` converts one `MetronomeMark`: `numberSounding` as is, else `number` times the referent's quarter length (dotted quarter = 60 is 90); a number music21 implies from text only ("Allegro") is ignored, so the tempo in force continues. music21 objects are duck-typed, not imported | no |
+| `measures` | `MEASURES_PROPERTY`, `parse_range()`, `printed_numbers()`, `select_measures(text, measures, *, run=None)`, `MeasureRangeError` (see [Measure Ranges](#measure-ranges)) | no |
+| `measure_index` | `MeasureIndex` (immutable; `from_measures()`, `from_score()`, `from_music21()`, `bars`, `runs`, `positions()`) and `MeasureRef(position, label, number, implicit, bar, run)`: measure identity for labels, pickups and numbering that restarts (see [Measure Ranges](#measure-ranges)) | no |
 | `artifacts` | Opaque ids for output files that an MCP App reads back in chunks (proposal §5.2, §6.3 rule 3): the `ArtifactStore` protocol (`put(path, kind) -> id`, `info(id) -> ArtifactInfo(artifact_id, kind, byte_length)`, `read_chunk(id, offset, length)`), `FileArtifactStore(output_root=None, ttl_seconds=3600, max_entries=64)`, `InMemoryArtifactStore` (tests; also `put_bytes`), `chunk_payload()` (`{artifact_id, offset, length, byte_length, eof, data_b64}`, the result of every app-only chunk tool), `MAX_CHUNK_BYTES` (1 MiB), `ArtifactError`. The producing tool calls `put` on a file it wrote inside the output root; symlinks anywhere in the path are refused. Ids are random (`secrets.token_urlsafe`), never paths, and live for a fixed TTL from `put` (reads do not extend it), oldest evicted past `max_entries`, all lost on restart. Each read reopens the file with `O_NOFOLLOW` and checks it is the same inode and size inside the root. Unknown, expired or no longer valid ids, a negative or non-integer `offset`/`length`, or `length` over the limit (named in the `hint`) are `INVALID_PARAMETER`; `put` of a missing or non-regular file is `FILE_NOT_FOUND`. Reading at or past the end returns no bytes. The id table is an `expiring.ExpiringTable` | no |
 | `expiring` | `ExpiringTable[K, V](*, ttl_seconds, max_entries, clock=time.monotonic, on_evict=None)`: a bounded, thread-safe map for server state an MCP App refers to by handle. `put(value) -> token` (`secrets.token_urlsafe(24)`), `set(key, value)` (replacing restarts the TTL), `get(key) -> value`, `discard(key)` (never raises), `len()`. The TTL is fixed at insert (reads do not extend it); past `max_entries` the oldest goes first. Every miss (never stored, expired, evicted, discarded, unhashable key) raises `EntryNotFound` (a `KeyError` that carries no key), which the caller maps to its own error, usually `INVALID_PARAMETER`. `on_evict(key, value)` runs for entries the table drops on its own (expiry, cap), not for `discard` or replacement, after the lock is released; its exceptions are logged, not raised | no |
 | `health` | The standard `health_check` report (see [Health Reports](#health-reports)): `HealthCheck(name, status, version=None, hint=None, fix_snippet=None, doc_url=None)` (frozen; `status` is `ok`, `warn` or `fail`, else `ValueError`; `to_dict()` omits unset fields), `health_report(checks) -> {status, checks}` (duplicate names are a `ValueError`), `HEALTH_OUTPUT_SCHEMA`, `setup_doctor_resource(server) -> UiResource` (`ui://<server>/setup-doctor`, asset `setup-doctor.html`, `permissions={"clipboardWrite": {}}`; imports `ui`, and so `mcp`, only when called) | no |
 | `references` | Score input schema helpers, `client_roots()`, `load_score()`, `deliver_score()`, the shared `describe_score` tool | yes |
 | `wiring` | `make_handlers()`: input-schema validation and error results for `Server(...)`; pass the server's own `logger=`. Schema failures (`INVALID_PARAMETER`) and exceptions a tool did not handle (`PROCESSING_FAILED`, or a `ProcessingError`'s own code, hint and choices) come back as `isError` results in the `{error, error_code}` envelope. `make_resource_handlers()` serves a resource provider (a `UiRegistry`) as `on_list_resources` / `on_read_resource`; a failed read is logged and raised as an `MCPError` whose `data` is the envelope plus `uri` (`RESOURCE_NOT_FOUND` as `-32602`, anything else as `-32603`). `on_list_tools` hides app-only tools from clients that do not advertise MCP Apps (`client_supports_ui`); `tools/call` still validates and runs them | yes |
 | `ui` | MCP Apps UI resources: `UI_MIME`, `UI_EXTENSION`, `UiResource(uri, asset, name, description=None, permissions=None, csp=None)` (with `tool_meta(app_only=False)` and `resource_meta()`), `UiRegistry` (`meta_for(resource, app_only=False)`, `list_resources()`, `read()`), `is_app_only(tool)`, the `AssetSource` protocol with `PackageAssetSource` (built HTML under `<package>/ui/assets/`) and `InMemoryAssetSource` (tests), `UiAssetMissing`, `UiResourceNotFound`, `client_supports_ui()`. An app whose HTML is not packaged is hidden: `meta_for()` returns `None` and it is not listed. `app_only=True` adds `visibility: ["app"]` for tools only an app calls (proposal §6.5); without the HTML such a tool keeps the visibility but loses the link, so the model never sees it. `permissions` (`microphone`, `camera`, `geolocation`, `clipboardWrite`) and `csp` (`connectDomains`, `resourceDomains`, `frameDomains`, `baseUriDomains`) follow the ext-apps `McpUiResourceMeta`: pass the SDK's `mcp.server.apps.ResourcePermissions` / `ResourceCsp` or the same JSON as a mapping (unknown keys are a `ValueError`). The registry sends them as `_meta.ui` on both the `resources/list` entry and the `resources/read` contents; an app that declares neither gets no `_meta` | yes |
+| `testing` | Test support, not for runtime code: `score_digest(score, *, enharmonic=False, ignore_part_names=False, round_places=6)` (a music21 score or a path to a plain JSON-compatible digest), `diff_digests(expected, actual, *, limit=5)` (readable differences) and `assert_same_content(expected, actual, **options)` (raises `ScoreDigestMismatch`). See [Test Support](#test-support) | no |
 
-- Engines may import only the modules without `mcp` (`errors`, `parts`, `params`, `annotations`, `paths`, `scores`, `measures`, `artifacts`, `expiring`, `health`). This keeps `engine.py` free of MCP imports.
+- Engines may import only the modules without `mcp` (`errors`, `parts`, `params`, `annotations`, `paths`, `scores`, `measures`, `measure_index`, `sounding`, `tempos`, `artifacts`, `expiring`, `health`). This keeps `engine.py` free of MCP imports.
 - Servers depend on `sheet-music-mcp-core>=X.Y,<X.(Y+1)` while the core is 0.x. For development,
   they point uv at the local copy, which `uv build` leaves out of published wheels:
 
@@ -581,6 +595,18 @@ uv run pytest tests/ -v -m integration
 ```
 
 ---
+
+### Test Support
+
+Use `sheet_music_mcp_core.testing` in any test that converts, renders, edits or round-trips a score
+and must show that no note changed: a count of notes or a "file exists" check does not. Build the
+score in code with music21, convert it, then call `assert_same_content(before, after, ...)`, or
+compare `score_digest()` values yourself and read `diff_digests()` for the part, measure, event,
+expected and actual values. A digest covers per-part measure numbers, pitch spelling with accidental
+and octave, quarter-length durations, ties and voices. Options relax what a format legitimately
+loses: `enharmonic=True` ignores spelling (C-sharp equals D-flat), `ignore_part_names=True` ignores
+part names. The module needs music21 only in tests (it is in the core `dev` extra); servers must
+not import it at runtime.
 
 ## Separation of Concerns
 

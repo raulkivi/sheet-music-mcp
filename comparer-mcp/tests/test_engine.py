@@ -14,7 +14,7 @@ from comparer_mcp.engine import (
     compare_with_annotations,
 )
 
-_SATB_MXL_DIR = Path(__file__).parents[2] / "omr-mcp" / "test_samples" / "pdmx_satb_samples" / "mxl"
+_SATB_MXL_DIR = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "scores"
 
 
 def _score_xml(parts: dict) -> str:

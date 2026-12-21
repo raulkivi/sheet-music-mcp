@@ -415,4 +415,4 @@ Integration tests MUST:
 
 ### TR-3 — Test fixtures
 
-MXL fixtures SHOULD be shared from `../omr-mcp/test_samples/pdmx_satb_samples/mxl/`.
+MXL fixtures SHOULD be shared from `../tests/fixtures/scores/`.

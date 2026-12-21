@@ -13,7 +13,7 @@ Small hand-written MusicXML scores for the practice-track and `starting_pitches`
 Integration tests use MXL files from the shared sample set:
 
 ```
-../../omr-mcp/test_samples/pdmx_satb_samples/mxl/   # 10 SATB MusicXML files
+../../tests/fixtures/scores/   # 12 SATB scores, .mxl and .musicxml
 ```
 
 ## Generated fixtures

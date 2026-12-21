@@ -85,8 +85,8 @@ jobs:
         working-directory: synth-mcp
       - run: uv sync --frozen --extra dev
         working-directory: pitch-mcp
-      # TestIntegration in test_engine.py reads the PDMX samples under omr-mcp/test_samples/,
-      # which are gitignored, so it cannot run in CI.
+      # TestIntegration in test_engine.py reads tests/fixtures/scores/ (now committed); this
+      # deselect predates that and is left for the synth plan to revisit.
       - name: synth-mcp integration
         working-directory: synth-mcp
         run: uv run --frozen --no-sync pytest -q -m integration --deselect tests/test_engine.py::TestIntegration

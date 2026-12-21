@@ -5,7 +5,7 @@
 This directory is intentionally sparse. The unit and protocol tests use inline
 MusicXML/ABC strings defined directly in the test files.
 
-Integration tests reuse the SATB MXL fixtures from `../omr-mcp/test_samples/pdmx_satb_samples/mxl/`.
+Integration tests reuse the SATB MXL fixtures from `../tests/fixtures/scores/`.
 
 ## Running Integration Tests
 
@@ -14,6 +14,5 @@ cd musicxml-abc-mcp
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration
 ```
 
-Integration tests require the omr-mcp fixture directory to exist at
-`../omr-mcp/test_samples/pdmx_satb_samples/mxl/`. These files are part of the
-omr-mcp development setup.
+Integration tests read the committed fixtures in `../tests/fixtures/scores/`
+(original scores; see the README there).

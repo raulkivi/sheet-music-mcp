@@ -102,9 +102,7 @@ class TestAnnotate:
 class TestAnnotateRealFixtures:
     from pathlib import Path
 
-    _SATB_MXL_DIR = (
-        Path(__file__).parents[2] / "omr-mcp" / "test_samples" / "pdmx_satb_samples" / "mxl"
-    )
+    _SATB_MXL_DIR = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "scores"
 
     def test_annotates_real_score_diff(self):
         mxl_files = sorted(self._SATB_MXL_DIR.glob("*.mxl"))

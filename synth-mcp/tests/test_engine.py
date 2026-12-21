@@ -318,13 +318,7 @@ class TestGetWavDuration:
 # Integration tests — require real MXL fixture files
 # ---------------------------------------------------------------------------
 
-FIXTURE_DIR = (
-    Path(__file__).parent.parent.parent
-    / "omr-mcp"
-    / "test_samples"
-    / "pdmx_satb_samples"
-    / "mxl"
-)
+FIXTURE_DIR = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "scores"
 
 
 def _read_mxl(path: Path) -> str:

@@ -89,7 +89,7 @@ pitch-mcp/
     └── architecture.md
 ```
 
-MXL test fixtures are in `../omr-mcp/test_samples/pdmx_satb_samples/mxl/` (10 SATB files).
+MXL test fixtures are in `../tests/fixtures/scores/` (12 SATB files, original, generated).
 
 ---
 
@@ -139,7 +139,7 @@ MXL test fixtures are in `../omr-mcp/test_samples/pdmx_satb_samples/mxl/` (10 SA
 - **System dep:** `libportaudio2` required at runtime for real-time streams (Phase B only).
   Offline analysis (Phase A / `analyze_recording`) has no system deps.
 - **Python 3.12+**; `asyncio_mode = "auto"` in pytest config
-- **MXL fixtures:** `../omr-mcp/test_samples/pdmx_satb_samples/mxl/` (10 SATB files)
+- **MXL fixtures:** `../tests/fixtures/scores/` (12 SATB files, original, generated)
 
 ---
 
