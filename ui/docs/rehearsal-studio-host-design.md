@@ -1,0 +1,334 @@
+# Rehearsal Studio cross-server host: design proposal
+
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+
+**Status:** Approved by the owner on 2026-12-21 (option C). Phase 0 in progress.
+
+This document closes the design part of STU-6 in the
+[Rehearsal Studio remediation plan](rehearsal-studio-remediation-plan.md). It proposes how to
+build the production host that the Studio page needs, compares four architectures and records the
+owner's decisions (section 6). It contains no product code.
+
+Claims about the repository carry a `path:line` reference. Claims that depend on the MCP Apps
+specification, on what real chat hosts allow, or on browser behavior that was not tested here are
+marked **unverified**.
+
+## 1. Problem
+
+The Rehearsal Studio is one page that combines the work of several servers: load or recognize a
+score (omr-mcp), draw it (render-mcp), play practice audio (synth-mcp), listen to the singer and
+grade pitch (pitch-mcp), edit (musicxml-abc-mcp) and compare (comparer-mcp). The page and its
+workflows are built and tested, but no production host can run them.
+
+Why it is disabled today:
+
+1. **An MCP App can call tools of its own server only.** The repository records this as the
+   MCP Apps rule in `docs/research/mcp-apps-ux-proposal.md:85` ("A UI can call only tools on its
+   own server") and acted on it twice: decision DA5 made the Setup Doctor per server
+   (`docs/research/mcp-apps-improvement-plan.md:334`) and cross-server flows go through the model
+   with `ui/message` (`docs/research/mcp-apps-ux-proposal.md:805-806`). The rule itself was not
+   re-checked against the current ext-apps specification for this document (**unverified**).
+2. **The production entry constructs a host that cannot do anything.** `ui/apps/rehearsal-studio/main.ts:4`
+   passes `new UnavailableStudioHost()` to `bootstrapStudio`. Every method of that class
+   (`ui/apps/rehearsal-studio/studio.ts:1869-1893`) calls `unavailable()`, which throws
+   "Studio workflows are not connected to a host in this shell build."
+   (`ui/apps/rehearsal-studio/studio.ts:1865-1867`), although the interface promises that every
+   method settles with an outcome instead of throwing (`ui/packages/kit/src/studio/StudioHost.ts:232-235`).
+   That contract breach is STU-2.
+3. **The working host exists only in tests.** The test entry swaps in `PlaywrightStudioHost`
+   (`ui/test/mock-host/studio-main.ts:1-4`), which answers from fixtures
+   (`ui/test/mock-host/playwright-studio-host.ts:31-32`). The implementation plan states that a
+   fake, seeded or Playwright host cannot satisfy the release gate
+   (`docs/design/rehearsal-studio-implementation-plan.md:863-864`).
+4. **The page ships anyway.** `ui/apps.config.mjs:19-28` copies it to all six servers, and each
+   server registers `rehearsal_studio_resource(...)` (for example `render-mcp/src/render_mcp/server.py:89,94`).
+   The resource declares no permissions (`sheet-music-mcp-core/src/sheet_music_mcp_core/ui.py:139-144`),
+   although Coach needs the microphone; the mock host grants it anyway
+   (`ui/test/mock-host/host-page.ts:86-93`). These are STU-1 and STU-3
+   (`ui/docs/rehearsal-studio-remediation-plan.md:42-44`).
+5. **No host has been specified.** `StudioHost.ts:3` names "the VS Code extension" as an
+   implementer, but none is in the repository (`ui/docs/rehearsal-studio-remediation-plan.md:24`).
+   The only related code is the Copilot Canvas mock-up, whose actions are simulated
+   (`docs/design/rehearsal-studio-implementation-plan.md:28`).
+
+The seam is ready: `StudioHost` (`ui/packages/kit/src/studio/StudioHost.ts:236-249`) has six
+methods (`discover`, `invoke`, `read`, `deliver`, `importFiles`, `ask`) and the Studio depends on
+nothing else. Any host that implements it faithfully turns the page on.
+
+## 2. Requirements
+
+### 2.1 Functional: what the host must carry
+
+The action-to-tool map is already in code: `PHASE2_ACTIONS`
+(`ui/packages/kit/src/studio/capabilityMap.ts:184`). Tool contracts are in `SERVER_INVENTORY`
+(`ui/packages/kit/src/studio/serverInventory.ts:113`). The host must serve these workflows:
+
+| Workflow | Server and tools, in order | Data between steps |
+|----------|----------------------------|--------------------|
+| Discover / Setup | every server: `list_tools`, `health_check` | tool names, readiness, features such as `pdf` or `engine:audiveris` (`StudioHost.ts:13-30`) |
+| Import MusicXML | host only: `importFiles` | file bytes become a score reference |
+| Import photo or PDF | omr-mcp: `start_recognition`, `get_recognition_job`, `get_recognized_score`, `get_source_preview` (`capabilityMap.ts:170-182`) | image bytes in; job id; recognized MusicXML out; progress and cancel (`StudioHost.ts:76-87`) |
+| View / save | render-mcp: `render_page_svg`; PDF export `get_pdf`, `read_pdf_chunk` (`capabilityMap.ts:216,248`) | score text in; SVG text; PDF as an artifact id read in 1 MiB chunks |
+| Practice | synth-mcp: `synthesize`, `read_audio_chunk` (`capabilityMap.ts:169`) | score text plus mix (`part_gains`, `preset`, `tempo_factor`); WAV as `audio_id` read in chunks (`serverInventory.ts:311-333`) |
+| Coach | pitch-mcp: `start_practice`, `start_monitoring` (source `pushed`), `push_audio_chunk` many times, `stop_monitoring` (`capabilityMap.ts:257-275`) | score text and part in; session id; about 100 ms of 16 kHz mono PCM per push, each answered with a position snapshot (`pitch-mcp/docs/requirements.md:57-66`) |
+| Edit | musicxml-abc-mcp: `musicxml_to_abc`, `validate_abc`, `apply_abc_edit` (`capabilityMap.ts:287-295`) | score text and ABC hunks; new score version |
+| Compare | comparer-mcp: `compare_scores`, `get_diff_scores` (`capabilityMap.ts:246,251`) | two score versions; change list; annotated scores |
+| Deliver | host only: `deliver` | a reference becomes a user file |
+| Kratt | host only: `ask` | bounded context and typed proposals with no server or tool field (`StudioHost.ts:150-197`) |
+
+Two rules from the existing contract shape every option:
+
+- **The page never sees a path or a server artifact id.** It holds opaque, versioned
+  `StudioReference`s (`ui/packages/kit/src/studio/references.ts:60-72`); `ToolCall.refs` lets the
+  host supply a score's content (`StudioHost.ts:89-103`). The host owns the reference store and
+  the version graph, and returns `STALE_REFERENCE` for an outdated parent (`StudioHost.ts:98-101`).
+- **Artifact ids expire.** Server artifacts live 3600 s (`serverInventory.ts:92`,
+  `docs/conventions.md:494`), so anything the library keeps must be copied out by the host.
+
+The typical Coach data flow, which sets the hardest constraint:
+
+```mermaid
+sequenceDiagram
+  participant B as Browser page
+  participant H as Studio host
+  participant R as render-mcp
+  participant S as synth-mcp
+  participant P as pitch-mcp
+  B->>H: invoke render_page_svg with refs.musicxml
+  H->>R: tools/call with the score text
+  R-->>H: SVG
+  H-->>B: SVG reference and data
+  B->>H: invoke synthesize, then read the audio reference
+  H->>S: synthesize, read_audio_chunk in 1 MiB chunks
+  S-->>H: WAV bytes
+  H-->>B: audio reference content
+  B->>H: invoke start_practice and start_monitoring with source pushed
+  H->>P: start_practice, start_monitoring
+  loop about every 100 ms while singing
+    B->>H: push_audio_chunk with PCM
+    H->>P: push_audio_chunk
+    P-->>H: position snapshot
+    H-->>B: snapshot drives the cursor and meter
+  end
+  B->>H: stop_monitoring
+  H->>P: stop_monitoring
+```
+
+### 2.2 Non-functional
+
+| Need | Requirement and source |
+|------|------------------------|
+| Live pitch latency | Sung note to reported pitch under 500 ms (`pitch-mcp/docs/requirements.md:206-208`). Pushes at up to 25 per second, at most 1.25 s each (`pitch-mcp/docs/requirements.md:60-61`). The host hop must add little; target below 50 ms at the 95th percentile on loopback (to be measured, not yet known). |
+| Large payloads | Studio page about 8.9 MB of HTML (`rehearsal-studio-remediation-plan.md:17`); WAV and PDF in 1 MiB chunks (`docs/conventions.md:494`); scores up to 16 MiB (`docs/conventions.md:406`). |
+| Local and private | Pushed audio must not be written anywhere and is dropped after analysis (`pitch-mcp/docs/requirements.md:62-63`). Never persist raw paths, microphone data or PCM (`docs/design/rehearsal-studio-implementation-plan.md:318-319`). No cloud service is needed for any workflow except, optionally, Kratt. |
+| Server isolation | Six servers deploy independently and each owns its Python environment (`AGENTS.md:24`); "Never share virtual environments between servers" (`AGENTS.md:43`). A server failure degrades only dependent workflows (`docs/design/rehearsal-studio-implementation-plan.md:856`). |
+| Path and output-root rules | Servers read only inside the output root, the client's MCP roots, or `SHEET_MUSIC_INPUT_ROOTS` (`docs/conventions.md:392-399`). Each server writes under its own `SHEET_MUSIC_OUTPUT_ROOT`. The host must never forward a path the page supplied (`serverInventory.ts:694-702` identifies path inputs). |
+| Assistant safety | Proposals are typed, bounded and applied only by the user (`StudioHost.ts:150-197`, `docs/design/rehearsal-studio-implementation-plan.md:46`). |
+| Prior architecture decision | The implementation plan says "Do not introduce a seventh aggregate MCP server" and "Do not add a Studio aggregate tool" (`docs/design/rehearsal-studio-implementation-plan.md:26,68`). README Phase 2 is "a separate web application orchestrating the MCP servers" (`README.md:111`). An option that contradicts these needs an explicit owner decision. |
+
+## 3. Candidate architectures
+
+### Option A: aggregating MCP server
+
+A seventh package, `studio-mcp`, is installed in the chat host like any server. It launches the
+six servers as child processes over stdio (each from its own environment, so no venv is shared),
+re-exposes the tools the Studio needs as app-only tools, and serves `ui://studio/rehearsal-studio`.
+The page calls only its own server, which satisfies the MCP Apps rule. A page-side
+`AppStudioHost` maps `StudioHost` onto `callServerTool`.
+
+```mermaid
+flowchart LR
+  singer([Singer]) --> chat[Chat host]
+  chat -->|"iframe"| page["Studio page<br/>AppStudioHost"]
+  page -->|"tools/call through the host"| agg["studio-mcp<br/>own venv: mcp + core"]
+  chat -->|"stdio"| agg
+  agg -->|"stdio child"| omr["omr-mcp venv"]
+  agg -->|"stdio child"| render["render-mcp venv"]
+  agg -->|"stdio child"| synth["synth-mcp venv"]
+  agg -->|"stdio child"| abc["musicxml-abc-mcp venv"]
+  agg -->|"stdio child"| pitch["pitch-mcp venv"]
+  agg -->|"stdio child"| comparer["comparer-mcp venv"]
+```
+
+### Option B: host-mediated through the model
+
+The page stays per server. To use another server it posts `ui/message` ("Play the alto part") and
+the model calls the other server's tool. This is the pattern the repository uses for coarse
+hand-offs today (`docs/research/mcp-apps-improvement-plan.md:337`, decision DA8).
+
+```mermaid
+sequenceDiagram
+  participant P as Studio page in render-mcp
+  participant H as Chat host
+  participant M as Model
+  participant S as synth-mcp
+  P->>H: ui/message Play the alto part
+  H->>M: user turn
+  M->>S: tools/call synthesize
+  S-->>H: result, opens synth-mcp's own page
+  Note over P,H: Whether the result can reach the already open Studio page is unverified
+```
+
+What the protocol does and does not allow, as recorded in this repository
+(`docs/research/mcp-apps-ux-proposal.md:85-92`): a page can send `ui/message` and
+`ui/update-model-context`; it receives `tool-input` and `tool-result` for the call that opened it.
+Nothing recorded lets a page receive the result of a different tool call, so the page cannot read
+the WAV, SVG or pitch snapshot it asked for (**unverified** for any specific host).
+
+### Option C: standalone local web application
+
+A local host process starts the six servers as stdio children (each from its own environment),
+serves the production Studio page on the loopback interface, and implements `StudioHost` over
+HTTP and a WebSocket. The browser page uses an `HttpStudioHost` that speaks to it. The page is no
+longer an MCP App, so it is not in any wheel. This is the README's Phase 2 web application
+(`README.md:111`), and the Copilot Canvas mock-up already starts a local HTTP server in the same
+way (`.github/extensions/kannel-rehearsal-studio/extension.mjs:36-43`).
+
+```mermaid
+flowchart LR
+  singer([Singer]) --> browser["Browser tab<br/>Studio page + HttpStudioHost"]
+  browser -->|"HTTP and WebSocket on 127.0.0.1, launch token"| host["Studio host process<br/>reference store, allowlist, library"]
+  host -->|"stdio"| omr["omr-mcp venv"]
+  host -->|"stdio"| render["render-mcp venv"]
+  host -->|"stdio"| synth["synth-mcp venv"]
+  host -->|"stdio"| abc["musicxml-abc-mcp venv"]
+  host -->|"stdio"| pitch["pitch-mcp venv"]
+  host -->|"stdio"| comparer["comparer-mcp venv"]
+  host --> lib[("Library folder<br/>score versions, kept exports")]
+  host -.->|"optional, owner decision"| kratt["Assistant endpoint"]
+```
+
+### Option D: one studio server that imports the engines
+
+Engines are MCP-free (`AGENTS.md:44`), so a `studio-mcp` could depend on the six packages and
+call their engine functions in one process, serving the page as an MCP App. This is the
+all-in-one idea A3 (`docs/research/ux-architecture-and-tool-improvements.md:161-187`).
+
+```mermaid
+flowchart LR
+  chat[Chat host] -->|"iframe"| page[Studio page]
+  page -->|"tools/call"| studio["studio-mcp<br/>one venv, Python 3.12+"]
+  studio -->|"import"| e1["omr engine<br/>oemer, onnxruntime, opencv"]
+  studio -->|"import"| e2["render engine<br/>verovio"]
+  studio -->|"import"| e3["synth engine<br/>pyfluidsynth"]
+  studio -->|"import"| e4["pitch engine<br/>librosa, sounddevice"]
+  studio -->|"import"| e5["abc and comparer engines"]
+```
+
+### Variant considered: a Copilot or VS Code extension host
+
+`StudioHost.ts:3` expects one. It is option C with a different shell: the extension starts the same
+host core and shows the page in a canvas, and might reach an assistant through the editor session.
+The Copilot SDK surface used by the mock-up (`createCanvas`, `joinSession`,
+`.github/extensions/kannel-rehearsal-studio/extension.mjs:1`) was not checked for tool or model
+access (**unverified**). Treat it as a later shell over the option C core, not a separate design.
+
+### Comparison
+
+| Criterion | A. Aggregating server | B. Through the model | C. Local web app | D. Engines in one server |
+|-----------|----------------------|----------------------|------------------|--------------------------|
+| Meets the workflows in 2.1 | Yes, if the chat host passes app tool calls quickly enough | No: the page cannot read cross-server results; Coach impossible | Yes | Yes |
+| Live pitch latency | Two extra hops (host iframe bridge and child stdio); chat host overhead **unverified** | Seconds per chunk through the model; fails NFR-2 | One loopback hop plus child stdio; measurable in CI | Best: in-process |
+| What must be built | Proxy server, child launcher, reference store, app-only tool set, `AppStudioHost`, permissions metadata | Message templates only | Host process, `HttpStudioHost`, reference store, allowlist, launcher, library, page entry | New server, adapters to six engine APIs, combined dependency set |
+| Independent deployment | Kept: children run from their own environments; one more package to release | Kept | Kept: no server changes; one more artifact | Lost in practice: one environment pins all six |
+| Per-server venvs | Kept (children are processes) | Kept | Kept (children are processes) | Merged into one environment; contradicts the rule's intent |
+| Dependency weight for the host | Light (mcp, core); heavy deps stay in children | None | Light (Node and the MCP client already in `ui/`, `ui/test/mock-host/mcp-relay.ts:7-8`) | Heavy: oemer, onnxruntime, opencv (`omr-mcp/pyproject.toml:25-47`), Python 3.12 floor (`pitch-mcp/pyproject.toml:21`) |
+| Security | Page can reach every allowlisted tool through one server; chat host sandbox and CSP apply; microphone depends on host honoring `permissions` (**unverified**) | Prompt-injection surface through `ui/message` (`docs/research/mcp-apps-ux-proposal.md:875`) | Loopback HTTP server: needs a token, Origin and Host checks; otherwise fully under our control, including CSP and microphone | Same as A, plus one process holding microphone, files and ML models |
+| Verovio WASM | Blocked by the default MCP Apps CSP; needs the server renderer (`ui/README.md:92-94`) | Same | Allowed: the host sets its own CSP | Same as A |
+| Kratt assistant | The chat model is right there, but returning typed proposals to the page is **unverified** | Natural, but untyped | Needs its own assistant endpoint or stays `not_configured` (`StudioHost.ts:9,27`) | Same as A |
+| Testability | Vitest for `AppStudioHost`, pytest for proxy; Playwright via the mock host works, but real chat host behavior stays manual | Mock host only; real behavior manual | Vitest for `HttpStudioHost`; Node tests for the host with fake servers; Playwright against the real host process with real render and synth, as `mcp-relay.ts` already does | Unit tests easy; combined dependency install hard in CI |
+| Contradicts recorded decisions | Yes: "no seventh aggregate MCP server" (`rehearsal-studio-implementation-plan.md:26`) | No | No; it is the README Phase 2 plan | Yes, and A3 was deferred (`ux-architecture-and-tool-improvements.md:476`) |
+| Main risks and unknowns | Chat hosts' limits on app tool call rate, payload size and microphone; app-only tool visibility for 30+ re-exposed tools | Does not work for the main use | Users must run a second program; assistant has no home; browser microphone on `http://127.0.0.1` relies on loopback being a secure context (**unverified** per browser) | Dependency conflicts, Python floor, install size, ML deps loaded for every user |
+| Effort | L: proxy and tool set, reference store, permissions, chat host trials | S, but does not deliver the product | L overall; M for a first release with View, Practice and Coach | L+: engine adapters, packaging, CI matrix |
+
+## 4. Recommendation
+
+**Build option C: a local Studio host as a standalone web application, written in TypeScript in
+the `ui/` workspace, that launches each server as a stdio child from its own environment and
+implements `StudioHost` for the production page served from the loopback interface.**
+
+Reasons:
+
+1. It is the only option that meets every workflow, including live pitch feedback, without
+   depending on behavior of chat hosts that this repository cannot verify or test.
+2. It changes no server and keeps every server's environment separate, and it matches the recorded
+   plan (README Phase 2, `rehearsal-studio-implementation-plan.md:26,68`).
+3. The contract, the inventory and the capability map are TypeScript already
+   (`ui/packages/kit/src/studio/`), so a Node host imports them instead of copying them; the stdio
+   client pattern exists in `ui/test/mock-host/mcp-relay.ts:22-31`.
+4. Serving the page ourselves removes the CSP limit on Verovio WASM and makes microphone permission
+   a normal browser prompt.
+5. The host core is transport-neutral, so a later extension shell (the variant above) or a later
+   option A can reuse it.
+
+What would change the recommendation:
+
+- If the owner requires the Studio **inside a chat host** (no second program), choose option A and
+  first run a spike in one real host that measures app tool-call latency, payload limits and
+  microphone grant. Option C's host core can become A's proxy.
+- If the MCP Apps specification gains sanctioned cross-server calls from a page, re-evaluate A and B
+  with that mechanism.
+- If the owner decides the **assistant must be the chat model**, A gains weight, because C has no
+  assistant without a separate endpoint (decision 4).
+- If the owner later approves the all-in-one distribution A3 for other reasons, D becomes cheaper,
+  but it still merges environments.
+
+## 5. Delivery plan for option C
+
+Each phase is one pull request (or a small group), test first. Phase 0 is in progress; the
+decisions in section 6 unblock phase 1.
+
+```mermaid
+flowchart LR
+  p0["Phase 0<br/>contract hygiene"] --> p1["Phase 1<br/>host skeleton, discover"]
+  p1 --> p2["Phase 2<br/>browser transport, security"]
+  p2 --> p3["Phase 3<br/>invoke, references, read, deliver"]
+  p3 --> p4["Phase 4<br/>Practice and Coach"]
+  p4 --> p5["Phase 5<br/>import, edit, compare"]
+  p5 --> p6["Phase 6<br/>assistant"]
+  p4 --> p7["Phase 7<br/>release and evidence"]
+  p6 --> p7
+```
+
+| Phase | Increment | First failing test | Done when | Closes |
+|-------|-----------|--------------------|-----------|--------|
+| 0 | `UnavailableStudioHost` settles with outcomes; stop shipping the page in the six wheels (remove it from `apps.config.mjs` targets and the six `rehearsal_studio_resource` registrations); keep building it in `ui/`. | Vitest: each `UnavailableStudioHost` method resolves with `SERVER_UNAVAILABLE` or `ASSISTANT_UNAVAILABLE`. Packaging test: no wheel contains `rehearsal-studio.html`. | Page still passes its e2e suite with the test host; README and `ui/README.md` record the decision. | STU-1, STU-2; part of UIP-8 for this page |
+| 1 | `ui/packages/studio-host`: launch config (one entry per server: command, args, cwd, env, output root), child launcher over stdio, `discover` from `list_tools` and `health_check`. | Node test with a fake stdio server script: `discover` reports it `reachable` with its tools; a missing command reports `not_configured`; a crashed child reports `unreachable`. | Real render-mcp discovered in an integration test (skipped by default, like `mcp-relay.ts`). | Part of STU-6 (spec becomes code) |
+| 2 | Loopback HTTP server that serves the production page with a host CSP; `HttpStudioHost` in the kit; WebSocket for progress, cancel and pushes; launch token, Origin and Host checks. | Vitest: `HttpStudioHost` maps each method to the wire format and settles every failure as an outcome. Node test: a request without the token, with a foreign Origin or a rebinding Host header is refused. | Playwright opens the page from the real host process and the Setup tab shows the fake servers. | STU-3 (microphone and clipboard declared by the host page) |
+| 3 | `invoke` with a tool allowlist derived from `PHASE2_ACTIONS`; reference store and version graph; `read` through chunk tools; `deliver` as a browser download; `importFiles` as browser upload into the library. | Node test: `invoke` of a tool not in the allowlist fails `TOOL_UNAVAILABLE`; a call whose `args` carry a path input fails `PATH_REJECTED`; an outdated `parent` fails `STALE_REFERENCE`. | Contract fixtures from the Python presenters (UIP-2) replay through the host; View and Export work with real render-mcp in Playwright. | STU-4, uses UIP-2 |
+| 4 | Practice (synth audio) and Coach (pushed microphone) end to end. | Node test with a fake pitch server: 100 pushes of 100 ms keep the host's added round trip under the agreed budget at the 95th percentile, and no PCM is written to disk. | Playwright with fake microphone input and real pitch-mcp grades a sung tone; latency recorded. | Part of STU-5 (needs APP-3, APP-7, APP-11, UIP-5 fixed first) |
+| 5 | Import and recognition (long jobs, progress, cancel), Edit, Compare. | Node test: aborting a recognition calls `cancel_recognition` and discards the late result. | Studio e2e covers path-free import, repeat and re-run cases. | Rest of STU-5 |
+| 6 | Assistant per decision 4 (first release: `not_configured`, shown as such). | Vitest: with no assistant configured, `discover` reports `assistant: "not_configured"` and Kratt shows the reason. | Proposal flow tested against the chosen endpoint, or recorded as not configured. | none |
+| 7 | Release: package and start command, docs, one complete workflow in the real host recorded as release evidence. | Release-evidence check fails while no recorded run exists. | `rehearsal-studio-remediation-plan.md` "Done when" met. | STU-6 fully |
+
+Dependencies outside this plan: Core C3 cleanup for generated files
+(`sheet-music-mcp-core/docs/remediation-plan.md:25`) and the MCP Apps plan phases 1 and 2
+(`ui/docs/rehearsal-studio-remediation-plan.md:51-53`).
+
+## 6. Decisions
+
+The owner answered the open questions on 2026-12-21 and approved option C. Where the owner was not asked individually,
+the suggested default was taken; the owner may revise those.
+
+| # | Question | Decision | Decided by |
+|---|----------|----------|------------|
+| 1 | Architecture: A, B, C or D | **C**, the local Studio host; an extension shell may follow later | Owner |
+| 2 | Host language and location | TypeScript in `ui/packages/studio-host`, because the contract types live in `ui/` and the stdio client is already used there | Default taken, owner may revise |
+| 3 | How servers are launched | Both, from one config file: `uvx <server>` for published packages, `uv run --directory <server>` for local checkouts | Default taken, owner may revise |
+| 4 | Assistant (Kratt) | No assistant in the first release (`assistant: "not_configured"`); revisit after coaching works | Owner |
+| 5 | Library location and retention | Generated server outputs follow the 30-day rule (`SHEET_MUSIC_OUTPUT_RETENTION_DAYS`, being added to the core). The host's own library folder is dedicated and kept until the user deletes it | Owner (retention); default taken for the library folder, owner may revise |
+| 6 | Stop shipping the Studio page in the six wheels (STU-1 option A) | Yes, in phase 0 (saves about 53 MB across six wheels, `rehearsal-studio-remediation-plan.md:31`) | Default taken, owner may revise |
+| 7 | Distribution of the host | A script run from a checkout for the first release; an npm package once phase 7 passes | Default taken, owner may revise |
+| 8 | First release scope | View, Practice and Coach (phases 0 to 4); import, edit and compare later | Owner |
+| 9 | Network exposure | Loopback only; LAN access would need its own security review | Owner |
+| 10 | Microphone source in Coach | Browser microphone pushed through the host; pitch-mcp's server microphone as the fallback the Practice Coach already has (`pitch-mcp/docs/requirements.md:67-69`) | Default taken, owner may revise |
+
+## 7. What this document could not verify
+
+- The current ext-apps specification text on cross-server calls, on receiving other tool results,
+  and on default CSP. The repository's own summaries were used instead.
+- Whether any real chat host forwards a model's tool result to an already open app, or honors
+  `_meta.ui.permissions` for the microphone.
+- The Copilot extension SDK's access to tools or a model.
+- Browser behavior for `getUserMedia` on `http://127.0.0.1` in each target browser.
+- The latency the extra host hop adds; phase 4 measures it.

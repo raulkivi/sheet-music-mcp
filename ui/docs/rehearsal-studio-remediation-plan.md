@@ -46,6 +46,8 @@ does not serve the main use (photo to practice track needs three servers).
 | STU-5 | P2 | The Studio inherits the defects of the pages it embeds. | Finish the P0 and P1 items of the MCP Apps plan before any production host. | The Studio e2e suite includes the path-input, repeat and re-run cases. |
 | STU-6 | P2 | The production host has no specification: transport, identity of the six servers, where the library and reference store live, how the assistant is reached. | Write the host specification as an architecture document before code, with the `StudioHost` interface as the contract. | Not a code item. Reviewed and merged document. |
 
+Host design proposal for STU-6: [rehearsal-studio-host-design.md](rehearsal-studio-host-design.md).
+
 ## Dependencies
 
 - MCP Apps plan phases 1 and 2.
