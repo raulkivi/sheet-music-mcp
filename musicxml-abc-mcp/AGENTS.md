@@ -8,7 +8,7 @@ Converts between MusicXML and ABC notation. ABC is compact and text-based, so an
 
 **Status:** Phase 1 + UX Wave 1 + UX Wave 2 (score references) + UX Wave 3 (`measures`) complete.
 Remediation ABC-1 to ABC-15 done ([docs/remediation-plan.md](docs/remediation-plan.md)).
-511 unit tests pass (`-m "not integration"`) + 6 integration. MCP Apps ABC Workbench server side done (`structuredContent`, output schemas, app-only `get_abc`); the page is built (`ui/apps/abc-workbench/`: hunk review, live `validate_abc`, accept via `abc_to_musicxml`). `apply_abc_edit` (C16) replaces bars of one part and keeps the rest of the score byte-identical.
+533 unit tests pass (`-m "not integration"`) + 6 integration. MCP Apps ABC Workbench server side done (`structuredContent`, output schemas, app-only `get_abc`); the page is built (`ui/apps/abc-workbench/`: hunk review, live `validate_abc`, accept via `abc_to_musicxml`). `apply_abc_edit` (C16) replaces bars of one part and keeps the rest of the score byte-identical.
 The Rehearsal Studio page is not served by this server (STU-1); the local Studio host will serve it.
 
 ---
@@ -38,6 +38,7 @@ musicxml-abc-mcp/
 |   |-- abc_prepare.py       # ABC text music21 cannot read (&, x, {graces}, chord ties, inline fields) -> marks
 |   |-- abc_check.py         # validate_abc static checks with line numbers (key, letters, bar lengths)
 |   |-- loss_report.py       # LossReport: one warning per kind of marking ABC drops
+|   |-- abc_clef.py          # K: field clef names (clef=treble-8) and transpose= <-> MusicXML clefs
 │   ├── abc_edit.py          # apply_abc_edit: splice edited bars into the score — NO mcp imports
 |   |-- abc_carry.py         # apply_abc_edit: keep notations of unchanged notes, count what is dropped
 |   |-- abc_staff.py         # apply_abc_edit: edit one staff of a multi-staff part (P2-Staff1)
@@ -95,7 +96,7 @@ musicxml-abc-mcp/
 
 ```bash
 # From this directory
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v               # 511 unit tests (integration deselected)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v               # 533 unit tests (integration deselected)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration # round-trip conversion tests
 ```
 
@@ -114,15 +115,22 @@ Install dependencies: `uv sync --extra dev` (`--extra dev`, not `--group dev`).
   ABC → MusicXML → ABC round-trips drift by an octave.
 - **Round-trips keep the notes, not the markings.** Pitches, durations, ties, voices (as `&`
   overlays), grace notes, keys and modes, meter/key/tempo changes, repeats and voltas, title and
-  part names round-trip. Dynamics, hairpins, lyrics, slurs, articulations, fermatas, ornaments,
+  part names, clefs (`K:C clef=treble-8`, `[K:clef=bass]`) and transposition (`transpose=-12`)
+  round-trip; `tests/staff_setup.py` compares clefs and `<transpose>` on the corpus, because the
+  core content digest compares notes only. Dynamics, hairpins, lyrics, slurs, articulations, fermatas, ornaments,
   segno/coda/D.C. and text directions are not exported yet (P3); `loss_report.LossReport` names
   each kind once in `warnings`. Other known limits: grace notes come back slashed; hidden rests
   come back as `<forward>`; voices are renumbered 1..n; locrian is written by its signature;
-  mid-bar K:/M:/Q: in user ABC moves to the bar start; music21 does not read `||` back.
+  mid-bar K:/M:/Q: in user ABC moves to the bar start; music21 does not read `||` back; a clef
+  change inside a bar is written at the bar start, a transposition keeps only its semitones and
+  only the first one of a part, and TAB clefs are dropped (each warned); a clef or `transpose=`
+  on a `V:` line is not read.
 - **music21's ABC reader needs help.** Every parse goes through `engine.parse_abc`: it puts
   `%abc-2.1` in the first 100 characters (else accidentals do not carry in a bar), and
   `abc_prepare.prepare_abc` takes out what music21 ignores or misreads (`&` overlays, `x`
-  spacers, chord ties, inline `[K:]`/`[M:]`/`[Q:]`, modes) and puts it back afterward.
+  spacers, chord ties, inline `[K:]`/`[M:]`/`[Q:]`, modes, clefs and `transpose=` on K:) and puts
+  it back afterward. music21 alone reads only the treble and bass clefs and reads a `clef=bass`
+  tune two octaves too low; never let it see a clef.
 - **Score references (Wave 2).** Read scores with `sheet_music_mcp_core.references.load_score`,
   never open a path yourself; return `abc_to_musicxml` through `deliver_score` so inline output
   stays byte-identical. Paths are confined to `SHEET_MUSIC_OUTPUT_ROOT` (default: a per-user

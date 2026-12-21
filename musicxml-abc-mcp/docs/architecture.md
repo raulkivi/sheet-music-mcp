@@ -138,8 +138,19 @@ and overlays are counted as ABC 2.1 defines them). No music21, no MCP.
 ### `loss_report.py`
 
 `LossReport` scans each exported part with the `DETECTORS` list (one `Detector` per kind:
-dynamics, hairpins, lyrics, slurs, articulations, fermatas and ornaments, jumps, text directions)
-and returns one warning per kind, naming the first measure. The single list of what ABC export
+dynamics, hairpins, lyrics, slurs, articulations, fermatas and ornaments, jumps, text directions,
+clefs ABC cannot write, clef changes inside a bar, respelled transpositions, transposition
+changes) and returns one warning per kind, naming the first measure (and, through the detector's
+`describe`, the clef or interval).
+
+### `abc_clef.py`
+
+ABC 2.1 clef names and `transpose=` on K: fields, as plain text: `read_clef` (name to `ClefSpec`
+sign, line, octave change), `clef_name` (the reverse, None for a clef ABC cannot write) and
+`split_key_field` (a K: value as key, clef, semitones). `abc_prepare` removes clef and
+transposition from every K: field before music21 sees it (a body K: holding only a clef becomes a
+`%` line, so the key in force is kept) and records them in `Marks.clefs` / `Marks.transpose`; the
+engine's `_apply_clefs` and `_apply_transposition` set them after parsing. No music21, no MCP. The single list of what ABC export
 does not carry.
 
 ### `abc_edit.py`
@@ -278,7 +289,10 @@ M:4/4               ← time signature (from first TimeSignature in part)
 L:1/8               ← default note length = eighth note
 Q:3/8=60            <- tempo with its beat unit (first MetronomeMark, else the sounding
                       tempo from a bare <sound tempo>, else 1/4=120)
-K:Ddor              <- key with its mode (from first Key/KeySignature in part)
+K:Ddor clef=treble-8 transpose=-12
+                    <- key with its mode, the clef at the first bar, the transposition in
+                       semitones of the first transposing instrument; a later clef is written
+                       as [K:clef=bass] at the start of its bar
 ```
 
 ### Pitch Encoding
@@ -419,6 +433,7 @@ No system libraries required. Pure Python.
 | Grace notes | Come back slashed (music21 sets `slash` when it is missing); graces after the last note of a bar are dropped with a warning |
 | Voices | Renumbered 1..n; hidden rests come back as `<forward>`; overlapping notes inside one voice are dropped with a warning |
 | Keys | Locrian is written by its major signature |
+| Clefs and transposition | TAB clefs are dropped; a clef change inside a bar is written at the bar start; `transpose=` holds semitones only (the interval comes back with its default spelling) and only a part's first transposition is written; clef and `transpose=` on `V:` lines are not read (each export case warned) |
 | User ABC | A K:/M:/Q: change in the middle of a bar applies from the bar start; `\|\|` is not read back; an ending over several bars before `:\|` is read only as `\|1 ... :\|2` |
 | `apply_abc_edit` replaces a bar's music | Notations of notes whose onset, pitch or duration changed are lost (warned per kind and bar); ABC `w:` lyrics and key/time/clef changes in the ABC are not applied |
 
@@ -445,6 +460,7 @@ musicxml-abc-mcp/
 │       ├── abc_edit.py   ← apply_abc_edit: splice edited bars into the score text
 |       |-- abc_carry.py  <- apply_abc_edit: keep notations of unchanged notes
 |       |-- abc_staff.py  <- apply_abc_edit: edit one staff of a multi-staff part
+|       |-- abc_clef.py   <- clef names and transpose= on K: fields
 │       ├── abc_bars.py   ← split ABC at its bar lines, one tune per bar
 │       ├── health.py     ← health_check report
 │       └── utils.py      ← Minimal input validation
@@ -464,6 +480,8 @@ musicxml-abc-mcp/
     |-- test_abc_prepare.py
     |-- test_validate_abc.py  <- ABC-14 static checks
     |-- test_multi_staff.py  <- ABC-15 staff IDs
+    |-- test_clefs_transposition.py  <- clefs and transposition round trip
+    |-- staff_setup.py  <- clefs and <transpose> per part, for the corpus comparison
     |-- test_health_round_trip.py
     ├── test_abc_edit.py  ← apply_abc_edit engine (other parts identical, shell, divisions, warnings)
     ├── test_abc_bars.py  ← ABC bar splitting

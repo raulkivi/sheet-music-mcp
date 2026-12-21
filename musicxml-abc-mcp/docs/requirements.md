@@ -32,6 +32,10 @@ The server MUST convert a MusicXML document to ABC notation (standard v2.1).
 - Meter, key and tempo changes MUST be written as inline fields at the start of their bar, repeat
   bar lines as `|:`, `:|`, `::`, and endings as `|1`, `:|2` (ABC-10)
 - Each tune MUST carry `T:<title> - <part name>` when the score has a title (ABC-11)
+- The K: line MUST carry the part's clef (`clef=treble`, `bass`, `alto`, `tenor`, `treble-8`,
+  `alto1`, `bass3`, `perc`, ...) and its transposition in semitones (`transpose=-12`); a clef
+  change MUST be written as `[K:clef=bass]` at the start of its bar (review: clefs and
+  transposition)
 - `Q:` MUST carry the beat unit of the score's tempo (`Q:3/8=60`) (ABC-12)
 
 ### FR-2 — ABC to MusicXML conversion
@@ -47,6 +51,8 @@ The server MUST convert an ABC notation string to a MusicXML document.
 - Overlays (`&`), spacers (`x`), grace groups, chord ties, inline `[K:]`, `[M:]`, `[Q:]` fields
   and modal keys MUST be read (ABC-2, ABC-5, ABC-6, ABC-8, ABC-10)
 - A tune header with neither `L:` nor `M:` MUST be read with `L:1/8` (ABC 2.1 3.1.7) (ABC-14)
+- Clefs and `transpose=` of K: fields MUST be read without moving any note (music21 alone reads
+  a bass-clef tune two octaves too low); without a clef, music21's guess is kept
 
 ### FR-3 — ABC validation
 
@@ -165,7 +171,9 @@ unchanged.
 
 A MusicXML -> ABC -> MusicXML round-trip MUST preserve, per part, the part name, the bar count, the
 printed bar numbers and, for every note, rest and chord, its pitches, duration, tie and voice. It
-MUST also preserve the title, key, meter and tempo changes, and repeats with endings. The shared
+MUST also preserve the title, key, meter and tempo changes, repeats with endings, and each part's
+clefs (sign, line, octave change, measure) and transposition (diatonic, chromatic, octave
+change). The shared
 SATB corpus is checked with `sheet_music_mcp_core.testing.assert_same_content`, and a second
 round trip MUST give the same ABC.
 
@@ -181,7 +189,11 @@ grace notes come back slashed; hidden rests come back as gaps (`<forward>`); voi
 renumbered 1..n; locrian is written by its major signature; a K:/M:/Q: change in the middle of a
 bar of user ABC applies from the start of that bar; music21 does not read `||` back; an ending
 spanning several bars before `:|` is read only in the `|1 ... :|2` form; grace notes after the
-last note of a bar are dropped with a warning.
+last note of a bar are dropped with a warning. Clefs and transposition, each warned: a clef ABC
+cannot write (TAB) is dropped; a clef change inside a bar is written at the start of the bar;
+ABC `transpose=` holds semitones only, so a transposition comes back with the default spelling
+of its interval (an augmented second down comes back as a minor third down); only the first
+transposition of a part is written. A clef or `transpose=` on a `V:` line is not read.
 
 ### NFR-2 — Compactness
 
@@ -444,6 +456,9 @@ Default-run (no backend beyond music21) content checks:
 - `tests/test_abc_edit_notations.py`: an unchanged export of bars 2-3 of every corpus part applied
   with `apply_abc_edit` keeps every notation count and gives no warnings
 - `tests/test_multi_staff.py`: every ID one tool returns is accepted by the other (ABC-15)
+- `tests/test_round_trip_corpus.py` also compares every clef and `<transpose>` of each corpus part
+  (`tests/staff_setup.py`); `tests/test_clefs_transposition.py` covers each clef name, treble-8,
+  a B-flat instrument, clef changes, the warnings and `apply_abc_edit`
 - `tests/test_health_round_trip.py`: `health_check` is degraded when its round trip changes notes
 
 ### TR-3 — Test fixtures
