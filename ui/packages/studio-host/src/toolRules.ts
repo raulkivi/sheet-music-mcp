@@ -62,6 +62,17 @@ export function scoreInText(server: ServerId, tool: string): boolean {
   return SCORE_IN_TEXT.has(`${server}/${tool}`);
 }
 
+/**
+ * Tools whose score results the Studio library keeps between runs (library.ts): an accepted edit
+ * and a recognized score. The annotated scores of a comparison are made again when needed.
+ */
+const KEPT_SCORES: ReadonlySet<string> = new Set(["musicxml-abc-mcp/apply_abc_edit", "omr-mcp/get_recognized_score"]);
+
+/** True when the library keeps this tool's score results. */
+export function keepsInLibrary(server: ServerId, tool: string): boolean {
+  return KEPT_SCORES.has(`${server}/${tool}`);
+}
+
 /** Score fields the page still receives as text besides the references (the comparison panes). */
 const SCORE_TEXT_KEPT: ReadonlySet<string> = new Set(["comparer-mcp/get_diff_scores"]);
 

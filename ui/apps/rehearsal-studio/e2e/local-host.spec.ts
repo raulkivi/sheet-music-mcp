@@ -1,10 +1,11 @@
-// Phases 2 to 5 of the local Studio host (ui/docs/rehearsal-studio-host-design.md): the built page
+// Phases 2 to 5 of the local Studio host, and the follow-ups (starting pitches) (ui/docs/rehearsal-studio-host-design.md): the built page
 // is opened from the real host's loopback listener, not from the mock host. Its Setup tab lists the
 // servers the host started; a score picked in the browser is uploaded to the host, shown in View
 // and exported as a PDF download; Practice plays the track the host copied from synth-mcp; the
 // Coach listens through the browser's (fake) microphone and pushes its audio through the host.
 // Phase 5: a page image is uploaded and recognized as a long job (repeat, re-run and cancel), an
 // ABC edit becomes the next score version, and two scores are compared; no path crosses the wire.
+// The library: a score uploaded to one host is found again by the next host over the same folder.
 // The servers are the Node fake MCP server of the studio-host tests, so no Python is needed. Run
 // `npm run build` first, as for every spec.
 
@@ -22,7 +23,8 @@ import { startStudioServer, type StudioServer } from "../../../packages/studio-h
 import type { LaunchSpec } from "../../../packages/studio-host/src/launchConfig.ts";
 import { ServerPool } from "../../../packages/studio-host/src/pool.ts";
 import { ReferenceStore } from "../../../packages/studio-host/src/referenceStore.ts";
-import { fakeSpec } from "../../../packages/studio-host/src/testing.ts";
+import { ScoreLibrary } from "../../../packages/studio-host/src/library.ts";
+import { fakeSpec, zip } from "../../../packages/studio-host/src/testing.ts";
 
 const RENDER_MCP = fileURLToPath(new URL("../../../../render-mcp", import.meta.url));
 const SCORE = fileURLToPath(new URL("../../../test/fixtures/satb-4bars.musicxml", import.meta.url));
@@ -128,6 +130,30 @@ test("a score picked in the browser is uploaded, shown in View and exported as a
   await viewAndExport(page, server.url);
 });
 
+test("a compressed MusicXML (.mxl) file picked in the browser is unpacked by the host and shown in View", async ({ page }) => {
+  const violations = cspViolations(page);
+  const folder = mkdtempSync(join(tmpdir(), "studio-host-e2e-mxl-"));
+  try {
+    const archive = join(folder, "Compressed SATB.mxl");
+    writeFileSync(archive, zip([
+      { name: "META-INF/container.xml", data: '<container><rootfiles><rootfile full-path="score/satb.musicxml"/></rootfiles></container>' },
+      { name: "score/satb.musicxml", data: readFileSync(SCORE) },
+    ]));
+    await page.goto(server.url);
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Add scores" }).click();
+    const picker = await chooser;
+    expect(await picker.element().getAttribute("accept")).toContain(".mxl");
+    await picker.setFiles(archive);
+    await chooseScore(page, /Compressed SATB/);
+    await page.getByRole("tab", { name: "View", exact: true }).click();
+    await expect(page.locator("#score-page > svg")).toBeVisible();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+  expect(violations).toEqual([]);
+});
+
 /** The tool calls the page sends on its live socket. */
 type LiveCall = { server: string; tool: string; args?: Record<string, unknown>; refs?: Record<string, unknown> };
 
@@ -189,6 +215,35 @@ test("Practice plays the track the host copied, and the Coach grades the browser
   expect(violations).toEqual([]);
 });
 
+/** Asks for the starting pitches in Practice: the notes show, and the clip plays from a data: URL. */
+async function startingPitches(page: Page): Promise<void> {
+  await page.getByRole("tab", { name: "Practice" }).click();
+  await expect(page.locator("#practice-pitches")).toBeEnabled({ timeout: 90_000 });
+  await page.locator("#practice-pitches").click();
+  await expect(page.locator("#practice-pitches-text")).toBeVisible();
+  await expect(page.locator("#practice-pitches-text")).toContainText("Starting pitch");
+  await expect(page.locator("#practice-clip")).toHaveAttribute("src", /^data:audio\/wav;base64,UklGR/, { timeout: 30_000 });
+}
+
+test("Starting pitches plays the clip the host copied, read through the host and never by the server's id", async ({ page }) => {
+  const violations = cspViolations(page);
+  const calls = liveCalls(page);
+  const received: string[] = [];
+  page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => received.push(String(payload))));
+  await openSoprano(page, server.url);
+  await startingPitches(page);
+  const pitches = calls.filter((call) => call.tool === "starting_pitches");
+  expect(pitches).toHaveLength(1);
+  expect(pitches[0]!.refs).toHaveProperty("musicxml");
+  expect(pitches[0]!.args ?? {}).not.toHaveProperty("output_path");
+  expect(calls.map((call) => call.tool)).not.toContain("read_audio_chunk");
+  // The page saw the host's audio reference, never the fake server's clip id.
+  expect(received.join("\n")).not.toContain("fake-clip-");
+  expect(received.join("\n")).toMatch(/"audio_id":"ref-[0-9a-f]{32}"/);
+  await expect(page.locator("#practice-notice")).not.toContainText("starting pitches are not available");
+  expect(violations).toEqual([]);
+});
+
 test("the page policy lets the Coach load its AudioWorklet module from a blob: URL", async ({ page }) => {
   // practice-coach/audioCapture.ts loads its processor this way; the policy must allow it.
   await page.goto(server.url);
@@ -232,6 +287,84 @@ test("a page from another origin can neither read the API nor open the live sock
 
 // Phase 5 with fake omr-mcp, render-mcp, musicxml-abc-mcp and comparer-mcp: Import through
 // recognition, Edit and Compare in the page, through the host.
+test("a score kept in the library is found again after the host restarts, opened and deleted", async ({ browser }) => {
+  const libraryFolder = join(mkdtempSync(join(tmpdir(), "studio-host-e2e-library-")), "library");
+  const runs: string[] = [];
+  const startHost = async () => {
+    const run = mkdtempSync(join(tmpdir(), "studio-host-e2e-library-run-"));
+    runs.push(run);
+    const opened = ScoreLibrary.open(libraryFolder, { maxItemBytes: 16 * 1024 * 1024 });
+    expect(opened.notes).toEqual([]);
+    const pool = new ServerPool({ resolve: (id) => FAKES[id], connect: stdioConnector({ startTimeoutMs: 10_000 }) });
+    const kept = new LocalStudioHost({ pool, store: ReferenceStore.create(run), library: opened.library! });
+    return { host: kept, server: await startStudioServer({ host: kept, page: readFileSync(PAGE, "utf8") }) };
+  };
+  const stopHost = async (running: { host: LocalStudioHost; server: StudioServer }) => {
+    await running.server.close();
+    await running.host.stop();
+  };
+  try {
+    const first = await startHost();
+    const before = await browser.newPage();
+    try {
+      await before.goto(first.server.url);
+      const chooser = before.waitForEvent("filechooser");
+      await before.getByRole("button", { name: "Add scores" }).click();
+      await (await chooser).setFiles(SCORE);
+      await chooseScore(before, /satb-4bars|Practice SATB/);
+      await before.locator("#kept-scores > summary").click();
+      await expect(before.locator("#kept-scores-list .kept-score")).toHaveCount(1);
+    } finally {
+      await before.close();
+      await stopHost(first);
+    }
+
+    // A new host and a new browser profile: only the library folder remembers the score.
+    const second = await startHost();
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      const traffic: string[] = [];
+      page.on("response", async (response) => {
+        if (response.url().includes("/api/")) traffic.push(await response.text().catch(() => ""));
+      });
+      const violations = cspViolations(page);
+      await page.goto(second.server.url);
+      const library = page.locator("#kept-scores");
+      await expect(library).toBeVisible();
+      await library.locator("summary").click();
+      const row = library.locator(".kept-score");
+      await expect(row).toHaveCount(1);
+      await expect(row).toContainText(/satb-4bars|Practice SATB/);
+      await expect(row).toContainText("version 1");
+      await expect(row.locator(".kept-score-date")).toHaveText(/^\d{4}-\d\d-\d\d \d\d:\d\d$/);
+      await expect(library).toContainText("of 2 GiB used.");
+
+      await row.getByRole("button", { name: /^Open / }).click();
+      await page.getByRole("tab", { name: "View", exact: true }).click();
+      await expect(page.locator("#score-page > svg")).toBeVisible();
+
+      page.once("dialog", (dialog) => void dialog.accept());
+      await row.getByRole("button", { name: /^Delete / }).click();
+      await expect(library.locator(".kept-score")).toHaveCount(0);
+      await expect(page.locator("#kept-scores-status")).toHaveText("Deleted 1 score from the library.");
+      await expect(page.locator("#active-score")).toHaveText("No score selected.");
+      // The page never sees where the library lives.
+      expect(traffic.join("\n")).not.toContain(libraryFolder);
+      expect(violations).toEqual([]);
+    } finally {
+      await context.close();
+      await stopHost(second);
+    }
+    // A third host finds nothing: the delete reached the folder.
+    const opened = ScoreLibrary.open(libraryFolder, { maxItemBytes: 16 * 1024 * 1024 });
+    expect(opened.library?.records()).toEqual([]);
+  } finally {
+    for (const run of runs) rmSync(run, { recursive: true, force: true });
+    rmSync(dirname(libraryFolder), { recursive: true, force: true });
+  }
+});
+
 test.describe("Import, Edit and Compare through the host (phase 5)", () => {
   // Each fake recognition runs for 4 seconds, long enough for the page to cancel it.
   const WORKFLOW_FAKES: Partial<Record<ServerId, LaunchSpec>> = {
@@ -520,6 +653,7 @@ test.describe("with the real synth-mcp and pitch-mcp", () => {
     const calls = liveCalls(page);
     await openSoprano(page, realServer.url);
     await practice(page);
+    await startingPitches(page);
     await coach(page, /on_pitch/);
     expect(calls.filter((call) => call.tool === "push_audio_chunk").length).toBeGreaterThan(0);
     expect(violations).toEqual([]);

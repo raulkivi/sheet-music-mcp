@@ -18,7 +18,7 @@ import { allowedOrigin } from "./originHeader.ts";
 import { inlineScriptHashes, withSessionToken } from "./pageDocument.ts";
 import { BodyError, readJsonBody, readUploadBody } from "./requestBody.ts";
 import { apiHeaders, pageHeaders } from "./responseHeaders.ts";
-import { API_ROUTE_PATHS, runApiRoute } from "./routes.ts";
+import { API_ROUTE_PATHS, runApiRoute, type RoutedHost } from "./routes.ts";
 import { createSessionToken, tokenMatches } from "./sessionToken.ts";
 import { acceptWebSocket, headerList, type WebSocketPeer } from "./webSocket.ts";
 
@@ -32,7 +32,7 @@ export const DEFAULT_MAX_PENDING_PER_SOCKET = 32;
 export const MAX_FILE_NAME_CHARS = 1024;
 
 export interface StudioServerOptions {
-  host: StudioHost & StudioUploads;
+  host: RoutedHost & StudioUploads;
   /** The built Studio page (dist/rehearsal-studio.html). */
   page: string;
   /** 127.0.0.1 (default) or ::1; anything else is refused. */

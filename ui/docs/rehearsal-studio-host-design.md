@@ -198,7 +198,7 @@ flowchart LR
   host -->|"stdio"| abc["musicxml-abc-mcp venv"]
   host -->|"stdio"| pitch["pitch-mcp venv"]
   host -->|"stdio"| comparer["comparer-mcp venv"]
-  host --> lib[("Library folder<br/>score versions, kept exports")]
+  host --> lib[("Library folder<br/>kept score versions")]
   host -.->|"optional, owner decision"| kratt["Assistant endpoint"]
 ```
 
@@ -377,7 +377,8 @@ Phase 3 as built (2026-12-21), and where it differs from the row above:
   (mode 0700, files mode 0600, created exclusively) under ids the host chooses (`ref-` and 32 hex
   digits). A product of a call with a `parent` continues the parent's lineage at the next version;
   an older version is then stale. The store lives for one run and is removed at the stop with the
-  run folder. Decision 5's dedicated library folder that outlives a run is not built yet.
+  run folder. Decision 5's library folder that outlives a run came later (section 5, "The Studio
+  library"): the store adopts the kept scores at the start and reads their content from there.
 - Artifacts (`artifactCopy.ts`): when a tool answers an artifact id (`get_pdf`'s `pdf_id`), the host
   reads it at once through the chunk tool, 1 MiB at a time, checks every chunk (offset, base64,
   length, end), keeps it in the store and hands the page a reference in place of the server's id.
@@ -393,7 +394,7 @@ Phase 3 as built (2026-12-21), and where it differs from the row above:
   `score-partwise` or `score-timewise` root) of at most 16 MiB. The file name only becomes a label
   (base name, no control characters, at most 100 characters); it is never used as a path. The
   host's own `importFiles` settles `FEATURE_UNAVAILABLE`, because the host has no picker.
-- Compressed MusicXML (`.mxl`) is refused with a message that says so.
+- Compressed MusicXML (`.mxl`) was refused in this phase; the follow-ups below unpack it.
 - Contract fixtures: render-mcp's recorded `render_page_svg` result replays through the host
   (`host.test.ts`). `get_pdf` and `read_pdf_chunk` have no recorded fixture yet (they are in the
   recorder's not-recorded list), so their replay is covered by the real render-mcp tests instead:
@@ -418,9 +419,9 @@ Phase 4 as built (2026-12-21), and where it differs from the row above:
   adapters call a few tools the action map does not name; `ADAPTER_TOOLS` lists each with the page
   source that calls it (a test checks the source still names it): synth-mcp's `get_score_xml`
   and pitch-mcp's `load_score`, `list_sessions` and `get_score_for_session`. Left out on purpose:
-  `start_practice` and `get_current_position` (they open or poll the server microphone) and
-  `starting_pitches` (it writes a file and answers its path). The Studio's "starting pitches"
-  button therefore shows its failure notice on the local host.
+  `start_practice` and `get_current_position` (they open or poll the server microphone).
+  `starting_pitches` was left out in this phase too, because it answered its clip only as a file
+  path; since synth-mcp 0.5.0 it answers an `audio_id`, and the follow-ups below allow it.
 - Practice audio: `synthesize`'s `audio_id` is copied at once through `read_audio_chunk`, as
   `get_pdf`'s PDF is (1 MiB chunks, 64 MiB cap), and the page gets an audio reference in its place.
   The page's player pages the track through `read_audio_chunk`; on the local host the Studio's
@@ -433,12 +434,12 @@ Phase 4 as built (2026-12-21), and where it differs from the row above:
   `RESOURCE_NOT_FOUND`.
 - synth-mcp needs a soundfont to render. The host passes `SYNTH_SOUNDFONT_PATH` from its own
   environment to synth-mcp only (`launchConfig.ts` `SERVER_ENV`); no other server gets it.
-- Coach, browser microphone only. Decision 10 names the server microphone as a fallback; this phase
-  leaves it out. `start_monitoring` is refused (`FEATURE_UNAVAILABLE`) unless `source` is
-  `"pushed"`, and the Studio page on the local host disables the "this computer's microphone"
-  choice and, when the browser microphone fails, says so instead of falling back
-  (`practice-coach/coach.ts` `serverMicrophone: false`). A server-microphone fallback would need an
-  explicit choice at host launch; it is not built.
+- Coach, browser microphone only. `start_monitoring` is refused (`FEATURE_UNAVAILABLE`) unless
+  `source` is `"pushed"`, and the Studio page on the local host disables the "this computer's
+  microphone" choice and, when the browser microphone fails, says so and explains how to allow it
+  instead of falling back (`practice-coach/coach.ts` `serverMicrophone: false`). Decision 10 first
+  named pitch-mcp's server microphone as a fallback; the owner dropped that fallback on 2026-12-21,
+  so none is built and none is planned.
 - Sessions belong to a live socket (`coachSessions.ts` `CoachScope`): pitch-mcp's session tools
   run only on the live WebSocket, never through a plain `invoke`; a socket holds at most one
   session, and opening a second stops the first; a socket can use only the session it opened, and
@@ -566,10 +567,10 @@ Phase 7 as built so far (2026-12-21), and what waits on the owner:
   `release-evidence check --suite studio-host <commit>` is blocked (`missing-note`) until a run is
   recorded on that commit (`tools/release-evidence/tests/test_cli.py` "TestStudioHost").
   `release-evidence suite-for studio-host` names the suite for whatever releases the host. The
-  Studio host has no tag and no publishing workflow, so nothing in CI runs this gate yet: the
-  first release from a checkout is gated by the owner running the check, and a later publishing
-  workflow must call it as `publish.yml` does for the servers. No server release and no ordinary
-  CI job needs this evidence.
+  Studio host has no tag and no publishing workflow, so nothing in CI runs this gate: the first
+  release is from a checkout only (decision 7) and is gated by the owner running the check. Should
+  a publishing workflow ever be added, it must call the check as `publish.yml` does for the
+  servers. No server release and no ordinary CI job needs this evidence.
 - Coach hardening from the phase 4 security review: a session is forgotten only once pitch-mcp
   confirmed its stop (or answered `SESSION_NOT_FOUND`). A session that a new `load_score` replaces
   is no longer usable but stays owed: the host stops it before opening the next one, opens nothing
@@ -578,9 +579,94 @@ Phase 7 as built so far (2026-12-21), and what waits on the owner:
   `MAX_LIVE_COACH_SESSIONS` (4) hold a Coach session at once; beyond that `load_score` is refused
   before pitch-mcp is called, and a place frees when a socket's session stops or the socket closes.
 - Waits on the owner: recording the `studio-host` run on the release commit and pushing the note;
-  the decision on the npm package (decision 7: only once phase 7 passes); phase 6, which the
-  first release scope (decision 8) does not need. The `studio-host` evidence suite does not yet
+  phase 6, which the first release scope (decision 8) does not need. Distribution is decided
+  (decision 7): checkout only, with no npm package and no publishing workflow. The `studio-host` evidence suite does not yet
   cover Import, Edit or Compare (phase 5).
+
+Follow-ups after phase 5 (2026-12-21):
+
+- Starting pitches: synth-mcp 0.5.0's `starting_pitches` answers its clip as `audio_id` and
+  `byte_length` in the structured content (no path there), read with `read_audio_chunk` like a
+  `synthesize` track. `ADAPTER_TOOLS` allows it (called from `practice-player/player.ts`). The
+  host copies the clip at once into an audio reference and hands the page the reference's id as
+  the `audio_id`, as for a track; `output_path` and `musicxml_path` are refused with
+  `PATH_REJECTED` before synth-mcp is called. Without a clip (`audio_unavailable`, no
+  `audio_id`) the answer passes as data and the page shows the note names only. The Studio's
+  bridge keeps the latest clip apart from the two tracks it keeps, so asking for the starting
+  pitches never drops a playing track; the player reads the clip through the bridge (one `read`
+  of the reference) and plays it from a `data:` URL.
+- Compressed MusicXML (`.mxl`) uploads (`mxl.ts`, `uploads.ts` `prepareUpload`): a score upload
+  whose first bytes are `PK\x03\x04` is unpacked by the host, with no new dependency (a minimal
+  ZIP reader on `node:zlib`). Only the contained score is kept, as a normal score reference; the
+  archive is never passed to a server or kept. The upload is bounded by the 16 MiB upload limit
+  and the inflated score by the same 16 MiB score limit. The reader takes the central directory
+  only from an archive on one disk, without ZIP64, with at most 64 entries, none encrypted, each
+  stored or deflated; an entry with a data descriptor is read with the directory's size and
+  CRC-32. The score is the first `rootfile` `full-path` of `META-INF/container.xml` (read by a
+  bounded, linear scan of at most 64 KiB, no XML parser), else the single top-level `.musicxml`
+  or `.xml` entry outside `META-INF/`. An entry name is only looked up in the directory, never
+  used as a path; an archive with a name that climbs (`..`), starts with `/`, holds a backslash or
+  NUL, or names one entry twice is refused as a whole. Inflating stops at the declared size (at
+  most the score limit), so an archive that inflates to more allocates no more than that; the
+  size and the CRC-32 must match. The score then passes the same checks as a plain upload (UTF-8,
+  no NUL, the safe DOCTYPE, a score root); an archive inside the archive is not unpacked. Every
+  refusal has a fixed message (`UNSUPPORTED_FORMAT`, or `FILE_TOO_LARGE` for a score over the
+  limit), with nothing from the archive in it. The page's file picker accepts `.mxl`; the page
+  has no drop zone.
+- The library (`library.ts`, `libraryLocation.ts`; owner decisions of 2026-12-21): scores kept
+  between runs. See "The Studio library" below.
+
+The Studio library (follow-up after phase 5):
+
+- Where: the operating system's per-user application data folder, in
+  `sheet-music-studio/library` (Linux and other Unix systems: `$XDG_DATA_HOME` when it is an
+  absolute path, else `~/.local/share`; macOS: `~/Library/Application Support`; Windows:
+  `%LOCALAPPDATA%`, else the profile's `AppData\Local`). `--library DIR` moves it and
+  `--no-library` turns it off (they cannot be combined); `--check` runs keep nothing. The location
+  is launch configuration only: no request can read, set or change it, and the page never learns
+  it. The script prints it on its own console (`Library: <folder>` or `Library: off`).
+- What: scores only. A score the page uploads (plain or `.mxl`), the score an ABC edit produces
+  (`apply_abc_edit`) and a recognized score (`get_recognized_score`) are kept with their id,
+  lineage, version, label, kind, provenance, size and the time they were kept (`toolRules.ts`
+  `KEPT_SCORES`). Audio, PDFs, page images, previews and comparisons are never kept; they are made
+  again when needed. A kept score keeps its reference id in later runs, so the page's stored
+  recent scores and resume data still work after a restart.
+- How: the folder must be a real directory (not a symbolic link) owned by the current user and
+  not writable by the group or others (POSIX); the host creates it with mode 0700 when it is
+  missing, and refuses it otherwise (with `--library` the start stops; for the default folder the
+  run keeps nothing and says why on the console). Each score is one file under a random name the
+  host chooses, created exclusively with mode 0600 and `O_NOFOLLOW`; it is read through an
+  `lstat` check and an `O_NOFOLLOW` open, and must still be the same regular file of the recorded
+  size. `index.json` is written atomically (a new temporary file, then a rename). On load every
+  entry is checked: unknown keys are dropped, the id must have the host's format (`ref-` and 32
+  hex digits), the file name the host's own format, the file must be a regular file in the folder
+  with the recorded size, and its content must pass the score check (`checkScoreText`) again. A
+  corrupt, linked or oversized (over 16 MiB) index is ignored with a note on the console; it never
+  stops the host.
+- Caps: at most 2 GiB together, and one score at most the 16 MiB score limit, both checked before
+  anything is written; the run folder's own 1 GiB cap stays separate. When the library is full a
+  new score is refused (`FILE_TOO_LARGE`, "The Studio library is full (2 GiB), so this score
+  cannot be kept.", with the hint to delete scores from the Library list) and nothing of it is
+  kept, in the library or in the run. Nothing is ever removed from the library automatically; the
+  run folder is still swept at stop and start as before.
+- The API: two routes behind the same token, Host and Origin checks as every other,
+  `/api/library` (`listLibrary`: the kept scores newest first, the bytes used, the cap and whether
+  it is full; `available: false` when the run keeps nothing) and `/api/library/delete`
+  (`deleteFromLibrary`: one version, or every version of its lineage with `wholeLineage`). A
+  deleted, forged or never issued id answers `RESOURCE_NOT_FOUND`. The kit declares them in
+  `StudioLibrary.ts`, an optional port beside `StudioHost`.
+- The page: a "Library" list (`apps/rehearsal-studio/hostLibrary.ts`, `hostLibraryDom.ts`) above
+  the workflow tabs, shown only when the host keeps scores. Each row shows the label, version and
+  date, with Open, Delete and, for a score with more than one kept version, Delete all versions;
+  every delete asks for confirmation. It shows the space used and, when the library is full, says
+  so and asks to delete scores. Kept scores are also added to the page's own score list.
+- Known limits: one Studio host per library folder at a time (two hosts over one folder can lose
+  each other's index changes); only the library folder itself is checked, not the folders above
+  it; a file the index no longer names (left by a host killed between writing the file and the
+  index) is not removed; when a score cannot be written to the library it is refused, not kept for
+  the run only; the page uses the same reference ids across runs, so anyone who learns an id from
+  an earlier run's page can use it in a later run of the same host (it still needs the run's
+  token).
 
 Dependencies outside this plan: Core C3 cleanup for generated files
 (`sheet-music-mcp-core/docs/remediation-plan.md:25`) and the MCP Apps plan phases 1 and 2
@@ -597,12 +683,12 @@ the suggested default was taken; the owner may revise those.
 | 2 | Host language and location | TypeScript in `ui/packages/studio-host`, because the contract types live in `ui/` and the stdio client is already used there | Default taken, owner may revise |
 | 3 | How servers are launched | Both, from one config file: `uvx <server>` for published packages, `uv run --directory <server>` for local checkouts | Default taken, owner may revise |
 | 4 | Assistant (Kratt) | No assistant in the first release (`assistant: "not_configured"`); revisit after coaching works | Owner |
-| 5 | Library location and retention | Generated server outputs follow the 30-day rule (`SHEET_MUSIC_OUTPUT_RETENTION_DAYS`, being added to the core). The host's own library folder is dedicated and kept until the user deletes it | Owner (retention); default taken for the library folder, owner may revise |
+| 5 | Library location and retention | Generated server outputs follow the 30-day rule (`SHEET_MUSIC_OUTPUT_RETENTION_DAYS`, being added to the core). The host's library keeps scores only, in the per-user application data folder (`sheet-music-studio/library`), private to the user, at most 2 GiB, kept until the user deletes them; `--library DIR` moves it and `--no-library` turns it off (decided 2026-12-21; section 5, "The Studio library") | Owner |
 | 6 | Stop shipping the Studio page in the six wheels (STU-1 option A) | Yes, in phase 0 (saves about 53 MB across six wheels, `rehearsal-studio-remediation-plan.md:31`) | Default taken, owner may revise |
-| 7 | Distribution of the host | A script run from a checkout for the first release; an npm package once phase 7 passes | Default taken, owner may revise |
+| 7 | Distribution of the host | The first release is checkout only: a script run from a checkout of this repository, with no npm package and no publishing workflow (decided 2026-12-21; earlier default: an npm package once phase 7 passes) | Owner |
 | 8 | First release scope | View, Practice and Coach (phases 0 to 4); import, edit and compare later | Owner |
 | 9 | Network exposure | Loopback only; LAN access would need its own security review | Owner |
-| 10 | Microphone source in Coach | Browser microphone pushed through the host; pitch-mcp's server microphone as the fallback the Practice Coach already has (`pitch-mcp/docs/requirements.md:67-69`) | Default taken, owner may revise |
+| 10 | Microphone source in Coach | Browser microphone pushed through the host, only. The server-microphone fallback is dropped (decided 2026-12-21; earlier default: pitch-mcp's server microphone as the fallback the Practice Coach has). When the browser refuses the microphone, the page explains how to allow it; `start_monitoring` with any other source stays refused (`FEATURE_UNAVAILABLE`) | Owner |
 
 ## 7. Run it
 
@@ -616,6 +702,8 @@ npm run studio-host                                   # serve the Studio; all si
 npm run studio-host -- --port 4180                    # a fixed port on 127.0.0.1 (default: a free one)
 npm run studio-host -- --config studio-host.json      # per server: uvx or a checkout folder
 npm run studio-host -- --server-logs                  # also show the servers' own logs
+npm run studio-host -- --library ~/choir-scores       # keep scores between runs in this folder
+npm run studio-host -- --no-library                   # keep no scores after the run stops
 npm run studio-host -- --check                        # print each server's health once, then stop
 ```
 
@@ -671,7 +759,8 @@ Setup Doctor report says why a server is degraded or not ready. Ctrl+C at any po
 with status 130. In both modes each run gets a new temporary folder, removed afterwards, that holds
 the host's references (uploads and copied results). Server output goes there too, unless
 `--output-root` names another folder; folders left by runs that were killed hard are removed at the
-next start (section 8).
+next start (section 8). Scores kept in the library (section 5, "The Studio library") live outside
+the run folder and are never removed by a stop or a start.
 
 ## 8. Security model
 
@@ -685,10 +774,10 @@ test fails when the measure is removed.
 |---------|------|
 | Only the six known servers start, each with a fixed command and argument list (`uv run --frozen --directory <folder> <server>` or `uvx <server>[==<version>]`), never through a shell. A config with another server name, a `command`, `args` or any other field, or a version that is not a plain version string, is refused. No request can set or change the config: it is read once at start, and the API has no route for it. | `launchConfig.test.ts`; `host.test.ts` "builds launches from the config"; `http/routes.test.ts` "offers the StudioHost methods only" |
 | Children receive a fixed set of environment variables (path, home, locale, temporary folder, uv cache, certificate settings) plus their own output root, and synth-mcp its `SYNTH_SOUNDFONT_PATH`; nothing else from the host's environment, and no `VIRTUAL_ENV`. Proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and the lower-case forms) reach servers started with uvx only, never checkout servers. | `launchConfig.test.ts` "passes only a fixed set of variables", "passes proxy settings to published packages only", "passes synth-mcp its soundfont setting, and no other server" |
-| The host calls only tools on a per-server allow-list: `health_check` everywhere, the tools the Studio's action map names for View, PDF export, Practice, the Coach, Edit, Compare and Import, and the few the adapters call besides (`cancel_recognition` among them), each listed with the page source that calls it. No allowed tool writes a server file, returns a path or needs one; the server-microphone tools (`start_practice`, `get_current_position`), `starting_pitches`, `recognize_sheet_to_file` and `export_diff_scores` are left out; chunk tools are for the host's own reads, never the page's, except `get_source_preview`, which the host reads whole and answers as an image reference. An unknown server or a tool outside the list is refused (`TOOL_UNAVAILABLE`) before any server is started or called. | `allowlist.test.ts` (including "leaves out the tools that open the server microphone, write a file or read a path", "lists, for each adapter tool, the page source that calls it"); `callPlan.test.ts` "refuses an unknown server, a tool outside the allow-list and a chunk tool"; `host.test.ts` "refuses an unknown server", "refuses a tool outside the allow-list", "refuses the page a chunk read and starting_pitches, which writes a file" |
+| The host calls only tools on a per-server allow-list: `health_check` everywhere, the tools the Studio's action map names for View, PDF export, Practice, the Coach, Edit, Compare and Import, and the few the adapters call besides (`cancel_recognition` among them), each listed with the page source that calls it. No allowed tool writes a server file, returns a path or needs one; the server-microphone tools (`start_practice`, `get_current_position`), `recognize_sheet_to_file` and `export_diff_scores` are left out; chunk tools are for the host's own reads, never the page's, except `get_source_preview`, which the host reads whole and answers as an image reference. An unknown server or a tool outside the list is refused (`TOOL_UNAVAILABLE`) before any server is started or called. | `allowlist.test.ts` (including "leaves out the tools that open the server microphone, write a file or read a path", "lists, for each adapter tool, the page source that calls it"); `callPlan.test.ts` "refuses an unknown server, a tool outside the allow-list and a chunk tool"; `host.test.ts` "refuses an unknown server", "refuses a tool outside the allow-list", "refuses the page a chunk read" |
 | Recognition jobs belong to one live socket: the job tools run on the live socket only; the page holds the host's job id, never omr-mcp's, and another socket cannot name it; one job per socket and at most 2 host-wide; at most 60 minutes a job. The host calls `cancel_recognition` when the page cancels, when the start is aborted, when the time runs out and for every job of a closed socket (also a start still running at the close); after that it answers the job's status itself and refuses its score, so a late result never reaches the page. Status answers carry only known keys, and none that holds a local path. | `recognition.test.ts` "runs on a live socket only", "keeps another socket from naming the job", "calls cancel_recognition when the page cancels, and discards a late status and the score", "cancels a job whose start the page aborted", "cancels every running job when its socket closes", "cancels a job that runs longer than the bound", "runs one job per socket and at most 2 across sockets", "polls with the server's id, and shows the page only the known status keys, with no path", "RecognitionScope"; `e2e/local-host.spec.ts` "canceling a recognition cancels the job on omr-mcp, and closing the page cancels a running one" |
 | Server ids that name something on the server never reach the page: `musicxml_to_abc`'s `abc_id` is dropped and `apply_abc_edit` refuses one; `compare_scores`' `diff_id` becomes a comparison reference that `get_diff_scores` takes back for that server only. Scores in results (`apply_abc_edit`, forced to `return: "inline"`; `get_recognized_score`; `get_diff_scores`) become score references; a result that names a file instead (`*_path`) or holds no MusicXML is refused and nothing is kept. | `editCompare.test.ts` "never hands the page the server's abc_id", "refuses an abc_id input", "asks for the score inline even when the page names no return mode, and refuses any other mode", "refuses a result that names a file instead of carrying the score", "hands the page a comparison reference in place of the server's diff_id", "answers get_diff_scores for the comparison reference only"; `recognition.test.ts` "refuses a recognized score that is not MusicXML, and a preview that is not an image"; `e2e/local-host.spec.ts` phase 5 (no server id on the wire) |
-| A server's artifact id (`synthesize`'s `audio_id`) is copied at once and never reaches the page; where a tool takes one back (`get_score_xml`), the page passes the reference and the host sends the id only for a reference it issued for that server's artifact. | `referenceStore.test.ts` "remembers a server's artifact id for that server only"; `callPlan.test.ts` "takes an artifact input only as a reference this host issued", "refuses a server's own artifact id"; `host.test.ts` "copies synthesize's WAV through read_audio_chunk", "answers get_score_xml for an audio reference it issued", "refuses get_score_xml for an id it did not issue" |
+| A server's artifact id (`synthesize`'s and `starting_pitches`' `audio_id`) is copied at once and never reaches the page; where a tool takes one back (`get_score_xml`), the page passes the reference and the host sends the id only for a reference it issued for that server's artifact. | `referenceStore.test.ts` "remembers a server's artifact id for that server only"; `callPlan.test.ts` "takes an artifact input only as a reference this host issued", "refuses a server's own artifact id"; `host.test.ts` "copies synthesize's WAV through read_audio_chunk", "LocalStudioHost starting pitches" (the clip copied, no clip, `output_path` refused), "answers get_score_xml for an audio reference it issued", "refuses get_score_xml for an id it did not issue" |
 | The server microphone is never turned on from the page: `start_monitoring` is refused unless its source is the pushed browser audio. | `coachSessions.test.ts` "refuses start_monitoring unless the source is the pushed browser audio"; `host.test.ts` "never turns on the server microphone from a page request"; `apps/practice-coach/coach.test.ts` and `e2e/local-host.spec.ts` (the choice is disabled; only `"pushed"` is sent) |
 | Coach sessions belong to one live socket: session tools run on the live socket only; one usable session per socket (a new one stops the old); a socket uses and lists only its own session; the session is stopped on pitch-mcp when the socket closes, also one that opens after the close. A session is forgotten only once pitch-mcp confirmed its stop: a replaced session whose stop failed stays owed, no new session opens while it is owed, and the close stops every owed session. At most 4 sockets hold a Coach session at once, host-wide (`MAX_LIVE_COACH_SESSIONS`). | `coachSessions.test.ts` "CoachScope", "CoachSessionCap"; `host.test.ts` "runs the Coach's session tools on a live socket only", "opens a session, forwards the pushes for it only, and stops it when the socket closes", "keeps a socket from using another socket's session", "holds one session per socket", "stops a session that opens after its socket has closed", "keeps the session a new load_score replaces while pitch-mcp is unreachable", "opens no new session while the one it replaces has not stopped", "holds at most 4 Coach sessions across live sockets"; `http/server.test.ts` "gives each live socket its own scope"; `coachLatency.test.ts` (a real stdio server sees the stop) |
 | Microphone pushes are checked before they are forwarded: 16-bit mono PCM, integer rate 8 to 48 kHz, canonical base64, at most 1.25 s each; one at a time per socket, at most 25 per second and 30 minutes per session. Pushed audio is never written to disk. | `coachSessions.test.ts` "checkPush", "lets one push run at a time", "bounds the push rate", "bounds the audio pushed into one session"; `host.test.ts` "refuses a malformed push"; `coachLatency.test.ts` (no file appears in the run folder) |
@@ -696,7 +785,12 @@ test fails when the measure is removed.
 | Servers never receive a path from the page or the host: an input named like a path, or any argument value that names a local file, is refused with `PATH_REJECTED`; a score reference is replaced by the score's text, and uploaded page images and PDFs (`refs.images` of `start_recognition`, 1 to 20 references, 32 MiB together) by base64 data URLs. No server's input root was widened. | `callPlan.test.ts` "refuses a path input by name", "refuses any argument value that names a local file", "puts a score reference's text where the tool takes the score"; `recognition.test.ts` "sends the pages to omr-mcp as data URLs", "refuses images given as values, paths or other references"; `e2e/local-host.spec.ts` phase 5 (no path or data URL on the wire); `host.test.ts` "refuses a path input and an outdated parent before calling the server" |
 | References handed to the page are opaque ids (`ref-` and 32 random hex digits), never paths, and labels never read as paths. Only a reference this host issued, matched exactly (id, lineage, version, kind), is accepted; an outdated `parent` fails `STALE_REFERENCE`. A server's artifact id never reaches the page. | `referenceStore.test.ts` "hands out opaque, unguessable ids", "refuses a label that would read as a path", "finds only the exact reference it issued", "continues a lineage"; `callPlan.test.ts` "refuses a reference this host did not issue", "refuses a parent it did not issue, and an outdated parent"; `host.test.ts` "copies get_pdf's artifact through read_pdf_chunk and hands the page a PDF reference in place of the server's id" |
 | Reference content lives only in `<run folder>/references` (mode 0700), in files mode 0600 created exclusively (never through an existing file or link), under names the host chooses; the folder is removed at the stop. | `referenceStore.test.ts` "keeps content in its own folder", "never writes through a file or link that is already there", "refuses to open an existing folder"; `cli.test.ts` "keeps references in its own run folder, removed at the stop" |
-| Uploads: uncompressed MusicXML scores (UTF-8, no NUL, a `score-partwise` or `score-timewise` root), PNG or JPEG page images and PDFs, each checked by its content (signature bytes; the kind asked for must match; SVG, HTML and anything else refused), at most 16 MiB each; the client's file name becomes only a label (base name, control characters removed, at most 100 characters). Server artifacts the host copies are bounded to 64 MiB and checked chunk by chunk; a refused or aborted copy keeps nothing. | `uploads.test.ts` (including "refuses SVG, HTML, other images and anything else, whatever the name or the kind asked for"); `recognition.test.ts` "keeps page images and PDFs under names it chooses, typed by their content"; `artifactCopy.test.ts`; `host.test.ts` "stores an uploaded score in its own folder under a name it chooses", "refuses content that is not a score, a kind it does not import, and a file over the bound", "refuses an artifact larger than the bound and keeps nothing of it", "discards the product of a call aborted while its artifact is read" |
+| Uploads: MusicXML scores (UTF-8, no NUL, a `score-partwise` or `score-timewise` root), PNG or JPEG page images and PDFs, each checked by its content (signature bytes; the kind asked for must match; SVG, HTML and anything else refused), at most 16 MiB each; the client's file name becomes only a label (base name, control characters removed, at most 100 characters). Server artifacts the host copies are bounded to 64 MiB and checked chunk by chunk; a refused or aborted copy keeps nothing. | `uploads.test.ts` (including "refuses SVG, HTML, other images and anything else, whatever the name or the kind asked for", "prepareUpload: compressed MusicXML (.mxl)"); `recognition.test.ts` "keeps page images and PDFs under names it chooses, typed by their content"; `artifactCopy.test.ts`; `host.test.ts` "stores an uploaded score in its own folder under a name it chooses", "refuses content that is not a score, a kind it does not import, and a file over the bound", "refuses an artifact larger than the bound and keeps nothing of it", "discards the product of a call aborted while its artifact is read" |
+| Compressed MusicXML (`.mxl`) is unpacked by the host and only the contained score is kept; the archive reaches no server and is not stored. Recognized by its first bytes; one disk, no ZIP64, at most 64 entries, no encryption, stored or deflate only; the score found through `META-INF/container.xml` (a bounded linear scan) or as the single top-level score; entry names never used as paths, and an archive with a climbing, rooted, backslash or NUL name or a repeated name refused; inflating stops at the declared size, at most 16 MiB, and the size and CRC-32 must match; the score then passes the plain upload's checks. No new runtime dependency. | `mxl.test.ts` (each limit: "refuses more than 64 entries", "refuses encrypted entries", "refuses ZIP64 and multi-disk archives", "refuses compression methods other than stored and deflate", "refuses entry names that climb, start at the root, use backslashes or hold NUL, wherever they are", "stops inflating at the cap", "refuses a CRC-32 or a size that does not match the content"); `uploads.test.ts` "checks the contained score exactly as a plain upload"; `host.test.ts` "unpacks a compressed MusicXML (.mxl) upload and keeps only the contained score, never the archive"; `e2e/local-host.spec.ts` ".mxl file picked in the browser" |
+| The library's location is launch configuration only (`--library`, `--no-library` or the per-user default): no request can read, set or change it, and neither the listing, an error nor anything else sent to the page names it. The API has a list route and a delete route only. | `libraryLocation.test.ts`; `cli.test.ts` "moves the library with --library and turns it off with --no-library", "keeps its library in the folder --library names, prints it to the console only and never removes it"; `http/routes.test.ts` "offers the StudioHost methods only"; `libraryHost.test.ts` (no path in any answer); `e2e/local-host.spec.ts` "a score kept in the library is found again after the host restarts" (no path on the wire) |
+| The library folder must be a real directory owned by the current user and not writable by the group or others (POSIX); the host creates it with mode 0700. Scores are files mode 0600 under host-chosen random names, created exclusively without following a link, and read only while they are the same regular file. | `library.test.ts` "creates its folder privately", "never writes through a file or link that is already at the chosen name", "reads a kept score only while it is the same regular file"; `cli.test.ts` "refuses an unsafe --library" |
+| The library index is written atomically and checked entry by entry on load (unknown keys dropped; id and file name in the host's formats; a regular file in the folder with the recorded size; content passing the score check again); a corrupt, linked or oversized index is ignored with a note and never stops the host. | `library.test.ts` "checks every index entry", "ignores a corrupt, linked or oversized index with a note, and never throws"; `libraryHost.test.ts` "does not offer a kept score whose file was changed behind the host's back" |
+| The library keeps scores only, at most 2 GiB together and one score at most 16 MiB, both checked before writing; a score that does not fit is refused with a message that names no path, and nothing of it is kept. A deleted or forged id is `RESOURCE_NOT_FOUND`; deleting one version keeps the others unless the whole lineage is asked for. Nothing is removed automatically. | `library.test.ts` "enforces the total cap and the per-score cap before writing anything", "removes one version and keeps the others, or the whole lineage when asked"; `libraryHost.test.ts` "keeps scores only", "refuses a new score when the library is full", "deletes one version and keeps the others; a deleted or forged id is then not found", "deletes a whole lineage when asked", "finds uploaded and edited scores again in a new run"; `http/server.test.ts` "is required on every API request" (the library routes included) |
 | `deliver` writes nothing on the computer: it names the file, and the page offers the content as a browser download. | `host.test.ts` "names a delivery from the base name it was given, with the kind's extension, and writes nothing"; kit `HttpStudioHost.test.ts` "never reports a delivery it cannot offer"; `apps/rehearsal-studio/browserFiles.test.ts` |
 | At most 12 tool calls run at once and 48 wait; more are refused as busy. Every tool call, discovery's included, has a timeout (120 s) and is aborted when it runs out. | `callLimiter.test.ts`; `host.test.ts` "gives every tool call a timeout", "bounds the number of tool calls running at once" |
 | Errors returned to the page carry no absolute path (POSIX, home, Windows, UNC or `file:` URL) and at most 500 characters, including the reason a server did not start. A host method that throws reaches the page as a fixed message, never its text or stack. | `publicMessage.test.ts`; `host.test.ts` "strips absolute paths"; `pool.test.ts` "keeps absolute paths out of the reason"; `http/server.test.ts` "keeps a host failure's message, paths and stack out of the answer" |

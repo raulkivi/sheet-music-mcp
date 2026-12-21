@@ -123,6 +123,8 @@ export type StudioAction =
   | { type: "setup/checking" }
   | { type: "setup/checked"; reports: readonly StudioHealthReport[] }
   | { type: "library/added"; references: readonly StudioReference[] }
+  /** Scores deleted from the host's library: their ids are no longer valid anywhere. */
+  | { type: "library/removed"; ids: readonly string[] }
   | { type: "score/selected"; reference: StudioReference }
   | { type: "score/part-selected"; part: string | null }
   | { type: "context/outlined"; outline: ScoreOutline }
@@ -870,6 +872,40 @@ export function studioReducer(state: StudioState, action: StudioAction): StudioS
             action.references.length === 0
               ? "No score was added to the library."
               : `${action.references.length} score${action.references.length === 1 ? "" : "s"} added to the library.`,
+        },
+      };
+      break;
+    }
+    case "library/removed": {
+      if (
+        !Array.isArray(action.ids) ||
+        action.ids.length > 1000 ||
+        !action.ids.every((id) => typeof id === "string" && id.length > 0 && id.length <= 200)
+      ) {
+        throw new Error("Invalid removed score ids.");
+      }
+      const removed = new Set(action.ids);
+      const active = state.preferences.activeScore;
+      const activeRemoved = active !== null && removed.has(active.id);
+      const counterpart = state.transient.library.counterpart;
+      next = {
+        ...state,
+        preferences: {
+          ...state.preferences,
+          activeScore: activeRemoved ? null : active,
+          selectedPart: activeRemoved ? null : state.preferences.selectedPart,
+          selectedBars: activeRemoved ? null : state.preferences.selectedBars,
+          recentScores: state.preferences.recentScores.filter(({ id }) => !removed.has(id)),
+          resume: state.preferences.resume.filter(({ scoreId }) => !removed.has(scoreId)),
+        },
+        transient: {
+          ...state.transient,
+          outline: activeRemoved ? null : state.transient.outline,
+          library: {
+            scores: state.transient.library.scores.filter(({ id }) => !removed.has(id)),
+            counterpart: counterpart !== null && removed.has(counterpart.id) ? null : counterpart,
+          },
+          liveMessage: `${action.ids.length} score${action.ids.length === 1 ? "" : "s"} deleted from the library.`,
         },
       };
       break;

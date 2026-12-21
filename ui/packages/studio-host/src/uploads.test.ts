@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { checkUpload, dataUrl, sourceMediaType, uploadLabel, UPLOAD_KINDS } from "./uploads.ts";
+import { zip } from "./testing.ts";
+import { checkUpload, dataUrl, prepareUpload, sourceMediaType, uploadLabel, UPLOAD_KINDS } from "./uploads.ts";
 
 const SCORE = '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n<score-partwise version="4.0"><part-list/></score-partwise>';
 
@@ -7,6 +8,7 @@ describe("uploadLabel", () => {
   it("keeps only the base name, without the score extension, as a label", () => {
     expect(uploadLabel("Ave verum.musicxml")).toBe("Ave verum");
     expect(uploadLabel("Ave.XML")).toBe("Ave");
+    expect(uploadLabel("Ave verum.mxl")).toBe("Ave verum");
     expect(uploadLabel("../../etc/passwd")).toBe("passwd");
     expect(uploadLabel("C:\\Users\\singer\\Kyrie.musicxml")).toBe("Kyrie");
     expect(uploadLabel("Lauda\u0000 Sion\u202e.musicxml")).toBe("Lauda Sion");
@@ -83,6 +85,37 @@ describe("checkUpload", () => {
       expect(error!.error, name).not.toMatch(/\//);
     }
     expect(checkUpload("score", Buffer.from([0x50, 0x4b, 0x03, 0x04]))!.error).toMatch(/compressed/i);
+  });
+});
+
+describe("prepareUpload: compressed MusicXML (.mxl)", () => {
+  const CAP = 1024 * 1024;
+  const archive = (score: string) => zip([{ name: "META-INF/container.xml", data: '<container><rootfiles><rootfile full-path="s.musicxml"/></rootfiles></container>' }, { name: "s.musicxml", data: score }]);
+
+  it("keeps a plain score as it is, and only the contained score of an archive", () => {
+    expect(prepareUpload("score", Buffer.from(SCORE), CAP)).toEqual({ ok: true, bytes: Buffer.from(SCORE) });
+    const outcome = prepareUpload("score", archive(SCORE), CAP);
+    expect(outcome.ok).toBe(true);
+    if (outcome.ok) expect(Buffer.from(outcome.bytes).toString("utf8")).toBe(SCORE);
+  });
+
+  it("checks the contained score exactly as a plain upload: a safe DOCTYPE and a score root", () => {
+    const unsafe = '<?xml version="1.0"?><!DOCTYPE score-partwise [<!ENTITY x SYSTEM "file:///etc/passwd">]><score-partwise>&x;</score-partwise>';
+    for (const inner of [unsafe, "<!doctype html><html><script>alert(1)</script></html>", "<svg/>"]) {
+      expect(prepareUpload("score", archive(inner), CAP), inner).toMatchObject({ ok: false, error: { code: "UNSUPPORTED_FORMAT" } });
+      expect(checkUpload("score", Buffer.from(inner)), inner).toMatchObject({ code: "UNSUPPORTED_FORMAT" });
+    }
+    // An archive inside the archive is not unpacked again.
+    expect(prepareUpload("score", zip([{ name: "s.xml", data: archive(SCORE) }]), CAP)).toMatchObject({ ok: false, error: { code: "UNSUPPORTED_FORMAT" } });
+  });
+
+  it("bounds the contained score by the score limit", () => {
+    expect(prepareUpload("score", archive(SCORE), 16)).toMatchObject({ ok: false, error: { code: "FILE_TOO_LARGE" } });
+  });
+
+  it("unpacks archives for scores only: a page image or PDF that is an archive is refused", () => {
+    expect(prepareUpload("source-image", archive(SCORE), CAP)).toMatchObject({ ok: false, error: { code: "UNSUPPORTED_FORMAT" } });
+    expect(prepareUpload("pdf", archive(SCORE), CAP)).toMatchObject({ ok: false, error: { code: "UNSUPPORTED_FORMAT" } });
   });
 });
 

@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +13,14 @@ import { OWNER_FILE, RUN_FOLDER_PREFIX } from "./runFolders.ts";
 
 describe("parseCliArgs", () => {
   it("defaults to serving the page for the checkout that holds this package", () => {
-    expect(parseCliArgs([], "/repo")).toEqual({ kind: "checkout", repoRoot: "/repo", serverLogs: false, mode: "serve", port: 0 });
+    expect(parseCliArgs([], "/repo")).toEqual({
+      kind: "checkout",
+      repoRoot: "/repo",
+      serverLogs: false,
+      mode: "serve",
+      port: 0,
+      library: { kind: "default" },
+    });
   });
 
   it("reads a config file, an output root, a port, the check mode and the server log switch", () => {
@@ -24,6 +31,7 @@ describe("parseCliArgs", () => {
       serverLogs: true,
       mode: "serve",
       port: 4180,
+      library: { kind: "default" },
     });
     expect(parseCliArgs(["--checkout", "/other", "--check"], "/repo")).toMatchObject({ kind: "checkout", repoRoot: "/other", mode: "check" });
   });
@@ -40,6 +48,14 @@ describe("parseCliArgs", () => {
     for (const port of ["-1", "65536", "80a", "1.5", ""]) {
       expect(() => parseCliArgs(["--port", port], "/repo"), port).toThrow(UsageError);
     }
+  });
+
+  it("moves the library with --library and turns it off with --no-library, not both", () => {
+    expect(parseCliArgs(["--library", "/scores"], "/repo")).toMatchObject({ library: { kind: "folder", folder: "/scores" } });
+    expect(parseCliArgs(["--no-library"], "/repo")).toMatchObject({ library: { kind: "off" } });
+    expect(() => parseCliArgs(["--library"], "/repo")).toThrow(UsageError);
+    expect(() => parseCliArgs(["--library", "/scores", "--no-library"], "/repo")).toThrow(/not both/);
+    expect(() => parseCliArgs(["--no-library", "--library", "/scores"], "/repo")).toThrow(/not both/);
   });
 
   it("recognizes help", () => {
@@ -153,6 +169,86 @@ describe("main, serving the page", () => {
     expect(await exit).toBe(130);
     expect(readdirSync(temp).filter((name) => name.startsWith(RUN_FOLDER_PREFIX))).toEqual([]);
     expect(existsSync(outputRoot)).toBe(true);
+  });
+
+  it("keeps its library in the folder --library names, prints it to the console only and never removes it", async () => {
+    const temp = folder("studio-host-cli-tmp-");
+    const library = join(folder("studio-host-cli-library-"), "kept");
+    const pageFile = join(folder("studio-host-cli-page-"), "rehearsal-studio.html");
+    writeFileSync(pageFile, "<!doctype html><html><head></head><body></body></html>");
+    const signals = new EventEmitter();
+    const stdout = new PassThrough();
+    let printed = "";
+    stdout.on("data", (chunk: Buffer) => (printed += chunk.toString()));
+    const defaultFolder = join(folder("studio-host-cli-default-"), "unused");
+    const exit = main(["--checkout", folder("studio-host-cli-checkout-"), "--library", library], {
+      signals,
+      stdout,
+      stderr: new PassThrough(),
+      pageFile,
+      tempDir: temp,
+      libraryFolder: defaultFolder,
+    });
+    while (!/http:\/\/127\.0\.0\.1:\d+\//.test(printed)) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(printed).toContain(`Library: ${library}`);
+    expect(statSync(library).isDirectory()).toBe(true);
+    if (process.platform !== "win32") expect(statSync(library).mode & 0o777).toBe(0o700);
+    expect(existsSync(defaultFolder)).toBe(false);
+    const page = await get(/http:\/\/127\.0\.0\.1:\d+\//.exec(printed)![0]);
+    expect(page.body).not.toContain(library);
+    signals.emit("SIGINT");
+    expect(await exit).toBe(130);
+    expect(statSync(library).isDirectory()).toBe(true);
+  });
+
+  it("uses the per-user folder by default, keeps nothing with --no-library, and refuses an unsafe --library", async () => {
+    const pageFile = join(folder("studio-host-cli-page-"), "rehearsal-studio.html");
+    writeFileSync(pageFile, "<!doctype html><html><head></head><body></body></html>");
+    const run = async (argv: string[], libraryFolder: string) => {
+      const signals = new EventEmitter();
+      const stdout = new PassThrough();
+      const stderr = new PassThrough();
+      let printed = "";
+      let noted = "";
+      stdout.on("data", (chunk: Buffer) => (printed += chunk.toString()));
+      stderr.on("data", (chunk: Buffer) => (noted += chunk.toString()));
+      const exit = main(["--checkout", folder("studio-host-cli-checkout-"), ...argv], {
+        signals,
+        stdout,
+        stderr,
+        pageFile,
+        tempDir: folder("studio-host-cli-tmp-"),
+        libraryFolder,
+      });
+      const settled = await Promise.race([exit, (async () => {
+        while (!/http:\/\/127\.0\.0\.1:\d+\//.test(printed)) await new Promise((resolve) => setTimeout(resolve, 10));
+        return undefined;
+      })()]);
+      if (settled === undefined) {
+        signals.emit("SIGINT");
+        await exit;
+      }
+      return { code: settled, printed, noted };
+    };
+    const perUser = join(folder("studio-host-cli-default-"), "sheet-music-studio", "library");
+    const byDefault = await run([], perUser);
+    expect(byDefault.printed).toContain(`Library: ${perUser}`);
+    expect(existsSync(perUser)).toBe(true);
+
+    const off = join(folder("studio-host-cli-default-"), "library");
+    const none = await run(["--no-library"], off);
+    expect(none.printed).toContain("Library: off");
+    expect(existsSync(off)).toBe(false);
+
+    if (process.platform !== "win32") {
+      const target = folder("studio-host-cli-target-");
+      const link = join(folder("studio-host-cli-link-"), "library");
+      symlinkSync(target, link);
+      const refused = await run(["--library", link], off);
+      expect(refused.code).toBe(2);
+      expect(refused.noted).toMatch(/library/i);
+      expect(refused.printed).not.toMatch(/http:\/\//);
+    }
   });
 
   it("stops before listening when uv is missing, and says how to fix it", async () => {

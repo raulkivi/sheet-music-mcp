@@ -108,10 +108,12 @@ export function localStudioConnection(
 ): { host: StudioHost; bridge: HostBridge; options: StudioMountOptions } | undefined {
   const token = takeSessionToken(doc);
   if (token === undefined) return undefined;
+  const host = new HttpStudioHost({ origin: win.location.origin, token, ...(files === undefined ? {} : { files }) });
   return {
-    host: new HttpStudioHost({ origin: win.location.origin, token, ...(files === undefined ? {} : { files }) }),
+    host,
     bridge: new StandaloneBridge(win),
-    // The local host never opens pitch-mcp's server microphone from a page request.
-    options: { serverMicrophone: false },
+    // The local host never opens pitch-mcp's server microphone from a page request. Its library
+    // route says whether this run keeps scores between runs; the list stays hidden when not.
+    options: { serverMicrophone: false, library: host },
   };
 }

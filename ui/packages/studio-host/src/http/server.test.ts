@@ -71,6 +71,16 @@ class StubHost implements StudioHost {
     return { ok: true as const, references: [] };
   }
 
+  async listLibrary() {
+    this.calls.push({ method: "listLibrary" });
+    return { ok: true as const, available: true as const, items: [], usedBytes: 0, capBytes: 1024, full: false };
+  }
+
+  async deleteFromLibrary(request: unknown) {
+    this.calls.push({ method: "deleteFromLibrary", argument: request });
+    return { ok: true as const, removed: [] };
+  }
+
   async ask(request: unknown) {
     this.calls.push({ method: "ask", argument: request });
     return { ok: false, error: { error: "No assistant.", code: "ASSISTANT_UNAVAILABLE", recoverable: true } } as never;
@@ -360,6 +370,17 @@ describe("the API routes", () => {
     expect((await api(server, STUDIO_WIRE.paths.read, {})).status).toBe(400);
     expect((await api(server, "/api/nothing")).status).toBe(404);
     expect((await send(server, { path: "/elsewhere" })).status).toBe(404);
+  });
+
+  it("lists and deletes library scores through the fixed routes, with the request as sent", async () => {
+    const { server, host } = await start();
+    const listing = JSON.parse((await api(server, STUDIO_WIRE.paths.library)).body);
+    expect(listing).toEqual({ ok: true, available: true, items: [], usedBytes: 0, capBytes: 1024, full: false });
+    const request = { reference: { id: "ref-1" }, wholeLineage: true };
+    await api(server, STUDIO_WIRE.paths.libraryDelete, { request });
+    expect(host.calls).toEqual([{ method: "listLibrary" }, { method: "deleteFromLibrary", argument: request }]);
+    expect((await api(server, STUDIO_WIRE.paths.libraryDelete, {})).status).toBe(400);
+    expect(JSON.stringify(listing)).not.toMatch(/folder|path|dir/i);
   });
 
   it("keeps a host failure's message, paths and stack out of the answer (security 7)", async () => {

@@ -1125,6 +1125,39 @@ describe("Studio shell host boundary", () => {
     expect(ui.state?.preferences.recentScores).toEqual([imported]);
   });
 
+  it("lists kept scores, opens one and forgets deleted ones, saving the preferences", async () => {
+    const host = new FakeStudioHost({
+      imports: [
+        { kind: "score", label: "Ave verum" },
+        { kind: "score", label: "Locus iste" },
+      ],
+    });
+    const preferences = new MemoryPreferences();
+    const ui = new MemoryUi();
+    const editor = new TrackingEditor();
+    const shell = new StudioShell(host, preferences, ui, undefined, undefined, undefined, undefined, editor);
+    await shell.start();
+    const imported = await host.importFiles({ accept: ["score"], multiple: true });
+    if (!imported.ok) throw new Error("import failed");
+    const [first, second] = imported.references;
+
+    shell.addKeptScores([first!, second!]);
+    expect(ui.state!.transient.library.scores.map(({ id }) => id)).toEqual([first!.id, second!.id]);
+    expect(ui.state!.preferences.activeScore).toBeNull();
+
+    await shell.openKeptScore(second!);
+    expect(ui.state!.preferences.activeScore).toEqual(second);
+    const saves = preferences.saves;
+    const resets = editor.resets;
+
+    await shell.forgetScores([second!.id]);
+    expect(ui.state!.transient.library.scores.map(({ id }) => id)).toEqual([first!.id]);
+    expect(ui.state!.preferences.activeScore).toBeNull();
+    expect(ui.state!.preferences.recentScores).toEqual([]);
+    expect(preferences.saves).toBeGreaterThan(saves);
+    expect(editor.resets).toBeGreaterThan(resets);
+  });
+
   it("prepares and delivers audio through the Task 5 synthesis adapter", async () => {
     const host = new FakeStudioHost({
       imports: [{ kind: "score", label: "Ave verum" }],

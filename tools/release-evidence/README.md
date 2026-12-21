@@ -68,13 +68,13 @@ For each row, answer `p`, `f` or `s` and add an optional note, such as the rende
 
 ### Rehearsal Studio host: one complete workflow
 
-The Studio host (`ui/packages/studio-host`) has no release tag and no publishing workflow yet: its
-first release runs from a checkout (decision 7 in
+The Studio host (`ui/packages/studio-host`) has no release tag and no publishing workflow: its
+first release is checkout only, with no npm package (decision 7 in
 [`ui/docs/rehearsal-studio-host-design.md`](../../ui/docs/rehearsal-studio-host-design.md)). Its gate
 is the `studio-host` suite: `release-evidence check --suite studio-host <commit>` stays blocked
-(`missing-note`) until the owner records a run on that commit. A later workflow that publishes the
-host must ask `release-evidence suite-for studio-host` and check each suite, as `publish.yml` does
-for the servers. No server release needs this suite.
+(`missing-note`) until the owner records a run on that commit. Should a workflow that publishes the
+host ever be added, it must ask `release-evidence suite-for studio-host` and check each suite, as
+`publish.yml` does for the servers. No server release needs this suite.
 
 ```bash
 cd ui && npm ci && npm run build && cd ..

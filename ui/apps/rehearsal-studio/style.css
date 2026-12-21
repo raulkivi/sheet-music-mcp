@@ -882,6 +882,68 @@ select {
   opacity: 0.3;
 }
 
+/* The local host's Library list: scores kept between runs. */
+.kept-scores {
+  margin: 0 0 12px;
+  border: 1px solid var(--studio-line);
+  border-radius: 10px;
+  background: var(--studio-canvas);
+}
+
+.kept-scores > summary {
+  min-height: var(--kannel-target-min);
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.kept-scores > p {
+  margin: 4px 12px;
+}
+
+.kept-scores-full {
+  color: var(--studio-danger);
+  font-weight: 600;
+}
+
+.kept-scores-list {
+  margin: 0;
+  padding: 0 12px 4px;
+  list-style: none;
+}
+
+.kept-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--studio-line);
+}
+
+.kept-score-title {
+  font-weight: 600;
+}
+
+.kept-score-date {
+  color: var(--studio-muted);
+  font-size: var(--font-size-xs);
+}
+
+.kept-score-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.kept-score-actions button {
+  min-height: var(--kannel-target-min);
+}
+
 .practice-drawer {
   border: 1px solid var(--studio-line);
   border-radius: 10px;
