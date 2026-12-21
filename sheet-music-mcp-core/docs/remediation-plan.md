@@ -56,8 +56,9 @@ servers then adopt. Priorities and working rules are defined in the index.
 
 - Resolve a part ID or name that covers all staves of a multi-staff part (needed by SYN-6 and
   ABC-15).
-- Offer `confine_read_path` with image and audio suffixes, so omr and pitch can confine their
-  inputs when decision W2-3 is taken.
+- Done 2026-12-21 for images: `paths.confine_input_path()` is the root check of
+  `confine_read_path` alone (which now calls it), so omr confines its image and PDF inputs and
+  keeps its own type and size checks and codes. Audio (pitch `audio_path`) is still open.
 - Windows: no `os.getuid()` at import, no hard-coded `/tmp`, no `os.killpg` without a guard.
 - Log once when UI assets are absent, so a source install explains why no page appears.
 
