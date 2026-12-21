@@ -1,6 +1,6 @@
 # sheet-music-mcp
 
-**Last changed:** 2026-12-20 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 [![Tests](https://github.com/raulkivi/sheet-music-mcp/actions/workflows/tests.yml/badge.svg)](https://github.com/raulkivi/sheet-music-mcp/actions/workflows/tests.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/raulkivi/sheet-music-mcp/badge)](https://scorecard.dev/viewer/?uri=github.com/raulkivi/sheet-music-mcp)
@@ -76,8 +76,11 @@ comparison, export and setup workflows, is built and tested in `ui/` but shipped
 wheel: it needs tools of several servers at once, which one MCP App cannot call. A local Studio
 host is being built ([design](ui/docs/rehearsal-studio-host-design.md)): from a checkout,
 `npm run studio-host` in `ui/` starts the servers and serves the page on `http://127.0.0.1` only,
-and its Setup tab shows each server's health. The View, Practice and Coach workflows through it
-are not done yet; until they are, they run only against the deterministic test hosts.
+and its Setup tab shows each server's health. View, PDF export, Practice and the Coach (with the
+browser microphone) work through it; import, editing, comparing and the assistant do not yet. It
+is not released: the release waits on one complete run in a real browser recorded as release
+evidence. To try it from a checkout, follow
+[Run the Rehearsal Studio on this computer](ui/docs/run-rehearsal-studio.md).
 
 ## Security
 

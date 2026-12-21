@@ -31,7 +31,7 @@ import { SERVER_IDS, type ServerId } from "@sheet-music-mcp/ui-kit/studio/server
 import { isAllowedTool } from "./allowlist.ts";
 import { copyArtifact, DEFAULT_MAX_ARTIFACT_BYTES } from "./artifactCopy.ts";
 import { CallLimiter, CallRefused, type CallLimits } from "./callLimiter.ts";
-import { checkCoachCall, CoachScope, LISTING_TOOL, needsScope, OPENING_TOOL, type Admission } from "./coachSessions.ts";
+import { checkCoachCall, CoachScope, CoachSessionCap, LISTING_TOOL, needsScope, OPENING_TOOL, type Admission } from "./coachSessions.ts";
 import { MAX_ARGS_BYTES, planCall, type CallPlan } from "./callPlan.ts";
 import { stdioConnector, type Connector, type ServerConnection, type StdioConnectorOptions, type ToolCallResult } from "./connection.ts";
 import { launchSpec, type HostConfig } from "./launchConfig.ts";
@@ -65,6 +65,11 @@ function isAborted(signal: AbortSignal | undefined): boolean {
 
 const COACH_SERVER: ServerId = "pitch-mcp";
 const LIVE_ONLY = "The Coach runs on the Studio page's live connection only.";
+const PREVIOUS_NOT_STOPPED = studioError(
+  "SERVER_UNAVAILABLE",
+  "The previous Coach session could not be stopped yet.",
+  "Try again in a moment, or reload the page.",
+);
 
 /** One live socket's view of the host: its calls, and the Coach session it holds. */
 export interface LiveScope {
@@ -104,6 +109,8 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
   readonly #limiter: CallLimiter;
   readonly #maxArtifactBytes: number;
   readonly #maxUploadBytes: number;
+  /** Live Coach sessions across every socket (MAX_LIVE_COACH_SESSIONS). */
+  readonly #coachCap = new CoachSessionCap();
 
   constructor(options: LocalStudioHostOptions) {
     this.#pool = options.pool;
@@ -159,25 +166,32 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
 
   /** A live socket's scope: its calls may use the one Coach session it opens. */
   openLiveScope(): LiveScope {
-    const scope = new CoachScope();
+    const scope = new CoachScope({ cap: this.#coachCap });
     return {
       invoke: (call, options) => this.#invoke(call, options, scope),
       close: async () => {
-        const session = scope.close();
-        if (session !== undefined) await this.#stopSession(session);
+        await Promise.all(scope.close().map((session) => this.#stopSession(session)));
       },
     };
   }
 
-  /** Stops a pitch-mcp session; a failure is ignored, as the session is gone either way. */
-  async #stopSession(sessionId: string): Promise<void> {
+  /**
+   * Stops a pitch-mcp session and tells the scope once the server confirmed it (a stop answered,
+   * or SESSION_NOT_FOUND: the session is gone). True when confirmed. A stop that fails leaves the
+   * session owed; after the close nothing retries it, and pitch-mcp's idle reaper ends it.
+   */
+  async #stopSession(sessionId: string, scope?: CoachScope): Promise<boolean> {
     const acquired = await this.#pool.acquire(COACH_SERVER);
-    if (acquired.availability !== "reachable") return;
+    if (acquired.availability !== "reachable") return false;
     try {
-      await this.#call(acquired.connection, "stop_monitoring", { session_id: sessionId });
+      const result = await this.#call(acquired.connection, "stop_monitoring", { session_id: sessionId });
+      const error = resultError(result, resultData(result));
+      if (error !== undefined && error.code !== "SESSION_NOT_FOUND") return false;
     } catch {
-      // The server stopped or did not answer; its session ends with it or with the idle reaper.
+      return false;
     }
+    scope?.stopped(sessionId);
+    return true;
   }
 
   async #invoke(call: ToolCall, options: InvokeOptions | undefined, scope: CoachScope | undefined): Promise<InvokeOutcome> {
@@ -203,8 +217,11 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
       if (acquired.availability !== "reachable") {
         return failed(studioError("SERVER_UNAVAILABLE", `${plan.server} is ${acquired.availability.replace("_", " ")}.`));
       }
-      const previous = admission?.ok === true ? admission.previous : undefined;
-      if (previous !== undefined) await this.#stopSession(previous);
+      const owed = admission?.ok === true ? (admission.owed ?? []) : [];
+      if (owed.length > 0) {
+        await Promise.all(owed.map((session) => this.#stopSession(session, scope)));
+        if (scope?.owes() === true) return failed(PREVIOUS_NOT_STOPPED);
+      }
       // A session opens on the server whether or not the page still waits, so the call that
       // opens one runs to its end; a session nobody waits for is stopped below.
       const opening = coach && tool === OPENING_TOOL;
@@ -215,9 +232,14 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
       // Only a stop the server confirmed is forgotten; otherwise closing the socket stops it.
       if (coach && tool === "stop_monitoring") scope?.stopped(plan.args.session_id as string);
       if (opening && scope !== undefined && typeof data?.session_id === "string") {
-        if (!scope.opened(data.session_id) || isAborted(signal)) {
-          scope.stopped(data.session_id);
+        // A session nobody waits for is stopped; until the stop is confirmed the scope keeps it,
+        // so closing the socket stops it. After the close, the host stops it here only.
+        if (!scope.opened(data.session_id)) {
           await this.#stopSession(data.session_id);
+          return CANCELED;
+        }
+        if (isAborted(signal)) {
+          await this.#stopSession(data.session_id, scope);
           return CANCELED;
         }
       }

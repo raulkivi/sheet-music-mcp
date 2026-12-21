@@ -54,6 +54,15 @@ requires core 0.3.8 or later, so publish the core first.
   capped at 1 GiB together, and an uploaded score may only name the MusicXML public document
   types.
 
+- **Rehearsal Studio host, release preparation (not released).** `npm run studio-host` now
+  checks its prerequisites before anything starts: it needs Node 22.18 or later and `uv`, and
+  says what to install when one is missing; a missing soundfont only switches Practice off. A
+  guide, `ui/docs/run-rehearsal-studio.md`, explains how to run the Studio on this computer and
+  what works. A Studio host release now needs a recorded run of the new `studio-host` evidence
+  checklist (`tools/release-evidence`); server releases are not affected. The Coach holds at
+  most 4 live sessions across all pages, and a session whose stop was not confirmed is kept
+  until it is, so a new one may be refused for a moment.
+
 - **Release gates and test quality (Q3 to Q10).** Publishing a server tag now fails while the
   `sheet-music-mcp-core` minimum it requires is not on PyPI, so publish the core first. Every
   server release needs manual evidence recorded on the tagged commit: new suites cover omr (real

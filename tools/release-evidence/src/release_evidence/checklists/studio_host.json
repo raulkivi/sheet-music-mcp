@@ -1,0 +1,14 @@
+{
+  "source": "ui/docs/rehearsal-studio-host-design.md section 5 (phase 7) and ui/docs/run-rehearsal-studio.md. Ids are stable: never renumber a row; retire it and add a new id.",
+  "setup": "On a clean checkout of the commit, on a computer with a microphone: cd ui && npm ci && npm run build; run uv sync --frozen in each server folder; then, from ui/, SYNTH_SOUNDFONT_PATH=<an SF2 file> npm run studio-host and open the printed address in a browser on the same computer. Use ui/test/fixtures/satb-4bars.musicxml or another uncompressed MusicXML score with several parts.",
+  "rows": [
+    {"id": "SH1", "text": "npm run studio-host prints the Studio's address and no problem line, and the page opens at that address in the browser", "required": true},
+    {"id": "SH2", "text": "The Setup tab lists all six servers as reachable with their health, and the assistant as not configured", "required": true},
+    {"id": "SH3", "text": "A MusicXML score picked in the browser is accepted by the upload and becomes the open score", "required": true},
+    {"id": "SH4", "text": "View draws the score, and moving between pages works", "required": true},
+    {"id": "SH5", "text": "PDF export downloads a PDF that opens and shows the score", "required": true},
+    {"id": "SH6", "text": "Practice renders a part and plays it audibly in the browser, and pause and play work", "required": true},
+    {"id": "SH7", "text": "The Coach, after the browser microphone is allowed, follows a sung part and grades its pitch; stopping the Coach ends the take", "required": true},
+    {"id": "SH8", "text": "Ctrl+C in the terminal prints \"Stopped all servers.\", no server process is left running and no sheet-music-studio- folder is left in the temporary folder", "required": true}
+  ]
+}

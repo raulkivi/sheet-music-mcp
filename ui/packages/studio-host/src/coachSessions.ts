@@ -10,6 +10,12 @@
 //   runs at a time, at most 25 a second, and at most 30 minutes of audio go into one session.
 //   Opening a new session stops the previous one, and the session is stopped when the socket
 //   closes, so a closed tab leaves nothing running in pitch-mcp.
+// - A session is forgotten only once pitch-mcp confirmed its stop. A replaced session whose stop
+//   has not been confirmed is no longer usable but stays owed: the next opening retries its stop
+//   and opens nothing while it is still owed, and closing the socket hands back every owed session.
+// - Across all live sockets, at most MAX_LIVE_COACH_SESSIONS sockets hold a Coach session at once
+//   (CoachSessionCap). A socket holds its place from the moment it asks to open a session until it
+//   has nothing open, opening or owed, or it closes.
 // - Pushed audio passes through memory only; the host never writes it anywhere.
 
 import { studioError, type StudioError } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
@@ -78,22 +84,66 @@ export function checkCoachCall(tool: string, args: Record<string, unknown>): Stu
   return undefined;
 }
 
-export type Admission = { ok: true; release: () => void; previous?: string } | { ok: false; error: StudioError };
+/**
+ * An admitted call. For load_score, `owed` lists the sessions the host must stop (and see the stop
+ * confirmed) before it opens a new one.
+ */
+/**
+ * The most live sockets that may hold a Coach session at once, host-wide. The per-socket limits
+ * above bound each session; this bounds how many pitch-mcp keeps for this host. One singer needs
+ * one; a few allow for a second tab or a reload while the old socket is still closing.
+ */
+export const MAX_LIVE_COACH_SESSIONS = 4;
+
+/** Host-wide places for live Coach sessions, shared by every socket's CoachScope. */
+export class CoachSessionCap {
+  readonly #max: number;
+  #inUse = 0;
+
+  constructor(max: number = MAX_LIVE_COACH_SESSIONS) {
+    this.#max = max;
+  }
+
+  get inUse(): number {
+    return this.#inUse;
+  }
+
+  /** Takes a place; false when every place is taken. */
+  take(): boolean {
+    if (this.#inUse >= this.#max) return false;
+    this.#inUse += 1;
+    return true;
+  }
+
+  give(): void {
+    if (this.#inUse > 0) this.#inUse -= 1;
+  }
+}
+
+export type Admission = { ok: true; release: () => void; owed?: readonly string[] } | { ok: false; error: StudioError };
 
 export interface CoachScopeOptions {
   /** Milliseconds, for the push rate. */
   now?: () => number;
+  /** The host-wide places for live sessions; a scope of its own (one place) when omitted. */
+  cap?: CoachSessionCap;
 }
 
 const NOT_OPEN = "This Coach session is not open in this page.";
 const BUSY = "The Coach is still busy with the last request. Try again in a moment.";
 const TOO_FAST = "Audio is arriving faster than the Coach takes it; some was skipped.";
 const RELEASED = () => {};
+const TOO_MANY = `The Studio host runs at most ${MAX_LIVE_COACH_SESSIONS} Coach sessions at once.`;
+const TOO_MANY_HINT = "Stop the Coach in another Studio tab, or close that tab, and try again.";
 
 /** One live socket's Coach session and its push accounting. */
 export class CoachScope {
   readonly #now: () => number;
+  readonly #cap: CoachSessionCap;
+  #holdsPlace = false;
   #session: string | undefined;
+  /** Sessions this socket no longer uses whose stop pitch-mcp has not confirmed yet. */
+  readonly #owed = new Set<string>();
   #opening = false;
   #pushing = false;
   #pushTimes: number[] = [];
@@ -102,6 +152,7 @@ export class CoachScope {
 
   constructor(options: CoachScopeOptions = {}) {
     this.#now = options.now ?? (() => performance.now());
+    this.#cap = options.cap ?? new CoachSessionCap(1);
   }
 
   /** Whether `tool` with `args` may run now. Release the admission when the call settles. */
@@ -109,15 +160,20 @@ export class CoachScope {
     if (this.#closed) return { ok: false, error: studioError("CANCELED", "The page has closed.") };
     if (tool === OPENING_TOOL) {
       if (this.#opening) return { ok: false, error: studioError("SERVER_UNAVAILABLE", BUSY) };
+      if (!this.#holdsPlace) {
+        if (!this.#cap.take()) return { ok: false, error: studioError("SERVER_UNAVAILABLE", TOO_MANY, TOO_MANY_HINT) };
+        this.#holdsPlace = true;
+      }
       this.#opening = true;
-      const previous = this.#session;
+      if (this.#session !== undefined) this.#owed.add(this.#session);
       this.#forget();
       return {
         ok: true,
         release: () => {
           this.#opening = false;
+          this.#settle();
         },
-        ...(previous === undefined ? {} : { previous }),
+        owed: [...this.#owed],
       };
     }
     if (!SESSION_TOOLS.has(tool)) return { ok: true, release: RELEASED };
@@ -156,9 +212,16 @@ export class CoachScope {
     return true;
   }
 
-  /** Forgets a session that stop_monitoring ended. */
+  /** Forgets a session whose stop pitch-mcp confirmed. */
   stopped(sessionId: string): void {
+    this.#owed.delete(sessionId);
     if (this.#session === sessionId) this.#forget();
+    this.#settle();
+  }
+
+  /** True while a session this socket replaced still waits for a confirmed stop. */
+  owes(): boolean {
+    return this.#owed.size > 0;
   }
 
   /** A list_sessions result with this socket's session only. */
@@ -170,13 +233,23 @@ export class CoachScope {
     return { ...data, sessions: own };
   }
 
-  /** Ends the scope; returns the session still open, which the host must stop. */
-  close(): string | undefined {
-    if (this.#closed) return undefined;
+  /** Ends the scope; returns every session not yet confirmed stopped, which the host must stop. */
+  close(): string[] {
+    if (this.#closed) return [];
     this.#closed = true;
-    const session = this.#session;
+    const sessions = [...this.#owed, ...(this.#session === undefined ? [] : [this.#session])];
+    this.#owed.clear();
     this.#forget();
-    return session;
+    this.#settle();
+    return sessions;
+  }
+
+  /** Gives back the host-wide place once nothing is open, opening or owed (or the scope closed). */
+  #settle(): void {
+    if (!this.#holdsPlace) return;
+    if (!this.#closed && (this.#session !== undefined || this.#opening || this.#owed.size > 0)) return;
+    this.#holdsPlace = false;
+    this.#cap.give();
   }
 
   #forget(): void {

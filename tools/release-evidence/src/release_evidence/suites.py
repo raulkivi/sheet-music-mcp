@@ -14,6 +14,7 @@ class Suite:
     checklist: str | None = None  # data file in checklists/ (walked by the `checklist` command)
     package: str | None = None  # whose version the record names
     asks: tuple[tuple[str, str], ...] = ()  # (record version key, question) for versions only the owner knows
+    version_file: str | None = None  # where the package's version is, from the repository root (default <package>/pyproject.toml)
 
 
 _PITCH_HINT = (
@@ -22,7 +23,9 @@ _PITCH_HINT = (
 )
 
 
-def _walked(name: str, checklist: str, package: str, asks: tuple[tuple[str, str], ...]) -> Suite:
+def _walked(
+    name: str, checklist: str, package: str, asks: tuple[tuple[str, str], ...], version_file: str | None = None
+) -> Suite:
     return Suite(
         name,
         required_tests=tuple(row.id for row in load_rows(name=checklist) if row.required),
@@ -30,6 +33,7 @@ def _walked(name: str, checklist: str, package: str, asks: tuple[tuple[str, str]
         checklist=checklist,
         package=package,
         asks=asks,
+        version_file=version_file,
     )
 
 
@@ -66,9 +70,25 @@ SUITES = {
     "apps-host-abc": _walked(
         "apps-host-abc", "apps_host_abc", "musicxml-abc-mcp", (("mcp-apps-host", "MCP Apps host and version: "),)
     ),
+    # The local Rehearsal Studio host (ui/packages/studio-host): one complete workflow in a real
+    # browser with the six real servers (design phase 7). It gates the Studio host only.
+    "studio-host": _walked(
+        "studio-host",
+        "studio_host",
+        "studio-host",
+        (
+            ("browser", "Browser and version (for example Chrome 140): "),
+            ("node", "Node version (node --version): "),
+            ("soundfont", "Soundfont name (no path): "),
+        ),
+        version_file="ui/packages/studio-host/package.json",
+    ),
 }
 
-# Suites whose evidence a package's release needs (publish.yml); the rest are not gated.
+# Suites whose evidence a package's release needs (publish.yml for the servers); the rest are not
+# gated. "studio-host" is not a tag publish.yml builds: the Studio host's first release runs from a
+# checkout, and whatever releases it (by hand now, a publishing workflow later) asks
+# `release-evidence suite-for studio-host` and checks each suite named.
 PACKAGE_SUITES = {
     "pitch-mcp": ("pitch-mic",),
     "render-mcp": ("claude-desktop-host",),
@@ -76,6 +96,7 @@ PACKAGE_SUITES = {
     "synth-mcp": ("synth-by-ear",),
     "comparer-mcp": ("apps-host-comparer",),
     "musicxml-abc-mcp": ("apps-host-abc",),
+    "studio-host": ("studio-host",),
 }
 
 

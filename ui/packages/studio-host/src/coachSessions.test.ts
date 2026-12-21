@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkCoachCall, checkPush, COACH_LIMITS, CoachScope, pushSeconds } from "./coachSessions.ts";
+import { checkCoachCall, checkPush, COACH_LIMITS, CoachScope, CoachSessionCap, MAX_LIVE_COACH_SESSIONS, pushSeconds } from "./coachSessions.ts";
 
 /** Base64 of `bytes` bytes of 16-bit PCM silence. */
 function pcm(bytes: number): string {
@@ -78,14 +78,39 @@ describe("CoachScope (one live socket)", () => {
   it("holds one session at a time: opening a new one hands back the old one to stop", () => {
     const { scope: live } = scope();
     const first = live.admit("load_score", {});
-    expect(first.ok && first.previous).toBeUndefined();
+    expect(first).toMatchObject({ ok: true, owed: [] });
     expect(live.admit("load_score", {})).toMatchObject({ ok: false, error: { code: "SERVER_UNAVAILABLE" } });
     if (first.ok) first.release();
     live.opened("s1");
     const second = live.admit("load_score", {});
-    expect(second).toMatchObject({ ok: true, previous: "s1" });
+    expect(second).toMatchObject({ ok: true, owed: ["s1"] });
     if (second.ok) second.release();
     expect(live.admit("stop_monitoring", { session_id: "s1" })).toMatchObject({ ok: false, error: { code: "SESSION_NOT_FOUND" } });
+  });
+
+  it("keeps a replaced session it still owes a stop until the server confirms the stop", () => {
+    const { scope: live } = scope();
+    live.opened("s1");
+    const second = live.admit("load_score", {});
+    expect(second).toMatchObject({ ok: true, owed: ["s1"] });
+    expect(live.owes()).toBe(true);
+    if (second.ok) second.release();
+    // The stop never arrived: the next opening is handed s1 again, and so is the close.
+    const third = live.admit("load_score", {});
+    expect(third).toMatchObject({ ok: true, owed: ["s1"] });
+    if (third.ok) third.release();
+    live.opened("s2");
+    expect(live.close()).toEqual(["s1", "s2"]);
+  });
+
+  it("forgets an owed session once its stop is confirmed", () => {
+    const { scope: live } = scope();
+    live.opened("s1");
+    const second = live.admit("load_score", {});
+    if (second.ok) second.release();
+    live.stopped("s1");
+    expect(live.owes()).toBe(false);
+    expect(live.close()).toEqual([]);
   });
 
   it("forgets a session once it is stopped", () => {
@@ -153,9 +178,54 @@ describe("CoachScope (one live socket)", () => {
   it("hands back its session when it closes, and refuses a session opened after that", () => {
     const { scope: live } = scope();
     live.opened("s1");
-    expect(live.close()).toBe("s1");
-    expect(live.close()).toBeUndefined();
+    expect(live.close()).toEqual(["s1"]);
+    expect(live.close()).toEqual([]);
     expect(live.opened("s2")).toBe(false);
     expect(live.admit("load_score", {})).toMatchObject({ ok: false, error: { code: "CANCELED" } });
+  });
+});
+
+describe("CoachSessionCap (live Coach sessions across sockets)", () => {
+  it(`admits at most ${MAX_LIVE_COACH_SESSIONS} sockets with a Coach session, and frees a place when one stops or closes`, () => {
+    const cap = new CoachSessionCap();
+    const scopes = Array.from({ length: MAX_LIVE_COACH_SESSIONS + 1 }, () => new CoachScope({ cap }));
+    scopes.slice(0, MAX_LIVE_COACH_SESSIONS).forEach((live, index) => {
+      const opening = live.admit("load_score", {});
+      expect(opening.ok, `socket ${index}`).toBe(true);
+      // As in the host: the session is recorded before the opening call is released.
+      live.opened(`s${index}`);
+      if (opening.ok) opening.release();
+    });
+    expect(cap.inUse).toBe(MAX_LIVE_COACH_SESSIONS);
+    const last = scopes[MAX_LIVE_COACH_SESSIONS]!;
+    expect(last.admit("load_score", {})).toMatchObject({
+      ok: false,
+      error: { code: "SERVER_UNAVAILABLE", error: expect.stringMatching(/at most 4 Coach sessions/) },
+    });
+    // A socket that already holds a session may replace it without a second place.
+    const replacing = scopes[0]!.admit("load_score", {});
+    expect(replacing.ok).toBe(true);
+    if (replacing.ok) replacing.release();
+    expect(cap.inUse).toBe(MAX_LIVE_COACH_SESSIONS);
+    // A confirmed stop that leaves a socket with nothing open frees its place.
+    scopes[0]!.stopped("s0");
+    expect(cap.inUse).toBe(MAX_LIVE_COACH_SESSIONS - 1);
+    const admitted = last.admit("load_score", {});
+    expect(admitted.ok).toBe(true);
+    last.opened("s4");
+    if (admitted.ok) admitted.release();
+    expect(cap.inUse).toBe(MAX_LIVE_COACH_SESSIONS);
+    // So does closing the socket.
+    expect(scopes[1]!.close()).toEqual(["s1"]);
+    expect(cap.inUse).toBe(MAX_LIVE_COACH_SESSIONS - 1);
+  });
+
+  it("frees the place of an opening that failed", () => {
+    const cap = new CoachSessionCap(1);
+    const first = new CoachScope({ cap });
+    const opening = first.admit("load_score", {});
+    if (opening.ok) opening.release();
+    expect(cap.inUse).toBe(0);
+    expect(new CoachScope({ cap }).admit("load_score", {}).ok).toBe(true);
   });
 });

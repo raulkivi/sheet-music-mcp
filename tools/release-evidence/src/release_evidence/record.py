@@ -24,6 +24,7 @@ KNOWN_SUITES = (
     "synth-by-ear",
     "apps-host-comparer",
     "apps-host-abc",
+    "studio-host",
 )
 
 FIELDS = ("schema", "suite", "commit", "dirty", "versions", "environment", "tests", "ranAt", "notes")

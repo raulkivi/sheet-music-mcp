@@ -155,6 +155,34 @@ describe("main, serving the page", () => {
     expect(existsSync(outputRoot)).toBe(true);
   });
 
+  it("stops before listening when uv is missing, and says how to fix it", async () => {
+    const checkout = folder("studio-host-cli-checkout-");
+    mkdirSync(join(checkout, "render-mcp"));
+    writeFileSync(join(checkout, "render-mcp", "pyproject.toml"), "");
+    const pageFile = join(folder("studio-host-cli-page-"), "rehearsal-studio.html");
+    writeFileSync(pageFile, "<!doctype html><html><head></head><body></body></html>");
+    const temp = folder("studio-host-cli-tmp-");
+    const stderr = new PassThrough();
+    let text = "";
+    stderr.on("data", (chunk: Buffer) => (text += chunk.toString()));
+    const stdout = new PassThrough();
+    let printed = "";
+    stdout.on("data", (chunk: Buffer) => (printed += chunk.toString()));
+    const code = await main(["--checkout", checkout], {
+      signals: new EventEmitter(),
+      stdout,
+      stderr,
+      pageFile,
+      tempDir: temp,
+      preflight: { env: { PATH: "/nowhere" }, fileExists: existsSync, isExecutable: () => false, isFile: () => false, platform: "linux" },
+    });
+    expect(code).toBe(2);
+    expect(text).toMatch(/uv was not found on PATH/);
+    expect(text).toMatch(/render-mcp has no environment yet/);
+    expect(printed).not.toMatch(/http:\/\//);
+    expect(readdirSync(temp)).toEqual([]);
+  });
+
   it("explains how to build the page when it is missing", async () => {
     const stderr = new PassThrough();
     let text = "";

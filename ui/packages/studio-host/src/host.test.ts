@@ -8,6 +8,7 @@ import { isStudioReference, type StudioReference } from "@sheet-music-mcp/ui-kit
 import type { ToolCall } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { stdioConnector, type Connector, type ServerConnection, type ToolCallResult } from "./connection.ts";
 import { CallLimiter } from "./callLimiter.ts";
+import { MAX_LIVE_COACH_SESSIONS } from "./coachSessions.ts";
 import { createStudioHost, LocalStudioHost } from "./host.ts";
 import type { LaunchSpec } from "./launchConfig.ts";
 import { ServerPool } from "./pool.ts";
@@ -729,6 +730,93 @@ describe("LocalStudioHost Coach (phase 4)", () => {
     expect(await live.invoke({ server: "pitch-mcp", tool: "stop_monitoring", args: { session_id: "pitch-s1" } })).toMatchObject({ ok: false });
     await live.close();
     expect(calls.map((call) => call.name)).toEqual(["load_score", "stop_monitoring", "stop_monitoring"]);
+  });
+
+  it("keeps the session a new load_score replaces while pitch-mcp is unreachable, and stops it at the close", async () => {
+    let next = 0;
+    const tools = pitchTools();
+    const { host, calls, score } = await coachHost({ ...tools, load_score: () => tools.load_score({}, `pitch-s${(next += 1)}`) });
+    const live = host.openLiveScope();
+    await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } });
+    const acquire = vi.spyOn(ServerPool.prototype, "acquire").mockResolvedValueOnce({ availability: "unreachable", reason: "Restarting." });
+    try {
+      expect(await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P2" }, refs: { musicxml: score } })).toMatchObject({
+        ok: false,
+        error: { code: "SERVER_UNAVAILABLE" },
+      });
+    } finally {
+      acquire.mockRestore();
+    }
+    // The replaced session is no longer usable, but the host still owes it a stop.
+    expect(await live.invoke(push("pitch-s1"))).toMatchObject({ ok: false, error: { code: "SESSION_NOT_FOUND" } });
+    await live.close();
+    expect(calls.map((call) => `${call.name} ${String(call.args.session_id ?? "")}`.trim())).toEqual(["load_score", "stop_monitoring pitch-s1"]);
+  });
+
+  it("opens no new session while the one it replaces has not stopped, and stops every owed session at the close", async () => {
+    let next = 0;
+    let stopsFail = true;
+    const tools = pitchTools();
+    const { host, calls, score } = await coachHost({
+      ...tools,
+      load_score: () => tools.load_score({}, `pitch-s${(next += 1)}`),
+      stop_monitoring: (args) => {
+        if (stopsFail) throw new Error("the server did not answer");
+        return tools.stop_monitoring(args);
+      },
+    });
+    const live = host.openLiveScope();
+    await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } });
+    expect(await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P2" }, refs: { musicxml: score } })).toMatchObject({
+      ok: false,
+      error: { code: "SERVER_UNAVAILABLE", error: expect.stringMatching(/previous Coach session/) },
+    });
+    expect(calls.map((call) => call.name)).toEqual(["load_score", "stop_monitoring"]);
+    stopsFail = false;
+    await live.close();
+    expect(calls.map((call) => `${call.name} ${String(call.args.session_id ?? "")}`.trim())).toEqual([
+      "load_score",
+      "stop_monitoring pitch-s1",
+      "stop_monitoring pitch-s1",
+    ]);
+  });
+
+  it("counts a stop the server answers with SESSION_NOT_FOUND as done", async () => {
+    let next = 0;
+    const tools = pitchTools();
+    const { host, calls, score } = await coachHost({
+      ...tools,
+      load_score: () => tools.load_score({}, `pitch-s${(next += 1)}`),
+      stop_monitoring: (args) =>
+        args.session_id === "pitch-s1"
+          ? { structuredContent: { error: "Session 'pitch-s1' was closed after 10 minutes idle.", error_code: "SESSION_NOT_FOUND" } }
+          : tools.stop_monitoring(args),
+    });
+    const live = host.openLiveScope();
+    await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } });
+    expect(await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P2" }, refs: { musicxml: score } })).toMatchObject({ ok: true });
+    await live.close();
+    expect(calls.map((call) => `${call.name} ${String(call.args.session_id ?? "")}`.trim())).toEqual([
+      "load_score",
+      "stop_monitoring pitch-s1",
+      "load_score",
+      "stop_monitoring pitch-s2",
+    ]);
+  });
+
+  it(`holds at most ${MAX_LIVE_COACH_SESSIONS} Coach sessions across live sockets, and frees a place when a socket closes`, async () => {
+    let next = 0;
+    const tools = pitchTools();
+    const { host, calls, score } = await coachHost({ ...tools, load_score: () => tools.load_score({}, `pitch-s${(next += 1)}`) });
+    const load = { server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } } satisfies ToolCall;
+    const sockets = Array.from({ length: MAX_LIVE_COACH_SESSIONS + 1 }, () => host.openLiveScope());
+    for (const live of sockets.slice(0, MAX_LIVE_COACH_SESSIONS)) expect(await live.invoke(load)).toMatchObject({ ok: true });
+    const last = sockets[MAX_LIVE_COACH_SESSIONS]!;
+    expect(await last.invoke(load)).toMatchObject({ ok: false, error: { code: "SERVER_UNAVAILABLE", error: expect.stringMatching(/Coach sessions/) } });
+    expect(calls.filter((call) => call.name === "load_score")).toHaveLength(MAX_LIVE_COACH_SESSIONS);
+    await sockets[0]!.close();
+    expect(await last.invoke(load)).toMatchObject({ ok: true });
+    await Promise.all(sockets.slice(1).map((live) => live.close()));
   });
 
   it("refuses a malformed push and forgets a session the page stopped, without calling the server for either", async () => {

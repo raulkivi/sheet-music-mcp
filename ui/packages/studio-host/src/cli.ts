@@ -12,6 +12,7 @@ import { createStudioHost } from "./host.ts";
 import { startStudioServer } from "./http/server.ts";
 import { checkoutConfig, ConfigError, parseHostConfig, type HostConfig } from "./launchConfig.ts";
 import { ReferenceStore } from "./referenceStore.ts";
+import { defaultPreflightDeps, preflight, type PreflightDeps } from "./preflight.ts";
 import { createRunFolder, removeStaleRunFolders } from "./runFolders.ts";
 import { stopOnSignals, type SignalSource } from "./shutdown.ts";
 
@@ -152,6 +153,8 @@ export interface MainDeps {
   pageFile: string;
   /** Where run folders are created and leftovers looked for. */
   tempDir: string;
+  /** What the prerequisite checks look at; this computer when omitted. */
+  preflight?: PreflightDeps;
 }
 
 const UI_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -193,6 +196,10 @@ export async function main(argv: readonly string[], deps: MainDeps = defaultDeps
     }
     page = readFileSync(deps.pageFile, "utf8");
   }
+  // Prerequisites: a problem stops the start before anything listens or starts; a note is printed.
+  const checked = preflight(config, deps.preflight ?? defaultPreflightDeps());
+  for (const line of [...checked.problems, ...checked.notes]) deps.stderr.write(`${line}\n`);
+  if (checked.problems.length > 0) return 2;
 
   // Runs killed hard leave their run folders behind; remove those of earlier runs.
   removeStaleRunFolders({ parent: deps.tempDir });
