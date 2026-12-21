@@ -110,6 +110,26 @@ test("a score picked in the browser is uploaded, shown in View and exported as a
   expect(violations).toEqual([]);
 });
 
+test("the page policy lets the Coach load its AudioWorklet module from a blob: URL", async ({ page }) => {
+  // practice-coach/audioCapture.ts loads its processor this way; the policy must allow it.
+  await page.goto(server.url);
+  const loaded = await page.evaluate(async () => {
+    const context = new AudioContext();
+    const source = "registerProcessor('studio-csp-probe', class extends AudioWorkletProcessor { process() { return false; } });";
+    const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+    try {
+      await context.audioWorklet.addModule(url);
+      return "loaded";
+    } catch (error) {
+      return String(error);
+    } finally {
+      URL.revokeObjectURL(url);
+      await context.close();
+    }
+  });
+  expect(loaded).toBe("loaded");
+});
+
 test("a page from another origin can neither read the API nor open the live socket", async ({ page }) => {
   // The mock host's own origin stands in for any other web page.
   await page.goto("/host.js");
