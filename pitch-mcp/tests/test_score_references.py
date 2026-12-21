@@ -64,11 +64,12 @@ def root(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def wav(tmp_path):
+def wav(root):
+    """A take in the output root, where audio_path may read it (W2-3)."""
     sr = 22050
     t = np.linspace(0, 1.0, sr)
     audio = (0.5 * np.sin(2 * np.pi * 440.0 * t)).astype(np.float32)
-    path = tmp_path / "take.wav"
+    path = root / "take.wav"
     wav_write(path, sr, (audio * 32767).astype(np.int16))
     return str(path)
 
@@ -121,7 +122,7 @@ class TestSchemas:
         schema = next(t for t in await list_tools() if t.name == "analyze_recording").input_schema
 
         assert schema["required"] == ["audio_path"]
-        assert schema["properties"]["audio_path"]["description"] == "Absolute path to a 16-bit PCM WAV file"
+        assert "SHEET_MUSIC_INPUT_ROOTS" in schema["properties"]["audio_path"]["description"]
 
 
 # --- load_score ------------------------------------------------------------------------------
@@ -239,10 +240,20 @@ class TestAnalyzeRecordingByPath:
         assert _payload(result)["part"] == "S"
         assert fake_analysis == [SATB]
 
-    async def test_audio_path_is_checked_first_and_not_confined(self, root, fake_analysis):
+    async def test_audio_path_is_checked_first(self, root, fake_analysis):
         result = await call_tool(
             "analyze_recording",
             {"audio_path": "/nonexistent.wav", "musicxml_path": "/etc/passwd", "part": "S"},
+        )
+
+        assert _payload(result)["error_code"] == "INVALID_PARAMETER"
+        assert _payload(result)["error"] == "audio_path must be inside one of the allowed folders"
+        assert fake_analysis == []
+
+    async def test_missing_audio_inside_the_roots_is_checked_before_the_score(self, root, fake_analysis):
+        result = await call_tool(
+            "analyze_recording",
+            {"audio_path": str(root / "missing.wav"), "musicxml_path": "/etc/passwd", "part": "S"},
         )
 
         assert _payload(result)["error_code"] == "FILE_NOT_FOUND"
@@ -435,16 +446,20 @@ def test_engine_stays_free_of_mcp_reference_modules():
     assert not {m for m in imported if m.split(".")[-1] in forbidden}
 
 
-def test_audio_path_is_not_confined(tmp_path, monkeypatch, wav, fake_analysis):
-    """W2-3: audio inputs keep the Wave 1 behaviour; a WAV outside the read roots is still read."""
-    root = tmp_path / "elsewhere"
-    root.mkdir()
-    monkeypatch.setenv("SHEET_MUSIC_OUTPUT_ROOT", str(root))
-    assert not Path(wav).resolve().is_relative_to(root)
+def test_audio_path_is_confined(tmp_path, monkeypatch, wav, fake_analysis):
+    """W2-3 (owner decision 2026-12-21): a WAV outside the read roots is refused, not read.
+
+    tests/test_audio_roots.py covers the cases; this pins that scores and audio share the roots.
+    """
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.setenv("SHEET_MUSIC_OUTPUT_ROOT", str(elsewhere))
+    assert not Path(wav).resolve().is_relative_to(elsewhere)
 
     import asyncio
 
     result = asyncio.run(call_tool("analyze_recording", {"audio_path": wav, "musicxml": SATB, "part": "S"}))
 
-    assert _payload(result)["part"] == "S"
+    assert _payload(result)["error_code"] == "INVALID_PARAMETER"
+    assert fake_analysis == []
     assert os.path.exists(wav)

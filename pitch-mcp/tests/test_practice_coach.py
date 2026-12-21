@@ -214,8 +214,8 @@ class TestPositionAndAnalysis:
         assert result.structured_content["session_id"] == sid
         assert result.structured_content["status"] == "no_signal"
 
-    def test_analysis_carries_every_note(self, monkeypatch, tmp_path):
-        audio = pcm_wav(tmp_path / "take.wav")
+    def test_analysis_carries_every_note(self, monkeypatch, audio_root):
+        audio = pcm_wav(audio_root / "take.wav")
         monkeypatch.setattr(server, "analyze_recording", lambda *a, **k: ANALYSIS)
 
         result = _with_client(
@@ -287,7 +287,8 @@ class TestErrors:
             ("load_score", {"musicxml": MINIMAL_MUSICXML}, "INVALID_PARAMETER"),
             ("start_practice", {"musicxml": SIX_BARS, "part": "P1", "measures": [9, 12]}, "INVALID_PARAMETER"),
             ("get_current_position", {"session_id": "no-such-session"}, "SESSION_NOT_FOUND"),
-            ("analyze_recording", {"audio_path": "/no/such.wav", "musicxml": SIX_BARS, "part": "P1"}, "FILE_NOT_FOUND"),
+            ("analyze_recording", {"audio_path": "no-such-take.wav", "musicxml": SIX_BARS, "part": "P1"}, "FILE_NOT_FOUND"),
+            ("analyze_recording", {"audio_path": "/no/such.wav", "musicxml": SIX_BARS, "part": "P1"}, "INVALID_PARAMETER"),
         ],
     )
     def test_keep_the_envelope_and_carry_no_structured_content(self, tool, arguments, code):

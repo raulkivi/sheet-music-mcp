@@ -58,7 +58,8 @@ servers then adopt. Priorities and working rules are defined in the index.
   ABC-15).
 - Done 2026-12-21 for images: `paths.confine_input_path()` is the root check of
   `confine_read_path` alone (which now calls it), so omr confines its image and PDF inputs and
-  keeps its own type and size checks and codes. Audio (pitch `audio_path`) is still open.
+  keeps its own type and size checks and codes. Done 2026-12-21 for audio: pitch confines
+  `audio_path` the same way.
 - Windows: no `os.getuid()` at import, no hard-coded `/tmp`, no `os.killpg` without a guard.
 - Log once when UI assets are absent, so a source install explains why no page appears.
 

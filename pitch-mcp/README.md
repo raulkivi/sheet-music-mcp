@@ -94,7 +94,24 @@ uv run pitch-mcp
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PITCH_BACKEND` | `librosa` | Pitch detection algorithm: `librosa` or `crepe` |
+| `SHEET_MUSIC_INPUT_ROOTS` | none | Folders that `audio_path` recordings and `musicxml_path` scores may be read from (`:`-separated; `;` on Windows). Paths are read only inside these, the client's MCP roots and the output root |
+| `SHEET_MUSIC_OUTPUT_ROOT` | a per-user data folder such as `~/.local/share/sheet-music-mcp` | Also readable; a relative `audio_path` or `musicxml_path` is read from here |
 | `PITCH_SESSION_IDLE_MINUTES` | `10` | Close a practice session (and its microphone) after this many idle minutes; `0` never closes. `stop_monitoring` still returns the summary of a closed session for an hour, with `"timed_out": true`. |
+
+### Let pitch-mcp read your recordings
+
+Since 0.6.0 `analyze_recording` reads `audio_path` only inside the same folders as scores: the
+output root, the client's MCP roots and the folders in `SHEET_MUSIC_INPUT_ROOTS`. A recording
+anywhere else is refused with `INVALID_PARAMETER` ("audio_path must be inside one of the allowed
+folders"), whether or not the file exists. Add the folder where you keep your takes to the server's
+configuration:
+
+```json
+"env": {"SHEET_MUSIC_INPUT_ROOTS": "/absolute/path/to/your/recordings"}
+```
+
+Or move the WAV file into the output root. The browser microphone of the Practice Coach pushes audio
+inline and is not affected.
 
 `crepe` requires a manual TensorFlow install (~500 MB) and downloads ~50 MB of model weights on first use. The default `librosa` backend (pYIN algorithm) works well for singing voice with no extra setup.
 

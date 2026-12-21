@@ -139,14 +139,20 @@ class TestListCapabilities:
 
 
 class TestCallToolAnalyzeRecording:
+    @pytest.fixture(autouse=True)
+    def temp_dir_is_an_input_root(self, monkeypatch):
+        """_make_wav writes to the system temporary folder; allow audio_path to read there."""
+        monkeypatch.setenv("SHEET_MUSIC_INPUT_ROOTS", tempfile.gettempdir())
+
     async def test_missing_audio_file_returns_error(self):
+        missing = os.path.join(tempfile.gettempdir(), "pitch-mcp-nonexistent-take.wav")
         result = await call_tool(
             "analyze_recording",
-            {"audio_path": "/nonexistent.wav", "musicxml": MINIMAL_MUSICXML, "part_id": "Soprano"},
+            {"audio_path": missing, "musicxml": MINIMAL_MUSICXML, "part_id": "Soprano"},
         )
         payload = json.loads(result[0].text)
         assert "error" in payload
-        assert payload["error_code"] in ("FILE_NOT_FOUND", "UNSUPPORTED_FORMAT")
+        assert payload["error_code"] == "FILE_NOT_FOUND"
 
     async def test_empty_musicxml_returns_error(self):
         path = _make_wav()

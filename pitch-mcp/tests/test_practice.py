@@ -178,9 +178,9 @@ class TestLoadScoreMeasures:
 
 class TestAnalyzeRecordingMeasures:
     @pytest.fixture
-    def sung_bars_3_4(self, monkeypatch, tmp_path):
+    def sung_bars_3_4(self, monkeypatch, audio_root):
         """A take of bars 3-4 (E5, F5 at 90 BPM) with the pitch detector faked."""
-        audio = pcm_wav(tmp_path / "take.wav")
+        audio = pcm_wav(audio_root / "take.wav")
         bar = 4 * 60 / 90
         frames = [
             (start + t / 20, note_name_to_hz(name), 0.9)
