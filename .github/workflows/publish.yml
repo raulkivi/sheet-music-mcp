@@ -146,6 +146,12 @@ jobs:
       - name: Build
         working-directory: ${{ steps.tag.outputs.server }}
         run: uv build
+      # Fails before the upload if the wheel lacks a page the registry gives this server (a build
+      # without copy-assets), or holds one it does not give it.
+      - name: Check the wheel holds its UI pages
+        env:
+          SERVER: ${{ steps.tag.outputs.server }}
+        run: node ui/scripts/check-wheel.mjs "$SERVER" "$SERVER"/dist/*.whl
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
