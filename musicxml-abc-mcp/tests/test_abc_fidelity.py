@@ -242,3 +242,55 @@ class TestBarNumbers:
         )
         back = abc_to_musicxml(musicxml_to_abc(xml)["abc"])["musicxml"]
         assert _numbers(back) == [1, 2, 3]
+
+
+def _bars_xml(*bars: str, fifths: int = 0, beats: int = 4, beat_type: int = 4, divisions: int = 1) -> str:
+    """A one-part score; each item of ``bars`` is the inside of one measure (numbered from 1)."""
+    attributes = (
+        f"<attributes><divisions>{divisions}</divisions><key><fifths>{fifths}</fifths></key>"
+        f"<time><beats>{beats}</beats><beat-type>{beat_type}</beat-type></time>"
+        "<clef><sign>G</sign><line>2</line></clef></attributes>"
+    )
+    measures = "".join(
+        f'<measure number="{n}">{attributes if n == 1 else ""}{body}</measure>'
+        for n, body in enumerate(bars, start=1)
+    )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1">'
+        '<part-list><score-part id="P1"><part-name>S</part-name></score-part></part-list>'
+        f'<part id="P1">{measures}</part></score-partwise>'
+    )
+
+
+def _n(step: str, octave: int, duration: int, kind: str, extra: str = "", *, alter: int | None = None, pre: str = "") -> str:
+    alter_xml = "" if alter is None else f"<alter>{alter}</alter>"
+    return (
+        f"<note>{pre}<pitch><step>{step}</step>{alter_xml}<octave>{octave}</octave></pitch>"
+        f"<duration>{duration}</duration>{extra}<type>{kind}</type></note>"
+    )
+
+
+def _round_trip(xml: str) -> str:
+    return abc_to_musicxml(musicxml_to_abc(xml)["abc"])["musicxml"]
+
+
+_GRACE_D = '<note><grace slash="no"/><pitch><step>D</step><octave>4</octave></pitch><type>eighth</type></note>'
+
+
+class TestGraceNotes:
+    """ABC-5: grace notes were written as eighth notes and shifted every later bar."""
+
+    def test_grace_note_is_written_in_braces(self):
+        abc = musicxml_to_abc(_bars_xml(_GRACE_D + _n("C", 4, 4, "whole")))["abc"]
+        assert "{D}C8" in abc
+
+    def test_bar_with_a_grace_note_round_trips(self):
+        xml = _bars_xml(_GRACE_D + _n("C", 4, 4, "whole"), _n("E", 4, 4, "whole"), _n("G", 4, 4, "whole"))
+        back = _round_trip(xml)
+        assert len(_score(back).parts[0].getElementsByClass("Measure")) == 3
+        assert_same_content(_score(xml), _score(back), ignore_part_names=True)
+
+    def test_slashed_grace_and_sixteenth_graces(self):
+        slashed = '<note><grace slash="yes"/><pitch><step>B</step><octave>4</octave></pitch><type>16th</type></note>'
+        abc = musicxml_to_abc(_bars_xml(slashed + slashed + _n("C", 5, 4, "whole")))["abc"]
+        assert "{/B1/2B1/2}c8" in abc

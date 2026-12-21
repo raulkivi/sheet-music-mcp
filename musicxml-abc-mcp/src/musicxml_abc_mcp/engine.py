@@ -598,8 +598,12 @@ def _layer_tokens(elements: list, accidentals: "_Accidentals", warnings: list[st
     if accidentals.letter or accidentals.octave:
         accidentals.new_voice()
     tokens: list[str] = []
+    graces: list = []
     position = Fraction(0)
     for element in elements:
+        if element.duration.isGrace:
+            graces.append(element)
+            continue
         offset = Fraction(element.offset).limit_denominator(1024)
         if offset < position:
             warnings.append(
@@ -609,9 +613,33 @@ def _layer_tokens(elements: list, accidentals: "_Accidentals", warnings: list[st
             continue
         if offset > position:
             tokens.append("x" + _duration_to_abc(offset - position))
-        tokens.append(_note_to_abc_token(element, accidentals))
+        tokens.append(_grace_group(graces, accidentals) + _note_to_abc_token(element, accidentals))
+        graces = []
         position = offset + Fraction(element.quarterLength).limit_denominator(1024)
+    if graces:
+        warnings.append(
+            f"Measure {number}: grace notes after the last note of a bar cannot be written in ABC "
+            "and were left out."
+        )
     return tokens
+
+
+def _grace_group(graces: list, accidentals: "_Accidentals") -> str:
+    """``{...}`` for the grace notes before a note (``{/...}`` when slashed), else ``""``."""
+    if not graces:
+        return ""
+    import music21.duration
+
+    tokens = []
+    for grace in graces:
+        shown = music21.duration.convertTypeToQuarterLength(grace.duration.type, grace.duration.dots)
+        duration = _duration_to_abc(shown)
+        if grace.isChord:
+            tokens.append("[" + "".join(_pitch_to_abc(p, accidentals) for p in grace.pitches) + "]" + duration)
+        else:
+            tokens.append(_pitch_to_abc(grace.pitch, accidentals) + duration)
+    slash = "/" if getattr(graces[0].duration, "slash", False) else ""
+    return "{" + slash + "".join(tokens) + "}"
 
 
 def _wrap_bars(bars: list[str], line_width: int = 78) -> str:
