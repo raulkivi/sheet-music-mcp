@@ -27,6 +27,14 @@ Versions: `sheet-music-mcp-core` 0.3.6; `musicxml-abc-mcp` 0.4.0; `omr-mcp` 0.4.
   design and its security model are in `ui/docs/rehearsal-studio-host-design.md`.
 - **`tools/check-fast`.** One command for the fast CI checks before pushing; see `AGENTS.md`.
 
+- **Release gates and test quality (Q3 to Q10).** Publishing a server tag now fails while the
+  `sheet-music-mcp-core` minimum it requires is not on PyPI, so publish the core first. Every
+  server release needs manual evidence recorded on the tagged commit: new suites cover omr (real
+  engines), synth (listening), comparer and musicxml-abc (a real MCP Apps host); see
+  `tools/release-evidence/README.md`. CI builds every server wheel and checks its contents, and
+  checks every `uv.lock`. Render, synth and omr gained unmocked golden-path tests in the default
+  run. The README states that Windows is not supported.
+
 ### musicxml-abc-mcp 0.4.0 (ABC-1 to ABC-15)
 
 The round trip MusicXML -> ABC -> MusicXML now keeps the notes of every fixture score. Details
