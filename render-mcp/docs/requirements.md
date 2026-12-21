@@ -63,6 +63,23 @@ every render tool (`render_to_pdf`, `render_to_image`, `render_page_svg`, `get_p
   part without measures are `INVALID_INPUT`, with a hint.
 - A page on which Verovio drew no measure is `PROCESSING_FAILED`, never an empty page.
 
+### FR-3d — Safe ids
+
+Verovio copies the `id` of a measure, note, accidental or tie end into the SVG as written (a tie
+end's also into a `class` token, `id-<id>`), and builds XPath queries from part and tie ids: a `'`
+in a part id or a `"` in a tied id aborts the server process. Before Verovio reads a score, every
+render tool rewrites its ids (`score_ids.with_safe_ids()`, after the `parts` and `measures` cut):
+
+- A drawn id (any `id` except one naming a part or an instrument) becomes `mx-` plus its
+  characters from `[A-Za-z0-9_-]` (at most 32), made unique with `-2`, `-3`, ... Every `id` in
+  the SVG is therefore Verovio's own or starts with `mx-`, and every `class` token is Verovio's own
+  or `id-mx-...`.
+- A part or instrument id is kept when it already has only those characters (at most 32), so
+  `parts` and the viewer's part ids keep working; otherwise it is rewritten the same way,
+  alike in the part list and the part. These ids are not drawn.
+- A score whose ids need no change is passed on unchanged. `get_score_xml` returns the score with
+  the same ids. The drawing, PDF and PNG output do not change.
+
 ### FR-3a — Score references
 
 The render tools MUST accept the score either inline (`musicxml`) or as a file path
