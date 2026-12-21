@@ -8,6 +8,7 @@ import pytest
 import pitch_mcp.server as server
 
 from .test_engine import FOUR_NOTE_MUSICXML
+from .wav_files import pcm_wav
 
 SLOW = 0.3
 TICK = 0.02
@@ -55,8 +56,7 @@ DESCRIBED = {**LOADED, "tempo_bpm": 120.0}
 
 @pytest.fixture
 def wav(tmp_path):
-    path = tmp_path / "take.wav"
-    path.write_bytes(b"RIFF")
+    path = pcm_wav(tmp_path / "take.wav")
     return str(path)
 
 

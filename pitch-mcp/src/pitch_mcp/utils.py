@@ -8,6 +8,7 @@ import copy
 import logging
 import math
 import os
+import wave
 from pathlib import Path
 from typing import Optional
 
@@ -23,18 +24,34 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 def validate_audio_path(path: str) -> tuple[bool, str]:
-    """Return (True, '') if path is a readable WAV file, else (False, reason)."""
+    """Return (True, '') if path is a readable 16-bit PCM WAV file, else (False, reason).
+
+    The format is read from the file's header, not its extension: a renamed MP3
+    or a 24-bit WAV is rejected here rather than failing or misreading later.
+    """
     if not path or not path.strip():
         return False, "audio_path is empty."
     p = Path(path)
-    if not p.exists():
+    if not p.is_file():
         return False, f"Audio file not found: {path!r}"
-    if p.suffix.lower() not in (".wav",):
-        return False, (
-            f"Unsupported audio format: {p.suffix!r}. "
-            "Only WAV (16-bit PCM) is supported."
-        )
+    problem = _wav_format_problem(p)
+    if problem:
+        return False, f"Unsupported audio format: {problem}. Only WAV (16-bit PCM) is supported."
     return True, ""
+
+
+def _wav_format_problem(path: Path) -> str:
+    """Describe why the file is not 16-bit PCM WAV, or return '' when it is."""
+    try:
+        with wave.open(str(path), "rb") as wav:
+            width = wav.getsampwidth()
+    except (wave.Error, EOFError) as exc:
+        return f"not a PCM WAV file ({exc})"
+    except OSError as exc:
+        return f"cannot read the file ({exc})"
+    if width != 2:
+        return f"{8 * width}-bit PCM"
+    return ""
 
 
 def validate_musicxml(musicxml: str) -> tuple[bool, str]:

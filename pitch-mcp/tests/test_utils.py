@@ -15,6 +15,8 @@ from pitch_mcp.utils import (
     validate_session_id,
 )
 
+from .wav_files import pcm_wav
+
 
 class TestHzToNote:
     def test_a4_exactly(self):
@@ -121,8 +123,7 @@ class TestValidateAudioPath:
         assert "unsupported" in err.lower()
 
     def test_valid_wav(self, tmp_path):
-        f = tmp_path / "audio.wav"
-        f.touch()
+        f = pcm_wav(tmp_path / "audio.wav")
         ok, err = validate_audio_path(str(f))
         assert ok is True
 
