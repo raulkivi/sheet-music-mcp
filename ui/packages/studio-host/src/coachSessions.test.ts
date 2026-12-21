@@ -183,6 +183,34 @@ describe("CoachScope (one live socket)", () => {
     expect(live.opened("s2")).toBe(false);
     expect(live.admit("load_score", {})).toMatchObject({ ok: false, error: { code: "CANCELED" } });
   });
+
+  it("keeps owing the sessions it handed back at the close until each stop is confirmed", () => {
+    const cap = new CoachSessionCap(1);
+    const live = new CoachScope({ cap });
+    const opening = live.admit("load_score", {});
+    live.opened("s1");
+    if (opening.ok) opening.release();
+    expect(live.close()).toEqual(["s1"]);
+    expect(live.owes()).toBe(true);
+    expect(cap.inUse).toBe(1);
+    expect(new CoachScope({ cap }).admit("load_score", {})).toMatchObject({ ok: false });
+    live.stopped("s1");
+    expect(live.owes()).toBe(false);
+    expect(cap.inUse).toBe(0);
+    expect(new CoachScope({ cap }).admit("load_score", {}).ok).toBe(true);
+  });
+
+  it("owes a session that opens after the close until its stop is confirmed", () => {
+    const cap = new CoachSessionCap(1);
+    const live = new CoachScope({ cap });
+    const opening = live.admit("load_score", {});
+    expect(live.close()).toEqual([]);
+    expect(live.opened("late")).toBe(false);
+    if (opening.ok) opening.release();
+    expect(cap.inUse).toBe(1);
+    live.stopped("late");
+    expect(cap.inUse).toBe(0);
+  });
 });
 
 describe("CoachSessionCap (live Coach sessions across sockets)", () => {
@@ -215,8 +243,10 @@ describe("CoachSessionCap (live Coach sessions across sockets)", () => {
     last.opened("s4");
     if (admitted.ok) admitted.release();
     expect(cap.inUse).toBe(MAX_LIVE_COACH_SESSIONS);
-    // So does closing the socket.
+    // So does closing the socket, once the stop of its session is confirmed.
     expect(scopes[1]!.close()).toEqual(["s1"]);
+    expect(cap.inUse).toBe(MAX_LIVE_COACH_SESSIONS);
+    scopes[1]!.stopped("s1");
     expect(cap.inUse).toBe(MAX_LIVE_COACH_SESSIONS - 1);
   });
 

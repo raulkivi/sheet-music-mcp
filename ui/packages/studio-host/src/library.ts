@@ -13,10 +13,15 @@
 //   regular file in the folder with the recorded size, and its content must pass the score check
 //   again. A corrupt or oversized index is ignored with a note; it never stops the host.
 // - At most DEFAULT_LIBRARY_CAP_BYTES (2 GiB) together, and one score at most the score limit;
-//   both are checked before anything is written. Nothing is ever removed automatically.
+//   both are checked before anything is written. No score is ever removed automatically.
+// - A host killed between writing a score file and the index leaves a file the index does not
+//   name, or an index temporary. When the library opens, it removes exactly those two kinds of
+//   leftover (names in the host's own formats, regular files directly in the folder, never a link
+//   or folder), and only when the index was read and parsed, so a damaged index never costs a
+//   score. A file named by any entry of the index is kept, even if that entry was left out.
 
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, renameSync, unlinkSync, writeSync, fsyncSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, unlinkSync, writeSync, fsyncSync } from "node:fs";
 import { join } from "node:path";
 import { isStudioReference, REFERENCE_MEDIA_TYPES, type Provenance, type StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import { checkScoreText } from "./uploads.ts";
@@ -32,6 +37,7 @@ const INDEX_FORMAT = "sheet-music-studio-library";
 const INDEX_VERSION = 1;
 const ID = /^ref-[0-9a-f]{32}$/;
 const FILE = /^[0-9a-f]{32}\.musicxml$/;
+const INDEX_TEMPORARY = /^\.index-[0-9a-f]{32}\.tmp$/;
 const ORIGIN = /^[a-z][a-z-]{0,39}$/;
 const TOOL = /^[a-z][a-z_]{0,63}$/;
 const MAX_VERSION = 1_000_000;
@@ -197,6 +203,8 @@ export class ScoreLibrary {
   readonly #uid: number | undefined;
   readonly #newFileName: () => string;
   #records: LibraryRecord[] = [];
+  /** File names the index entries name, or undefined when the index was not read and parsed. */
+  #named: Set<string> | undefined;
 
   private constructor(folder: string, options: LibraryOptions) {
     this.#folder = folder;
@@ -220,7 +228,9 @@ export class ScoreLibrary {
     const library = new ScoreLibrary(folder, options);
     const refused = library.#folderProblem();
     if (refused !== undefined) return { notes: [`${refused} Scores are not kept after this run.`] };
-    return { library, notes: library.#load() };
+    const notes = library.#load();
+    library.#sweep();
+    return { library, notes };
   }
 
   #folderProblem(): string | undefined {
@@ -244,6 +254,7 @@ export class ScoreLibrary {
     try {
       lstatSync(path);
     } catch {
+      this.#named = new Set();
       return [];
     }
     const text = readRegular(path, undefined, MAX_INDEX_BYTES, this.#uid);
@@ -258,6 +269,7 @@ export class ScoreLibrary {
       return ["The Studio library index has an unknown form; it was ignored."];
     }
     let skipped = 0;
+    this.#named = new Set(parsed.entries.flatMap((entry) => (isRecord(entry) && typeof entry.file === "string" ? [entry.file] : [])));
     const ids = new Set<string>();
     const files = new Set<string>();
     let total = 0;
@@ -278,6 +290,28 @@ export class ScoreLibrary {
       this.#records.push(record);
     }
     return skipped === 0 ? [] : [`The Studio library left out ${skipped} ${skipped === 1 ? "entry" : "entries"} that could not be checked.`];
+  }
+
+  /** Removes the leftovers of an interrupted write (see the header). Never throws. */
+  #sweep(): void {
+    let names: string[];
+    try {
+      names = readdirSync(this.#folder);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const temporary = INDEX_TEMPORARY.test(name);
+      if (!temporary && !(this.#named !== undefined && FILE.test(name) && !this.#named.has(name))) continue;
+      const path = join(this.#folder, name);
+      try {
+        const stat = lstatSync(path);
+        if (!stat.isFile() || stat.isSymbolicLink() || (this.#uid !== undefined && stat.uid !== this.#uid)) continue;
+        unlinkSync(path);
+      } catch {
+        // Left in place; the next start tries again.
+      }
+    }
   }
 
   /** The kept scores, in the order they were kept. */
@@ -321,7 +355,11 @@ export class ScoreLibrary {
       this.#writeIndex();
     } catch (error) {
       this.#records.pop();
-      unlinkSync(path);
+      try {
+        unlinkSync(path);
+      } catch {
+        // The index error below is the one to report; the next start removes the file.
+      }
       throw error;
     }
     return record;

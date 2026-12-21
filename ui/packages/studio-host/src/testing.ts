@@ -3,6 +3,7 @@
 
 import { fileURLToPath } from "node:url";
 import { deflateRawSync } from "node:zlib";
+import type { StopTimers } from "./coachStopRetry.ts";
 import type { LaunchSpec } from "./launchConfig.ts";
 import { crc32 } from "./mxl.ts";
 
@@ -106,4 +107,33 @@ export function zip(entries: ZipEntry[], options: ZipOptions = {}): Buffer {
   const locator = Buffer.alloc(options.zip64Locator ? 20 : 0);
   if (options.zip64Locator) locator.writeUInt32LE(0x07064b50, 0);
   return Buffer.concat([...locals, directory, locator, end]);
+}
+
+/** Timers a test advances by hand; nothing sleeps. */
+export function manualTimers() {
+  const pending = new Map<number, { at: number; run: () => void }>();
+  let clock = 0;
+  let next = 0;
+  const timers: StopTimers = {
+    set: (run, ms) => {
+      next += 1;
+      pending.set(next, { at: clock + ms, run });
+      return next;
+    },
+    clear: (handle) => void pending.delete(handle as number),
+  };
+  /** Runs every timer due within `ms`, in order, letting each attempt settle in between. */
+  async function advance(ms: number): Promise<void> {
+    const until = clock + ms;
+    for (;;) {
+      const due = [...pending.entries()].filter(([, timer]) => timer.at <= until).sort((a, b) => a[1].at - b[1].at)[0];
+      if (due === undefined) break;
+      pending.delete(due[0]);
+      clock = due[1].at;
+      due[1].run();
+      for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+    }
+    clock = until;
+  }
+  return { timers, advance, pending: () => pending.size };
 }

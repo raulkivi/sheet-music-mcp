@@ -9,11 +9,12 @@ import type { ToolCall } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { stdioConnector, type Connector, type ServerConnection, type ToolCallResult } from "./connection.ts";
 import { CallLimiter } from "./callLimiter.ts";
 import { MAX_LIVE_COACH_SESSIONS } from "./coachSessions.ts";
+import { COACH_STOP_RETRY } from "./coachStopRetry.ts";
 import { createStudioHost, LocalStudioHost } from "./host.ts";
 import type { LaunchSpec } from "./launchConfig.ts";
 import { ServerPool } from "./pool.ts";
 import { ReferenceStore } from "./referenceStore.ts";
-import { fakeSpec, isRunning, zip } from "./testing.ts";
+import { fakeSpec, isRunning, manualTimers, zip } from "./testing.ts";
 
 const CLOCK = () => new Date("2026-12-21T10:00:00.000Z");
 
@@ -948,6 +949,140 @@ describe("LocalStudioHost Coach (phase 4)", () => {
     expect(await live.invoke(push())).toMatchObject({ ok: false, error: { code: "SESSION_NOT_FOUND" } });
     await live.close();
     expect(calls.map((call) => call.name)).toEqual(["load_score", "stop_monitoring"]);
+  });
+});
+
+describe("LocalStudioHost Coach stop retries", () => {
+  const first = COACH_STOP_RETRY.delaysMs[0]!;
+  const load = (score: StudioReference): ToolCall => ({ server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } });
+
+  async function retryHost(answers: Parameters<typeof scripted>[0], connectionFor?: (base: ServerConnection) => ServerConnection) {
+    const { connection, calls } = scripted(answers);
+    const timers = manualTimers();
+    const log = vi.fn();
+    const connections: ServerConnection[] = [];
+    const pool = new ServerPool({
+      resolve: (id) => (id === "pitch-mcp" ? { command: "fake", args: [], env: {} } : undefined),
+      connect: async () => {
+        const made = connectionFor === undefined ? connection : connectionFor(connection);
+        connections.push(made);
+        return made;
+      },
+    });
+    pools.push(pool);
+    const host = new LocalStudioHost({ pool, clock: CLOCK, store: newStore(), coachStopRetry: { timers: timers.timers, log } });
+    const score = await uploadedScore(host);
+    return { host, calls, score, log, connections, ...timers };
+  }
+
+  const stops = (calls: Array<{ name: string }>) => calls.filter((call) => call.name === "stop_monitoring").length;
+
+  it("retries a stop that failed after the close, and frees the place only once it is confirmed", async () => {
+    let attempts = 0;
+    const tools = pitchTools();
+    const { host, calls, score, advance } = await retryHost({
+      ...tools,
+      stop_monitoring: (args) => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("busy");
+        return tools.stop_monitoring(args);
+      },
+    });
+    const sockets = Array.from({ length: MAX_LIVE_COACH_SESSIONS + 1 }, () => host.openLiveScope());
+    for (const live of sockets.slice(0, MAX_LIVE_COACH_SESSIONS)) expect(await live.invoke(load(score))).toMatchObject({ ok: true });
+    const extra = sockets[MAX_LIVE_COACH_SESSIONS]!;
+    await sockets[0]!.close();
+    expect(stops(calls)).toBe(1);
+    expect(await extra.invoke(load(score))).toMatchObject({ ok: false, error: { error: expect.stringMatching(/Coach sessions/) } });
+    await advance(first);
+    expect(stops(calls)).toBe(2);
+    expect(await extra.invoke(load(score))).toMatchObject({ ok: true });
+    await advance(120_000);
+    expect(stops(calls)).toBe(2);
+    await Promise.all(sockets.slice(1).map((live) => live.close()));
+  });
+
+  it("gives up after the last retry, frees the place and logs one line without a session id", async () => {
+    const tools = pitchTools();
+    const { host, calls, score, advance, log, pending } = await retryHost({
+      ...tools,
+      stop_monitoring: () => {
+        throw new Error("busy");
+      },
+    });
+    const live = host.openLiveScope();
+    await live.invoke(load(score));
+    await live.close();
+    await advance(120_000);
+    expect(stops(calls)).toBe(1 + COACH_STOP_RETRY.delaysMs.length);
+    expect(pending()).toBe(0);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(String(log.mock.calls[0]![0])).not.toContain("pitch-s1");
+    // The place is free again: every other socket can open one.
+    const others = Array.from({ length: MAX_LIVE_COACH_SESSIONS }, () => host.openLiveScope());
+    for (const other of others) expect(await other.invoke(load(score))).toMatchObject({ ok: true });
+    await Promise.all(others.map((other) => other.close()));
+  });
+
+  it("treats an unknown session as confirmed", async () => {
+    const tools = pitchTools();
+    const { host, calls, score, advance, pending } = await retryHost({
+      ...tools,
+      stop_monitoring: () => ({ structuredContent: { error: "Session 'pitch-s1' is unknown.", error_code: "SESSION_NOT_FOUND" } }),
+    });
+    const live = host.openLiveScope();
+    await live.invoke(load(score));
+    await live.close();
+    expect(stops(calls)).toBe(1);
+    expect(pending()).toBe(0);
+    await advance(120_000);
+    expect(stops(calls)).toBe(1);
+  });
+
+  it("makes no further calls and keeps no timer once the host stops", async () => {
+    const tools = pitchTools();
+    const { host, calls, score, advance, pending, log } = await retryHost({
+      ...tools,
+      stop_monitoring: () => {
+        throw new Error("busy");
+      },
+    });
+    const live = host.openLiveScope();
+    await live.invoke(load(score));
+    await live.close();
+    expect(pending()).toBe(1);
+    await host.stop();
+    expect(pending()).toBe(0);
+    await advance(120_000);
+    expect(stops(calls)).toBe(1);
+    expect(log).not.toHaveBeenCalled();
+    // A close after the stop schedules nothing either.
+    await host.openLiveScope().close();
+    expect(pending()).toBe(0);
+  });
+
+  it("does not retry when the pitch-mcp process has exited, and frees the place", async () => {
+    let exit!: () => void;
+    const tools = pitchTools();
+    const { host, calls, score, advance, pending } = await retryHost(
+      {
+        ...tools,
+        stop_monitoring: () => {
+          throw new Error("busy");
+        },
+      },
+      (base) => ({ ...base, closed: new Promise<void>((resolve) => (exit = resolve)) }),
+    );
+    const sockets = Array.from({ length: MAX_LIVE_COACH_SESSIONS + 1 }, () => host.openLiveScope());
+    for (const live of sockets.slice(0, MAX_LIVE_COACH_SESSIONS)) await live.invoke(load(score));
+    await sockets[0]!.close();
+    expect(pending()).toBe(1);
+    exit();
+    await advance(first);
+    expect(pending()).toBe(0);
+    expect(stops(calls)).toBe(1);
+    expect(await sockets[MAX_LIVE_COACH_SESSIONS]!.invoke(load(score))).toMatchObject({ ok: true });
+    await Promise.all(sockets.map((live) => live.close()));
   });
 });
 
