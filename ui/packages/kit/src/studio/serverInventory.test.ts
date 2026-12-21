@@ -98,7 +98,6 @@ describe("server inventory", () => {
       "omr-mcp/recognize_sheet_to_file",
       "render-mcp/render_to_image",
       "render-mcp/render_to_pdf",
-      "synth-mcp/starting_pitches",
     ]);
     expect(findTool("synth-mcp", "synthesize")?.delivery).toEqual({
       kind: "artifact",
@@ -106,6 +105,8 @@ describe("server inventory", () => {
       chunkTool: "read_audio_chunk",
       mediaType: "audio/wav",
     });
+    // The starting-pitches clip is read by id like a track; the tool still writes the file too.
+    expect(findTool("synth-mcp", "starting_pitches")?.delivery).toEqual(findTool("synth-mcp", "synthesize")?.delivery);
     expect(findTool("render-mcp", "get_pdf")?.delivery).toEqual({
       kind: "artifact",
       idKey: "pdf_id",

@@ -347,8 +347,10 @@ export const SERVER_INVENTORY: Readonly<Record<ServerId, ServerContract>> = {
         visibility: "public",
         required: [],
         optional: ["musicxml", "musicxml_path", "parts", "output_path"],
-        results: [],
-        delivery: FILE,
+        // audio_id and byte_length are left out when there is no clip (no soundfont, or no notes).
+        results: ["audio_id", "byte_length", "duration_seconds", "parts", "text"],
+        optionalResults: ["audio_unavailable"],
+        delivery: { kind: "artifact", idKey: "audio_id", chunkTool: "read_audio_chunk", mediaType: "audio/wav" },
         alternatives: [SCORE_ALTERNATIVE],
       },
       { name: "list_capabilities", visibility: "public", required: [], optional: [], results: [], delivery: TEXT },

@@ -1,0 +1,34 @@
+{
+  "content": [
+    {
+      "text": "{\n  \"text\": \"S: E5\",\n  \"parts\": [\n    {\n      \"id\": \"P1\",\n      \"name\": \"Soprano\",\n      \"label\": \"S\",\n      \"pitch\": \"E5\"\n    }\n  ],\n  \"audio_path\": \"<output-root>/start.wav\",\n  \"duration_seconds\": 0.1,\n  \"audio_id\": \"<audio-id>\",\n  \"byte_length\": 3244\n}",
+      "type": "text"
+    },
+    {
+      "data": "<wav-base64>",
+      "mimeType": "audio/wav",
+      "type": "audio"
+    },
+    {
+      "mimeType": "audio/wav",
+      "name": "start.wav",
+      "size": 3244,
+      "type": "resource_link",
+      "uri": "<output-uri>/start.wav"
+    }
+  ],
+  "structuredContent": {
+    "audio_id": "<audio-id>",
+    "byte_length": 3244,
+    "duration_seconds": 0.1,
+    "parts": [
+      {
+        "id": "P1",
+        "label": "S",
+        "name": "Soprano",
+        "pitch": "E5"
+      }
+    ],
+    "text": "S: E5"
+  }
+}
