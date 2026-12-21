@@ -252,3 +252,12 @@ class TestBackgroundParameter:
         data = json.loads(result[0].text)
         assert data["error_code"] == "INVALID_PARAMETER"
         assert "transparent" in data["error"]
+
+
+class TestPageSizeParameter:
+    @pytest.mark.parametrize("tool", ["render_to_pdf", "render_to_image"])
+    async def test_unknown_page_size_is_invalid_parameter(self, tool):
+        result = await call_tool(tool, {"musicxml": VALID_MUSICXML, "page_size": "A3"})
+        data = json.loads(result[0].text)
+        assert data["error_code"] == "INVALID_PARAMETER"
+        assert "Letter" in data["error"]

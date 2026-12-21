@@ -72,7 +72,7 @@ def _pdf_spy(backend: str):
     """Patch the backend's PDF renderer with a spy that returns a one-page result."""
     return patch(
         f"render_mcp.engine._render_pdf_{backend}",
-        side_effect=lambda text, path: (path, 1),
+        side_effect=lambda text, path, **options: (path, 1),
     )
 
 

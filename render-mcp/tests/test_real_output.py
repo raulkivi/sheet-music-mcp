@@ -89,3 +89,48 @@ class TestPngBackground:
         )
         with Image.open(result.structured_content["image_path"]) as image:
             assert image.convert("RGBA").getpixel((0, 0))[3] == 0
+
+
+def long_score(name: str = "satb01_c_major_44.musicxml", copies: int = 12) -> str:
+    """A fixture with every part's measures repeated, long enough for several pages."""
+    text = fixture(name)
+
+    def repeat(match: re.Match) -> str:
+        measures = re.findall(r"<measure\b.*?</measure>", match[2], flags=re.DOTALL)
+        body = "".join(
+            re.sub(r'number="(\d+)"', lambda m: f'number="{int(m[1]) + copy * len(measures)}"', m, count=1)
+            for copy in range(copies)
+            for m in measures
+        )
+        return f"{match[1]}{body}</part>"
+
+    return re.sub(r"(<part id=\"[^\"]+\">)(.*?)</part>", repeat, text, flags=re.DOTALL)
+
+
+class TestPageLayout:
+    """REN-6: printable pages of one fixed size, with the title and composer."""
+
+    @pytest.mark.parametrize("page_size, points", [(None, (595, 842)), ("A4", (595, 842)), ("Letter", (612, 792))])
+    async def test_every_pdf_page_has_the_paper_size(self, tmp_path, monkeypatch, page_size, points):
+        monkeypatch.setenv("SHEET_MUSIC_OUTPUT_ROOT", str(tmp_path))
+        arguments = {"musicxml": long_score()}
+        if page_size:
+            arguments["page_size"] = page_size
+        result = await call_tool_result("render_to_pdf", arguments)
+        assert not result.is_error, result.content
+        pages = pypdf.PdfReader(result.structured_content["pdf_path"]).pages
+        assert len(pages) >= 2
+        for page in pages:
+            assert (round(float(page.mediabox.width)), round(float(page.mediabox.height))) == points
+
+    def test_title_and_composer_are_printed(self, tmp_path):
+        out = tmp_path / "score.pdf"
+        render_to_pdf(fixture("satb01_c_major_44.musicxml"), str(out))
+        text = pdf_text(out)
+        assert "Fixture 01 C major" in text
+        assert "Generated fixture (original)" in text
+
+    def test_png_page_has_the_paper_size_at_the_dpi(self, tmp_path):
+        out = tmp_path / "page.png"
+        result = render_to_image(fixture("satb01_c_major_44.musicxml"), 1, "png", 72, str(out))
+        assert (result["width_px"], result["height_px"]) == (595, 842)

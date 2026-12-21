@@ -50,9 +50,9 @@ class _PngSurface(_PenAnchored, cairosvg.surface.PNGSurface):
     pass
 
 
-def svg_to_pdf(svg: str) -> bytes:
-    """One PDF page from one SVG page."""
-    return _PdfSurface.convert(bytestring=outline_text_glyphs(svg).encode("utf-8"))
+def svg_to_pdf(svg: str, units_per_inch: float = 96) -> bytes:
+    """One PDF page from one SVG page whose pixel sizes count ``units_per_inch`` to the inch."""
+    return _PdfSurface.convert(bytestring=outline_text_glyphs(svg).encode("utf-8"), dpi=units_per_inch)
 
 
 def svg_to_png(svg: str, scale: float = 1.0, background: str = WHITE) -> bytes:

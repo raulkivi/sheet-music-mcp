@@ -30,6 +30,7 @@ from sheet_music_mcp_core.wiring import make_handlers, make_resource_handlers
 from . import __version__
 from .health import build_health_report
 from .engine import (
+    PAGE_SIZES,
     ProcessingError,
     SvgPageRenderer,
     TEXT_FONTS,
@@ -122,6 +123,38 @@ def _score_properties() -> dict:
     return properties
 
 
+def _page_size_property(what: str) -> dict:
+    return {
+        "page_size": {
+            "type": "string",
+            "enum": list(PAGE_SIZES),
+            "description": f"Paper size of {what} (default: A4)",
+        }
+    }
+
+
+def _layout_arguments(arguments: dict) -> dict:
+    """Engine keyword arguments for the layout options the caller gave (page_size, background)."""
+    return {name: arguments[name] for name in ("page_size", "background") if name in arguments}
+
+
+def _layout_error(arguments: dict) -> CallToolResult | None:
+    page_size = arguments.get("page_size")
+    if page_size is not None and page_size not in PAGE_SIZES:
+        return _error(
+            error_content(
+                f"Unsupported page_size {page_size!r}. Valid page sizes: {', '.join(PAGE_SIZES)}",
+                "INVALID_PARAMETER",
+            )
+        )
+    background = arguments.get("background")
+    if background is not None:
+        ok, message = validate_background(background)
+        if not ok:
+            return _error(error_content(message, "INVALID_PARAMETER"))
+    return None
+
+
 def _measures_argument(arguments: dict) -> dict:
     """``{"measures": ...}`` when the caller passed a range, else ``{}`` (conventions, Measure Ranges).
 
@@ -142,6 +175,7 @@ async def list_tools():
                 "properties": {
                     **_score_properties(),
                     **MEASURES_PROPERTY,
+                    **_page_size_property("every page"),
                     "output_path": {
                         "type": "string",
                         "description": "Path to write PDF file (auto-generated if omitted)",
@@ -180,6 +214,7 @@ async def list_tools():
                             "(default: 150, range: 72–600)"
                         ),
                     },
+                    **_page_size_property("the page layout; dpi counts pixels per inch of it"),
                     "background": {
                         "type": "string",
                         "enum": list(BACKGROUNDS),
@@ -324,6 +359,9 @@ async def _render_pdf(arguments: dict, ctx) -> CallToolResult:
     except ProcessingError as e:
         return _error(processing_error_content(e))
     output_path = arguments.get("output_path")
+    failure = _layout_error(arguments)
+    if failure:
+        return failure
 
     try:
         resolved_output = generate_pdf_path(output_path)
@@ -332,7 +370,7 @@ async def _render_pdf(arguments: dict, ctx) -> CallToolResult:
 
     try:
         pdf_path, page_count = await _run_render(
-            render_to_pdf, musicxml, resolved_output, **_measures_argument(arguments)
+            render_to_pdf, musicxml, resolved_output, **_measures_argument(arguments), **_layout_arguments(arguments)
         )
     except ProcessingError as e:
         return _error(processing_error_content(e))
@@ -354,13 +392,12 @@ async def _render_image(arguments: dict, ctx) -> CallToolResult:
     dpi = arguments.get("dpi", DPI_DEFAULT)
     output_path = arguments.get("output_path")
 
-    options = {"background": arguments["background"]} if "background" in arguments else {}
-    checks = [validate_page(page), validate_image_format(fmt), validate_dpi(dpi)]
-    if options:
-        checks.append(validate_background(options["background"]))
-    for ok, err in checks:
+    for ok, err in (validate_page(page), validate_image_format(fmt), validate_dpi(dpi)):
         if not ok:
             return _error(error_content(err, "INVALID_PARAMETER"))
+    failure = _layout_error(arguments)
+    if failure:
+        return failure
 
     try:
         resolved_output = generate_image_path(output_path, fmt)
@@ -369,7 +406,14 @@ async def _render_image(arguments: dict, ctx) -> CallToolResult:
 
     try:
         result = await _run_render(
-            render_to_image, musicxml, page, fmt, dpi, resolved_output, **_measures_argument(arguments), **options
+            render_to_image,
+            musicxml,
+            page,
+            fmt,
+            dpi,
+            resolved_output,
+            **_measures_argument(arguments),
+            **_layout_arguments(arguments),
         )
     except ProcessingError as e:
         return _error(processing_error_content(e))

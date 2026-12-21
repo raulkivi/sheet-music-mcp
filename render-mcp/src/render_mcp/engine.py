@@ -34,6 +34,7 @@ from sheet_music_mcp_core.measures import select_measures
 from sheet_music_mcp_core.output_commit import OutputCommitter
 
 from .score_check import renderable_score
+from .score_header import with_header_credits
 from .smufl_text import to_system_text
 
 logger = logging.getLogger(__name__)
@@ -133,6 +134,44 @@ def get_health_status() -> dict:
 _COMMITTER = OutputCommitter()
 
 # ---------------------------------------------------------------------------
+# Printed page layout (REN-6)
+# ---------------------------------------------------------------------------
+
+# Verovio page units are tenths of a millimeter (its default page is A4, 2100 x 2970), so
+# 254 units make an inch; PDF points and PNG pixels are derived from that.
+VEROVIO_UNITS_PER_INCH = 254
+PAGE_SIZES = {"A4": (2100, 2970), "Letter": (2159, 2794)}
+DEFAULT_PAGE_SIZE = "A4"
+
+
+def print_options(page_size: str = DEFAULT_PAGE_SIZE) -> dict:
+    """Verovio options for printed pages: fixed paper size, title and creators in the header."""
+    if page_size not in PAGE_SIZES:
+        raise ProcessingError(
+            f"Unknown page_size {page_size!r}.",
+            "INVALID_PARAMETER",
+            hint="Use one of: " + ", ".join(PAGE_SIZES) + ".",
+        )
+    width, height = PAGE_SIZES[page_size]
+    return {
+        "pageWidth": width,
+        "pageHeight": height,
+        "adjustPageHeight": False,
+        "adjustPageWidth": False,
+        "header": "auto",
+        "footer": "none",
+    }
+
+
+def _print_toolkit(musicxml_str: str, page_size: str):
+    """A Verovio toolkit with the score laid out on ``page_size`` pages, header credits added."""
+    tk = _verovio_toolkit()
+    tk.setOptions(print_options(page_size))
+    if not tk.loadData(with_header_credits(musicxml_str)):
+        raise ProcessingError("Verovio failed to load MusicXML", "INVALID_INPUT")
+    return tk
+
+# ---------------------------------------------------------------------------
 # render_to_pdf
 # ---------------------------------------------------------------------------
 
@@ -141,6 +180,7 @@ def render_to_pdf(
     output_path: str,
     measures: Optional[Sequence[int]] = None,
     *,
+    page_size: str = DEFAULT_PAGE_SIZE,
     committer: Optional[OutputCommitter] = None,
 ) -> tuple[str, int]:
     """Render a MusicXML score to a PDF file.
@@ -150,6 +190,7 @@ def render_to_pdf(
         output_path: Destination path for the PDF file; it must not exist.
         measures: Optional inclusive [start, end] printed measure numbers; only those bars
             are rendered (docs/conventions.md, Measure Ranges).
+        page_size: Paper size of every page, a key of ``PAGE_SIZES`` (default A4).
         committer: Publishes the file exclusively; the module default when omitted.
 
     Returns:
@@ -172,12 +213,12 @@ def render_to_pdf(
 
     render = _render_pdf_musescore if backend == "musescore" else _render_pdf_verovio
     _, page_count = (committer or _COMMITTER).commit(
-        output_path, lambda temporary: render(musicxml_str, str(temporary))
+        output_path, lambda temporary: render(musicxml_str, str(temporary), page_size=page_size)
     )
     return output_path, page_count
 
 
-def _render_pdf_musescore(musicxml_str: str, output_path: str) -> tuple[str, int]:
+def _render_pdf_musescore(musicxml_str: str, output_path: str, page_size: str = DEFAULT_PAGE_SIZE) -> tuple[str, int]:
     """Render via MuseScore CLI."""
     with tempfile.NamedTemporaryFile(suffix=".musicxml", delete=False, mode="w", encoding="utf-8") as f:
         f.write(musicxml_str)
@@ -209,24 +250,13 @@ def _render_pdf_musescore(musicxml_str: str, output_path: str) -> tuple[str, int
         Path(tmp_input).unlink(missing_ok=True)
 
 
-def _render_pdf_verovio(musicxml_str: str, output_path: str) -> tuple[str, int]:
+def _render_pdf_verovio(musicxml_str: str, output_path: str, page_size: str = DEFAULT_PAGE_SIZE) -> tuple[str, int]:
     """Render via Verovio → SVG → cairosvg → PDF."""
     import pypdf
 
     from . import cairo_output
 
-    tk = _verovio_toolkit()
-    tk.setOptions({
-        "pageWidth": 1800,
-        "pageHeight": 2546,
-        "adjustPageHeight": 1,
-        "adjustPageWidth": 0,
-        "footer": "none",
-        "header": "none",
-    })
-
-    if not tk.loadData(musicxml_str):
-        raise ProcessingError("Verovio failed to load MusicXML", "INVALID_INPUT")
+    tk = _print_toolkit(musicxml_str, page_size)
 
     page_count = tk.getPageCount()
     if page_count == 0:
@@ -238,7 +268,7 @@ def _render_pdf_verovio(musicxml_str: str, output_path: str) -> tuple[str, int]:
     page_pdfs: list[bytes] = []
     for page_num in range(1, page_count + 1):
         svg = _drawn_page(tk, page_num)
-        pdf_page = cairo_output.svg_to_pdf(svg)
+        pdf_page = cairo_output.svg_to_pdf(svg, units_per_inch=VEROVIO_UNITS_PER_INCH)
         page_pdfs.append(pdf_page)
 
     if len(page_pdfs) == 1:
@@ -280,6 +310,7 @@ def render_to_image(
     measures: Optional[Sequence[int]] = None,
     *,
     background: str = "white",
+    page_size: str = DEFAULT_PAGE_SIZE,
     committer: Optional[OutputCommitter] = None,
 ) -> dict:
     """Render a single page of a MusicXML score to PNG or SVG.
@@ -293,6 +324,8 @@ def render_to_image(
         measures: Optional inclusive [start, end] printed measure numbers; only those bars
             are rendered, and ``page`` counts pages of the cut score.
         background: PNG page background, ``"white"`` (default) or ``"transparent"``.
+        page_size: Paper size of the page layout, as for ``render_to_pdf``; ``dpi`` counts
+            pixels per inch of that paper.
         committer: Publishes the file exclusively; the module default when omitted.
 
     Returns:
@@ -316,14 +349,16 @@ def render_to_image(
     render = _render_image_musescore if backend == "musescore" else _render_image_verovio
     result = (committer or _COMMITTER).commit(
         output_path,
-        lambda temporary: render(musicxml_str, page, fmt, dpi, str(temporary), background=background),
+        lambda temporary: render(
+            musicxml_str, page, fmt, dpi, str(temporary), background=background, page_size=page_size
+        ),
     )
     result["image_path"] = output_path
     return result
 
 
 def _render_image_musescore(
-    musicxml_str: str, page: int, fmt: str, dpi: int, output_path: str, background: str = "white"
+    musicxml_str: str, page: int, fmt: str, dpi: int, output_path: str, **options
 ) -> dict:
     """Render image via MuseScore CLI."""
     if fmt not in ("png", "svg"):
@@ -396,7 +431,13 @@ def _render_image_musescore(
 
 
 def _render_image_verovio(
-    musicxml_str: str, page: int, fmt: str, dpi: int, output_path: str, background: str = "white"
+    musicxml_str: str,
+    page: int,
+    fmt: str,
+    dpi: int,
+    output_path: str,
+    background: str = "white",
+    page_size: str = DEFAULT_PAGE_SIZE,
 ) -> dict:
     """Render image via Verovio → SVG (→ PNG if requested)."""
     if fmt not in ("png", "svg"):
@@ -404,18 +445,7 @@ def _render_image_verovio(
             f"Unsupported format {fmt!r}. Use 'png' or 'svg'.", "INVALID_PARAMETER"
         )
 
-    tk = _verovio_toolkit()
-    tk.setOptions({
-        "pageWidth": 1800,
-        "pageHeight": 2546,
-        "adjustPageHeight": 1,
-        "adjustPageWidth": 0,
-        "footer": "none",
-        "header": "none",
-    })
-
-    if not tk.loadData(musicxml_str):
-        raise ProcessingError("Verovio failed to load MusicXML", "INVALID_INPUT")
+    tk = _print_toolkit(musicxml_str, page_size)
 
     total_pages = tk.getPageCount()
     if total_pages == 0:
@@ -443,9 +473,8 @@ def _render_image_verovio(
     else:
         from . import cairo_output
 
-        # Verovio SVGs use fixed pixel dimensions; scale by dpi/96 to honor the
-        # caller's resolution request (96 px/in is the CSS/screen reference).
-        png_bytes = cairo_output.svg_to_png(svg, scale=dpi / 96.0, background=background)
+        # The SVG is sized in Verovio units (254 per inch); scale them to dpi pixels per inch.
+        png_bytes = cairo_output.svg_to_png(svg, scale=dpi / VEROVIO_UNITS_PER_INCH, background=background)
         Path(output_path).write_bytes(png_bytes)
         w, h = _get_image_dimensions(output_path)
         result_dict["width_px"] = w

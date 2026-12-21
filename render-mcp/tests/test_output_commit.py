@@ -41,7 +41,7 @@ def backend(request):
 
 
 def _fake_pdf(backend, data=b"%PDF-fake", before_return=None):
-    def render(text, path):
+    def render(text, path, **options):
         Path(path).write_bytes(data)
         if before_return:
             before_return(path)
@@ -99,7 +99,7 @@ class TestEngineCommitsExclusively:
         barrier = threading.Barrier(2)
         outcomes = []
 
-        def render(text, path):
+        def render(text, path, **options):
             Path(path).write_bytes(threading.current_thread().name.encode())
             barrier.wait(timeout=5)
             return path, 1
@@ -123,7 +123,7 @@ class TestEngineCommitsExclusively:
         assert [path.name for path in root.iterdir()] == ["score.pdf"]
 
     def test_failed_render_leaves_no_file(self, root, backend):
-        def fail(text, path):
+        def fail(text, path, **options):
             Path(path).write_bytes(b"half")
             raise ProcessingError("Verovio failed to load MusicXML", "INVALID_INPUT")
 
