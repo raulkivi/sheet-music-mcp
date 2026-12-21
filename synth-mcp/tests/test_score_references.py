@@ -83,6 +83,7 @@ def engine(monkeypatch):
     fake = FakeEngine()
     monkeypatch.setattr(server, "extract_midi", fake.extract_midi)
     monkeypatch.setattr(server, "synthesize_midi", fake.synthesize_midi)
+    monkeypatch.setattr(server, "check_length", lambda midi_bytes: 0.0)  # the fake MIDI has no notes
     return fake
 
 

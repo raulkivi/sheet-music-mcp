@@ -107,3 +107,16 @@ class TestTempoOnAudio:
         assert max(durations) - min(durations) < 0.05, durations
         # bars 1-3: 4 quarters at 90, 90 and 60 BPM
         assert durations[2] - last_bar == pytest.approx(8 / 1.5 + 4.0, abs=0.05)
+
+
+class TestLengthOnAudio:
+    def test_expected_seconds_is_the_wav_without_its_release_tail(self, render):
+        """SYN-7: the limit is checked on expected_seconds; the WAV adds only the release tail."""
+        from synth_mcp.engine import expected_seconds
+
+        from .midi_helpers import fixture
+
+        text = fixture("satb_4bars.musicxml")
+        _, duration = render(text, tempo_factor=2.0)
+        tail = duration - expected_seconds(extract_midi(text, None, 2.0))
+        assert 2.5 < tail < 3.6, tail

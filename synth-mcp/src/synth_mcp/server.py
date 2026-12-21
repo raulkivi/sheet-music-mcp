@@ -33,6 +33,7 @@ from .clip import clip_midi, clip_seconds, pitches_text, render_clip, starting_p
 from .health import build_health_report, health_text, probe
 from .engine import (
     ProcessingError,
+    check_length,
     describe_mix,
     extract_midi,
     parse_parts,
@@ -366,6 +367,21 @@ async def _get_parts(arguments: dict, ctx) -> CallToolResult:
 _COMMITTER = OutputCommitter()
 
 
+async def _run_blocking(function, *args, **kwargs):
+    """Run music21 or FluidSynth work off the event loop, so the server keeps answering (SYN-7).
+
+    The one place that decides how blocking work runs; swap in a shared helper here.
+    """
+    return await asyncio.to_thread(function, *args, **kwargs)
+
+
+def _midi_for(musicxml: str, part_ids, tempo_factor, practice: dict) -> bytes:
+    """MIDI bytes for the request, or INVALID_PARAMETER when the track would be too long."""
+    midi_bytes = extract_midi(musicxml, part_ids, tempo_factor, **practice)
+    check_length(midi_bytes)
+    return midi_bytes
+
+
 def _render_to_new_file(midi_bytes: bytes, target: str) -> float:
     """Render into a temporary file beside ``target``, then publish it there with the core's
     ``OutputCommitter``, which never replaces a file nor follows a symlink at ``target``.
@@ -400,7 +416,7 @@ async def _synthesize(arguments: dict, ctx) -> CallToolResult:
     part_ids = None
     if requested is not None:
         try:
-            part_ids = resolve_part_ids(musicxml, requested)
+            part_ids = await _run_blocking(resolve_part_ids, musicxml, requested)
         except ProcessingError as e:
             return _error(processing_error_content(e))
 
@@ -413,7 +429,7 @@ async def _synthesize(arguments: dict, ctx) -> CallToolResult:
     practice = {key: arguments[key] for key in PRACTICE_PARAMETERS if key in arguments}
 
     try:
-        midi_bytes = extract_midi(musicxml, part_ids, tempo_factor, **practice)
+        midi_bytes = await _run_blocking(_midi_for, musicxml, part_ids, tempo_factor, practice)
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
@@ -421,7 +437,7 @@ async def _synthesize(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content(f"MIDI extraction failed: {e}", "PROCESSING_FAILED"))
 
     try:
-        duration = _render_to_new_file(midi_bytes, resolved_output)
+        duration = await _run_blocking(_render_to_new_file, midi_bytes, resolved_output)
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
@@ -635,8 +651,8 @@ async def _starting_pitches(arguments: dict, ctx):
         return [TextContent(type="text", text=json.dumps(payload, indent=2))]
 
     try:
-        audio_path, duration = render_clip(
-            clip_midi(numbers), output_path or None, seconds=clip_seconds(len(numbers))
+        audio_path, duration = await _run_blocking(
+            render_clip, clip_midi(numbers), output_path or None, seconds=clip_seconds(len(numbers))
         )
     except ProcessingError as e:
         payload["audio_unavailable"] = str(e)

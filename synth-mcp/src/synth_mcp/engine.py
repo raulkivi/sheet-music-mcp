@@ -299,6 +299,79 @@ def _carry_over_tempo_marks(source_score, target_score) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Output length
+# ---------------------------------------------------------------------------
+
+# Longest track synthesize renders: 20 minutes is about 210 MB of 44.1 kHz stereo WAV.
+DEFAULT_MAX_AUDIO_SECONDS = 1200.0
+MAX_AUDIO_SECONDS_ENV = "SYNTH_MAX_AUDIO_SECONDS"
+
+
+def max_audio_seconds() -> float:
+    """The length limit: ``SYNTH_MAX_AUDIO_SECONDS`` when it is a positive number, else 1200."""
+    raw = os.environ.get(MAX_AUDIO_SECONDS_ENV, "").strip()
+    if not raw:
+        return DEFAULT_MAX_AUDIO_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        value = 0.0
+    if not value > 0 or value != value or value == float("inf"):
+        logger.warning("Ignoring %s=%r: not a positive number of seconds", MAX_AUDIO_SECONDS_ENV, raw)
+        return DEFAULT_MAX_AUDIO_SECONDS
+    return value
+
+
+def expected_seconds(midi_bytes: bytes) -> float:
+    """Seconds from the start of the MIDI to its last note-off, following every tempo change.
+
+    The rendered WAV is this long plus the instruments' release tail (about 3 s).
+    """
+    import music21.midi
+
+    midi_file = music21.midi.MidiFile()
+    midi_file.readstr(midi_bytes)
+    tempos: list[tuple[int, int]] = []  # (tick, microseconds per quarter)
+    end = 0
+    for track in midi_file.tracks:
+        tick = 0
+        for event in track.events:
+            if event.isDeltaTime():
+                tick += event.time
+                continue
+            if event.type in (music21.midi.ChannelVoiceMessages.NOTE_ON, music21.midi.ChannelVoiceMessages.NOTE_OFF):
+                end = max(end, tick)
+            elif event.type == music21.midi.MetaEvents.SET_TEMPO:
+                tempos.append((tick, int.from_bytes(event.data, "big")))
+    tempos.sort()
+    if not tempos or tempos[0][0] > 0:
+        tempos.insert(0, (0, 500_000))  # MIDI's default: 120 quarter notes per minute
+    seconds = 0.0
+    for index, (tick, usec) in enumerate(tempos):
+        until = tempos[index + 1][0] if index + 1 < len(tempos) else end
+        if until > tick:
+            seconds += (min(until, end) - tick) / midi_file.ticksPerQuarterNote * usec / 1_000_000
+    return seconds
+
+
+def check_length(midi_bytes: bytes, limit: Optional[float] = None) -> float:
+    """``expected_seconds(midi_bytes)``, or INVALID_PARAMETER when it is over ``limit``
+    (default ``max_audio_seconds()``), before anything is rendered."""
+    limit = max_audio_seconds() if limit is None else limit
+    seconds = expected_seconds(midi_bytes)
+    if seconds > limit:
+        raise ProcessingError(
+            f"The track would last {seconds / 60:.1f} minutes; the limit is {limit / 60:g} minutes.",
+            "INVALID_PARAMETER",
+            hint=(
+                f"Ask for at most {limit / 60:g} minutes: choose fewer bars with measures, fewer "
+                f"repeats or a higher tempo_factor (the limit is {MAX_AUDIO_SECONDS_ENV})."
+            ),
+        )
+    return seconds
+
+
+# ---------------------------------------------------------------------------
 # Step 3 — synthesize to WAV
 # ---------------------------------------------------------------------------
 
