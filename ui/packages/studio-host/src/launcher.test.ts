@@ -9,7 +9,9 @@ describe("the studio-host launcher (plain JavaScript, so any Node can run its ch
   it(`needs Node ${MIN_NODE} or later, which runs the TypeScript source directly`, () => {
     for (const version of ["22.18.0", "22.23.5", "23.6.0", "24.0.0", "26.1.0"]) expect(nodeVersionProblem(version), version).toBeUndefined();
     for (const version of ["18.20.0", "20.19.0", "22.17.1", "23.5.0"]) {
-      expect(nodeVersionProblem(version), version).toMatch(new RegExp(`Node ${version} is too old.*Node ${MIN_NODE.replace(/\./g, "\\.")} or later`));
+      const problem = nodeVersionProblem(version);
+      expect(problem, version).toContain(`Node ${version} is too old`);
+      expect(problem, version).toContain(`Node ${MIN_NODE} or later`);
     }
   });
 
