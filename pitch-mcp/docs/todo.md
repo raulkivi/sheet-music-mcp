@@ -23,7 +23,6 @@ implemented and covered by tests. The 2026-12 remediation (PIT-1..PIT-15) is in
   - The server-side `start_monitoring(source="pushed")` and `push_audio_chunk` contract already exists.
 - [ ] Replace the synthetic vocal fixture with a consent-cleared human recording if one becomes
   available. The current sine-tone fixture and the synth round trip remain useful deterministic tests.
-- [ ] Drop the unused `dtaidistance` dependency (needs a lock update).
 - [ ] Consider `content` trimming for UI clients (proposal P7) without changing `structuredContent`.
 
 ## Evidence and test locations

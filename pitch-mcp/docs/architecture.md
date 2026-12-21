@@ -481,7 +481,6 @@ queues chunks. The reaper takes the registry lock briefly and stops sessions out
 | `librosa` ≥0.10 | pYIN offline pitch detection |
 | `sounddevice` ≥0.4 | Real-time microphone input (requires `libportaudio2`) |
 | `music21` ≥9.0 | MusicXML parsing, note sequence extraction |
-| `dtaidistance` | No longer used (the DTW was replaced by `warping.py`); still declared in `pyproject.toml` |
 | `numpy` ≥1.24 | Audio buffers, DSP arithmetic |
 | `scipy` ≥1.10 | WAV file reading (crepe backend) |
 | `mcp` | MCP protocol SDK |

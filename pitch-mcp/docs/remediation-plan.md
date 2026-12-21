@@ -101,5 +101,4 @@ means verified with a fake collaborator only.
 
 Remaining risks: a loud mains hum (above the 50 Hz floor and the level gate) is graded; the live
 `auto` octave shift is fixed by the first 6 confirming frames; under 20% matching frames the
-offline warp falls back to the written timing; dropped device blocks shift live timing;
-`dtaidistance` is still declared but unused.
+offline warp falls back to the written timing; dropped device blocks shift live timing.
