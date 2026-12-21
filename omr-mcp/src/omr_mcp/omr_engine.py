@@ -208,7 +208,7 @@ def _count_measures(musicxml_content: str) -> int:
     try:
         root = _fromstring(musicxml_content)
     except Exception:
-        # Unparseable text: count the distinct numeric labels as before.
+        # Text that does not parse: count the distinct numeric labels as before.
         return len(set(re.findall(r'<measure\s[^>]*?number="(\d+)"', musicxml_content)))
     parts = list(root.iter("part"))
     if not parts:

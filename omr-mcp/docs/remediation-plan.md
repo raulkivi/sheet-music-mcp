@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Proposed. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
+**Status:** Done for OMR-1 to OMR-14 (2026-12-21; see Outcome). Index: [docs/remediation/README.md](../../docs/remediation/README.md).
 
 ## Scope
 
@@ -68,3 +68,29 @@ working rules are defined in the index.
   recorded as release evidence.
 - `docs/requirements.md`, `docs/architecture.md` and `AGENTS.md` describe the new job lifetime,
   merge rules and error codes.
+
+## Outcome
+
+Recorded 2026-12-21. Every item was reproduced with a failing test before its fix, against fake
+engine runners and a fake Audiveris script; real oemer and Audiveris were not run (the "Done when"
+release evidence is still open). Default suite: 517 passed, 152 skipped.
+
+| Item | Outcome | Commit subject |
+|------|---------|----------------|
+| OMR-1 | Fixed. `page_merge.PageMerger` matches parts by name, else by order; rest-pads missing, late and short parts; warns `MEASURE_COUNT_MISMATCH` (also for a by-order match with a different part count). A page with no parts in a batch is a failed page. Shares a commit with OMR-2 (one merger). | omr: align parts across pages and renumber measures by position (OMR-1, OMR-2) |
+| OMR-2 | Fixed. Measures renumbered by position through the core `MeasureIndex` (from 0 after a pickup); `implicit` kept; `metadata.measures` counts the longest part by position. | omr: align parts across pages and renumber measures by position (OMR-1, OMR-2) |
+| OMR-3 | Fixed. Own job table: TTL starts at the terminal transition; queued and running jobs never expire. Shares a commit with OMR-4 (same table). | omr: keep active jobs and refuse a start when every slot is busy (OMR-3, OMR-4) |
+| OMR-4 | Fixed. The oldest finished job makes room; with every slot active, `start_recognition` answers `PROCESSING_FAILED` with a hint (no dedicated busy code exists in the conventions). | omr: keep active jobs and refuse a start when every slot is busy (OMR-3, OMR-4) |
+| OMR-5 | Fixed. A job's score is kept in `ReviewJobs` until the job goes; a preview id the artifact store dropped is stored again from its file. | omr: keep a reported job's score and previews as long as the job (OMR-5) |
+| OMR-6 | Done earlier (see the row above). | (earlier) |
+| OMR-7 | Fixed. Engine checked once (`INVALID_PARAMETER` with `choices`); the first failing page's own code; path-free per-page reasons. | omr: report each failed page's own error code in recognize_sheets (OMR-7) |
+| OMR-8 | Fixed by writing a real `.mxl` archive (not by rejecting the suffix). | omr: write a real compressed archive for an .mxl output_path (OMR-8) |
+| OMR-9 | Fixed. | omr: report a failed page only as PAGE_RECOGNITION_FAILED (OMR-9) |
+| OMR-10 | Fixed. | omr: report partial only when a page failed (OMR-10) |
+| OMR-11 | Fixed. `utils.check_image_file` on every path and decoded image; raw base64 only when it decodes to image or PDF bytes. | omr: run the FR-5 input checks on every path and inline image (OMR-11) |
+| OMR-12 | Engine folders: fixed (per-recognition workspace). Previews: not changed; the core C3 decision keeps generated files for the retention period and never deletes on handle expiry. | omr: remove engine working folders once the result is read (OMR-12) |
+| OMR-13 | Fixed for both the cancellable and the plain path (one process loop). | omr: kill the Audiveris process group on timeout, path-free errors (OMR-13) |
+| OMR-14 | Fixed: real oemer import status; staves counted per part `<staves>`; job warnings keep `part` and the `Page N: ` prefix. | omr: real oemer status, staves not parts, job warnings keep part and page (OMR-14) |
+| P3: `os.killpg` only where it exists | Done within OMR-13; pinned by a test. | omr: pin the divisions hand-back and stopping without process groups |
+| P3: other improvements | Not started: image-path confinement (W2-3) needs an owner decision; FR-1 timing and an oemer timeout, the remaining warning codes and the multi-page Review (APP-12) are separate work. | - |
+

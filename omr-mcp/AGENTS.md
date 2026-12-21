@@ -1,6 +1,6 @@
 # omr-mcp — Agent Instructions
 
-**Last changed:** 2026-12-03 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## What This Server Does
 
@@ -11,8 +11,12 @@ Converts sheet music images (PNG/JPEG) to MusicXML. Two selectable OMR backends:
 
 Entry point of the choir pipeline: all other servers consume the MusicXML produced here.
 
-**Status:** Phases 1–4 code complete, including the Audiveris backend option (shipped 2026-08-16). UX Wave 2 (score references) and the Rehearsal Studio recognition job workflow are done. The package serves the shared Rehearsal Studio as `ui://omr/rehearsal-studio`. 446 unit tests pass (+152 skipped: integration/manual, and one check that needs a non-root user; the default suite mocks real oemer/Audiveris invocation).
+**Status:** Phases 1–4 code complete, including the Audiveris backend option (shipped 2026-08-16). UX Wave 2 (score references) and the Rehearsal Studio recognition job workflow are done. The package serves the shared Rehearsal Studio as `ui://omr/rehearsal-studio`. 517 unit tests pass (+152 skipped: integration/manual, and one check that needs a non-root user; the default suite mocks real oemer/Audiveris invocation).
 
+- Remediation OMR-1 to OMR-14 is done (2026-12-21; outcomes in `docs/remediation-plan.md`): the
+  multi-page merge keeps parts aligned (`page_merge.py`), jobs live until one hour after they
+  finish, a full job table answers busy, errors carry their documented codes. Verified against fake
+  engines only; real oemer and Audiveris multi-page runs are still to be recorded.
 - MCP Apps Recognition Review server side done: `structuredContent`, app-only `get_recognized_score` and `get_source_preview`, `staff_systems_estimate` (staves per system, checked on 60 real sample pages). The page is built (`ui/apps/recognition-review/`).
 - Rehearsal Studio Task 4 is implemented: `start_recognition`, `get_recognition_job` and
   `cancel_recognition` own durable `queued` / `running` / `partial` / `failed` / `canceled`
@@ -45,6 +49,7 @@ omr-mcp/
 ├── src/omr_mcp/
 │   ├── server.py                # MCP tool definitions and async handlers
 │   ├── omr_engine.py            # oemer + Audiveris wrappers, _ENGINE_RUNNERS dispatch (NO mcp imports)
+│   ├── page_merge.py            # PageMerger: multi-page merge, rest padding, MEASURE_COUNT_MISMATCH
 │   ├── presenter.py             # structuredContent + output schemas (Recognition Review)
 │   ├── previews.py              # source-preview JPEG and job table (score + previews)
 │   ├── recognition_jobs.py      # bounded thread-safe Studio recognition lifecycle
@@ -91,7 +96,7 @@ omr-mcp/
 
 ```bash
 # From this directory
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # unit tests (419, +151 skipped; fast; subprocess/network mocked)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # unit tests (517, +152 skipped; fast; subprocess/network mocked)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration  # real oemer (~3–5 min/page; first run downloads ~100 MB)
 ```
 
@@ -122,7 +127,10 @@ Install dependencies: `uv sync`. For PDF handouts and their tests add the extra:
   - Preview JPEGs under `<output root>/previews/` are deleted by the core artifact store's retention sweep once older than `SHEET_MUSIC_OUTPUT_RETENTION_DAYS` (default 30; 0 or less disables; an invalid value falls back to 30). Expiry of a job or artifact id does not delete them.
   - The page (`ui/apps/recognition-review/`) reads `warnings[]` and `metadata.staff_systems_estimate`, calls `recognize_sheet` again with `engine` from the tool input it received, and shows page 1 only (multi-page is later).
 - **The staff estimate counts staves per system, not per page.** Test pages must join a system's staves with a vertical system line (`_page_image(staves=4)` in `tests/test_recognition_review.py` does); unjoined staves count as one-staff systems. `tests/test_staff_estimate_samples.py` (integration) checks it on real pages; from a worktree set `OMR_TEST_SAMPLES` to the main checkout's `omr-mcp/test_samples`.
-- **Studio jobs are request-independent but process-local.** `RecognitionJobs` keeps one-hour bounded state in `ExpiringTable`; the opaque job id survives browser reload while the MCP server remains running. A server restart intentionally invalidates it. Poll `get_recognition_job`; do not treat a job id as a score reference until `get_recognized_score` succeeds and the host validates the MusicXML.
+- **Studio jobs are request-independent but process-local.** `RecognitionJobs` keeps at most 16 jobs in its own `_JobTable`: a queued or running job never expires, a finished one expires one hour after it finished, and a 17th start while all 16 are active answers `PROCESSING_FAILED` with a hint (OMR-3, OMR-4). The job's score is registered in `ReviewJobs` with `keep=True` and goes with the job (OMR-5). The opaque job id survives browser reload while the MCP server remains running; a restart invalidates it. Poll `get_recognition_job`; do not treat a job id as a score reference until `get_recognized_score` succeeds and the host validates the MusicXML. Tests pass a fake `clock=` instead of sleeping.
+- **Input checks open every image (OMR-11).** `utils.check_image_file` runs before any engine, so a test whose engine is a fake must still give it a readable PNG: use `TINY_PNG` from `tests/conftest.py` (or `AUDIVERIS_PNG`, long enough for the Audiveris pre-check). Raw text counts as base64 only when it decodes to image or PDF bytes.
+- **Multi-page merge (OMR-1, OMR-2).** Build test pages by hand (`_page()` in `tests/test_page_merge.py`) or cut a fixture from `../tests/fixtures/scores/` into pages (`_cut_into_pages`). Merged measures are renumbered by position; never assert on engine labels.
+- **Engines run in a throwaway workspace (OMR-12).** `_engine_output_dir()` puts oemer and Audiveris output under a per-recognition `omr-engine-*` folder removed after the read; a new engine runner should use it too.
 - **Studio image bytes use explicit data URLs.** The server also auto-detects short and unpadded
   raw standard base64, including payloads containing `/`; do not restore the old length heuristic.
   Only server-created decoded files are owned and removed.
