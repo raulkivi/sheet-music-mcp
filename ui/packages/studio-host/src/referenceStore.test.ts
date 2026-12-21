@@ -124,4 +124,16 @@ describe("ReferenceStore", () => {
     ReferenceStore.create(run);
     expect(() => ReferenceStore.create(run)).toThrow();
   });
+
+  it("holds at most its total size for the run and says when there is no room", () => {
+    const store = ReferenceStore.create(runFolder(), undefined, 10);
+    expect(store.hasRoomFor(10)).toBe(true);
+    addScore(store, "123456");
+    expect(store.hasRoomFor(4)).toBe(true);
+    expect(store.hasRoomFor(5)).toBe(false);
+    expect(() => addScore(store, "12345")).toThrow(/full/);
+    expect(readdirSync(store.folder)).toHaveLength(1);
+    addScore(store, "1234");
+    expect(store.hasRoomFor(1)).toBe(false);
+  });
 });

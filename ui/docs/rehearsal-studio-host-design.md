@@ -458,8 +458,9 @@ Phase 4 as built (2026-12-21), and where it differs from the row above:
   page plays the track the host copied and the Coach grades Chromium's fake microphone through the
   host; "with the real synth-mcp and pitch-mcp" (skipped without their environments or a soundfont)
   synthesizes a part, plays it and grades a 587 Hz tone fed as the fake microphone.
-- Known limits: copied tracks stay in the run folder until the stop (each up to 64 MiB, no total
-  cap); `read` answers a whole track in one response; when the browser microphone fails after
+- Known limits: copied tracks stay in the run folder until the stop (each up to 64 MiB; uploads and
+  copied results together are capped at 1 GiB a run, after which imports and exports are refused
+  until the host is restarted); `read` answers a whole track in one response; when the browser microphone fails after
   `start_monitoring`, the server session stays open until the page stops it or the socket closes.
 
 Dependencies outside this plan: Core C3 cleanup for generated files

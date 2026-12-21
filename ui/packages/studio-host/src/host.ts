@@ -91,6 +91,12 @@ export interface LocalStudioHostOptions {
   maxUploadBytes?: number;
 }
 
+const STORAGE_FULL = studioError(
+  "FILE_TOO_LARGE",
+  "The Studio host's storage for this run is full.",
+  "Stop the Studio host and start it again; scores and exports of this run are removed when it stops.",
+);
+
 export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
   readonly #pool: ServerPool;
   readonly #store: ReferenceStore;
@@ -261,6 +267,7 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
     if (plan.parent !== undefined && this.#store.isStale(plan.parent)) {
       return failed(studioError("STALE_REFERENCE", `Version ${plan.parent.version} of ${plan.parent.label ?? plan.parent.kind} has been superseded.`, "Reload the latest version and try again."));
     }
+    if (!this.#store.hasRoomFor(copied.bytes.length)) return failed(STORAGE_FULL);
     const label = plan.source?.label ?? plan.parent?.label;
     const reference = this.#store.add({
       kind,
@@ -308,6 +315,7 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
     }
     const refused = checkUpload(file.kind, file.bytes);
     if (refused !== undefined) return { ok: false, error: refused };
+    if (!this.#store.hasRoomFor(file.bytes.length)) return { ok: false, error: STORAGE_FULL };
     const kind = file.kind as ReferenceKind;
     const label = uploadLabel(file.name);
     const reference = this.#store.add({

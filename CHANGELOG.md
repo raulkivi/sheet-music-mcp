@@ -45,6 +45,15 @@ requires core 0.3.8 or later, so publish the core first.
   `UNAUTHORIZED`. Known limits: imported scores are gone when the host stops, a single-part PDF
   of a score larger than 64 KiB fails, and Practice and Coach are not connected yet.
 
+- **Rehearsal Studio host, phase 4 (not released).** Practice and the Coach now work in the
+  Studio through the local host against the real synth-mcp and pitch-mcp servers. Practice needs
+  `SYNTH_SOUNDFONT_PATH` set when the host is started. The Coach listens through the browser's
+  microphone only; this computer's microphone cannot be switched on from the page. A take holds
+  at most 30 minutes of audio, and a session is stopped when its page closes. The "starting
+  pitches" button is not available on the local host yet. Uploads and exports of one run are
+  capped at 1 GiB together, and an uploaded score may only name the MusicXML public document
+  types.
+
 - **Release gates and test quality (Q3 to Q10).** Publishing a server tag now fails while the
   `sheet-music-mcp-core` minimum it requires is not on PyPI, so publish the core first. Every
   server release needs manual evidence recorded on the tagged commit: new suites cover omr (real

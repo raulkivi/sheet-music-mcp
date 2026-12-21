@@ -404,6 +404,18 @@ async function uploadedScore(host: LocalStudioHost, name = "Ave verum.musicxml",
 }
 
 describe("LocalStudioHost.importUpload (phase 3)", () => {
+  it("refuses an upload when the run's storage is full, and keeps what it has", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "studio-host-test-"));
+    folders.push(folder);
+    const store = ReferenceStore.create(folder, undefined, SCORE_TEXT.length + 10);
+    const host = hostWith(stubConnection({}), "render-mcp", store);
+    const first = await host.importUpload({ kind: "score", name: "a.musicxml", bytes: Buffer.from(SCORE_TEXT) });
+    expect(first.ok).toBe(true);
+    const second = await host.importUpload({ kind: "score", name: "b.musicxml", bytes: Buffer.from(SCORE_TEXT) });
+    expect(second).toMatchObject({ ok: false, error: { code: "FILE_TOO_LARGE", error: expect.stringMatching(/storage .* full/), recoverable: false } });
+    expect(readdirSync(store.folder)).toHaveLength(1);
+  });
+
   it("stores an uploaded score in its own folder under a name it chooses and returns an opaque reference", async () => {
     const store = newStore();
     const host = hostWith(stubConnection({}), "render-mcp", store);
@@ -463,6 +475,21 @@ describe("LocalStudioHost.invoke with references (phase 3)", () => {
       error: { code: "STALE_REFERENCE" },
     });
     expect(calls).toEqual([]);
+  });
+
+  it("fails an export whose copy does not fit the run's storage, without storing part of it", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "studio-host-test-"));
+    folders.push(folder);
+    const store = ReferenceStore.create(folder, undefined, SCORE_TEXT.length + PDF_BYTES.length - 1);
+    const { connection } = scripted(pdfTools());
+    const host = hostWith(connection, "render-mcp", store);
+    const score = await uploadedScore(host);
+    expect(await host.invoke({ server: "render-mcp", tool: "get_pdf", parent: score, refs: { musicxml: score } })).toMatchObject({
+      ok: false,
+      state: "failed",
+      error: { code: "FILE_TOO_LARGE", error: expect.stringMatching(/storage .* full/) },
+    });
+    expect(readdirSync(store.folder)).toEqual([score.id]);
   });
 
   it("copies get_pdf's artifact through read_pdf_chunk and hands the page a PDF reference in place of the server's id", async () => {
