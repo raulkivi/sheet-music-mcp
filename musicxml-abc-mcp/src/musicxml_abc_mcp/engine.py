@@ -157,7 +157,7 @@ def abc_to_musicxml(abc_str: str) -> dict:
         merged = music21.stream.Score()
         for s in tunes:
             for part in s.parts:
-                merged.append(part)
+                merged.insert(0, part)  # every tune is a part of the same piece: all start at 0
         result = merged
 
     try:

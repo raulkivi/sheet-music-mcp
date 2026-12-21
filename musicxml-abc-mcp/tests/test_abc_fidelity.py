@@ -184,3 +184,28 @@ class TestVoicesOnOneStaff:
         result = musicxml_to_abc(_two_voice_xml(overlap))
         assert "e4 d4" in result["abc"]
         assert any("overlapping notes" in warning for warning in result["warnings"])
+
+
+def _tunes(*bodies: str, names: tuple[str, ...] = ("Soprano", "Alto", "Tenor", "Bass")) -> str:
+    return "\n\n".join(
+        f"X:{index}\nT:Hymn - {name}\nM:4/4\nL:1/8\nK:C\n{body}\n"
+        for index, (name, body) in enumerate(zip(names, bodies), start=1)
+    )
+
+
+class TestPartsStartTogether:
+    """ABC-3: the tunes of a multi-part ABC were appended end to end."""
+
+    def test_four_one_bar_tunes_are_four_parts_of_one_measure(self):
+        xml = abc_to_musicxml(_tunes("c8 |]", "G8 |]", "E8 |]", "C,8 |]"))["musicxml"]
+        score = _score(xml)
+        assert len(score.parts) == 4
+        for part in score.parts:
+            measures = part.getElementsByClass("Measure")
+            assert len(measures) == 1
+            assert not list(part.flatten().getElementsByClass("Rest"))
+
+    def test_every_part_starts_at_zero(self):
+        score = _score(abc_to_musicxml(_tunes("c8 | d8 |]", "G8 | A8 |]"))["musicxml"])
+        assert [len(part.getElementsByClass("Measure")) for part in score.parts] == [2, 2]
+        assert [part.offset for part in score.parts] == [0.0, 0.0]
