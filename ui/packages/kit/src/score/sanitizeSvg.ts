@@ -73,11 +73,15 @@ function readValue(source: string, from: number): { value: string; end: number }
     return close === -1 ? undefined : { value: source.slice(from + 1, close), end: close + 1 };
   }
   let at = from;
-  while (at < source.length && !isSpace(source[at]) && source[at] !== ">") at++;
+  while (at < source.length && !isSpace(source[at]) && source[at] !== ">" && source[at] !== "<") at++;
   return { value: source.slice(from, at), end: at };
 }
 
-/** The start tag at `from` (`<name ...>`), read the way a browser would; undefined when it never ends. */
+/**
+ * The start tag at `from` (`<name ...>`); undefined when it is malformed. A `<` outside a quoted
+ * value ends the attempt at once: reading on to the end of the text for every unfinished tag would
+ * take time that grows with the square of the input.
+ */
 function readTag(source: string, from: number): Tag | undefined {
   const end = nameEnd(source, from + 1);
   if (end === from + 1) return undefined;
@@ -88,6 +92,7 @@ function readTag(source: string, from: number): Tag | undefined {
     if (at >= source.length) return undefined;
     if (source[at] === ">") return { ...tag, end: at + 1 };
     if (source.startsWith("/>", at)) return { ...tag, selfClosing: true, end: at + 2 };
+    if (source[at] === "<") return undefined;
     if (!isAttributeNameCharacter(source[at])) {
       at++;
       continue;
@@ -138,10 +143,13 @@ function skipElement(source: string, from: number, name: string): number {
 
 /** The end of a markup declaration at `from` (`<!...>`, with an internal subset `[...]`). */
 function declarationEnd(source: string, from: number): number {
-  const subset = source.indexOf("[", from);
   const close = source.indexOf(">", from);
-  const end = subset !== -1 && (close === -1 || subset < close) ? source.indexOf("]>", subset) + 1 : close;
-  return end <= 0 ? source.length : end + 1;
+  if (close === -1) return source.length;
+  // Look for the subset bracket only up to the first ">", not through the rest of the text.
+  const subset = source.slice(from, close).indexOf("[");
+  if (subset === -1) return close + 1;
+  const end = source.indexOf("]>", from + subset);
+  return end === -1 ? source.length : end + 2;
 }
 
 /** The index after the `close` marker that ends a section opened at `from`; the source length if none does. */

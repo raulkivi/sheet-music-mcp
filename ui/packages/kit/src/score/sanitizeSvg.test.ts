@@ -305,3 +305,28 @@ describe("setSvg", () => {
     expect(target.innerHTML).toBe(wrap("<g/>"));
   });
 });
+
+describe("sanitizeSvg on malformed input", () => {
+  // Each input once made every "<" cost a scan to the end of the text, so time grew with the square
+  // of the length. The sizes are far above any real score; the limit is generous for slow machines.
+  const cases: Array<[string, string]> = [
+    ["start tags that never close", "<svg>" + "<g ".repeat(60_000)],
+    ["start tags before an attribute whose quote never closes", "<g ".repeat(60_000) + 'x=">'],
+    ["declarations before a late bracket", "<!a>".repeat(60_000) + "["],
+    ["unclosed removed elements", "<script>".repeat(60_000)],
+    ["end tags that never close", "</g ".repeat(60_000)],
+  ];
+  for (const [name, input] of cases) {
+    it(`stays fast on ${name}`, () => {
+      const started = performance.now();
+      const out = sanitizeSvg(input);
+      expect(performance.now() - started).toBeLessThan(1500);
+      expect(out).not.toMatch(/<(?!\/?svg>)[a-z!]/i);
+    });
+  }
+
+  it("treats a tag that meets another < before it closes as text", () => {
+    expect(sanitizeSvg('<svg><g a=1 <path d="M0 0"/></svg>')).toBe('<svg>&lt;g a=1 <path d="M0 0"/></svg>');
+    expect(sanitizeSvg("<svg><g id=a<b></svg>")).not.toMatch(/<b/);
+  });
+});
