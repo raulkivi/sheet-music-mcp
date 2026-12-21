@@ -38,6 +38,8 @@ export const HOST_ERROR_CODES = [
   "STALE_REFERENCE",
   "PATH_REJECTED",
   "ASSISTANT_UNAVAILABLE",
+  /** The host refused the request itself: no or a wrong session token, or a foreign address. */
+  "UNAUTHORIZED",
   "UNKNOWN_ERROR",
 ] as const;
 export type HostErrorCode = (typeof HOST_ERROR_CODES)[number];

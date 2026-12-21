@@ -1,6 +1,7 @@
-// The local Studio host's core: implements the page's StudioHost port over the server pool.
-// Phase 1 carries discovery and health_check; the other methods settle with the documented
-// unavailable outcomes until their phases land (ui/docs/rehearsal-studio-host-design.md).
+// The local Studio host's core: implements the page's StudioHost port over the server pool and
+// the reference store (ui/docs/rehearsal-studio-host-design.md). Phase 3 carries discovery,
+// invoke for the allow-listed tools (with refs and parent), read and deliver of references, and
+// the page's upload of scores. The assistant settles as not configured.
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -23,70 +24,37 @@ import {
   type StudioHost,
   type ToolCall,
 } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
-import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
-import {
-  SERVER_ERROR_CODES,
-  SERVER_IDS,
-  type ServerErrorCode,
-  type ServerId,
-} from "@sheet-music-mcp/ui-kit/studio/serverInventory";
-import { isAllowedTool, isKnownServer } from "./allowlist.ts";
+import { deliveryName, REFERENCE_MEDIA_TYPES, type ReferenceKind, type StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
+import { SERVER_IDS, type ServerId } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
+import { isAllowedTool } from "./allowlist.ts";
+import { copyArtifact, DEFAULT_MAX_ARTIFACT_BYTES } from "./artifactCopy.ts";
 import { CallLimiter, CallRefused, type CallLimits } from "./callLimiter.ts";
+import { MAX_ARGS_BYTES, planCall, type CallPlan } from "./callPlan.ts";
 import { stdioConnector, type Connector, type ServerConnection, type StdioConnectorOptions, type ToolCallResult } from "./connection.ts";
 import { launchSpec, type HostConfig } from "./launchConfig.ts";
 import { ServerPool } from "./pool.ts";
 import { publicMessage } from "./publicMessage.ts";
+import { ReferenceStore } from "./referenceStore.ts";
+import { sizeText } from "./sizeText.ts";
+import { resultData, resultError } from "./toolResults.ts";
+import { checkUpload, DEFAULT_MAX_UPLOAD_BYTES, uploadLabel, type StudioUploads, type UploadedFile } from "./uploads.ts";
 
-/** The largest `args` object a call may carry, as JSON. */
-export const MAX_ARGS_BYTES = 64 * 1024;
+export { DEFAULT_MAX_UPLOAD_BYTES, MAX_ARGS_BYTES, type StudioUploads, type UploadedFile };
 
-const NOT_YET = "This Studio host does not carry this workflow yet.";
 const NO_ASSISTANT = "No assistant is configured for this Studio.";
+const PAGE_PICKS_FILES = "The Studio page picks files itself and uploads them to the host.";
+const NOT_ISSUED = "This reference was not issued by this Studio host. Import the file again.";
 const READINESS: ReadonlySet<string> = new Set(["ready", "degraded", "not_ready"]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** The result's structured content, or the first text block that parses as a JSON object. */
-function resultData(result: ToolCallResult): Record<string, unknown> | undefined {
-  if (isRecord(result.structuredContent)) return result.structuredContent;
-  for (const block of result.content ?? []) {
-    if (isRecord(block) && block.type === "text" && typeof block.text === "string") {
-      try {
-        const parsed: unknown = JSON.parse(block.text);
-        if (isRecord(parsed)) return parsed;
-      } catch {
-        // Not JSON: plain text carries no structured data.
-      }
-    }
-  }
-  return undefined;
-}
-
-function firstText(result: ToolCallResult): string | undefined {
-  for (const block of result.content ?? []) {
-    if (isRecord(block) && block.type === "text" && typeof block.text === "string") return block.text;
-  }
-  return undefined;
-}
-
-/** The server's `{error, error_code}` as a StudioError, or undefined for a success. */
-function resultError(result: ToolCallResult, data: Record<string, unknown> | undefined): StudioError | undefined {
-  const reported = data !== undefined && typeof data.error === "string" && typeof data.error_code === "string";
-  if (result.isError !== true && !reported) return undefined;
-  const code = SERVER_ERROR_CODES.includes(data?.error_code as ServerErrorCode)
-    ? (data?.error_code as ServerErrorCode)
-    : "UNKNOWN_ERROR";
-  const message = typeof data?.error === "string" ? data.error : (firstText(result) ?? "The server reported an error.");
-  return studioError(code, publicMessage(message));
-}
+const TEXT_KINDS: ReadonlySet<ReferenceKind> = new Set(["score", "svg", "comparison"]);
+/** The reference kind of an artifact's media type. */
+const ARTIFACT_KINDS: Readonly<Record<string, ReferenceKind>> = { "application/pdf": "pdf", "audio/wav": "audio" };
 
 function failed(error: StudioError): InvokeOutcome {
   return { ok: false, state: "failed", error };
 }
 
-const CANCELED: InvokeOutcome = { ok: false, state: "canceled", error: studioError("CANCELED", "The request was canceled.") };
+const CANCELED_ERROR = studioError("CANCELED", "The request was canceled.");
+const CANCELED: InvokeOutcome = { ok: false, state: "canceled", error: CANCELED_ERROR };
 
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
@@ -94,20 +62,32 @@ function isAborted(signal: AbortSignal | undefined): boolean {
 
 export interface LocalStudioHostOptions {
   pool: ServerPool;
+  /** Where references and their content are kept: a folder inside this run's folder. */
+  store: ReferenceStore;
   clock?: () => Date;
   /** Bounds every tool call: how many at once, how many waiting, and how long each may take. */
   limiter?: CallLimiter;
+  /** The largest server artifact copied into the store. */
+  maxArtifactBytes?: number;
+  /** The largest uploaded file. */
+  maxUploadBytes?: number;
 }
 
-export class LocalStudioHost implements StudioHost {
+export class LocalStudioHost implements StudioHost, StudioUploads {
   readonly #pool: ServerPool;
+  readonly #store: ReferenceStore;
   readonly #clock: () => Date;
   readonly #limiter: CallLimiter;
+  readonly #maxArtifactBytes: number;
+  readonly #maxUploadBytes: number;
 
   constructor(options: LocalStudioHostOptions) {
     this.#pool = options.pool;
+    this.#store = options.store;
     this.#clock = options.clock ?? (() => new Date());
     this.#limiter = options.limiter ?? new CallLimiter();
+    this.#maxArtifactBytes = options.maxArtifactBytes ?? DEFAULT_MAX_ARTIFACT_BYTES;
+    this.#maxUploadBytes = options.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
   }
 
   /** One tool call through the limiter. Rejects with CallRefused or the call's own error. */
@@ -150,57 +130,113 @@ export class LocalStudioHost implements StudioHost {
   }
 
   async invoke(call: ToolCall, options?: InvokeOptions): Promise<InvokeOutcome> {
-    if (isAborted(options?.signal)) return CANCELED;
-    if (typeof call.server !== "string" || typeof call.tool !== "string" || !isKnownServer(call.server)) {
-      return failed(studioError("TOOL_UNAVAILABLE", "The Studio host does not know this server."));
-    }
-    if (!isAllowedTool(call.server, call.tool)) {
-      return failed(studioError("TOOL_UNAVAILABLE", `The Studio host does not call this tool on ${call.server}.`));
-    }
-    if (call.refs !== undefined || call.parent !== undefined) {
-      return failed(studioError("TOOL_UNAVAILABLE", "This Studio host does not carry score references yet."));
-    }
-    const args = call.args ?? {};
-    if (!isRecord(args)) return failed(studioError("INVALID_INPUT", "Tool arguments must be an object."));
-    let size: number;
-    try {
-      size = Buffer.byteLength(JSON.stringify(args), "utf8");
-    } catch {
-      return failed(studioError("INVALID_INPUT", "Tool arguments must be plain JSON values."));
-    }
-    if (size > MAX_ARGS_BYTES) {
-      return failed(studioError("FILE_TOO_LARGE", `The request is larger than ${MAX_ARGS_BYTES / 1024} KiB.`));
-    }
+    const signal = options?.signal;
+    if (isAborted(signal)) return CANCELED;
+    const plan = planCall(call, this.#store);
+    if (!plan.ok) return failed(plan.error);
 
-    const acquired = await this.#pool.acquire(call.server);
+    const acquired = await this.#pool.acquire(plan.server);
     if (acquired.availability !== "reachable") {
-      return failed(studioError("SERVER_UNAVAILABLE", `${call.server} is ${acquired.availability.replace("_", " ")}.`));
+      return failed(studioError("SERVER_UNAVAILABLE", `${plan.server} is ${acquired.availability.replace("_", " ")}.`));
     }
-    let result: ToolCallResult;
     try {
-      result = await this.#call(acquired.connection, call.tool, { ...args }, options?.signal);
+      const result = await this.#call(acquired.connection, plan.tool.name, plan.args, signal);
+      const data = resultData(result);
+      const error = resultError(result, data);
+      if (error !== undefined) return failed(error);
+      const settled = await this.#products(plan, acquired.connection, data ?? {}, signal);
+      return isAborted(signal) ? CANCELED : settled;
     } catch (error) {
-      if (isAborted(options?.signal) || (error instanceof CallRefused && error.reason === "aborted")) return CANCELED;
+      if (isAborted(signal) || (error instanceof CallRefused && error.reason === "aborted")) return CANCELED;
       return failed(
-        studioError("SERVER_UNAVAILABLE", publicMessage(error instanceof Error ? error.message : `${call.server} did not answer.`)),
+        studioError("SERVER_UNAVAILABLE", publicMessage(error instanceof Error ? error.message : `${plan.server} did not answer.`)),
       );
     }
-    const data = resultData(result);
-    const error = resultError(result, data);
-    if (error !== undefined) return failed(error);
-    return { ok: true, state: "succeeded", data: data ?? {}, references: [] };
   }
 
-  async read(_reference: StudioReference, _options?: RequestOptions): Promise<ReadOutcome> {
-    return { ok: false, error: studioError("SERVER_UNAVAILABLE", NOT_YET) };
+  /**
+   * The outcome of a call that succeeded. An artifact the tool produced is copied into the store
+   * and its server id replaced by the new reference's id; other results pass as they are.
+   */
+  async #products(plan: CallPlan, connection: ServerConnection, data: Record<string, unknown>, signal?: AbortSignal): Promise<InvokeOutcome> {
+    const delivery = plan.tool.delivery;
+    if (delivery.kind !== "artifact" || !Object.hasOwn(data, delivery.idKey)) {
+      return { ok: true, state: "succeeded", data, references: [] };
+    }
+    const artifactId = data[delivery.idKey];
+    const kind = ARTIFACT_KINDS[delivery.mediaType];
+    if (typeof artifactId !== "string" || kind === undefined || !isAllowedTool(plan.server, delivery.chunkTool)) {
+      return failed(studioError("PROCESSING_FAILED", "The server's result could not be read."));
+    }
+    const copied = await copyArtifact({
+      readChunk: (args) => this.#call(connection, delivery.chunkTool, args, signal),
+      idKey: delivery.idKey,
+      artifactId,
+      ...(typeof data.byte_length === "number" ? { declaredBytes: data.byte_length } : {}),
+      maxBytes: this.#maxArtifactBytes,
+    });
+    if (!copied.ok) return failed(copied.error);
+    if (isAborted(signal)) return CANCELED;
+    // A newer version may have appeared while the call ran.
+    if (plan.parent !== undefined && this.#store.isStale(plan.parent)) {
+      return failed(studioError("STALE_REFERENCE", `Version ${plan.parent.version} of ${plan.parent.label ?? plan.parent.kind} has been superseded.`, "Reload the latest version and try again."));
+    }
+    const label = plan.source?.label ?? plan.parent?.label;
+    const reference = this.#store.add({
+      kind,
+      mediaType: REFERENCE_MEDIA_TYPES[kind],
+      bytes: copied.bytes,
+      provenance: { origin: plan.server, tool: plan.tool.name, ...(plan.parent === undefined ? {} : { parent: plan.parent.id }) },
+      ...(label === undefined ? {} : { label }),
+      ...(plan.parent === undefined ? {} : { continues: plan.parent }),
+    });
+    return { ok: true, state: "succeeded", data: { ...data, [delivery.idKey]: reference.id }, references: [reference] };
   }
 
-  async deliver(_request: DeliveryRequest, _options?: RequestOptions): Promise<DeliveryOutcome> {
-    return { ok: false, error: studioError("SERVER_UNAVAILABLE", NOT_YET) };
+  async read(reference: StudioReference, options?: RequestOptions): Promise<ReadOutcome> {
+    if (isAborted(options?.signal)) return { ok: false, error: CANCELED_ERROR };
+    const issued = this.#store.find(reference);
+    if (issued === undefined) return { ok: false, error: studioError("RESOURCE_NOT_FOUND", NOT_ISSUED) };
+    const bytes = this.#store.content(issued);
+    return {
+      ok: true,
+      reference: issued,
+      mediaType: issued.mediaType,
+      content: TEXT_KINDS.has(issued.kind) ? { encoding: "text", text: bytes.toString("utf8") } : { encoding: "base64", base64: bytes.toString("base64") },
+    };
   }
 
+  /** Names the file; the page offers it as a browser download. The host writes nothing. */
+  async deliver(request: DeliveryRequest, options?: RequestOptions): Promise<DeliveryOutcome> {
+    if (isAborted(options?.signal)) return { ok: false, error: CANCELED_ERROR };
+    const issued = this.#store.find(request?.reference);
+    if (issued === undefined) return { ok: false, error: studioError("RESOURCE_NOT_FOUND", NOT_ISSUED) };
+    const requested = typeof request.name === "string" && request.name.length <= 255 ? request.name : undefined;
+    return { ok: true, receipt: { referenceId: issued.id, name: deliveryName(issued, requested), mediaType: issued.mediaType } };
+  }
+
+  /** There is no picker in the host: the page picks files and uploads them (importUpload). */
   async importFiles(_request: ImportRequest, _options?: RequestOptions): Promise<ImportOutcome> {
-    return { ok: false, error: studioError("SERVER_UNAVAILABLE", NOT_YET) };
+    return { ok: false, error: studioError("FEATURE_UNAVAILABLE", PAGE_PICKS_FILES) };
+  }
+
+  async importUpload(file: UploadedFile, options?: RequestOptions): Promise<ImportOutcome> {
+    if (isAborted(options?.signal)) return { ok: false, error: CANCELED_ERROR };
+    if (file.bytes.length > this.#maxUploadBytes) {
+      return { ok: false, error: studioError("FILE_TOO_LARGE", `The file is larger than ${sizeText(this.#maxUploadBytes)}.`) };
+    }
+    const refused = checkUpload(file.kind, file.bytes);
+    if (refused !== undefined) return { ok: false, error: refused };
+    const kind = file.kind as ReferenceKind;
+    const label = uploadLabel(file.name);
+    const reference = this.#store.add({
+      kind,
+      mediaType: REFERENCE_MEDIA_TYPES[kind],
+      bytes: file.bytes,
+      provenance: { origin: "host" },
+      ...(label === undefined ? {} : { label }),
+    });
+    return { ok: true, references: [reference] };
   }
 
   async ask(_request: AssistantRequest, _options?: RequestOptions): Promise<AssistantOutcome> {
@@ -217,6 +253,8 @@ export interface CreateStudioHostOptions {
   config: HostConfig;
   /** The run's output folder; each server writes under its own subfolder. */
   outputRoot: string;
+  /** The host's own reference store, inside the run folder. */
+  store: ReferenceStore;
   /** The host's environment, of which only a fixed set of variables reaches the servers. */
   env?: Readonly<Record<string, string | undefined>>;
   connect?: Connector;
@@ -242,6 +280,7 @@ export function createStudioHost(options: CreateStudioHostOptions): LocalStudioH
   });
   return new LocalStudioHost({
     pool,
+    store: options.store,
     limiter: new CallLimiter(options.callLimits),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
   });

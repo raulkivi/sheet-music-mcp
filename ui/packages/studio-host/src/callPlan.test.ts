@@ -1,0 +1,97 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
+import { planCall } from "./callPlan.ts";
+import { ReferenceStore } from "./referenceStore.ts";
+
+const SCORE_TYPE = "application/vnd.recordare.musicxml+xml";
+const SCORE = '<score-partwise version="4.0"><part-list/></score-partwise>';
+const PAGE_ARGS = { page: 1, width_px: 800, zoom: 1 };
+
+let folder: string;
+let store: ReferenceStore;
+let score: StudioReference;
+
+beforeEach(() => {
+  folder = mkdtempSync(join(tmpdir(), "call-plan-test-"));
+  store = ReferenceStore.create(folder);
+  score = store.add({ kind: "score", mediaType: SCORE_TYPE, bytes: Buffer.from(SCORE), provenance: { origin: "host" }, label: "Ave" });
+});
+
+afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+function code(call: unknown): string | undefined {
+  const plan = planCall(call, store);
+  return plan.ok ? undefined : plan.error.code;
+}
+
+describe("planCall: which tool", () => {
+  it("refuses an unknown server, a tool outside the allow-list and a chunk tool with TOOL_UNAVAILABLE", () => {
+    expect(code({ server: "evil-mcp", tool: "health_check" })).toBe("TOOL_UNAVAILABLE");
+    expect(code({ server: "render-mcp", tool: "render_to_pdf", args: { musicxml: SCORE } })).toBe("TOOL_UNAVAILABLE");
+    expect(code({ server: "render-mcp", tool: "read_pdf_chunk", args: { pdf_id: "x", offset: 0, length: 1 } })).toBe("TOOL_UNAVAILABLE");
+    expect(code({ server: "render-mcp", tool: "__proto__" })).toBe("TOOL_UNAVAILABLE");
+    expect(code("render-mcp")).toBe("TOOL_UNAVAILABLE");
+  });
+});
+
+describe("planCall: paths (security: servers never see a path from the page)", () => {
+  it("refuses a path input by name, in args or refs, with PATH_REJECTED", () => {
+    expect(code({ server: "render-mcp", tool: "render_page_svg", args: { ...PAGE_ARGS, musicxml_path: "score.musicxml" } })).toBe("PATH_REJECTED");
+    expect(code({ server: "render-mcp", tool: "render_page_svg", args: PAGE_ARGS, refs: { musicxml_path: score } })).toBe("PATH_REJECTED");
+    expect(code({ server: "render-mcp", tool: "get_pdf", args: { output_path: "x.pdf" }, refs: { musicxml: score } })).toBe("PATH_REJECTED");
+  });
+
+  it("refuses any argument value that names a local file", () => {
+    for (const value of ["/home/singer/a.musicxml", "~/a.musicxml", "C:\\scores\\a.musicxml", "file:///tmp/a.musicxml", "\\\\server\\share\\a"]) {
+      expect(code({ server: "render-mcp", tool: "render_page_svg", args: { ...PAGE_ARGS, musicxml: value } }), value).toBe("PATH_REJECTED");
+    }
+  });
+});
+
+describe("planCall: inputs", () => {
+  it("refuses an input the tool does not have, one given twice and a missing required one", () => {
+    expect(code({ server: "render-mcp", tool: "render_page_svg", args: { ...PAGE_ARGS, musicxml: SCORE, shell: "x" } })).toBe("INVALID_PARAMETER");
+    expect(code({ server: "render-mcp", tool: "render_page_svg", args: { ...PAGE_ARGS, musicxml: SCORE }, refs: { musicxml: score } })).toBe("INVALID_PARAMETER");
+    expect(code({ server: "render-mcp", tool: "render_page_svg", args: { page: 1, width_px: 800 }, refs: { musicxml: score } })).toBe("INVALID_PARAMETER");
+    expect(code({ server: "render-mcp", tool: "render_page_svg", args: JSON.parse('{"__proto__": 1, "page": 1}') })).toBe("INVALID_PARAMETER");
+  });
+
+  it("refuses arguments that are not a plain object or larger than 64 KiB", () => {
+    expect(code({ server: "render-mcp", tool: "health_check", args: [1] })).toBe("INVALID_INPUT");
+    expect(code({ server: "render-mcp", tool: "health_check", refs: "x" })).toBe("INVALID_INPUT");
+    const big = planCall({ server: "render-mcp", tool: "render_page_svg", args: { ...PAGE_ARGS, musicxml: "x".repeat(70_000) } }, store);
+    expect(big).toMatchObject({ ok: false, error: { code: "FILE_TOO_LARGE", error: expect.stringMatching(/64 KiB/) } });
+  });
+});
+
+describe("planCall: references and parents", () => {
+  it("puts a score reference's text where the tool takes the score, past the argument bound", () => {
+    const large = store.add({ kind: "score", mediaType: SCORE_TYPE, bytes: Buffer.from(`<score-partwise>${"x".repeat(100_000)}</score-partwise>`), provenance: { origin: "host" } });
+    const plan = planCall({ server: "render-mcp", tool: "render_page_svg", args: PAGE_ARGS, refs: { musicxml: large } }, store);
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(plan.server).toBe("render-mcp");
+    expect(plan.tool.name).toBe("render_page_svg");
+    expect(plan.args).toEqual({ ...PAGE_ARGS, musicxml: store.content(large).toString("utf8") });
+    expect(plan.source).toEqual(large);
+  });
+
+  it("refuses a reference this host did not issue, or one that is not a score, for the score input", () => {
+    expect(code({ server: "render-mcp", tool: "get_pdf", refs: { musicxml: { ...score, version: 2 } } })).toBe("RESOURCE_NOT_FOUND");
+    expect(code({ server: "render-mcp", tool: "get_pdf", refs: { musicxml: { ...score, id: "ref-forged" } } })).toBe("RESOURCE_NOT_FOUND");
+    const pdf = store.add({ kind: "pdf", mediaType: "application/pdf", bytes: Buffer.from("%PDF-"), provenance: { origin: "render-mcp" } });
+    expect(code({ server: "render-mcp", tool: "get_pdf", refs: { musicxml: pdf } })).toBe("INVALID_PARAMETER");
+    expect(code({ server: "render-mcp", tool: "render_page_svg", args: { page: 1, width_px: 800 }, refs: { musicxml: score, zoom: score } })).toBe("INVALID_PARAMETER");
+  });
+
+  it("refuses a parent it did not issue, and an outdated parent with STALE_REFERENCE", () => {
+    expect(code({ server: "render-mcp", tool: "get_pdf", parent: { ...score, id: "ref-forged" }, refs: { musicxml: score } })).toBe("RESOURCE_NOT_FOUND");
+    expect(planCall({ server: "render-mcp", tool: "get_pdf", parent: score, refs: { musicxml: score } }, store)).toMatchObject({ ok: true, parent: score });
+    store.add({ kind: "score", mediaType: SCORE_TYPE, bytes: Buffer.from(SCORE), continues: score, provenance: { origin: "musicxml-abc-mcp", parent: score.id } });
+    const stale = planCall({ server: "render-mcp", tool: "get_pdf", parent: score, refs: { musicxml: score } }, store);
+    expect(stale).toMatchObject({ ok: false, error: { code: "STALE_REFERENCE", recoverable: true } });
+  });
+});

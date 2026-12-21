@@ -3,9 +3,11 @@
 // from the document the host served (takeSessionToken). The token travels in a request header on
 // HTTP and as a WebSocket subprotocol, never in a URL. Every method settles with an outcome; a
 // network failure, a refused session or a malformed answer is an outcome too, never a throw.
+// importFiles opens the browser's file picker and uploads each file; deliver offers the
+// reference's content as a browser download (StudioFiles, browserFiles.ts in the page).
 
 import { SERVER_ERROR_CODES, SERVER_IDS } from "./serverInventory.ts";
-import type { StudioReference } from "./references.ts";
+import { isStudioReference, type ReferenceKind, type StudioReference } from "./references.ts";
 import {
   HOST_ERROR_CODES,
   studioError,
@@ -20,6 +22,7 @@ import {
   type InvokeOutcome,
   type ProgressEvent,
   type ReadOutcome,
+  type ReferenceContent,
   type RequestOptions,
   type StudioError,
   type StudioErrorCode,
@@ -36,10 +39,14 @@ export const STUDIO_WIRE = {
   /** The live WebSocket's subprotocol; the token follows as a second one, `token.<token>`. */
   protocol: "sheet-music-studio.v1",
   tokenProtocolPrefix: "token.",
+  /** The upload's headers: the reference kind asked for, and the file's name (percent-encoded; a label only). */
+  fileKindHeader: "x-studio-file-kind",
+  fileNameHeader: "x-studio-file-name",
   paths: {
     discover: "/api/discover",
     read: "/api/read",
     deliver: "/api/deliver",
+    /** The upload: one file per request, its bytes as application/octet-stream. */
     importFiles: "/api/import",
     ask: "/api/ask",
     live: "/api/live",
@@ -66,6 +73,20 @@ export interface LiveSocket {
 
 export type LiveSocketConstructor = new (url: string, protocols: string[]) => LiveSocket;
 
+/** A file the browser's picker returned; a DOM File is one. */
+export interface PickedFile {
+  readonly name: string;
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
+/** The browser's file picker and download, which only the page can open. */
+export interface StudioFiles {
+  /** Opens the picker for these kinds; resolves with the chosen files, none when dismissed. */
+  pick(accept: readonly ReferenceKind[], multiple: boolean): Promise<readonly PickedFile[]>;
+  /** Offers the bytes to the user as a downloaded file. */
+  save(name: string, mediaType: string, bytes: Uint8Array): void | Promise<void>;
+}
+
 export interface HttpStudioHostOptions {
   /** The host's origin, the page's own: `http://127.0.0.1:<port>`. */
   origin: string;
@@ -73,6 +94,8 @@ export interface HttpStudioHostOptions {
   token: string;
   fetch?: typeof fetch;
   WebSocket?: LiveSocketConstructor;
+  /** The picker and download; without them importFiles and deliver settle as unavailable. */
+  files?: StudioFiles;
 }
 
 const OPEN = 1;
@@ -81,6 +104,10 @@ const SESSION_ENDED = "The Studio session has ended. Open the address the Studio
 const MALFORMED = "The Studio host sent an answer the page could not read.";
 const KNOWN_CODES: ReadonlySet<string> = new Set([...SERVER_ERROR_CODES, ...HOST_ERROR_CODES]);
 const CANCELED_ERROR = studioError("CANCELED", "The request was canceled.");
+const NO_FILES = "This page cannot open files or offer downloads.";
+const DISMISSED = studioError("CANCELED", "The file picker was dismissed.");
+const NOT_OFFERED = "The browser did not offer the download.";
+const SCORE_NAME = /\.(musicxml|xml|mxl)$/i;
 
 /** Read through a function, so a check after an await is not narrowed away. */
 function isAborted(signal: AbortSignal | undefined): boolean {
@@ -130,6 +157,21 @@ function unreachableSnapshot(): CapabilitySnapshot {
   };
 }
 
+/** The reference kind a picked file is uploaded as: a score by its name, else the first other kind asked for. */
+function kindFor(name: string, accept: readonly ReferenceKind[]): ReferenceKind {
+  if (accept.includes("score") && (accept.length === 1 || SCORE_NAME.test(name))) return "score";
+  return accept.find((kind) => kind !== "score") ?? accept[0] ?? "score";
+}
+
+/** The bytes of a reference's content. */
+function contentBytes(content: ReferenceContent): Uint8Array {
+  if (content.encoding === "text") return new TextEncoder().encode(content.text);
+  const binary = atob(content.base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
+}
+
 /** Reads the session token the host put in the page and removes the element that held it. */
 export function takeSessionToken(doc: {
   querySelector(selector: string): { content: string; remove(): void } | null;
@@ -155,6 +197,7 @@ export class HttpStudioHost implements StudioHost {
   readonly #token: string;
   readonly #fetch: typeof fetch;
   readonly #WebSocket: LiveSocketConstructor;
+  readonly #files: StudioFiles | undefined;
   readonly #pending = new Map<string, Pending>();
   #socket: LiveSocket | undefined;
   #opening: Promise<LiveSocket | undefined> | undefined;
@@ -165,6 +208,7 @@ export class HttpStudioHost implements StudioHost {
     this.#token = options.token;
     this.#fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.#WebSocket = options.WebSocket ?? (globalThis.WebSocket as unknown as LiveSocketConstructor);
+    this.#files = options.files;
   }
 
   async discover(options?: RequestOptions): Promise<CapabilitySnapshot> {
@@ -176,12 +220,65 @@ export class HttpStudioHost implements StudioHost {
     return this.#outcome<ReadOutcome>(STUDIO_WIRE.paths.read, { reference }, options?.signal, "SERVER_UNAVAILABLE");
   }
 
+  /** The host names the file; the page reads the content and offers it as a browser download. */
   async deliver(request: DeliveryRequest, options?: RequestOptions): Promise<DeliveryOutcome> {
-    return this.#outcome<DeliveryOutcome>(STUDIO_WIRE.paths.deliver, { request }, options?.signal, "SERVER_UNAVAILABLE");
+    const files = this.#files;
+    if (files === undefined) return { ok: false, error: studioError("FEATURE_UNAVAILABLE", NO_FILES) };
+    const named = await this.#outcome<DeliveryOutcome>(STUDIO_WIRE.paths.deliver, { request }, options?.signal, "SERVER_UNAVAILABLE");
+    if (!named.ok) return named;
+    const read = await this.read(request.reference, options);
+    if (!read.ok) return read;
+    try {
+      await files.save(named.receipt.name, named.receipt.mediaType, contentBytes(read.content));
+    } catch {
+      return { ok: false, error: studioError("UNKNOWN_ERROR", NOT_OFFERED) };
+    }
+    return named;
   }
 
+  /** Opens the browser's picker, then uploads each chosen file; stops at the first refusal. */
   async importFiles(request: ImportRequest, options?: RequestOptions): Promise<ImportOutcome> {
-    return this.#outcome<ImportOutcome>(STUDIO_WIRE.paths.importFiles, { request }, options?.signal, "SERVER_UNAVAILABLE");
+    const files = this.#files;
+    if (files === undefined) return { ok: false, error: studioError("FEATURE_UNAVAILABLE", NO_FILES) };
+    if (isAborted(options?.signal)) return { ok: false, error: CANCELED_ERROR };
+    const multiple = request.multiple === true;
+    let chosen: readonly PickedFile[];
+    try {
+      chosen = await files.pick(request.accept, multiple);
+    } catch {
+      return { ok: false, error: studioError("UNKNOWN_ERROR", "The file picker could not be opened.") };
+    }
+    if (chosen.length === 0) return { ok: false, error: DISMISSED };
+    const references: StudioReference[] = [];
+    for (const file of multiple ? chosen : chosen.slice(0, 1)) {
+      const uploaded = await this.#upload(file, kindFor(file.name, request.accept), options?.signal);
+      if (!uploaded.ok) return uploaded;
+      references.push(...uploaded.references);
+    }
+    return { ok: true, references };
+  }
+
+  async #upload(file: PickedFile, kind: ReferenceKind, signal: AbortSignal | undefined): Promise<ImportOutcome> {
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } catch {
+      return { ok: false, error: studioError("UNKNOWN_ERROR", "The file could not be read.") };
+    }
+    const result = await this.#request(STUDIO_WIRE.paths.importFiles, bytes, {
+      "content-type": "application/octet-stream",
+      [STUDIO_WIRE.fileKindHeader]: kind,
+      [STUDIO_WIRE.fileNameHeader]: encodeURIComponent(file.name),
+    }, signal);
+    if (!result.ok) return result;
+    const body = result.body;
+    if (!isOutcome(body)) return { ok: false, error: studioError("SERVER_UNAVAILABLE", MALFORMED) };
+    if (!body.ok) return body as ImportOutcome;
+    const references = (body as { references?: unknown }).references;
+    if (!Array.isArray(references) || !references.every(isStudioReference)) {
+      return { ok: false, error: studioError("SERVER_UNAVAILABLE", MALFORMED) };
+    }
+    return { ok: true, references };
   }
 
   async ask(request: AssistantRequest, options?: RequestOptions): Promise<AssistantOutcome> {
@@ -311,14 +408,18 @@ export class HttpStudioHost implements StudioHost {
     return { ok: false, error: studioError(unavailable, MALFORMED) } as unknown as T;
   }
 
-  async #post(path: string, body: Record<string, unknown>, signal: AbortSignal | undefined): Promise<PostResult> {
+  #post(path: string, body: Record<string, unknown>, signal: AbortSignal | undefined): Promise<PostResult> {
+    return this.#request(path, JSON.stringify(body), { "content-type": "application/json" }, signal);
+  }
+
+  async #request(path: string, body: string | Uint8Array, headers: Record<string, string>, signal: AbortSignal | undefined): Promise<PostResult> {
     if (isAborted(signal)) return { ok: false, error: CANCELED_ERROR };
     let response: Response;
     try {
       response = await this.#fetch(new URL(path, this.#origin).href, {
         method: "POST",
-        headers: { "content-type": "application/json", [STUDIO_WIRE.tokenHeader]: this.#token },
-        body: JSON.stringify(body),
+        headers: { ...headers, [STUDIO_WIRE.tokenHeader]: this.#token },
+        body: body as BodyInit,
         credentials: "omit",
         cache: "no-store",
         referrerPolicy: "no-referrer",
@@ -334,7 +435,7 @@ export class HttpStudioHost implements StudioHost {
     } catch {
       parsed = undefined;
     }
-    if (response.status === 401) return { ok: false, error: studioError("SERVER_UNAVAILABLE", SESSION_ENDED) };
+    if (response.status === 401) return { ok: false, error: studioError("UNAUTHORIZED", SESSION_ENDED) };
     if (!response.ok) {
       if (!isStudioError(parsed)) return { ok: false, error: studioError("SERVER_UNAVAILABLE", UNREACHABLE) };
       const hint = typeof parsed.hint === "string" ? parsed.hint : undefined;

@@ -1,7 +1,7 @@
 import { Readable } from "node:stream";
 import type { IncomingMessage } from "node:http";
 import { describe, expect, it } from "vitest";
-import { BodyError, readJsonBody } from "./requestBody.ts";
+import { BodyError, readJsonBody, readUploadBody } from "./requestBody.ts";
 
 function request(body: string | Buffer, headers: Record<string, string> = {}): IncomingMessage {
   const stream = Readable.from([Buffer.from(body)]) as unknown as IncomingMessage;
@@ -30,5 +30,27 @@ describe("readJsonBody", () => {
     await expect(readJsonBody(request("{}", { "content-type": "text/plain" }), 100)).rejects.toMatchObject({ status: 415 });
     await expect(readJsonBody(request("{"), 100)).rejects.toMatchObject({ status: 400 });
     await expect(readJsonBody(request("[1]"), 100)).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe("readUploadBody", () => {
+  const upload = (body: Buffer, headers: Record<string, string> = {}) => request(body, { "content-type": "application/octet-stream", ...headers });
+
+  it("reads the bytes of an octet-stream body", async () => {
+    await expect(readUploadBody(upload(Buffer.from([0, 1, 2, 255])), 100)).resolves.toEqual(Buffer.from([0, 1, 2, 255]));
+  });
+
+  it("refuses a body larger than the bound, by its declared length or by what arrives, naming the bound", async () => {
+    await expect(readUploadBody(upload(Buffer.alloc(10), { "content-length": "2048" }), 1024)).rejects.toMatchObject({
+      status: 413,
+      message: "The file is larger than 1 KiB.",
+    });
+    await expect(readUploadBody(upload(Buffer.alloc(2048)), 1024)).rejects.toMatchObject({ status: 413 });
+    await expect(readUploadBody(upload(Buffer.alloc(10)), 16 * 1024 * 1024 - 1)).resolves.toHaveLength(10);
+  });
+
+  it("refuses another content type", async () => {
+    await expect(readUploadBody(request("{}"), 100)).rejects.toMatchObject({ status: 415 });
+    await expect(readUploadBody(request("x", { "content-type": "multipart/form-data; boundary=x" }), 100)).rejects.toMatchObject({ status: 415 });
   });
 });

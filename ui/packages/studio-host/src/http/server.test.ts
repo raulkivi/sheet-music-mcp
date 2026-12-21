@@ -12,6 +12,7 @@ import type {
   StudioHost,
   ToolCall,
 } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import type { UploadedFile } from "../uploads.ts";
 import { startStudioServer, type StudioServer, type StudioServerOptions } from "./server.ts";
 
 const SCRIPT = 'console.log("studio")';
@@ -65,6 +66,11 @@ class StubHost implements StudioHost {
     return unavailable as never;
   }
 
+  async importUpload(file: UploadedFile) {
+    this.calls.push({ method: "importUpload", argument: { kind: file.kind, name: file.name, bytes: Buffer.from(file.bytes).toString("hex") } });
+    return { ok: true as const, references: [] };
+  }
+
   async ask(request: unknown) {
     this.calls.push({ method: "ask", argument: request });
     return { ok: false, error: { error: "No assistant.", code: "ASSISTANT_UNAVAILABLE", recoverable: true } } as never;
@@ -109,6 +115,21 @@ function send(server: StudioServer, options: { method?: string; path?: string; h
     );
     req.on("error", reject);
     req.end(options.body);
+  });
+}
+
+function upload(server: StudioServer, bytes: Buffer, headers: Record<string, string> = {}): Promise<Answer> {
+  return send(server, {
+    method: "POST",
+    path: STUDIO_WIRE.paths.importFiles,
+    headers: {
+      "content-type": "application/octet-stream",
+      [STUDIO_WIRE.tokenHeader]: server.token,
+      [STUDIO_WIRE.fileKindHeader]: "score",
+      [STUDIO_WIRE.fileNameHeader]: encodeURIComponent("Ave verum.musicxml"),
+      ...headers,
+    },
+    body: bytes,
   });
 }
 
@@ -221,6 +242,7 @@ describe("Host and Origin checks (security 2)", () => {
     for (const host of ["evil.example", `evil.example:${server.port}`, `127.0.0.1:${server.port + 1}`, "127.0.0.1"]) {
       const page = await send(server, { headers: { host } });
       expect(page.status, host).toBe(403);
+      expect(JSON.parse(page.body), host).toMatchObject({ code: "UNAUTHORIZED" });
       expect(page.body).not.toContain(server.token);
       expect((await api(server, STUDIO_WIRE.paths.discover, {}, { host })).status, host).toBe(403);
       expect(await upgrade(server, { host }), host).toBe(403);
@@ -262,7 +284,9 @@ describe("the session token (security 3)", () => {
     const { server, host } = await start();
     const wrong = `${server.token.slice(0, -2)}xx`;
     for (const path of Object.values(STUDIO_WIRE.paths).filter((path) => path !== STUDIO_WIRE.paths.live)) {
-      expect((await api(server, path, {}, { [STUDIO_WIRE.tokenHeader]: "" })).status, path).toBe(401);
+      const missing = await api(server, path, {}, { [STUDIO_WIRE.tokenHeader]: "" });
+      expect(missing.status, path).toBe(401);
+      expect(JSON.parse(missing.body), path).toMatchObject({ code: "UNAUTHORIZED", recoverable: false });
       expect((await api(server, path, {}, { [STUDIO_WIRE.tokenHeader]: wrong })).status, path).toBe(401);
     }
     expect(await upgrade(server, { "sec-websocket-protocol": STUDIO_WIRE.protocol })).toBe(401);
@@ -324,16 +348,13 @@ describe("the API routes", () => {
     const { server, host } = await start();
     expect(JSON.parse((await api(server, STUDIO_WIRE.paths.discover)).body)).toEqual(SNAPSHOT);
     const reference = { id: "score-1" };
-    const request = { accept: ["score"] };
     expect(JSON.parse((await api(server, STUDIO_WIRE.paths.read, { reference })).body)).toEqual(unavailable);
     await api(server, STUDIO_WIRE.paths.deliver, { request: { reference } });
-    await api(server, STUDIO_WIRE.paths.importFiles, { request });
     await api(server, STUDIO_WIRE.paths.ask, { request: { text: "hi" } });
     expect(host.calls).toEqual([
       { method: "discover" },
       { method: "read", argument: reference },
       { method: "deliver", argument: { reference } },
-      { method: "importFiles", argument: request },
       { method: "ask", argument: { text: "hi" } },
     ]);
     expect((await api(server, STUDIO_WIRE.paths.read, {})).status).toBe(400);
@@ -350,6 +371,38 @@ describe("the API routes", () => {
     expect(answer.body).not.toContain("/srv");
     expect(answer.body).not.toMatch(/\bat read\b/);
     expect(JSON.parse(answer.body)).toMatchObject({ code: "UNKNOWN_ERROR" });
+  });
+});
+
+describe("the upload (phase 3)", () => {
+  it("hands the host the file's bytes with the kind and the decoded name, and answers its outcome", async () => {
+    const { server, host } = await start();
+    const answer = await upload(server, Buffer.from([0x3c, 0x00, 0xff]), { [STUDIO_WIRE.fileNameHeader]: encodeURIComponent("Kyrie \u00e9l\u00e9ison/../x.musicxml") });
+    expect(answer.status).toBe(200);
+    expect(JSON.parse(answer.body)).toEqual({ ok: true, references: [] });
+    expect(host.calls).toEqual([{ method: "importUpload", argument: { kind: "score", name: "Kyrie \u00e9l\u00e9ison/../x.musicxml", bytes: "3c00ff" } }]);
+    expect(answer.headers["x-content-type-options"]).toBe("nosniff");
+    expect(answer.headers["cache-control"]).toBe("no-store");
+  });
+
+  it("refuses a file larger than the upload bound with its own message, before the host sees it", async () => {
+    const { server, host } = await start({ maxUploadBytes: 1024 });
+    const answer = await upload(server, Buffer.alloc(4096, 0x41));
+    expect(answer.status).toBe(413);
+    expect(JSON.parse(answer.body)).toMatchObject({ code: "FILE_TOO_LARGE", error: "The file is larger than 1 KiB." });
+    expect(host.calls).toEqual([]);
+  });
+
+  it("refuses an upload without the token, from another origin, as JSON or without a kind or a readable name", async () => {
+    const { server, host, log } = await start();
+    expect((await upload(server, Buffer.from("x"), { [STUDIO_WIRE.tokenHeader]: "wrong" })).status).toBe(401);
+    expect((await upload(server, Buffer.from("x"), { origin: "https://evil.example" })).status).toBe(403);
+    expect((await upload(server, Buffer.from("{}"), { "content-type": "application/json" })).status).toBe(415);
+    expect((await upload(server, Buffer.from("x"), { [STUDIO_WIRE.fileKindHeader]: "" })).status).toBe(400);
+    expect((await upload(server, Buffer.from("x"), { [STUDIO_WIRE.fileNameHeader]: "%E0%A4%A" })).status).toBe(400);
+    expect((await upload(server, Buffer.from("x"), { [STUDIO_WIRE.fileNameHeader]: "x".repeat(2000) })).status).toBe(400);
+    expect(host.calls).toEqual([]);
+    expect(log.join("\n")).not.toContain("Ave");
   });
 });
 

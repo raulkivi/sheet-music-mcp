@@ -1,5 +1,6 @@
 // Real end-to-end smoke test: the host starts render-mcp from this checkout with `uv run --frozen`,
-// discovers it, calls health_check through the host and stops it, leaving no process behind.
+// discovers it, calls health_check through the host, views and exports an uploaded score (phase 3)
+// and stops it, leaving no process behind.
 // Skipped unless uv is on PATH and render-mcp has its environment
 // (`uv sync --frozen --extra dev` in render-mcp/), so the default run needs no Python.
 
@@ -10,10 +11,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createStudioHost } from "./host.ts";
+import { ReferenceStore } from "./referenceStore.ts";
 import { isRunning, waitForExit } from "./testing.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const RENDER_MCP = join(REPO_ROOT, "render-mcp");
+const SCORE = join(REPO_ROOT, "ui", "test", "fixtures", "satb-4bars.musicxml");
 const hasUv = spawnSync("uv", ["--version"], { stdio: "ignore" }).status === 0;
 const ready = hasUv && existsSync(join(RENDER_MCP, ".venv")) && existsSync(join(RENDER_MCP, "pyproject.toml"));
 
@@ -49,6 +52,7 @@ describe.skipIf(!ready)("studio host with the real render-mcp (integration)", ()
     const host = createStudioHost({
       config: { servers: { "render-mcp": { kind: "checkout", directory: RENDER_MCP } } },
       outputRoot,
+      store: ReferenceStore.create(outputRoot),
       connectorOptions: { onSpawn: (pid) => pids.push(pid) },
     });
     try {
@@ -63,8 +67,20 @@ describe.skipIf(!ready)("studio host with the real render-mcp (integration)", ()
       expect(outcome.ok).toBe(true);
       if (outcome.ok) expect(["ready", "degraded"]).toContain(outcome.data.status);
 
-      const refused = await host.invoke({ server: "render-mcp", tool: "render_page_svg" });
+      const refused = await host.invoke({ server: "render-mcp", tool: "render_to_pdf" });
       expect(refused).toMatchObject({ ok: false, error: { code: "TOOL_UNAVAILABLE" } });
+
+      const uploaded = await host.importUpload({ kind: "score", name: "satb-4bars.musicxml", bytes: readFileSync(SCORE) });
+      if (!uploaded.ok) throw new Error(uploaded.error.error);
+      const [score] = uploaded.references;
+      const page = await host.invoke({ server: "render-mcp", tool: "render_page_svg", args: { page: 1, width_px: 800, zoom: 1 }, refs: { musicxml: score! } });
+      expect(page).toMatchObject({ ok: true, data: { page: 1, svg: expect.stringContaining("<svg") } });
+      const pdf = await host.invoke({ server: "render-mcp", tool: "get_pdf", parent: score!, refs: { musicxml: score! } });
+      expect(pdf).toMatchObject({ ok: true, references: [{ kind: "pdf" }] });
+      if (pdf.ok) {
+        const read = await host.read(pdf.references[0]!);
+        expect(read.ok && read.content.encoding === "base64" && Buffer.from(read.content.base64, "base64").subarray(0, 5).toString()).toBe("%PDF-");
+      }
 
       expect(pids).toHaveLength(1);
       const tree = [pids[0]!, ...descendants(pids[0]!)];

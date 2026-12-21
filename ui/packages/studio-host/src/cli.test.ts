@@ -118,6 +118,8 @@ describe("main, serving the page", () => {
     expect(existsSync(stale)).toBe(false);
     const runs = readdirSync(temp).filter((name) => name.startsWith(RUN_FOLDER_PREFIX));
     expect(runs).toHaveLength(1);
+    // The host's reference store (uploads, copied artifacts) lives inside the run folder.
+    expect(readdirSync(join(temp, runs[0]!))).toContain("references");
 
     const page = await get(url);
     expect(page.status).toBe(200);
@@ -130,6 +132,27 @@ describe("main, serving the page", () => {
     expect(readdirSync(temp).filter((name) => name.startsWith(RUN_FOLDER_PREFIX))).toEqual([]);
     await expect(get(url)).rejects.toThrow();
     expect(printed).not.toContain(token);
+  });
+
+  it("keeps references in its own run folder, removed at the stop, even when --output-root names the servers' folder", async () => {
+    const temp = folder("studio-host-cli-tmp-");
+    const outputRoot = folder("studio-host-cli-out-");
+    const pageFile = join(folder("studio-host-cli-page-"), "rehearsal-studio.html");
+    writeFileSync(pageFile, "<!doctype html><html><head></head><body></body></html>");
+    const signals = new EventEmitter();
+    const stdout = new PassThrough();
+    let printed = "";
+    stdout.on("data", (chunk: Buffer) => (printed += chunk.toString()));
+    const exit = main(["--checkout", folder("studio-host-cli-checkout-"), "--output-root", outputRoot], { signals, stdout, stderr: new PassThrough(), pageFile, tempDir: temp });
+    while (!/http:\/\/127\.0\.0\.1:\d+\//.test(printed)) await new Promise((resolve) => setTimeout(resolve, 10));
+    const runs = readdirSync(temp).filter((name) => name.startsWith(RUN_FOLDER_PREFIX));
+    expect(runs).toHaveLength(1);
+    expect(readdirSync(join(temp, runs[0]!))).toContain("references");
+    expect(readdirSync(outputRoot)).not.toContain("references");
+    signals.emit("SIGINT");
+    expect(await exit).toBe(130);
+    expect(readdirSync(temp).filter((name) => name.startsWith(RUN_FOLDER_PREFIX))).toEqual([]);
+    expect(existsSync(outputRoot)).toBe(true);
   });
 
   it("explains how to build the page when it is missing", async () => {

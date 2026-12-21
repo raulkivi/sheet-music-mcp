@@ -1,8 +1,12 @@
 import { EventEmitter } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { stdioConnector } from "./connection.ts";
 import { LocalStudioHost } from "./host.ts";
 import { ServerPool } from "./pool.ts";
+import { ReferenceStore } from "./referenceStore.ts";
 import { stopOnSignals } from "./shutdown.ts";
 import { fakeSpec, isRunning } from "./testing.ts";
 
@@ -25,7 +29,8 @@ describe("stopOnSignals", () => {
         resolve: (server) => (server === "render-mcp" ? fakeSpec("ok") : undefined),
         connect: stdioConnector({ startTimeoutMs: 5_000, onSpawn: (pid) => pids.push(pid) }),
       });
-      const host = new LocalStudioHost({ pool });
+      const folder = mkdtempSync(join(tmpdir(), "studio-host-shutdown-"));
+      const host = new LocalStudioHost({ pool, store: ReferenceStore.create(folder) });
       await host.discover();
       expect(pids).toHaveLength(1);
       expect(isRunning(pids[0]!)).toBe(true);
@@ -38,6 +43,7 @@ describe("stopOnSignals", () => {
 
       expect(exit).toHaveBeenCalledWith(code);
       expect(isRunning(pids[0]!)).toBe(false);
+      rmSync(folder, { recursive: true, force: true });
     });
   }
 

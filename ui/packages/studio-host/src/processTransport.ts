@@ -17,6 +17,8 @@ export interface ProcessTransportOptions {
   maxBufferSize: number;
   /** How long each stop step (end of stdin, then SIGTERM) may take before the next one. */
   stopGraceMs?: number;
+  /** Probes and signals process groups; the system's own by default (tests record the calls). */
+  groupSignals?: GroupSignals;
 }
 
 export const DEFAULT_STOP_GRACE_MS = 2_000;
@@ -43,6 +45,29 @@ export function signalTree(pid: number, signal: "SIGTERM" | "SIGKILL"): void {
   }
 }
 
+/**
+ * True while the process group led by `pid` still has a member (POSIX). A group id cannot be
+ * given to a new group while the old one has members, so a signal sent right after a true answer
+ * reaches the old group's processes. On Windows there are no groups: false.
+ */
+export function groupHasMembers(pid: number): boolean {
+  if (!POSIX) return false;
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    // ESRCH: no member left. EPERM: the members are not ours to signal.
+    return false;
+  }
+}
+
+export interface GroupSignals {
+  hasMembers(pid: number): boolean;
+  send(pid: number, signal: "SIGTERM" | "SIGKILL"): void;
+}
+
+export const SYSTEM_GROUP_SIGNALS: GroupSignals = { hasMembers: groupHasMembers, send: signalTree };
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms).unref());
 }
@@ -57,6 +82,7 @@ export class ProcessTransport implements Transport {
   readonly #options: ProcessTransportOptions;
   readonly #buffer: ReadBuffer;
   readonly #grace: number;
+  readonly #signals: GroupSignals;
   #child: ChildProcess | undefined;
   #exited = false;
   #exit: Promise<void> = Promise.resolve();
@@ -65,6 +91,13 @@ export class ProcessTransport implements Transport {
     this.#options = options;
     this.#buffer = new ReadBuffer({ maxBufferSize: options.maxBufferSize });
     this.#grace = options.stopGraceMs ?? DEFAULT_STOP_GRACE_MS;
+    this.#signals = options.groupSignals ?? SYSTEM_GROUP_SIGNALS;
+  }
+
+  /** Signals the child's group (POSIX) or tree (Windows), on POSIX only while it has members. */
+  #signalGroup(pid: number, signal: "SIGTERM" | "SIGKILL"): void {
+    if (POSIX && !this.#signals.hasMembers(pid)) return;
+    this.#signals.send(pid, signal);
   }
 
   get pid(): number | undefined {
@@ -88,8 +121,9 @@ export class ProcessTransport implements Transport {
       this.#exit = new Promise((done) => {
         child.once("exit", () => {
           this.#exited = true;
-          // The leader is gone; end whatever it left behind in its group.
-          if (child.pid !== undefined) signalTree(child.pid, "SIGKILL");
+          // The leader is gone; end whatever it left behind in its group. Only while the group
+          // still has members: an empty group's id may already belong to someone else.
+          if (child.pid !== undefined) this.#signalGroup(child.pid, "SIGKILL");
           child.stdin?.destroy();
           child.stdout?.destroy();
           child.stderr?.destroy();
@@ -147,9 +181,9 @@ export class ProcessTransport implements Transport {
       // Already closed.
     }
     if (await Promise.race([exited, delay(this.#grace).then(() => false)])) return;
-    signalTree(child.pid, "SIGTERM");
+    this.#signalGroup(child.pid, "SIGTERM");
     if (await Promise.race([exited, delay(this.#grace).then(() => false)])) return;
-    signalTree(child.pid, "SIGKILL");
+    this.#signalGroup(child.pid, "SIGKILL");
     await this.#exit;
   }
 }
