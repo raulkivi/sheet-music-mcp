@@ -24,7 +24,7 @@ from .parts import voice_label
 
 __all__ = [
     "SCORE_ROOTS", "ScoreFormatError", "read_score_file", "check_score_text", "parse_score", "describe_score", "score_summary",
-    "first_pitches",
+    "ending_count", "first_pitches",
 ]
 
 SCORE_ROOTS = ("score-partwise", "score-timewise")
@@ -32,6 +32,9 @@ SCORE_ROOTS = ("score-partwise", "score-timewise")
 _MEMBER_SUFFIXES = (".musicxml", ".xml")
 _CONTAINER = "META-INF/container.xml"
 _CONTAINER_MAX_BYTES = 64 * 1024
+# How many times one ending (volta bracket) may be numbered for; real scores stay below ten.
+_MAX_ENDING_COUNT = 100
+_ENDING_RANGE = re.compile(r"\s*(\d+)\s*-\s*(\d+)\s*")
 _BYTE_DECLARATION = re.compile(rb"""^\s*<\?xml[^>]*?encoding\s*=\s*["']([A-Za-z0-9._:-]{1,40})["']""")
 _TEXT_DECLARATION = re.compile(r"""^(\s*<\?xml\b[^>]*?)\s+encoding\s*=\s*(["'])[^"']*\2""")
 # The encoding pseudo-attribute of a declaration, with its value as group "name".
@@ -297,7 +300,22 @@ def parse_score(text: str | bytes) -> Element:
                 "score-timewise element."
             ),
         )
+    if any(ending_count(ending.get("number", "")) > _MAX_ENDING_COUNT for ending in root.iter("ending")):
+        # music21 lists every number of the range while it parses, which can exhaust memory.
+        raise ScoreFormatError(
+            f"An ending is numbered for more than {_MAX_ENDING_COUNT} times",
+            hint="Correct the number of the ending (volta bracket), for example 1 or 1-3.",
+        )
     return root
+
+
+def ending_count(number: str) -> int:
+    """How many times an ending numbered ``number`` ("1", "1, 2", "1-3") is played."""
+    match = _ENDING_RANGE.fullmatch(number)
+    if match is None:
+        return number.count(",") + 1
+    first, last = (int(digits) if len(digits) <= 9 else 10**9 for digits in match.groups())
+    return max(0, last - first + 1)
 
 
 # --- Describing ------------------------------------------------------------------------------

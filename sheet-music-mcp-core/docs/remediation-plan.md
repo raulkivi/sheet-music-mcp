@@ -71,6 +71,10 @@ servers then adopt. Priorities and working rules are defined in the index.
   `references.load_score` reads, decodes, parses and unpacks `.mxl` from that one file
   (`read_score_file` takes an open file). `confine_read_path` is unchanged for other callers.
   Tested in `tests/test_score_open_once.py`.
+- Done (security follow-up): the length of a score with its repeats played out is counted before
+  music21 expands it (`repeats.check_played_length`: 5000 bars per part, 500,000 notes), and an
+  ending numbered for more than 100 times is refused when a score is read. Tested in
+  `tests/test_repeats.py`, against music21 in comparer-mcp's `tests/test_repeat_estimate.py`.
 - Windows: no `os.getuid()` at import, no hard-coded `/tmp`, no `os.killpg` without a guard.
 - Log once when UI assets are absent, so a source install explains why no page appears.
 
