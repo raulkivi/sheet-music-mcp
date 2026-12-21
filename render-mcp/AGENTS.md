@@ -7,7 +7,7 @@
 Renders MusicXML scores to PDF (for printing) or PNG (for display in web/mobile apps).
 Backend: Verovio (in-process Python) + cairosvg + pypdf, the only backend (MuseScore removed, REN-12).
 
-**Status:** Phase 1 + UX Waves 1–3 complete. MCP Apps pages built: Score Viewer (`ui://render/score-viewer`; SVG and PDF download, part filter and highlight; app-only `render_page_svg`, `get_pdf`, `read_pdf_chunk`) and Setup Doctor (`ui://render/setup-doctor`); the Rehearsal Studio page is not served here (STU-1). Remediation REN-1 to REN-13 done (`docs/remediation-plan.md`). 397 tests in the default run + 49 integration.
+**Status:** Phase 1 + UX Waves 1–3 complete. MCP Apps pages built: Score Viewer (`ui://render/score-viewer`; SVG and PDF download, part filter and highlight; app-only `render_page_svg`, `get_pdf`, `read_pdf_chunk`) and Setup Doctor (`ui://render/setup-doctor`); the Rehearsal Studio page is not served here (STU-1). Remediation REN-1 to REN-13 done (`docs/remediation-plan.md`).
 
 Shared rules for all servers: [../AGENTS.md](../AGENTS.md).
 
@@ -103,7 +103,7 @@ MXL fixtures: `../tests/fixtures/scores/` (12 SATB files, original, generated).
 
 ```bash
 # From this directory
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # 397 tests (integration deselected)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # default run (integration deselected)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration  # 49 integration tests (3 skip without a UI build)
 
 uv sync --frozen --extra dev                            # install dependencies

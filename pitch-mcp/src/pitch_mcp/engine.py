@@ -25,6 +25,9 @@ import numpy as np
 from sheet_music_mcp_core.errors import ProcessingError  # re-exported for server.py
 from sheet_music_mcp_core.measures import select_measures
 
+from .follower import NoteFollower
+from .take import MAX_FRAMES_PER_NOTE, TakeHistory  # noqa: F401  (MAX_FRAMES_PER_NOTE re-exported)
+
 logger = logging.getLogger(__name__)
 
 
@@ -33,9 +36,13 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 def analyze_recording(
-    audio_path: str, musicxml_str: str, part_id: str, measures: Optional[Sequence[int]] = None
+    audio_path: str,
+    musicxml_str: str,
+    part_id: str,
+    measures: Optional[Sequence[int]] = None,
+    octave_shift: Optional[int] = None,
 ) -> dict:
-    """Analyse a pre-recorded WAV file against a reference score.
+    """Analyze a pre-recorded WAV file against a reference score.
 
     Args:
         audio_path: Path to a 16-bit PCM WAV file.
@@ -43,6 +50,8 @@ def analyze_recording(
         part_id: Part to compare against: ID, name or voice (e.g. 'P1', 'Soprano', 'S').
         measures: Optional inclusive [start, end] printed measure numbers; the recording is
             compared against those bars only (it starts at ``start``).
+        octave_shift: Whole octaves the take is sung away from the part (-1, 0, +1), or None
+            to detect it (PIT-9); the result reports the shift used as ``octave_shift``.
 
     Returns:
         {
@@ -56,7 +65,7 @@ def analyze_recording(
     Raises:
         ProcessingError: on any failure with a structured error_code.
     """
-    from .aligner import align, summarize
+    from .aligner import align, detect_octave_shift, summarize
     from .pitch_detector import detect_pitches
     from .utils import extract_part_notes
 
@@ -102,7 +111,9 @@ def analyze_recording(
 
     # Align detected pitches to note sequence
     try:
-        note_results = align(detected, note_sequence)
+        if octave_shift is None:
+            octave_shift = detect_octave_shift(detected, note_sequence)
+        note_results = align(detected, note_sequence, octave_shift)
     except Exception as e:
         raise ProcessingError(f"Score alignment failed: {e}", "PROCESSING_FAILED")
 
@@ -116,7 +127,50 @@ def analyze_recording(
         "note_accuracy": note_results,
         "accuracy_histogram": summary["accuracy_histogram"],
         "highlights": summary["highlights"],
+        "octave_shift": octave_shift,
     }
+
+
+OCTAVE_SHIFT_CHOICES = ("auto", -1, 0, 1)
+
+# tempo_bpm, in quarter notes per minute: a choir's range with room to spare (PIT-12).
+MIN_TEMPO_BPM = 20
+MAX_TEMPO_BPM = 400
+
+
+def check_tempo_bpm(value) -> None:
+    """Raise ProcessingError (INVALID_PARAMETER) unless ``value`` is None or a number of
+    quarter notes per minute from MIN_TEMPO_BPM to MAX_TEMPO_BPM."""
+    if value is None:
+        return
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not MIN_TEMPO_BPM <= value <= MAX_TEMPO_BPM:
+        raise ProcessingError(
+            f"tempo_bpm {value!r} is not supported.",
+            "INVALID_PARAMETER",
+            hint=(
+                f"Give quarter notes per minute from {MIN_TEMPO_BPM} to {MAX_TEMPO_BPM}, "
+                "or leave tempo_bpm out to follow the score's tempo."
+            ),
+        )
+
+
+def parse_octave_shift(value) -> Optional[int]:
+    """The ``octave_shift`` argument: None for "auto" (or absent), else -1, 0 or +1.
+
+    Raises ProcessingError (INVALID_PARAMETER, with the choices) for anything else.
+    """
+    if value is None or value == "auto":
+        return None
+    if isinstance(value, str) and value.strip().lstrip("+") in ("-1", "0", "1"):
+        return int(value.strip())
+    if isinstance(value, int) and not isinstance(value, bool) and value in (-1, 0, 1):
+        return value
+    raise ProcessingError(
+        f"octave_shift {value!r} is not supported.",
+        "INVALID_PARAMETER",
+        hint='"auto" detects the octave the take is sung at; -1, 0 or 1 fixes it.',
+        choices=list(OCTAVE_SHIFT_CHOICES),
+    )
 
 
 def _select(musicxml_str: str, measures: Optional[Sequence[int]]) -> str:
@@ -155,44 +209,67 @@ class AudioSource(Protocol):
     def close(self) -> None: ...
 
 
+YIN_THRESHOLD = 0.15  # the first dip below this is the period (YIN step 4)
+NOISY_DIP_MARGIN = 0.05  # without one, the first dip within this of the deepest
+# A window quieter than this RMS (about -50 dBFS) has no pitch: room noise and mains hum are not
+# graded. A quiet singer close to a laptop microphone is around -40 dBFS.
+MIN_RMS = 0.003
+
+
 def _yin_pitch(buf: np.ndarray, sr: int) -> tuple[float, float]:
-    """Simple YIN pitch estimate. Returns (freq_hz, confidence)."""
-    # Autocorrelation-based fundamental frequency estimation
-    n = len(buf)
+    """YIN pitch estimate of one window: (freq_hz, confidence), (0, 0) without a period.
+
+    The difference function is computed with an FFT (the same values as the direct sum). The
+    first dip below YIN_THRESHOLD is taken at its minimum and interpolated. Without such a dip,
+    the first dip within NOISY_DIP_MARGIN of the deepest is taken with its real, lower confidence
+    (1 - its normalized difference), so a noisy note reads as uncertain instead of vanishing
+    (PIT-10).
+    """
+    x = np.asarray(buf, dtype=np.float64)
+    n = len(x)
     half = n // 2
-    # Difference function
-    d = np.zeros(half)
-    for tau in range(1, half):
-        d[tau] = np.sum((buf[:half] - buf[tau:tau + half]) ** 2)
+    if half < 3:
+        return 0.0, 0.0
+    # d[tau] = sum_j (x[j] - x[j + tau])^2 for j < half, as energy terms minus a cross term.
+    size = 1 << (n + half).bit_length()
+    spectrum_x = np.fft.rfft(x, size)
+    spectrum_head = np.fft.rfft(x[:half], size)
+    cross = np.fft.irfft(spectrum_x * np.conj(spectrum_head), size)[:half]
+    squares = np.concatenate(([0.0], np.cumsum(x * x)))
+    head_energy = squares[half]
+    tail_energy = squares[np.arange(half) + half] - squares[np.arange(half)]
+    d = np.maximum(head_energy + tail_energy - 2 * cross, 0.0)
+    d[0] = 0.0
     # Cumulative mean normalized difference
-    cmnd = np.zeros(half)
-    cmnd[0] = 1.0
-    running_sum = 0.0
-    for tau in range(1, half):
-        running_sum += d[tau]
-        cmnd[tau] = d[tau] * tau / running_sum if running_sum > 0 else 1.0
-    # Find first dip below threshold
-    threshold = 0.15
-    tau_est = 0
-    for tau in range(2, half):
-        if cmnd[tau] < threshold:
-            # Interpolating from the dip's first sample, not its minimum, read about 40 cents
-            # flat on every note; walk down to the minimum first (YIN step 4).
-            while tau + 1 < half and cmnd[tau + 1] < cmnd[tau]:
-                tau += 1
-            tau_est = tau
-            if tau + 1 < half:
-                # Parabolic interpolation through the minimum and its neighbours
-                left, centre, right = cmnd[tau - 1], cmnd[tau], cmnd[tau + 1]
-                curvature = left - 2 * centre + right
-                if curvature > 0:
-                    tau_est = tau + (left - right) / (2 * curvature)
-            break
+    running = np.cumsum(d[1:])
+    cmnd = np.ones(half)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        cmnd[1:] = np.where(running > 0, d[1:] * np.arange(1, half) / running, 1.0)
+    deepest = float(np.min(cmnd[2:]))
+    if deepest >= 1.0:
+        return 0.0, 0.0
+    # Without a dip below the threshold, the first dip almost as deep as the deepest: multiples
+    # of the period dip about as low in noise, and the first is the period.
+    threshold = YIN_THRESHOLD if deepest < YIN_THRESHOLD else deepest + NOISY_DIP_MARGIN
+    first = int(np.nonzero(cmnd[2:] < threshold)[0][0]) + 2
+    above = np.nonzero(cmnd[first:] >= threshold)[0]
+    last = first + int(above[0]) if len(above) else half
+    # The period is the minimum over the whole dip, not the first local minimum met walking in
+    # from the left: interpolating from the dip's first sample read about 40 cents flat on
+    # every clean note, and a noisy dip's first ripple reads sharp. The location comes from the
+    # raw difference (YIN step 5), the confidence from the normalized one.
+    tau = first + int(np.argmin(d[first:last]))
+    confidence = 1.0 - float(np.min(cmnd[first:last]))
+    tau_est = float(tau)
+    if tau + 1 < half:
+        # Parabolic interpolation through the minimum and its neighbors
+        left, center, right = d[tau - 1], d[tau], d[tau + 1]
+        curvature = left - 2 * center + right
+        if curvature > 0:
+            tau_est = tau + (left - right) / (2 * curvature)
     if tau_est < 2:
         return 0.0, 0.0
-    freq = sr / tau_est
-    confidence = 1.0 - cmnd[min(half - 1, int(round(tau_est)))]
-    return float(freq), max(0.0, float(confidence))
+    return float(sr / tau_est), max(0.0, confidence)
 
 
 class PitchFrames:
@@ -203,9 +280,16 @@ class PitchFrames:
     counts hops, so it is audio time, not wall-clock time.
     """
 
-    def __init__(self, sample_rate: int = TRACKER_SAMPLE_RATE, hop_size: int = HOP_SIZE, window: int = YIN_WINDOW):
+    def __init__(
+        self,
+        sample_rate: int = TRACKER_SAMPLE_RATE,
+        hop_size: int = HOP_SIZE,
+        window: int = YIN_WINDOW,
+        min_rms: float = MIN_RMS,
+    ):
         self._sample_rate = sample_rate
         self._hop_size = hop_size
+        self._min_rms = min_rms
         self._buffer = np.zeros(window, dtype=np.float32)
         self._pending = np.zeros(0, dtype=np.float32)
         self._hops = 0
@@ -221,27 +305,63 @@ class PitchFrames:
             # Shift the window and add the new hop
             self._buffer = np.roll(self._buffer, -len(hop))
             self._buffer[-len(hop):] = hop
-            freq, confidence = _yin_pitch(self._buffer, self._sample_rate)
+            if float(np.sqrt(np.mean(self._buffer.astype(np.float64) ** 2))) < self._min_rms:
+                freq, confidence = 0.0, 0.0  # too quiet to grade (PIT-10)
+            else:
+                freq, confidence = _yin_pitch(self._buffer, self._sample_rate)
             self._hops += 1
             frames.append((freq, confidence, self._hops * self._hop_size / self._sample_rate))
         self._pending = samples[offset:].copy()
         return frames
 
 
+# Blocks the server microphone may queue while the analysis catches up: about 3 s of audio.
+# Past that the newest blocks are dropped (and counted), so a stalled analysis cannot grow
+# memory without bound (PIT-13).
+MAX_QUEUED_BLOCKS = 128
+
+
 class SoundDeviceSource:
     """The server host's microphone through sounddevice / PortAudio (Practice Coach option A).
 
     The PortAudio callback only queues a copy of each block: no analysis, no locks. A daemon
-    worker hands the blocks to the sink, where the pitch analysis runs.
+    worker hands the blocks to the sink, where the pitch analysis runs. The queue is bounded
+    (``max_queued_blocks``); an exception in the sink is logged and kept as ``error``, and the
+    worker stops instead of dying silently. A device that does not offer the tracker's rate is
+    opened at its own default rate and the worker resamples each block (PIT-14).
     """
 
-    def __init__(self, sample_rate: int = TRACKER_SAMPLE_RATE, block_size: int = HOP_SIZE):
+    def __init__(
+        self,
+        sample_rate: int = TRACKER_SAMPLE_RATE,
+        block_size: int = HOP_SIZE,
+        max_queued_blocks: int = MAX_QUEUED_BLOCKS,
+    ):
         self._sample_rate = sample_rate
         self._block_size = block_size
+        self._max_queued = max_queued_blocks
         self._stream = None
         self._worker: Optional[threading.Thread] = None
-        self._queue: queue.Queue = queue.Queue()
+        self._queue: queue.Queue = queue.Queue(maxsize=max_queued_blocks)
         self._stop_event = threading.Event()
+        self._dropped = 0
+        self.error: Optional[Exception] = None
+        self._device_rate = sample_rate  # the rate the stream opened at
+        self._resampler = None
+
+    @property
+    def device_rate(self) -> int:
+        """The rate the microphone delivers; blocks are resampled to the tracker's rate."""
+        return self._device_rate
+
+    @property
+    def queued_blocks(self) -> int:
+        return self._queue.qsize()
+
+    @property
+    def dropped_blocks(self) -> int:
+        """Blocks dropped because the queue was full."""
+        return self._dropped
 
     def start(self, sink: AudioSink) -> None:
         try:
@@ -253,41 +373,89 @@ class SoundDeviceSource:
                 "PROCESSING_FAILED",
             )
 
-        self._queue = queue.Queue()
+        self._queue = queue.Queue(maxsize=self._max_queued)
         self._stop_event.clear()
+        self._dropped = 0
+        self.error = None
 
         def _audio_callback(indata, frames, time_info, status):
             if status:
                 logger.warning("sounddevice status: %s", status)
-            # Copy audio data to queue (non-blocking)
-            self._queue.put(indata[:, 0].copy() if indata.ndim > 1 else indata.copy())
+            # Copy audio data to queue (non-blocking); a full queue drops the block.
+            try:
+                self._queue.put_nowait(indata[:, 0].copy() if indata.ndim > 1 else indata.copy())
+            except queue.Full:
+                self._dropped += 1
 
-        try:
-            self._stream = sd.InputStream(
-                samplerate=self._sample_rate,
-                channels=1,
-                dtype="float32",
-                blocksize=self._block_size,
-                callback=_audio_callback,
-            )
-            self._stream.start()
-        except Exception as e:
-            # A stream that opened but failed to start would otherwise hold the device.
+        last_error: Optional[Exception] = None
+        for rate in self._rates(sd):
+            try:
+                self._stream = sd.InputStream(
+                    samplerate=rate,
+                    channels=1,
+                    dtype="float32",
+                    blocksize=self._block_size if rate == self._sample_rate else self._block_for(rate),
+                    callback=_audio_callback,
+                )
+                self._stream.start()
+            except Exception as e:
+                # A stream that opened but failed to start would otherwise hold the device.
+                self._close_stream()
+                last_error = e
+                continue
+            self._device_rate = rate
+            break
+        else:
             self.close()
             raise ProcessingError(
-                f"Failed to open microphone: {e}", "PROCESSING_FAILED"
+                f"Failed to open microphone: {last_error}", "PROCESSING_FAILED"
             )
 
+        self._resampler = _LinearResampler(self._sample_rate)
         self._worker = threading.Thread(target=self._pump, args=(sink,), daemon=True)
         self._worker.start()
 
+    def _rates(self, sd) -> list[int]:
+        """The tracker's rate, then the input device's own rate if it differs (PIT-14)."""
+        rates = [self._sample_rate]
+        try:
+            default = int(round(float(sd.query_devices(kind="input")["default_samplerate"])))
+        except Exception:
+            default = None
+        if default and default not in rates:
+            rates.append(default)
+        return rates
+
+    def _block_for(self, rate: int) -> int:
+        """A block at ``rate`` as long as a tracker block (about 23 ms)."""
+        return max(1, round(self._block_size * rate / self._sample_rate))
+
+    def _close_stream(self) -> None:
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            try:
+                stream.close()
+            except Exception as e:
+                logger.warning("Error closing a stream that failed to start: %s", e)
+
     def _pump(self, sink: AudioSink) -> None:
+        reported = 0
         while not self._stop_event.is_set():
             try:
                 chunk = self._queue.get(timeout=0.1)
             except queue.Empty:
                 continue
-            sink(chunk)
+            if self._dropped > reported:
+                logger.warning("Analysis fell behind; dropped %d audio blocks.", self._dropped - reported)
+                reported = self._dropped
+            if self._device_rate != self._sample_rate:
+                chunk = self._resampler(chunk, self._device_rate)
+            try:
+                sink(chunk)
+            except Exception as e:
+                logger.exception("Audio sink failed; the microphone worker stops.")
+                self.error = e
+                return
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -304,7 +472,7 @@ class SoundDeviceSource:
         finally:
             if worker is not None:
                 worker.join(timeout=2.0)
-            self._queue = queue.Queue()  # drop blocks nobody analysed
+            self._queue = queue.Queue(maxsize=self._max_queued)  # drop blocks nobody analyzed
 
 
 # Pushed audio (proposal §7, memory exhaustion): a chunk holds at most about a second of audio
@@ -483,7 +651,13 @@ AUDIO_SOURCES = ("server_mic", "pushed")
 class ScoreSession:
     """Holds state for one active monitoring session."""
 
-    def __init__(self, musicxml_str: str, part_id: str, measures: Optional[Sequence[int]] = None):
+    def __init__(
+        self,
+        musicxml_str: str,
+        part_id: str,
+        measures: Optional[Sequence[int]] = None,
+        octave_shift: Optional[int] = None,
+    ):
         from .utils import extract_nominal_tempo_bpm, extract_part_notes
 
         self.session_id = str(uuid.uuid4())
@@ -526,9 +700,15 @@ class ScoreSession:
 
         # Current position state (updated by worker thread)
         self._current_position: Optional[dict] = None
-        self._history: list[dict] = []  # all per-note results so far
-        self._note_idx = 0  # causal position pointer, never moves backward
+        self._take = TakeHistory()  # the voiced frames per note (PIT-13)
+        self._last_index = 0  # the note of the last stored frame
+        self._failure: Optional[Exception] = None  # set when the analysis broke (PIT-13)
         self._tempo_bpm: Optional[int] = None  # set by start(); overrides score tempo
+        self._octave_shift = octave_shift  # None: detected at the start of each take (PIT-9)
+        # Called from the audio worker when a chunk holds singing; the registry counts it as
+        # activity. Never called from the PortAudio callback itself.
+        self.on_singing: Callable[[], None] = lambda: None
+        self._follower = NoteFollower(self.note_sequence, octave_shift=octave_shift)
 
     @property
     def part_name(self) -> str:
@@ -543,6 +723,13 @@ class ScoreSession:
     def is_monitoring(self) -> bool:
         """True while an audio source is feeding the session."""
         return self._stream is not None
+
+    @property
+    def state(self) -> str:
+        """"failed" when the live analysis broke, else "monitoring" or "loaded"."""
+        if self._failure is not None:
+            return "failed"
+        return "monitoring" if self.is_monitoring else "loaded"
 
     @property
     def audio_source(self) -> Optional[AudioSource]:
@@ -566,76 +753,64 @@ class ScoreSession:
     def start(self, tempo_bpm: Optional[int] = None, source: Optional[AudioSource] = None):
         """Begin pitch detection on ``source`` (default: a new ``server_mic_source()``).
 
-        Following restarts from the first note. If the source fails to open, its
-        ProcessingError propagates and the session stays loaded.
+        A restart is a new take (PIT-6): the previous source is stopped and closed first, so it
+        can feed nothing more, then the history, the position and the follower are cleared.
+        If the new source fails to open, its ProcessingError propagates and the session stays
+        loaded.
         """
+        check_tempo_bpm(tempo_bpm)
         source = server_mic_source() if source is None else source
-        self._note_idx = 0
-        self._tempo_bpm = tempo_bpm
-        self._frames = PitchFrames()
+        with self._lock:
+            previous, self._stream = self._stream, None
+        if previous is not None and previous is not source:
+            _release(previous)
+        with self._lock:
+            self._tempo_bpm = tempo_bpm
+            self._follower = NoteFollower(self.note_sequence, self._tempo_ratio(), self._octave_shift)
+            self._frames = PitchFrames()
+            self._take = TakeHistory()
+            self._last_index = 0
+            self._failure = None
+            self._current_position = None
         source.start(self._feed)
         with self._lock:
-            previous = self._stream
             self._stream = source
-        if previous is not None and previous is not source:
-            previous.stop()
-            previous.close()
+
+    def _tempo_ratio(self) -> float:
+        """The singer's tempo over the score's: a tempo_bpm override scales the clock (IR-4)."""
+        if self._tempo_bpm and self._nominal_bpm:
+            return self._tempo_bpm / self._nominal_bpm
+        return 1.0
 
     def _feed(self, chunk: np.ndarray) -> None:
-        """The sink every source delivers to: analyse the chunk and update the position."""
-        for freq, confidence, elapsed_sec in self._frames.feed(chunk):
-            self._process_pitch_frame(freq, confidence, elapsed_sec)
+        """The sink every source delivers to: analyze the chunk and update the position.
 
-    def _find_best_note_index(self, score_time: float, freq_hz: float) -> int:
-        """Pick the note whose pitch best matches the detected frequency,
-        among notes plausible given how much score-time has elapsed.
-
-        This is what makes position tracking audio-driven rather than a pure
-        wall-clock pointer: the singer's actual pitch decides which note is
-        current, not just elapsed time. Never moves backward, and never
-        jumps further ahead than a short lookahead window, so a brief
-        mismatch can't cause a wild skip.
+        A chunk with a voiced frame is singing: it counts as session activity (``on_singing``,
+        set by the registry), so a take is not closed for want of polls (PIT-11). An exception
+        in the analysis marks the session failed (``state``) instead of killing the caller.
         """
-        from .aligner import _hz_to_cents_deviation
-
-        n = len(self.note_sequence)
-        start_idx = self._note_idx
-        lookahead = 4
-        end_idx = min(n, start_idx + 1 + lookahead)
-
-        best_idx = start_idx
-        best_cents = None
-        for idx in range(start_idx, end_idx):
-            note = self.note_sequence[idx]
-            # Only consider notes plausible given elapsed score-time — don't
-            # let a coincidentally-matching pitch far in the future win.
-            if note["start_sec"] > score_time + 1.0:
-                break
-            cents = abs(_hz_to_cents_deviation(freq_hz, note["freq_hz"]))
-            if best_cents is None or cents < best_cents:
-                best_cents = cents
-                best_idx = idx
-
-        # If nothing nearby matched well, fall back to whatever note the
-        # timeline says we should be on, so a missed/mismatched note doesn't
-        # stall position forever.
-        if best_cents is not None and best_cents > 150:
-            timeline_idx = start_idx
-            while (
-                timeline_idx < n - 1
-                and self.note_sequence[timeline_idx]["end_sec"] < score_time
-            ):
-                timeline_idx += 1
-            if timeline_idx > best_idx:
-                best_idx = timeline_idx
-
-        return best_idx
+        if self._failure is not None:
+            return
+        heard = False
+        try:
+            for freq, confidence, elapsed_sec in self._frames.feed(chunk):
+                self._process_pitch_frame(freq, confidence, elapsed_sec)
+                heard = heard or freq > 0
+        except Exception as e:
+            # A broken analysis must not vanish with the audio thread (PIT-13): the session
+            # reports it, and what was graded before stays available to stop().
+            logger.exception("Live pitch analysis failed for session %s", self.session_id)
+            self._failure = e
+            return
+        if heard:
+            self.on_singing()
 
     def _process_pitch_frame(self, freq_hz: float, confidence: float, elapsed_sec: float) -> None:
         """Update current position/history from one detected pitch frame."""
-        from .aligner import VOICING_CONFIDENCE, _hz_to_cents_deviation, frame_status
+        from .aligner import VOICING_CONFIDENCE
 
         if freq_hz <= 0 or confidence < VOICING_CONFIDENCE or freq_hz < 50 or freq_hz > 2100:
+            self._follower.unvoiced(elapsed_sec)
             with self._lock:
                 if self._current_position is not None:
                     self._current_position = {
@@ -646,20 +821,29 @@ class ScoreSession:
                     }
             return
 
-        # A tempo_bpm override means the singer intends to perform faster or
-        # slower than the score's written tempo — scale wall-clock time into
-        # score-time before using it to bound plausible notes (IR-4).
-        score_time = elapsed_sec
-        if self._tempo_bpm and self._nominal_bpm:
-            score_time = elapsed_sec * (self._tempo_bpm / self._nominal_bpm)
+        step = self._follower.voiced(elapsed_sec, freq_hz)
+        with self._lock:
+            for skipped in step.skipped:
+                self._take.skip(skipped)
+            if step.reassign:
+                self._take.move_last(self._last_index, step.index, step.reassign)
+            self._take.add(step.index, freq_hz, confidence)
+            self._last_index = step.index
+            self._current_position = _public(self._graded(step.index, freq_hz, confidence))
 
-        note_idx = self._find_best_note_index(score_time, freq_hz)
-        self._note_idx = note_idx
+    def stored_frames(self) -> int:
+        """How many voiced frames the take holds (bounded per note)."""
+        with self._lock:
+            return self._take.stored_frames()
 
-        note = self.note_sequence[note_idx]
-        cents = _hz_to_cents_deviation(freq_hz, note["freq_hz"])
+    def _graded(self, index: int, freq_hz: float, confidence: float) -> dict:
+        """A frame graded against note ``index``, with the note's index for the summary."""
+        from .aligner import _hz_to_cents_deviation, frame_status
+
+        note = self.note_sequence[index]
+        cents = _hz_to_cents_deviation(freq_hz, note["freq_hz"] * 2.0**self._follower.octave_shift)
         status = frame_status(freq_hz, confidence, cents)
-        new_pos = {
+        return {
             "measure": note["measure"],
             "beat": note["beat"],
             "expected_note": note["note_name"],
@@ -667,14 +851,25 @@ class ScoreSession:
             # An uncertain frame carries no cents: nothing downstream can grade it.
             "accuracy_cents": None if status == "uncertain" else cents,
             "status": status,
+            "note_index": index,
         }
 
-        with self._lock:
-            self._current_position = new_pos
-            self._history.append(new_pos)
+    @property
+    def note_index(self) -> int:
+        """The note the take is on (the follower's position)."""
+        return self._follower.index
 
     def get_position(self) -> dict:
-        """Return the most recent position/accuracy snapshot."""
+        """Return the most recent position/accuracy snapshot.
+
+        Raises ProcessingError (PROCESSING_FAILED) when the live analysis broke.
+        """
+        if self._failure is not None:
+            raise ProcessingError(
+                f"Live pitch analysis failed: {self._failure}",
+                "PROCESSING_FAILED",
+                hint="Call stop_monitoring for the summary so far, then start_monitoring to try again.",
+            )
         with self._lock:
             if self._current_position is None:
                 # Before any singing: the first note (a session always has one).
@@ -687,8 +882,9 @@ class ScoreSession:
                     "sung_pitch_hz": None,
                     "accuracy_cents": None,
                     "status": "no_signal",
+                    "octave_shift": self._follower.octave_shift,
                 }
-            return {"session_id": self.session_id, **self._current_position}
+            return {"session_id": self.session_id, **self._current_position, "octave_shift": self._follower.octave_shift}
 
     def stop(self) -> dict:
         """Stop the audio source and return a session summary."""
@@ -700,20 +896,52 @@ class ScoreSession:
             source, self._stream = self._stream, None
 
         if source is not None:
-            # close() runs even if stop() fails, so the device and worker are released.
-            for step in (source.stop, source.close):
-                try:
-                    step()
-                except Exception as e:
-                    logger.warning("Error closing audio stream: %s", e)
+            _release(source)
             # No audio outlives the take (microphone privacy, proposal §7).
             self._frames = PitchFrames()
 
         with self._lock:
-            history = list(self._history)
+            entries = self._take.entries(
+                self._graded,
+                lambda i: _unvoiced_entry(self.note_sequence, i),
+                notes=range(len(self.note_sequence)),
+            )
 
-        # An empty history gives zero counts and no highlights.
-        return {"session_id": self.session_id, "summary": summarize(history)}
+        # Every note of the selection is counted; a note never sung is no_signal.
+        summary = {**summarize(entries), "octave_shift": self._follower.octave_shift}
+        return {"session_id": self.session_id, "summary": summary}
+
+
+def _release(source: AudioSource) -> None:
+    """Stop and close a source; close() runs even if stop() fails, so the device and the worker
+    are released."""
+    for step in (source.stop, source.close):
+        try:
+            step()
+        except Exception as e:
+            logger.warning("Error closing audio stream: %s", e)
+
+
+def _unvoiced_entry(note_sequence: list[dict], index: int) -> dict:
+    """The history entry of a note the take passed over without a frame: no_signal."""
+    note = note_sequence[index]
+    return {
+        "measure": note["measure"],
+        "beat": note["beat"],
+        "expected_note": note["note_name"],
+        "sung_pitch_hz": None,
+        "accuracy_cents": None,
+        "status": "no_signal",
+        "note_index": index,
+    }
+
+
+_INTERNAL_KEYS = ("note_index",)
+
+
+def _public(entry: dict) -> dict:
+    """A history entry as a position snapshot shows it."""
+    return {k: v for k, v in entry.items() if k not in _INTERNAL_KEYS}
 
 
 # ---------------------------------------------------------------------------
@@ -794,9 +1022,12 @@ class SessionRegistry:
         return self._clock
 
     def add(self, session: ScoreSession) -> None:
+        """Hold a session; its singing counts as activity from now on (PIT-11)."""
+        session_id = session.session_id
         with self._lock:
-            self._sessions[session.session_id] = session
-            self._last_active[session.session_id] = self._clock()
+            self._sessions[session_id] = session
+            self._last_active[session_id] = self._clock()
+        session.on_singing = lambda: self.touch(session_id)
 
     def get(self, session_id: str) -> Optional[ScoreSession]:
         """Look a session up without counting it as activity."""
@@ -825,7 +1056,7 @@ class SessionRegistry:
                     "session_id": session_id,
                     "part_id": session.part_id,
                     "part_name": session.part_name,
-                    "state": "monitoring" if session.is_monitoring else "loaded",
+                    "state": session.state,
                     "idle_seconds": round(max(0.0, now - self._last_active[session_id]), 1),
                 }
                 for session_id, session in self._sessions.items()
@@ -952,7 +1183,12 @@ def _stop_reaper() -> None:
             _reaper = None
 
 
-def load_score(musicxml_str: str, part_id: str, measures: Optional[Sequence[int]] = None) -> dict:
+def load_score(
+    musicxml_str: str,
+    part_id: str,
+    measures: Optional[Sequence[int]] = None,
+    octave_shift: Optional[int] = None,
+) -> dict:
     """Load a reference score and create a new session.
 
     ``measures`` ([start, end], printed numbers) practises only those bars: the session's
@@ -967,7 +1203,7 @@ def load_score(musicxml_str: str, part_id: str, measures: Optional[Sequence[int]
             "duration_seconds": 142.0,
         }
     """
-    session = ScoreSession(musicxml_str, part_id, measures)
+    session = ScoreSession(musicxml_str, part_id, measures, octave_shift)
     _registry.add(session)
     _ensure_reaper()
 
@@ -1031,13 +1267,15 @@ def start_practice(
     part_id: str,
     tempo_bpm: Optional[int] = None,
     measures: Optional[Sequence[int]] = None,
+    octave_shift: Optional[int] = None,
 ) -> dict:
     """load_score + start_monitoring in one call; their fields together (session_id once).
 
     If the microphone fails to open, the session just loaded is discarded before the error is
     raised, so no orphan session is left behind.
     """
-    loaded = load_score(musicxml_str, part_id, measures)
+    check_tempo_bpm(tempo_bpm)  # before anything is loaded or opened
+    loaded = load_score(musicxml_str, part_id, measures, octave_shift)
     try:
         started = start_monitoring(loaded["session_id"], tempo_bpm)
     except Exception:

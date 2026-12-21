@@ -18,6 +18,7 @@ from pitch_mcp.engine import SessionRegistry
 from pitch_mcp.server import call_tool
 
 from .test_engine import MINIMAL_MUSICXML
+from .wav_files import pcm_wav
 from .test_practice import SIX_BARS, mic  # noqa: F401  (mic is a fixture)
 
 GOLDEN = Path(__file__).parent / "golden" / "pitch_content.json"
@@ -47,8 +48,7 @@ def _text(blocks) -> list[dict]:
 
 async def _all_contents(tmp_path, monkeypatch) -> dict:
     TMP[:] = [tmp_path]
-    audio = tmp_path / "take.wav"
-    audio.write_bytes(b"RIFF")
+    audio = pcm_wav(tmp_path / "take.wav")
     score = tmp_path / "score.musicxml"
     score.write_text(MINIMAL_MUSICXML, encoding="utf-8")
     monkeypatch.setenv("SHEET_MUSIC_OUTPUT_ROOT", str(tmp_path))

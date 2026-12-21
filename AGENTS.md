@@ -1,6 +1,6 @@
 # AGENTS.md — Choir Music Assistant
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 Repository-wide agent instructions. Every coding agent reads this file
 ([.gemini/settings.json](.gemini/settings.json) points Gemini CLI here). Keep agent policy here,
@@ -20,6 +20,7 @@ overrides these rules.
 | `sheet-music-mcp-core/` | Shared MCP-independent helpers and shared MCP wiring |
 | `ui/` | MCP Apps pages and their browser tests |
 | `tools/release-evidence/` | Manual evidence used to gate releases |
+| `tools/check-fast` | Runs the fast CI checks locally (spelling, diagrams, locks, versions) |
 
 The six `*-mcp/` servers deploy independently and each owns its Python environment.
 
@@ -53,20 +54,48 @@ Server `AGENTS.md` files hold component-specific facts only. Put broadly applica
 - Use US English in code comments, docs, user-visible text and commit messages. The Spelling
   check runs codespell (`en-GB_to_en-US`) on commit messages and added lines; for a British proper
   name add `codespell:ignore <word>` on the line.
+- Do not use reserved words (`call`, `end`) as Mermaid node ids; `tools/check-fast` renders changed
+  diagrams.
 - Use plain visible characters only; the Unicode smuggling guard rejects hidden Unicode.
+- Do not write test counts in docs; a number that changes with every pull request goes stale. Say what the suite covers and how to run it.
 
 ## Validation
 
 From the affected package directory (including `sheet-music-mcp-core/`):
 
 ```bash
-uv sync --extra dev                                     # dev extra installs pytest
+uv sync --frozen --extra dev                            # as CI; plain sync can rewrite uv.lock
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # default run, as CI
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration  # needs real backends
 ```
 
 For UI changes, from `ui/`: `npm run typecheck`, `npm test`, `npm run build`, `npm run test:e2e`.
 Server `AGENTS.md` files list extra system libraries and alternate extras.
+
+Cross-component tests:
+
+- A change under any server's `src/` also needs `cd ui && npx vitest run test/`; the UI contract
+  tests read the Python sources.
+- A change in `sheet-music-mcp-core/` needs all six server suites.
+
+## Before you push
+
+- Run `tools/check-fast` (default base `origin/main`; `--base REF` to change it).
+- Fix a flagged commit message before pushing; it can only be changed by rewriting the commit.
+- Never commit a `uv.lock` that changed without a dependency or version change.
+
+## Version bumps
+
+A version lives in:
+
+- `pyproject.toml`
+- the package `__init__.py` (`__version__`)
+- `server.json`, both `version` fields (servers only)
+- the package's own entry in its `uv.lock`
+- for a core bump: the core entry in all seven `uv.lock` files, and the dependency bound of any
+  server that needs the new core
+
+Then re-sync, then run `tools/check-fast`.
 
 ## When work is complete
 

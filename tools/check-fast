@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# Runs the fast CI checks locally: spelling (commit messages and added lines),
+# Mermaid diagrams, uv lock files, lock format and version consistency.
+# Usage: tools/check-fast [--base REF]   (default base: origin/main)
+set -euo pipefail
+
+BASE=origin/main
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --base) [[ $# -ge 2 ]] || { echo "--base needs a value" >&2; exit 2; }; BASE=$2; shift 2 ;;
+    -h|--help) sed -n '2,4p' "$0"; exit 0 ;;
+    *) echo "usage: tools/check-fast [--base REF]" >&2; exit 2 ;;
+  esac
+done
+
+ROOT=$(git rev-parse --show-toplevel)
+cd "$ROOT"
+HELPER=tools/check_fast/check_fast.py
+MMDC=.github/mermaid/node_modules/.bin/mmdc
+SERVERS=(omr-mcp render-mcp synth-mcp musicxml-abc-mcp pitch-mcp comparer-mcp)
+PACKAGES=("${SERVERS[@]}" sheet-music-mcp-core)
+
+git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null \
+  || { echo "base not found: $BASE (try: git fetch origin main)" >&2; exit 2; }
+MB=$(git merge-base "$BASE" HEAD)
+
+FAILS=0
+SHIM=
+trap '[[ -z $SHIM ]] || rm -rf "$SHIM"' EXIT
+report() { # status name [detail...]
+  local status=$1 name=$2
+  shift 2
+  printf '%s %s\n' "$status" "$name"
+  local line
+  for line in "$@"; do printf '       %s\n' "$line"; done
+  if [[ $status == FAIL ]]; then FAILS=$((FAILS + 1)); fi
+}
+
+# Added/changed/deleted files vs the merge base, plus untracked files.
+changed_files() {
+  { git diff --name-only --no-renames "$MB"; git ls-files --others --exclude-standard; } | sort -u
+}
+CHANGED=$(changed_files)
+
+codespell_cmd() {
+  if command -v codespell >/dev/null 2>&1; then
+    echo "codespell"
+  else
+    local pin
+    pin=$(grep -m1 -iE '^codespell==' .github/spelling-requirements.txt | sed -E 's/[ \\;].*//' || true)
+    echo "uvx ${pin:-codespell}"
+  fi
+}
+
+check_commit_spelling() {
+  local cs out
+  cs=$(codespell_cmd)
+  if out=$(git log --no-merges --format=%B "$MB..HEAD" \
+      | sed -E '/^(co-authored-by|signed-off-by):/Id' \
+      | $cs --config .codespellrc - 2>&1); then
+    report PASS "spelling: commit messages"
+  else
+    report FAIL "spelling: commit messages" "$out" \
+      "a commit message can only be fixed by rewriting the commit (amend or rebase)"
+  fi
+}
+
+check_added_spelling() {
+  local out
+  if ! command -v codespell >/dev/null 2>&1; then
+    # check-spelling-diff calls plain `codespell`; provide one backed by uvx.
+    SHIM=$(mktemp -d)
+    printf '#!/usr/bin/env bash\nexec %s "$@"\n' "$(codespell_cmd)" >"$SHIM/codespell"
+    chmod +x "$SHIM/codespell"
+    PATH="$SHIM:$PATH"
+  fi
+  if out=$(git -c core.quotepath=false diff -U0 --no-color --no-ext-diff \
+      --diff-filter=ACMR "$MB" \
+      | .github/scripts/check-spelling-diff --config .codespellrc 2>&1); then
+    report PASS "spelling: added lines"
+  else
+    report FAIL "spelling: added lines" "$out"
+  fi
+}
+
+check_diagrams() {
+  local md
+  md=$(printf '%s\n' "$CHANGED" | grep -E '\.md$' | while read -r f; do [[ -f $f ]] && echo "$f"; done || true)
+  if [[ -z $md ]]; then
+    report PASS "diagrams: no changed Markdown"
+  elif [[ ! -x $MMDC ]]; then
+    report SKIP "diagrams: mmdc missing" "run: cd .github/mermaid && npm ci"
+  else
+    local out
+    if out=$(printf '%s\n' "$md" | tr '\n' '\0' \
+        | xargs -0 python3 .github/scripts/check_diagrams.py --mmdc "$MMDC" 2>&1); then
+      report PASS "diagrams: changed Markdown"
+    else
+      report FAIL "diagrams: changed Markdown" "$out"
+    fi
+  fi
+}
+
+package_changed() { printf '%s\n' "$CHANGED" | grep -q "^$1/"; }
+
+check_uv_locks() {
+  local all=0 pkg out failed=0 ran=0
+  package_changed sheet-music-mcp-core && all=1
+  if ! command -v uv >/dev/null 2>&1; then
+    report SKIP "uv lock --check: uv not installed"
+    return
+  fi
+  for pkg in "${PACKAGES[@]}"; do
+    if [[ $all == 1 ]] || package_changed "$pkg"; then
+      ran=$((ran + 1))
+      if ! out=$(cd "$pkg" && uv lock --check 2>&1); then
+        failed=1
+        report FAIL "uv lock --check: $pkg" "$out" "fix: cd $pkg && uv lock (after a dependency or version change)"
+      fi
+    fi
+  done
+  if [[ $failed == 0 ]]; then
+    if [[ $ran == 0 ]]; then report PASS "uv lock --check: no package changed"
+    else report PASS "uv lock --check: $ran package(s)"; fi
+  fi
+}
+
+run_helper() { # name subcommand args...
+  local name=$1 out
+  shift
+  if out=$(python3 "$HELPER" "$@" 2>&1); then
+    report PASS "$name"
+  else
+    local lines=()
+    mapfile -t lines <<<"$out"
+    report FAIL "$name" "${lines[@]}"
+  fi
+}
+
+remind_tests() {
+  local pkg lines=() core=0
+  package_changed sheet-music-mcp-core && core=1
+  if [[ $core == 1 ]]; then
+    lines+=("sheet-music-mcp-core: cd sheet-music-mcp-core && VIRTUAL_ENV= .venv/bin/pytest tests/ -v")
+    lines+=("core changed: run all six server suites (${SERVERS[*]})")
+  else
+    for pkg in "${SERVERS[@]}"; do
+      package_changed "$pkg" && lines+=("$pkg: cd $pkg && VIRTUAL_ENV= .venv/bin/pytest tests/ -v")
+    done
+  fi
+  if printf '%s\n' "$CHANGED" | grep -qE '^(ui/|[a-z-]+-mcp/src/)'; then
+    lines+=("ui contract tests: cd ui && npx vitest run test/")
+  fi
+  if [[ ${#lines[@]} -eq 0 ]]; then
+    report NOTE "tests: no suite called for"
+  else
+    report NOTE "tests to run before pushing:" "${lines[@]}"
+  fi
+}
+
+check_commit_spelling
+check_added_spelling
+check_diagrams
+check_uv_locks
+run_helper "lock format" lock-format --merge-base "$MB"
+run_helper "version consistency" versions
+remind_tests
+
+echo "---"
+if [[ $FAILS -eq 0 ]]; then
+  echo "check-fast: OK (base $BASE, merge base ${MB:0:12})"
+else
+  echo "check-fast: $FAILS check(s) FAILED (base $BASE, merge base ${MB:0:12})"
+  exit 1
+fi

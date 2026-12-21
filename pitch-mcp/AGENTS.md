@@ -1,6 +1,6 @@
 # pitch-mcp — Agent Instructions
 
-**Last changed:** 2026-12-04 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## What This Server Does
 
@@ -19,8 +19,11 @@ complete, plus:
 - Browser-microphone mode (`start_monitoring` `source: "pushed"`, app-only
   `push_audio_chunk`, the `AudioSource` refactor). The page captures 16 kHz mono PCM through an
   AudioWorklet and pushes roughly 100 ms chunks; permission failure falls back to the server mic.
+- Remediation 2026-12 (PIT-1..PIT-15, [docs/remediation-plan.md](docs/remediation-plan.md)): offline
+  grading in warped time, a pitch-driven live follower, core tempo map and sounding pitches,
+  `octave_shift`, a -50 dBFS gate, bounded per-note take history, WAV header check.
 
-Tests: 524 unit; 16 integration (`-m integration`: 4 offline analysis, 12 synth-to-pitch
+Tests: 653 unit; 16 integration (`-m integration`: 4 offline analysis, 12 synth-to-pitch
 round trip that need a soundfont and synth-mcp's venv); 2 manual mic tests (`-m manual`) need real
 hardware.
 
@@ -41,8 +44,8 @@ Project-wide rules are in [../AGENTS.md](../AGENTS.md).
 
 ```bash
 # From this directory
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # 524 unit tests (integration/manual skipped by default)
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration   # offline analysis + synth round trip (round trip needs SYNTH_SOUNDFONT_PATH)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # unit tests (integration/manual skipped by default)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration   # offline analysis + synth round trip (round trip needs SYNTH_SOUNDFONT_PATH=/usr/share/sounds/sf2/TimGM6mb.sf2)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m manual        # real mic tests; skip in CI
 ```
 
@@ -63,7 +66,10 @@ pitch-mcp/
 │   ├── ui/assets/           # practice-coach.html, setup-doctor.html (built by ui/, gitignored)
 │   ├── engine.py            # Sessions, offline/real-time orchestration, AudioSource, PitchFrames — NO mcp imports
 │   ├── pitch_detector.py    # librosa pYIN backend (+ optional crepe)
-│   ├── aligner.py           # DTW (dtaidistance) alignment, accuracy classification
+│   ├── aligner.py           # per-note grading, octave shift, summaries
+│   ├── warping.py           # offline frame assignment and time warp
+│   ├── follower.py          # live note follower (NoteFollower)
+│   ├── take.py              # live take history per note (TakeHistory)
 │   └── utils.py             # Note sequence extraction, metronome map, Hz↔note conversion
 ├── tests/
 │   ├── conftest.py          # skips @integration/@manual unless requested via -m
@@ -75,6 +81,10 @@ pitch-mcp/
 │   ├── test_practice_coach.py, test_content_golden.py  # MCP Apps: _meta.ui, structuredContent
 │   ├── test_audio_source.py, test_pushed_audio.py      # AudioSource, pushed browser audio
 │   ├── test_simulated_singer.py, test_round_trip.py    # grading faults; synth-to-pitch round trip
+│   ├── test_offline_timing.py, test_warping.py, test_live_follow.py, test_octave_shift.py,
+│   │   test_live_signal.py, test_tempo*.py, test_extraction.py, test_robustness.py,
+│   │   test_device_rate.py, test_event_loop.py, test_audio_format.py  # remediation (synthesized audio)
+│   ├── score_builder.py, live_singer.py, simulated_singer.py, wav_files.py  # test support
 │   ├── test_health_*.py     # health report mapping, health_check wiring, Setup Doctor link
 │   ├── test_integration.py  # @pytest.mark.integration, runs against the fixture pair
 │   ├── test_manual.py       # @pytest.mark.manual, requires a real microphone
@@ -102,7 +112,10 @@ MXL test fixtures are in `../tests/fixtures/scores/` (12 SATB files, original, g
 | `src/pitch_mcp/ui/assets/` | `practice-coach.html`, `setup-doctor.html`; built by `ui/` (`npm run copy-assets`), gitignored |
 | `src/pitch_mcp/engine.py` | Session management, offline/real-time orchestration, `AudioSource` (`SoundDeviceSource`, `PushedChunkSource`), `PitchFrames` (no MCP imports) |
 | `src/pitch_mcp/pitch_detector.py` | librosa pYIN backend (+ optional crepe) |
-| `src/pitch_mcp/aligner.py` | DTW (dtaidistance) alignment, accuracy classification |
+| `src/pitch_mcp/aligner.py` | Per-note grading, `detect_octave_shift`, summaries and highlights |
+| `src/pitch_mcp/warping.py` | Offline frame-to-note assignment and time warp (no MCP imports) |
+| `src/pitch_mcp/follower.py` | `NoteFollower`: the live take's note, by pitch |
+| `src/pitch_mcp/take.py` | `TakeHistory`: a live take's frames per note, bounded |
 | `src/pitch_mcp/utils.py` | Note sequence extraction, metronome map, Hz↔note conversion |
 | `docs/HANDOVER.md` | Status, remaining work, definition of done |
 | `docs/PLAN.md` | Architecture decisions and rationale |
@@ -122,7 +135,7 @@ MXL test fixtures are in `../tests/fixtures/scores/` (12 SATB files, original, g
 | `start_monitoring` | B | Open mic stream for a session (JSON text only, no `structuredContent`); `source: "pushed"` takes Practice Coach browser audio instead (option B) |
 | `get_current_position` | B | Current measure/beat/pitch/accuracy from active session |
 | `stop_monitoring` | B | Stop stream, return summary (with `highlights` and per-note `notes`), clean up session (`timed_out: true` if the idle timeout closed it); JSON text only, no `structuredContent` |
-| `list_sessions` | B | Open sessions: part, state (`loaded`/`monitoring`), idle seconds; JSON text only, no `structuredContent` |
+| `list_sessions` | B | Open sessions: part, state (`loaded`/`monitoring`/`failed`), idle seconds; JSON text only, no `structuredContent` |
 | `get_score_for_session` | Apps | App-only (`visibility: ["app"]`): the session's MusicXML for the Practice Coach (`session_id` only, no paths) |
 | `push_audio_chunk` | Apps | App-only: `{session_id, pcm_b64, sample_rate}` (16-bit LE mono PCM) for a pushed session → position snapshot |
 | `list_capabilities` | — | Server metadata, pitch backend and version |
@@ -165,7 +178,8 @@ MXL test fixtures are in `../tests/fixtures/scores/` (12 SATB files, original, g
 - **Idle sessions are reaped.** A `Reaper` daemon thread (started by the first `load_score`) calls
   `registry.reap(clock())` every 30 s and closes sessions idle longer than
   `PITCH_SESSION_IDLE_MINUTES` (default 10, `0` = off, read once at import). Activity = creation,
-  `start_monitoring`, `get_current_position`. Timed-out summaries are kept 1 h for
+  `start_monitoring`, `get_current_position`, and voiced audio reaching the session
+  (`ScoreSession.on_singing`, set by `SessionRegistry.add`). Timed-out summaries are kept 1 h for
   `stop_monitoring` (`timed_out: true`). Test with an injected fake clock and `reap(now)`, never
   with real waits; `tests/conftest.py` stops the reaper thread at the end of the run.
 - **Score paths go through the core.** `server._reference_score()` calls
@@ -175,23 +189,23 @@ MXL test fixtures are in `../tests/fixtures/scores/` (12 SATB files, original, g
   `engine.load_score` (the session tool) has the same name. `audio_path` is deliberately not
   confined (Wave 2 decision W2-3). The schemas carry both `anyOf` (`part` / `part_id`) and
   `oneOf` (`musicxml` / `musicxml_path`) at the top level.
-- **`analyze_recording` accepts 16-bit PCM WAV only.** Reject MP3/FLAC with `UNSUPPORTED_FORMAT`.
+- **`analyze_recording` accepts 16-bit PCM WAV only**, judged by the header (`wave` module), not the
+  extension. Tests that only need an accepted path write one with `tests/wav_files.pcm_wav`.
 - **`measures` cuts the score in the engine** (`_select` / `ScoreSession.__init__`: core
   `select_measures(text, measures)` before `extract_part_notes`). The timeline starts at
   0 s at `start`; measures keep printed numbers; `measure_count` counts from `start` (bar 1 without
   `measures`). The server passes `measures` only when given (`_measures(arguments)`), so existing
   engine calls and fakes are untouched.
-- **Cut scores carry the tempo as a bare `<sound tempo>`.** music21 reads that as a MetronomeMark
-  with `number=None` and `numberSounding` set; `_build_metronome_map` uses `number`, else
-  `numberSounding`, else 120. Without that, a cut score (or any score with only `<sound tempo>`)
-  silently ran at 120 BPM.
+- **Tempo comes from the core `tempos.tempo_map`**, in quarter notes per minute (a 6/8 dotted-quarter
+  mark is converted; a cut score's bare `<sound tempo>` is read), else 120. `tempo_bpm` overrides
+  are quarter notes per minute too, 20..400.
 - **`start_practice` must not leave an orphan.** If `start_monitoring` raises, `_discard` removes
   the session and calls `stop()`. A stream that opened but failed to start is closed by
   `SoundDeviceSource.start()` itself before it raises.
   Tests fake `sounddevice` via `sys.modules` (`tests/test_practice.py`); never open a real mic.
-- **Highlights take both result shapes.** Offline results use `expected`, live history
-  `expected_note` and has one entry per frame; `aligner.highlights` merges consecutive entries
-  with the same (measure, beat, pitch) into one note with the median of its stable middle (the
+- **Highlights take both result shapes.** Offline results use `expected` and are one per note
+  (never merged); live entries use `expected_note`, carry `note_index` and are one per frame;
+  consecutive live entries of the same note are merged into one note with the median of its stable middle (the
   onset skipped, `aligner.stable_median`, FR-15). The summary lists those notes as `notes`; the
   Rehearsal Studio Coach counts them.
 - **Audio comes through an `AudioSource`.** `ScoreSession.start(tempo_bpm, source=None)` takes
@@ -207,20 +221,28 @@ MXL test fixtures are in `../tests/fixtures/scores/` (12 SATB files, original, g
   per session. Never persist pushed audio; `stop()` replaces the analysis window.
 - **The live YIN must interpolate at the dip's minimum.** It used to interpolate at the first lag
   below the threshold and read every note ~40 cents flat; `test_audio_source.py` pins E2–A5 within
-  3 cents.
+  3 cents. With no dip below 0.15 it takes the first dip within 0.05 of the deepest (not the global
+  minimum, which is often a subharmonic) and reports a lower confidence. Windows under -50 dBFS RMS
+  (`MIN_RMS`) are unvoiced; do not raise that gate without the quiet-singer tests.
 - **The Practice Coach declares `permissions={"microphone": {}}`** on `PRACTICE_COACH`; the registry
   sends it as the resource's `_meta.ui.permissions.microphone` in `resources/list` and `resources/read`
   (pinned in `tests/test_practice_coach.py`).
 - **Accuracy thresholds:** on_pitch = ±25 cents; sharp = >+25 cents; flat = <−25 cents.
 - **Session cleanup:** `stop_monitoring` must delete the session. A second call returns
   `SESSION_NOT_FOUND`.
-- **DTW always assigns every note at least one frame.** `aligner.align`'s
-  `dtaidistance.dtw.warping_path` call is full-coverage, so a note the singer never attempted still
-  gets forced onto some frame. A temporal-plausibility gate compensates afterwards. Keep that gate,
-  or keep `no_signal` behavior for unsung notes.
-- **Phase B position is audio-driven, not wall-clock.** `ScoreSession._process_pitch_frame` /
-  `_find_best_note_index` pick the current note by pitch match within a forward lookahead, not
-  purely by elapsed time. `_note_idx` must never move backward.
+- **Offline grading is in warped time, not raw recording time** (PIT-1). `warping.assign_frames`
+  assigns frames to notes in order with a capped pitch cost and a skip cost (no DTW: a full-coverage
+  path forced unsung notes onto frames and tied wrong notes to later ones), fits a warp from frames
+  within 50 cents of their note, and gates each note in warped time. Under 20% matching frames the
+  warp is the identity, the old behavior.
+- **Phase B position is audio-driven, not wall-clock.** `follower.NoteFollower` picks the note by
+  pitch (confirmed over 2 frames), moves repeated pitches by its clock or a re-onset, and goes back
+  only to a note that has no frames yet. Frames live per note in `take.TakeHistory`; the summary
+  grades them at stop and lists every note, unsung ones as `no_signal`.
+- **`octave_shift` defaults to `"auto"`.** Offline it is chosen from the whole take; live it settles
+  after 6 confirming frames at the start of the take and stays for the take.
+- **Blocking work leaves the event loop** through `server._off_loop` (`asyncio.to_thread`): analysis,
+  score loading, starting and stopping, pushed chunks.
 
 ---
 

@@ -8,7 +8,7 @@ Converts between MusicXML and ABC notation. ABC is compact and text-based, so an
 
 **Status:** Phase 1 + UX Wave 1 + UX Wave 2 (score references) + UX Wave 3 (`measures`) complete.
 Remediation ABC-1 to ABC-15 done ([docs/remediation-plan.md](docs/remediation-plan.md)).
-533 unit tests pass (`-m "not integration"`) + 6 integration. MCP Apps ABC Workbench server side done (`structuredContent`, output schemas, app-only `get_abc`); the page is built (`ui/apps/abc-workbench/`: hunk review, live `validate_abc`, accept via `abc_to_musicxml`). `apply_abc_edit` (C16) replaces bars of one part and keeps the rest of the score byte-identical.
+The default run (`-m "not integration"`) passes; the integration tests are separate. MCP Apps ABC Workbench server side done (`structuredContent`, output schemas, app-only `get_abc`); the page is built (`ui/apps/abc-workbench/`: hunk review, live `validate_abc`, accept via `abc_to_musicxml`). `apply_abc_edit` (C16) replaces bars of one part and keeps the rest of the score byte-identical.
 The Rehearsal Studio page is not served by this server (STU-1); the local Studio host will serve it.
 
 ---
@@ -96,7 +96,7 @@ musicxml-abc-mcp/
 
 ```bash
 # From this directory
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v               # 533 unit tests (integration deselected)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v               # default run (integration deselected)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration # round-trip conversion tests
 ```
 

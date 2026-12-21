@@ -200,10 +200,10 @@ uv sync
 
 | Phase | Status |
 |-------|--------|
-| Phase 1 — Core comparison (MVP) | **Complete** — 45/45 tests passing (43 unit + 2 integration) |
-| Phase 2 — Rich detail (key/time signature diffs, voice-aware alignment, articulations) | **Complete** — 67/67 tests passing (65 unit + 2 integration) |
-| Phase 3 — MCP server & integration (`server.py`, all 6 tools, `install.sh`, `SETUP.md`, client config examples) | **Complete** — 94/94 tests passing (90 unit + 4 integration) |
-| Phase 4 — Advanced features (`options` wiring, `generate_comparison_report`, `export_annotated_musicxml`) | **Complete** — 134/134 tests passing (127 unit + 7 integration) |
-| UX Wave 2 — Score references (`reference_path`/`target_path`, `return` for the annotated export, `describe_score`) | **Complete** — 239 unit tests passing (+7 integration) |
-| UX Wave 3 and MCP Apps — `measures`, `compare_scores`, Diff Viewer page (`diff_id`, app-only tools) | **Complete** — 413 unit tests passing (+7 integration) |
-| Remediation CMP-1 to CMP-14 and P3: measures by position and aligned by content, notation differences, onset-aware alignment, bounded results, missing material counted in the similarity | **Complete**: 545 unit tests passing (+7 integration) |
+| Phase 1 — Core comparison (MVP) | **Complete** |
+| Phase 2 — Rich detail (key/time signature diffs, voice-aware alignment, articulations) | **Complete** |
+| Phase 3 — MCP server & integration (`server.py`, all 6 tools, `install.sh`, `SETUP.md`, client config examples) | **Complete** |
+| Phase 4 — Advanced features (`options` wiring, `generate_comparison_report`, `export_annotated_musicxml`) | **Complete** |
+| UX Wave 2 — Score references (`reference_path`/`target_path`, `return` for the annotated export, `describe_score`) | **Complete** |
+| UX Wave 3 and MCP Apps — `measures`, `compare_scores`, Diff Viewer page (`diff_id`, app-only tools) | **Complete** |
+| Remediation CMP-1 to CMP-14 and P3: measures by position and aligned by content, notation differences, onset-aware alignment, bounded results, missing material counted in the similarity | **Complete** |

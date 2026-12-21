@@ -111,7 +111,7 @@ roots, `SHEET_MUSIC_INPUT_ROOTS`); never open a score path yourself.
 ## Running Tests
 
 ```bash
-# Unit tests (fast, default; 602 tests)
+# Unit tests (fast, default)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v
 
 # Integration tests (need a soundfont)

@@ -20,7 +20,8 @@
     "build:host": "vite build --config test/mock-host/vite.config.ts && node scripts/build-studio-test.mjs",
     "perf": "npm run build:host && node scripts/perf.mjs",
     "sync:mockups": "node scripts/sync-mockup-tokens.mjs",
-    "sync:smufl": "node scripts/sync-smufl.mjs"
+    "sync:smufl": "node scripts/sync-smufl.mjs",
+    "studio-host": "node packages/studio-host/src/cli.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",
