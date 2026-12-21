@@ -29,7 +29,7 @@ import {
   type ToolCall,
 } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { deliveryName, REFERENCE_MEDIA_TYPES, type ReferenceKind, type StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
-import type { LibraryDeleteOutcome, LibraryDeleteRequest, LibraryListing, StudioLibrary } from "@sheet-music-mcp/ui-kit/studio/StudioLibrary";
+import type { LibraryDeleteOutcome, LibraryDeleteRequest, LibraryListing, LibraryUnavailableReason, StudioLibrary } from "@sheet-music-mcp/ui-kit/studio/StudioLibrary";
 import { SERVER_IDS, type ServerId } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { isAllowedTool } from "./allowlist.ts";
 import { copyArtifact, DEFAULT_MAX_ARTIFACT_BYTES } from "./artifactCopy.ts";
@@ -132,8 +132,10 @@ export interface LocalStudioHostOptions {
   maxUploadBytes?: number;
   /** Recognition bounds: how long one job may run, and how many run at once host-wide. */
   recognition?: { maxJobMs?: number; maxLive?: number };
-  /** Scores kept between runs; none are kept without one. */
+  /** Scores kept between runs; none are kept without one. The host closes it when it stops. */
   library?: ScoreLibrary;
+  /** Why this run has no library although the launch named one; the page says so. */
+  libraryUnavailable?: LibraryUnavailableReason;
   /** How a stop that failed after a socket closed is retried (coachStopRetry.ts); tests inject timers. */
   coachStopRetry?: { timers?: StopTimers; delaysMs?: readonly number[]; log?: (line: string) => void };
 }
@@ -171,6 +173,7 @@ export class LocalStudioHost implements StudioHost, StudioUploads, StudioLibrary
   readonly #recognitionCap: RecognitionCap;
   readonly #maxJobMs: number;
   readonly #library: ScoreLibrary | undefined;
+  readonly #libraryUnavailable: LibraryUnavailableReason | undefined;
   /** Retries of the stops that failed after a socket closed. */
   readonly #stopRetries: StopRetries;
   /** The pitch-mcp process each open session lives in, and whether that process has exited. */
@@ -188,6 +191,7 @@ export class LocalStudioHost implements StudioHost, StudioUploads, StudioLibrary
     this.#recognitionCap = new RecognitionCap(options.recognition?.maxLive);
     this.#maxJobMs = options.recognition?.maxJobMs ?? RECOGNITION_LIMITS.maxJobMs;
     this.#library = options.library;
+    this.#libraryUnavailable = options.library === undefined ? options.libraryUnavailable : undefined;
     const retry = options.coachStopRetry;
     this.#stopRetries = new StopRetries({
       ...(retry?.timers === undefined ? {} : { timers: retry.timers }),
@@ -753,11 +757,17 @@ export class LocalStudioHost implements StudioHost, StudioUploads, StudioLibrary
     return { ok: true, references: [reference] };
   }
 
-  /** The kept scores, newest first; `available: false` when this run keeps nothing. */
+  /**
+   * The kept scores, newest first; `available: false` when this run keeps nothing, with the reason
+   * when the launch named a library this run could not use. Never a path, pid or lock detail.
+   */
   async listLibrary(options?: RequestOptions): Promise<LibraryListing> {
     if (isAborted(options?.signal)) return { ok: false, error: CANCELED_ERROR };
     const library = this.#library;
-    if (library === undefined) return { ok: true, available: false };
+    if (library === undefined) {
+      const reason = this.#libraryUnavailable;
+      return reason === undefined ? { ok: true, available: false } : { ok: true, available: false, reason };
+    }
     const items = library
       .records()
       .filter((record) => this.#store.find(record.reference) !== undefined)
@@ -791,10 +801,14 @@ export class LocalStudioHost implements StudioHost, StudioUploads, StudioLibrary
     return { ok: false, error: studioError("ASSISTANT_UNAVAILABLE", NO_ASSISTANT) };
   }
 
-  /** Stops every server child. */
-  stop(): Promise<void> {
+  /** Stops every server child and closes the library, which releases its folder's lock. */
+  async stop(): Promise<void> {
     this.#stopRetries.cancel();
-    return this.#pool.stop();
+    try {
+      await this.#pool.stop();
+    } finally {
+      this.#library?.close();
+    }
   }
 }
 
@@ -824,8 +838,10 @@ export interface CreateStudioHostOptions {
   clock?: () => Date;
   /** Tool call bounds; DEFAULT_CALL_LIMITS when omitted. */
   callLimits?: CallLimits;
-  /** Scores kept between runs; none are kept without one. */
+  /** Scores kept between runs; none are kept without one. The host closes it when it stops. */
   library?: ScoreLibrary;
+  /** Why this run has no library although the launch named one. */
+  libraryUnavailable?: LibraryUnavailableReason;
 }
 
 /** The production host: launches come from the config through the fixed templates only. */
@@ -847,5 +863,6 @@ export function createStudioHost(options: CreateStudioHostOptions): LocalStudioH
     limiter: new CallLimiter(options.callLimits),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.library === undefined ? {} : { library: options.library }),
+    ...(options.libraryUnavailable === undefined ? {} : { libraryUnavailable: options.libraryUnavailable }),
   });
 }

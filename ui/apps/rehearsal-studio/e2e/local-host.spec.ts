@@ -5,12 +5,13 @@
 // Coach listens through the browser's (fake) microphone and pushes its audio through the host.
 // Phase 5: a page image is uploaded and recognized as a long job (repeat, re-run and cancel), an
 // ABC edit becomes the next score version, and two scores are compared; no path crosses the wire.
-// The library: a score uploaded to one host is found again by the next host over the same folder.
+// The library: a score uploaded to one host is found again by the next host over the same folder;
+// a second host over a folder another host holds keeps nothing and says so.
 // The servers are the Node fake MCP server of the studio-host tests, so no Python is needed. Run
 // `npm run build` first, as for every spec.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -220,7 +221,8 @@ async function startingPitches(page: Page): Promise<void> {
   await page.getByRole("tab", { name: "Practice" }).click();
   await expect(page.locator("#practice-pitches")).toBeEnabled({ timeout: 90_000 });
   await page.locator("#practice-pitches").click();
-  await expect(page.locator("#practice-pitches-text")).toBeVisible();
+  // A real synth-mcp renders the clip first, which can take longer than the default wait.
+  await expect(page.locator("#practice-pitches-text")).toBeVisible({ timeout: 60_000 });
   await expect(page.locator("#practice-pitches-text")).toContainText("Starting pitch");
   await expect(page.locator("#practice-clip")).toHaveAttribute("src", /^data:audio\/wav;base64,UklGR/, { timeout: 30_000 });
 }
@@ -360,6 +362,90 @@ test("a score kept in the library is found again after the host restarts, opened
     const opened = ScoreLibrary.open(libraryFolder, { maxItemBytes: 16 * 1024 * 1024 });
     expect(opened.library?.records()).toEqual([]);
   } finally {
+    for (const run of runs) rmSync(run, { recursive: true, force: true });
+    rmSync(dirname(libraryFolder), { recursive: true, force: true });
+  }
+});
+
+test("a second host over a library another host holds says so, keeps nothing, and the library returns after the first stops", async ({ browser }) => {
+  const libraryFolder = join(mkdtempSync(join(tmpdir(), "studio-host-e2e-locked-")), "library");
+  const runs: string[] = [];
+  const running: Array<{ host: LocalStudioHost; server: StudioServer }> = [];
+  const startHost = async () => {
+    const run = mkdtempSync(join(tmpdir(), "studio-host-e2e-locked-run-"));
+    runs.push(run);
+    const opened = ScoreLibrary.open(libraryFolder, { maxItemBytes: 16 * 1024 * 1024 });
+    expect(opened.notes).toEqual([]);
+    const pool = new ServerPool({ resolve: (id) => FAKES[id], connect: stdioConnector({ startTimeoutMs: 10_000 }) });
+    const started = new LocalStudioHost({
+      pool,
+      store: ReferenceStore.create(run),
+      ...(opened.library === undefined ? {} : { library: opened.library }),
+      ...(opened.unavailable === "in_use" ? { libraryUnavailable: "in_use" as const } : {}),
+    });
+    const entry = { host: started, server: await startStudioServer({ host: started, page: readFileSync(PAGE, "utf8") }) };
+    running.push(entry);
+    return { ...entry, kept: opened.library !== undefined };
+  };
+  const stopHost = async (entry: { host: LocalStudioHost; server: StudioServer }) => {
+    running.splice(running.indexOf(entry), 1);
+    await entry.server.close();
+    await entry.host.stop();
+  };
+  try {
+    const first = await startHost();
+    expect(first.kept).toBe(true);
+    const uploaded = await first.host.importUpload({ kind: "score", name: "satb-4bars.musicxml", bytes: readFileSync(SCORE) });
+    expect(uploaded.ok).toBe(true);
+    const files = readdirSync(libraryFolder).sort();
+
+    const second = await startHost();
+    expect(second.kept).toBe(false);
+    const page = await browser.newPage();
+    try {
+      const traffic: string[] = [];
+      page.on("response", async (response) => {
+        if (response.url().includes("/api/")) traffic.push(await response.text().catch(() => ""));
+      });
+      await page.goto(second.server.url);
+      const library = page.locator("#kept-scores");
+      await expect(library).toBeVisible();
+      await expect(library.locator("summary")).toContainText("not kept this run");
+      await library.locator("summary").click();
+      await expect(page.locator("#kept-scores-notice")).toHaveText(/Another Studio on this computer is using the library, so scores from this session are not kept\./);
+      await expect(page.locator("#kept-scores-list")).toBeHidden();
+      // The second host works, but its upload stays in this run.
+      const chooser = page.waitForEvent("filechooser");
+      await page.getByRole("button", { name: "Add scores" }).click();
+      await (await chooser).setFiles(SECOND_SCORE);
+      await chooseScore(page, /repeat-3bars/);
+      await expect(page.locator("#kept-scores-notice")).toBeVisible();
+      expect(readdirSync(libraryFolder).sort()).toEqual(files);
+      expect(traffic.join("\n")).not.toContain(libraryFolder);
+      expect(traffic.join("\n")).not.toMatch(/library\.lock|"pid"|"instance"/);
+    } finally {
+      await page.close();
+      await stopHost(second);
+    }
+    await stopHost(first);
+
+    // Once the first host stopped, a new host gets the library and finds the first host's score.
+    const third = await startHost();
+    expect(third.kept).toBe(true);
+    const context = await browser.newContext();
+    const later = await context.newPage();
+    try {
+      await later.goto(third.server.url);
+      const library = later.locator("#kept-scores");
+      await library.locator("summary").click();
+      await expect(library.locator(".kept-score")).toHaveCount(1);
+      await expect(library.locator(".kept-score")).toContainText(/satb-4bars|Practice SATB/);
+      await expect(later.locator("#kept-scores-notice")).toBeHidden();
+    } finally {
+      await context.close();
+    }
+  } finally {
+    for (const entry of [...running]) await stopHost(entry);
     for (const run of runs) rmSync(run, { recursive: true, force: true });
     rmSync(dirname(libraryFolder), { recursive: true, force: true });
   }

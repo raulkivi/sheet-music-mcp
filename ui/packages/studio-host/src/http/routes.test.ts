@@ -1,6 +1,14 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { STUDIO_WIRE } from "@sheet-music-mcp/ui-kit/studio/HttpStudioHost";
 import type { StudioHost } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
+import { LocalStudioHost } from "../host.ts";
+import { ScoreLibrary } from "../library.ts";
+import { LIBRARY_LOCK } from "../libraryLock.ts";
+import { ServerPool } from "../pool.ts";
+import { ReferenceStore } from "../referenceStore.ts";
 import { API_ROUTE_PATHS, runApiRoute } from "./routes.ts";
 
 describe("the API routes", () => {
@@ -49,5 +57,27 @@ describe("the API routes", () => {
       ok: false,
       error: { code: "RESOURCE_NOT_FOUND" },
     });
+  });
+
+  it("answers that the library is in use, with a reason and nothing of the folder or the lock", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "studio-routes-library-"));
+    const run = mkdtempSync(join(tmpdir(), "studio-routes-run-"));
+    try {
+      const library = join(folder, "library");
+      const first = ScoreLibrary.open(library, { maxItemBytes: 1024 });
+      const second = ScoreLibrary.open(library, { maxItemBytes: 1024 });
+      expect(second.unavailable).toBe("in_use");
+      const pool = new ServerPool({ resolve: () => undefined, connect: async () => Promise.reject(new Error("no servers")) });
+      const host = new LocalStudioHost({ pool, store: ReferenceStore.create(run), libraryUnavailable: "in_use" });
+      const answer = await runApiRoute(host, STUDIO_WIRE.paths.library, {}, new AbortController().signal);
+      expect(answer).toEqual({ ok: true, available: false, reason: "in_use" });
+      const body = JSON.stringify(answer);
+      const lock = JSON.parse(readFileSync(join(library, LIBRARY_LOCK), "utf8")) as { pid: number; instance: string };
+      for (const secret of [library, LIBRARY_LOCK, String(lock.pid), lock.instance]) expect(body).not.toContain(secret);
+      first.library?.close();
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+      rmSync(run, { recursive: true, force: true });
+    }
   });
 });

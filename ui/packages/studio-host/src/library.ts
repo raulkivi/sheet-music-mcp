@@ -19,11 +19,17 @@
 //   leftover (names in the host's own formats, regular files directly in the folder, never a link
 //   or folder), and only when the index was read and parsed, so a damaged index never costs a
 //   score. A file named by any entry of the index is kept, even if that entry was left out.
+// - One host at a time (libraryLock.ts): the library takes the folder's lock after the folder
+//   checks and before it reads the index or sweeps. A host that does not get the lock opens no
+//   library, so it never sweeps, writes the index or writes a score there. Every write checks the
+//   lock is still this library's; close() releases it. The lock file is not a score: it is never
+//   listed, swept, counted or named by the index.
 
 import { randomBytes } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, unlinkSync, writeSync, fsyncSync } from "node:fs";
 import { join } from "node:path";
 import { isStudioReference, REFERENCE_MEDIA_TYPES, type Provenance, type StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
+import { LibraryLock, type LockOptions } from "./libraryLock.ts";
 import { checkScoreText } from "./uploads.ts";
 
 /** The most the library keeps, all scores together. */
@@ -65,6 +71,21 @@ export interface LibraryOptions {
   uid?: number;
   /** Host-chosen file names (tests pass their own). */
   newFileName?: () => string;
+  /** How the folder's lock is taken (tests pass their own process checks). */
+  lock?: LockOptions;
+}
+
+/**
+ * Why a run has no library although the launch named one: another host holds the folder's lock,
+ * or the lock path is not a plain file. Neither stops the start.
+ */
+export type LibraryUnavailable = "in_use" | "lock_unusable";
+
+/** What opening a library found: the library, or why there is none; notes are for the console. */
+export interface LibraryOpening {
+  library?: ScoreLibrary;
+  notes: string[];
+  unavailable?: LibraryUnavailable;
 }
 
 export class LibraryFull extends Error {
@@ -196,18 +217,36 @@ function serialized(record: LibraryRecord): Record<string, unknown> {
   };
 }
 
+/** Why `folder` may not hold the library, or undefined when it may. */
+function folderProblem(folder: string, uid: number | undefined): string | undefined {
+  let stat;
+  try {
+    stat = lstatSync(folder);
+  } catch {
+    return "The Studio library folder cannot be read.";
+  }
+  if (stat.isSymbolicLink() || !stat.isDirectory()) return "The Studio library folder is a link or not a folder, so it is not used.";
+  if (isPosix()) {
+    if (uid !== undefined && stat.uid !== uid) return "The Studio library folder belongs to another user, so it is not used.";
+    if ((stat.mode & 0o022) !== 0) return "The Studio library folder can be changed by other users, so it is not used.";
+  }
+  return undefined;
+}
+
 export class ScoreLibrary {
   readonly #folder: string;
   readonly #maxTotalBytes: number;
   readonly #maxItemBytes: number;
   readonly #uid: number | undefined;
   readonly #newFileName: () => string;
+  readonly #lock: LibraryLock;
   #records: LibraryRecord[] = [];
   /** File names the index entries name, or undefined when the index was not read and parsed. */
   #named: Set<string> | undefined;
 
-  private constructor(folder: string, options: LibraryOptions) {
+  private constructor(folder: string, options: LibraryOptions, lock: LibraryLock) {
     this.#folder = folder;
+    this.#lock = lock;
     this.#maxTotalBytes = options.maxTotalBytes ?? DEFAULT_LIBRARY_CAP_BYTES;
     this.#maxItemBytes = options.maxItemBytes;
     this.#uid = options.uid ?? process.getuid?.();
@@ -217,35 +256,41 @@ export class ScoreLibrary {
   /**
    * Opens the library in `folder`, creating it (mode 0700) when it is missing. Refuses a folder
    * that is a link, not a directory, owned by another user or writable by the group or others:
-   * the library is then off for this run, and the notes say why (for the console only).
+   * the library is then off for this run, and the notes say why (for the console only). Then takes
+   * the folder's lock; when another host holds it, there is no library and `unavailable` says so.
    */
-  static open(folder: string, options: LibraryOptions): { library?: ScoreLibrary; notes: string[] } {
+  static open(folder: string, options: LibraryOptions): LibraryOpening {
     try {
       mkdirSync(folder, { recursive: true, mode: 0o700 });
     } catch {
       return { notes: ["The Studio library folder could not be created; scores are not kept after this run."] };
     }
-    const library = new ScoreLibrary(folder, options);
-    const refused = library.#folderProblem();
+    const uid = options.uid ?? process.getuid?.();
+    const refused = folderProblem(folder, uid);
     if (refused !== undefined) return { notes: [`${refused} Scores are not kept after this run.`] };
+    const taken = LibraryLock.acquire(folder, { ...(uid === undefined ? {} : { uid }), ...options.lock });
+    if ("refused" in taken) {
+      if (taken.refused === "in_use") return { notes: [], unavailable: "in_use" };
+      return {
+        notes: ["The Studio library lock file is a link or not a plain file, so the library is not used. Scores are not kept after this run."],
+        unavailable: "lock_unusable",
+      };
+    }
+    const library = new ScoreLibrary(folder, options, taken.lock);
     const notes = library.#load();
     library.#sweep();
     return { library, notes };
   }
 
-  #folderProblem(): string | undefined {
-    let stat;
-    try {
-      stat = lstatSync(this.#folder);
-    } catch {
-      return "The Studio library folder cannot be read.";
-    }
-    if (stat.isSymbolicLink() || !stat.isDirectory()) return "The Studio library folder is a link or not a folder, so it is not used.";
-    if (isPosix()) {
-      if (this.#uid !== undefined && stat.uid !== this.#uid) return "The Studio library folder belongs to another user, so it is not used.";
-      if ((stat.mode & 0o022) !== 0) return "The Studio library folder can be changed by other users, so it is not used.";
-    }
-    return undefined;
+  /** Releases the folder's lock; the library keeps nothing more. A second call does nothing. */
+  close(): void {
+    this.#lock.release();
+  }
+
+  /** Throws unless this library may write: the folder is still usable and the lock still its own. */
+  #checkWritable(): void {
+    if (!this.#lock.holds()) throw new Error("The library lock is not held.");
+    if (folderProblem(this.#folder, this.#uid) !== undefined) throw new Error("The library folder is not usable.");
   }
 
   /** Loads and checks the index; returns notes about what was left out. Never throws. */
@@ -344,7 +389,7 @@ export class ScoreLibrary {
   add(reference: StudioReference, bytes: Uint8Array, created: Date): LibraryRecord {
     if (reference.kind !== "score" || !ID.test(reference.id) || !ID.test(reference.lineage)) throw new Error("Only scores with host ids are kept.");
     if (!this.hasRoomFor(bytes.length)) throw new LibraryFull();
-    if (this.#folderProblem() !== undefined) throw new Error("The library folder is not usable.");
+    this.#checkWritable();
     const file = this.#newFileName();
     if (!FILE.test(file)) throw new Error("The library file name is not one the host chooses.");
     const path = join(this.#folder, file);
@@ -379,6 +424,7 @@ export class ScoreLibrary {
   remove(id: string, wholeLineage = false): string[] {
     const record = this.#records.find((candidate) => candidate.reference.id === id);
     if (record === undefined) return [];
+    this.#checkWritable();
     const removed = this.#records.filter((candidate) =>
       wholeLineage ? candidate.reference.lineage === record.reference.lineage : candidate.reference.id === id,
     );

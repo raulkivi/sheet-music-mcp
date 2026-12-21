@@ -83,8 +83,10 @@ requires core 0.3.10 or later, so publish the core first.
   (`sheet-music-studio/library`, private to the user, at most 2 GiB, scores only): uploaded,
   recognized and edited scores come back after a restart, and the page lists them with open
   and delete. `--library DIR` moves the library and `--no-library` keeps nothing; a library
-  folder that is a link or that other users can change is refused. Run one Studio per library
-  folder at a time. Owner decisions recorded: the Coach uses the browser microphone only, and
+  folder that is a link or that other users can change is refused. One Studio at a time
+  keeps a library folder: the first takes a lock (`library.lock`), and a second Studio over the
+  same folder starts normally, keeps nothing and says so on the console and on the page; a
+  lock left by a crash is taken over. Owner decisions recorded: the Coach uses the browser microphone only, and
   the first release is run from a checkout (no npm package).
 
 - **synth-mcp 0.5.0: starting pitches by id.** `starting_pitches` now also offers its piano clip

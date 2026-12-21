@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import { LIBRARY_INDEX, LibraryFull, MAX_INDEX_BYTES, ScoreLibrary } from "./library.ts";
+import { LIBRARY_LOCK } from "./libraryLock.ts";
 
 const SCORE = '<?xml version="1.0"?><score-partwise version="4.0"><part-list/></score-partwise>';
 const MAX_ITEM = 1024 * 1024;
@@ -47,6 +48,13 @@ function opened(folder: string, options: Partial<Parameters<typeof ScoreLibrary.
   return library;
 }
 
+/** Opens the library and closes it again, as a run that stopped: what it found and noted. */
+function glance(folder: string, options: Partial<Parameters<typeof ScoreLibrary.open>[1]> = {}) {
+  const result = open(folder, options);
+  result.library?.close();
+  return { opened: result.library !== undefined, records: result.library?.records(), notes: result.notes };
+}
+
 function index(folder: string): { entries: Array<Record<string, unknown>> } {
   return JSON.parse(readFileSync(join(folder, LIBRARY_INDEX), "utf8"));
 }
@@ -67,12 +75,13 @@ describe("ScoreLibrary", () => {
     }
     expect(kept.file).toMatch(/^[0-9a-f]{32}\.musicxml$/);
     expect(kept.file).not.toContain("Ave");
+    library.close();
 
     const again = opened(folder);
     expect(again.records()).toEqual([{ reference: score(1), file: kept.file, size: SCORE.length, created: CREATED.toISOString() }]);
     expect(again.read(score(1).id)?.toString("utf8")).toBe(SCORE);
-    // No temporary index file is left behind.
-    expect(readdirSync(folder).sort()).toEqual([kept.file, LIBRARY_INDEX].sort());
+    // No temporary index file is left behind; the lock is the open library's.
+    expect(readdirSync(folder).sort()).toEqual([kept.file, LIBRARY_INDEX, LIBRARY_LOCK].sort());
   });
 
   it.skipIf(!POSIX)("refuses a folder that is a link, belongs to another user or others can write to", () => {
@@ -121,6 +130,7 @@ describe("ScoreLibrary", () => {
       { ...entries[0], id: `ref-${hex(7)}`, file: "../outside.musicxml" },
       "not an entry",
     ]);
+    library.close();
     const { library: again, notes } = open(folder);
     expect(again!.records().map((record) => record.reference.id)).toEqual([score(1).id]);
     expect(again!.records()[0]).not.toHaveProperty("path");
@@ -131,23 +141,23 @@ describe("ScoreLibrary", () => {
   it("ignores a corrupt, linked or oversized index with a note, and never throws", () => {
     const folder = temporary();
     writeFileSync(join(folder, LIBRARY_INDEX), "{ not json");
-    const corrupt = open(folder);
-    expect(corrupt.library?.records()).toEqual([]);
+    const corrupt = glance(folder);
+    expect(corrupt.records).toEqual([]);
     expect(corrupt.notes.join(" ")).toMatch(/could not be read/);
 
     writeFileSync(join(folder, LIBRARY_INDEX), JSON.stringify({ format: "other", entries: [] }));
-    expect(open(folder).notes.join(" ")).toMatch(/unknown form/);
+    expect(glance(folder).notes.join(" ")).toMatch(/unknown form/);
 
     writeFileSync(join(folder, LIBRARY_INDEX), Buffer.alloc(MAX_INDEX_BYTES + 1, 0x20));
-    const large = open(folder);
-    expect(large.library?.records()).toEqual([]);
+    const large = glance(folder);
+    expect(large.records).toEqual([]);
     expect(large.notes.join(" ")).toMatch(/too large/);
 
     rmSync(join(folder, LIBRARY_INDEX));
     const elsewhere = join(temporary(), "index.json");
     writeFileSync(elsewhere, JSON.stringify({ format: "sheet-music-studio-library", version: 1, entries: [] }));
     symlinkSync(elsewhere, join(folder, LIBRARY_INDEX));
-    expect(open(folder).notes.join(" ")).toMatch(/not a plain file/);
+    expect(glance(folder).notes.join(" ")).toMatch(/not a plain file/);
   });
 
   it("never writes through a file or link that is already at the chosen name", () => {
@@ -173,14 +183,15 @@ describe("ScoreLibrary", () => {
       const kept = first.add(score(1), Buffer.from(SCORE), CREATED);
       writeFileSync(join(folder, stray()), SCORE);
       writeFileSync(join(folder, tmp()), "{}");
+      first.close();
       const again = opened(folder);
-      expect(readdirSync(folder).sort()).toEqual([kept.file, LIBRARY_INDEX].sort());
+      expect(readdirSync(folder).sort()).toEqual([kept.file, LIBRARY_INDEX, LIBRARY_LOCK].sort());
       expect(again.read(score(1).id)?.toString()).toBe(SCORE);
     });
 
     it("leaves links, folders and files with other names alone", () => {
       const folder = temporary();
-      opened(folder);
+      opened(folder).close();
       const outside = join(temporary(), "victim.txt");
       writeFileSync(outside, "keep me");
       symlinkSync(outside, join(folder, stray()));
@@ -189,7 +200,7 @@ describe("ScoreLibrary", () => {
       mkdirSync(join(folder, `.index-${hex(80)}.tmp`));
       const others = ["notes.txt", `${hex(81)}.MUSICXML`, `${hex(82)}.musicxml.bak`, `.index-${hex(83)}.tmp.old`, "short.musicxml"];
       for (const name of others) writeFileSync(join(folder, name), "mine");
-      opened(folder);
+      opened(folder).close();
       expect(readFileSync(outside, "utf8")).toBe("keep me");
       expect(lstatSync(join(folder, stray())).isSymbolicLink()).toBe(true);
       expect(lstatSync(join(folder, tmp())).isSymbolicLink()).toBe(true);
@@ -213,8 +224,8 @@ describe("ScoreLibrary", () => {
       const entries = index(folder).entries;
       entries[0]!.label = "bad\u0001label";
       writeIndex(folder, entries);
-      const { library } = open(folder);
-      expect(library?.records()).toEqual([]);
+      first.close();
+      expect(glance(folder).records).toEqual([]);
       expect(existsSync(join(folder, kept.file))).toBe(true);
     });
   });
@@ -226,7 +237,8 @@ describe("ScoreLibrary", () => {
     library.add(score(2), Buffer.from(SCORE), CREATED);
     expect(library.hasRoomFor(1)).toBe(false);
     expect(() => library.add(score(3), Buffer.from(SCORE), CREATED)).toThrow(LibraryFull);
-    expect(readdirSync(folder)).toHaveLength(3);
+    // Two scores, the index and the lock.
+    expect(readdirSync(folder)).toHaveLength(4);
 
     const roomy = opened(temporary(), { maxItemBytes: SCORE.length - 1 });
     expect(roomy.hasRoomFor(SCORE.length)).toBe(false);
@@ -242,11 +254,11 @@ describe("ScoreLibrary", () => {
     expect(library.remove(score(2).id)).toEqual([score(2).id]);
     expect(existsSync(join(folder, second.file))).toBe(false);
     expect(existsSync(join(folder, first.file))).toBe(true);
-    expect(opened(folder).records().map((record) => record.reference.id)).toEqual([score(1).id, score(3).id]);
+    expect(index(folder).entries.map((entry) => entry.id)).toEqual([score(1).id, score(3).id]);
 
     library.add(score(4, 1, 2), Buffer.from(SCORE), CREATED);
     expect(library.remove(score(4).id, true).sort()).toEqual([score(1).id, score(4).id].sort());
-    expect(opened(folder).records().map((record) => record.reference.id)).toEqual([score(3).id]);
+    expect(index(folder).entries.map((entry) => entry.id)).toEqual([score(3).id]);
     expect(library.remove("ref-unknown")).toEqual([]);
   });
 
@@ -260,5 +272,106 @@ describe("ScoreLibrary", () => {
     symlinkSync(outside, join(folder, kept.file));
     expect(lstatSync(join(folder, kept.file)).isSymbolicLink()).toBe(true);
     expect(library.read(score(1).id)).toBeUndefined();
+  });
+
+  describe("one host at a time", () => {
+    it("takes the lock when it opens; a second open over the folder is told it is in use and writes nothing", () => {
+      const folder = temporary();
+      const first = opened(folder);
+      first.add(score(1), Buffer.from(SCORE), CREATED);
+      expect(existsSync(join(folder, LIBRARY_LOCK))).toBe(true);
+      // A score the first host wrote but has not indexed yet, and its index temporary.
+      const stray = `${hex(77)}.musicxml`;
+      writeFileSync(join(folder, stray), SCORE);
+      writeFileSync(join(folder, `.index-${hex(78)}.tmp`), "{}");
+      const before = readdirSync(folder).sort();
+      const indexBefore = readFileSync(join(folder, LIBRARY_INDEX), "utf8");
+      const lockBefore = readFileSync(join(folder, LIBRARY_LOCK), "utf8");
+
+      const second = open(folder);
+      expect(second).toEqual({ notes: [], unavailable: "in_use" });
+      expect(readdirSync(folder).sort()).toEqual(before);
+      expect(readFileSync(join(folder, LIBRARY_INDEX), "utf8")).toBe(indexBefore);
+      expect(readFileSync(join(folder, LIBRARY_LOCK), "utf8")).toBe(lockBefore);
+      // The first host still keeps scores.
+      first.add(score(2), Buffer.from(SCORE), CREATED);
+      expect(index(folder).entries.map((entry) => entry.id)).toEqual([score(1).id, score(2).id]);
+    });
+
+    it("releases the lock when closed, so a later open gets the library; a closed library keeps nothing", () => {
+      const folder = temporary();
+      const first = opened(folder);
+      first.add(score(1), Buffer.from(SCORE), CREATED);
+      first.close();
+      first.close();
+      expect(existsSync(join(folder, LIBRARY_LOCK))).toBe(false);
+      expect(() => first.add(score(2), Buffer.from(SCORE), CREATED)).toThrow();
+      expect(() => first.remove(score(1).id)).toThrow();
+      const again = opened(folder);
+      expect(again.records().map((record) => record.reference.id)).toEqual([score(1).id]);
+    });
+
+    it("stops writing when another host has taken the lock behind its back", () => {
+      const folder = temporary();
+      const library = opened(folder);
+      library.add(score(1), Buffer.from(SCORE), CREATED);
+      // The lock file was removed by hand and another host took the folder.
+      rmSync(join(folder, LIBRARY_LOCK));
+      const other = opened(folder);
+      const files = readdirSync(folder).sort();
+      expect(() => library.add(score(2), Buffer.from(SCORE), CREATED)).toThrow();
+      expect(() => library.remove(score(1).id)).toThrow();
+      expect(readdirSync(folder).sort()).toEqual(files);
+      library.close();
+      expect(existsSync(join(folder, LIBRARY_LOCK))).toBe(true);
+      other.close();
+    });
+
+    it("runs without a library when the lock path is a link or a folder, and leaves the link's target alone", () => {
+      const folder = temporary();
+      const target = join(temporary(), "victim.txt");
+      writeFileSync(target, "keep me");
+      symlinkSync(target, join(folder, LIBRARY_LOCK));
+      const stray = `${hex(77)}.musicxml`;
+      writeFileSync(join(folder, stray), SCORE);
+      const refused = open(folder);
+      expect(refused.library).toBeUndefined();
+      expect(refused.unavailable).toBe("lock_unusable");
+      expect(refused.notes.join(" ")).toMatch(/lock.*not a plain file.*not kept/);
+      for (const note of refused.notes) expect(note).not.toContain(folder);
+      expect(readFileSync(target, "utf8")).toBe("keep me");
+      expect(existsSync(join(folder, stray))).toBe(true);
+
+      const other = temporary();
+      mkdirSync(join(other, LIBRARY_LOCK));
+      expect(open(other).unavailable).toBe("lock_unusable");
+    });
+
+    it.skipIf(!POSIX)("checks the folder before it touches the lock", () => {
+      const parent = temporary();
+      const shared = join(parent, "shared");
+      mkdirSync(shared, { mode: 0o700 });
+      chmodSync(shared, 0o777);
+      expect(open(shared).library).toBeUndefined();
+      expect(existsSync(join(shared, LIBRARY_LOCK))).toBe(false);
+    });
+
+    it("never lists, sweeps, counts or indexes the lock file", () => {
+      const folder = temporary();
+      const library = opened(folder);
+      library.add(score(1), Buffer.from(SCORE), CREATED);
+      expect(library.records()).toHaveLength(1);
+      expect(library.usedBytes()).toBe(SCORE.length);
+      expect(index(folder).entries.map((entry) => entry.file)).not.toContain(LIBRARY_LOCK);
+      library.close();
+      // A stale lock left by a crash is replaced, not swept, and does not upset the index.
+      writeFileSync(join(folder, LIBRARY_LOCK), JSON.stringify({ format: "sheet-music-studio-library-lock", version: 1, pid: 2 ** 22 + 12_345, instance: hex(5), started: CREATED.toISOString() }), { mode: 0o600 });
+      const again = open(folder, { lock: { isRunning: () => false } });
+      expect(again.notes).toEqual([]);
+      expect(again.library?.records()).toHaveLength(1);
+      expect(again.library?.usedBytes()).toBe(SCORE.length);
+      expect(existsSync(join(folder, LIBRARY_LOCK))).toBe(true);
+      again.library?.close();
+    });
   });
 });
