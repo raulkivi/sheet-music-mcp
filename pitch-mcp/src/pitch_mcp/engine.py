@@ -568,20 +568,25 @@ class ScoreSession:
     def start(self, tempo_bpm: Optional[int] = None, source: Optional[AudioSource] = None):
         """Begin pitch detection on ``source`` (default: a new ``server_mic_source()``).
 
-        Following restarts from the first note. If the source fails to open, its
-        ProcessingError propagates and the session stays loaded.
+        A restart is a new take (PIT-6): the previous source is stopped and closed first, so it
+        can feed nothing more, then the history, the position and the follower are cleared.
+        If the new source fails to open, its ProcessingError propagates and the session stays
+        loaded.
         """
         source = server_mic_source() if source is None else source
-        self._tempo_bpm = tempo_bpm
-        self._follower = NoteFollower(self.note_sequence, self._tempo_ratio())
-        self._frames = PitchFrames()
+        with self._lock:
+            previous, self._stream = self._stream, None
+        if previous is not None and previous is not source:
+            _release(previous)
+        with self._lock:
+            self._tempo_bpm = tempo_bpm
+            self._follower = NoteFollower(self.note_sequence, self._tempo_ratio())
+            self._frames = PitchFrames()
+            self._history = []
+            self._current_position = None
         source.start(self._feed)
         with self._lock:
-            previous = self._stream
             self._stream = source
-        if previous is not None and previous is not source:
-            previous.stop()
-            previous.close()
 
     def _tempo_ratio(self) -> float:
         """The singer's tempo over the score's: a tempo_bpm override scales the clock (IR-4)."""
@@ -675,12 +680,7 @@ class ScoreSession:
             source, self._stream = self._stream, None
 
         if source is not None:
-            # close() runs even if stop() fails, so the device and worker are released.
-            for step in (source.stop, source.close):
-                try:
-                    step()
-                except Exception as e:
-                    logger.warning("Error closing audio stream: %s", e)
+            _release(source)
             # No audio outlives the take (microphone privacy, proposal §7).
             self._frames = PitchFrames()
 
@@ -689,6 +689,16 @@ class ScoreSession:
 
         # An empty history gives zero counts and no highlights.
         return {"session_id": self.session_id, "summary": summarize(_by_note(history))}
+
+
+def _release(source: AudioSource) -> None:
+    """Stop and close a source; close() runs even if stop() fails, so the device and the worker
+    are released."""
+    for step in (source.stop, source.close):
+        try:
+            step()
+        except Exception as e:
+            logger.warning("Error closing audio stream: %s", e)
 
 
 def _unvoiced_entry(note_sequence: list[dict], index: int) -> dict:

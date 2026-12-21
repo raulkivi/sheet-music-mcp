@@ -142,3 +142,21 @@ def test_live_wrong_note_off_the_written_timing_is_caught(case):
     notes = take_notes(session)
     assert notes[5]["status"] == "sharp"
     assert [n["status"] for i, n in enumerate(notes) if i != 5] == ["on_pitch"] * 7
+
+
+class TestRestart:
+    """PIT-6: a restarted take starts from nothing."""
+
+    def test_a_restart_clears_the_previous_take(self):
+        session = session_for(SCALE_8)
+        first = sing(session, singer.render(perfect(SCALE_8)[:4]))
+        assert session.get_position()["expected_note"] == "F4"
+
+        second = sing(session, np.zeros(0))
+        position = session.get_position()
+        assert (position["expected_note"], position["status"], position["sung_pitch_hz"]) == ("C4", "no_signal", None)
+        assert first.sink is None  # the first source was closed before the second started
+
+        second.play(singer.render(perfect(SCALE_8)[:2]))
+        notes = take_notes(session)
+        assert statuses(notes) == [("C4", "on_pitch"), ("D4", "on_pitch")]
