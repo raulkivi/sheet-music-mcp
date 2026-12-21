@@ -294,3 +294,32 @@ class TestGraceNotes:
         slashed = '<note><grace slash="yes"/><pitch><step>B</step><octave>4</octave></pitch><type>16th</type></note>'
         abc = musicxml_to_abc(_bars_xml(slashed + slashed + _n("C", 5, 4, "whole")))["abc"]
         assert "{/B1/2B1/2}c8" in abc
+
+
+def _modal_xml(fifths: int, mode: str, notes: str) -> str:
+    return _bars_xml("".join(_n(step, 4, 1, "quarter") for step in notes)).replace(
+        "<key><fifths>0</fifths></key>", f"<key><fifths>{fifths}</fifths><mode>{mode}</mode></key>"
+    )
+
+
+class TestModalKeys:
+    """ABC-6: modal keys were written as the major key of their tonic."""
+
+    def test_d_dorian_round_trips_without_sharps(self):
+        xml = _modal_xml(0, "dorian", "DEFC")
+        result = musicxml_to_abc(xml)
+        assert "K:Ddor" in result["abc"]
+        assert _names(_round_trip(xml)) == ["D4", "E4", "F4", "C4"]
+
+    @pytest.mark.parametrize(
+        ("fifths", "mode", "field"),
+        [(3, "mixolydian", "K:Emix"), (2, "phrygian", "K:F#phr"), (-1, "lydian", "K:Bblyd"), (0, "aeolian", "K:Aaeo")],
+    )
+    def test_modes_are_written(self, fifths, mode, field):
+        assert field in musicxml_to_abc(_modal_xml(fifths, mode, "DEFC"))["abc"]
+
+    def test_locrian_is_written_by_its_signature(self):
+        # music21 reads K:Bloc as five sharps, so the signature is written as its major key.
+        xml = _modal_xml(0, "locrian", "BCDE")
+        assert "K:C\n" in musicxml_to_abc(xml)["abc"]
+        assert _names(_round_trip(xml)) == ["B4", "C4", "D4", "E4"]

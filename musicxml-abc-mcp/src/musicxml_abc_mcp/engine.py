@@ -437,30 +437,30 @@ def _duration_to_abc(quarter_length: float) -> str:
         return f"{units.numerator}/{units.denominator}"
 
 
+# ABC 2.1 section 3.1.14 mode abbreviations that music21 reads back with the right signature
+# (it reads K:Bloc as five sharps, so locrian is written by its signature instead).
+_MODES = {"major": "", "ionian": "", "minor": "m", "aeolian": "aeo", "dorian": "dor",
+          "phrygian": "phr", "lydian": "lyd", "mixolydian": "mix"}
+_MAJOR_BY_SHARPS = {
+    -7: "Cb", -6: "Gb", -5: "Db", -4: "Ab", -3: "Eb", -2: "Bb", -1: "F", 0: "C",
+    1: "G", 2: "D", 3: "A", 4: "E", 5: "B", 6: "F#", 7: "C#",
+}
+
+
 def _key_to_abc(key_sig) -> str:
-    """Convert a music21 key.Key or key.KeySignature to ABC K: value."""
+    """Convert a music21 key.Key or key.KeySignature to an ABC K: value.
+
+    A Key is written as its tonic and mode (``Ddor``); a mode ABC readers do not agree on, or a
+    bare KeySignature, as the major key with the same signature.
+    """
     import music21.key
 
-    if isinstance(key_sig, music21.key.Key):
+    if isinstance(key_sig, music21.key.Key) and key_sig.mode in _MODES:
         tonic = key_sig.tonic.name.replace("-", "b")  # music21 uses - for flat
-        mode = key_sig.mode
-        if mode == "major":
-            return tonic
-        elif mode == "minor":
-            return tonic.capitalize() + "m"
-        else:
-            return tonic
-    elif isinstance(key_sig, music21.key.KeySignature):
-        # Convert sharps/flats to a key name — use the relative major
-        sharps = key_sig.sharps
-        major_keys_by_sharps = {
-            -7: "Cb", -6: "Gb", -5: "Db", -4: "Ab", -3: "Eb",
-            -2: "Bb", -1: "F", 0: "C", 1: "G", 2: "D", 3: "A",
-            4: "E", 5: "B", 6: "F#", 7: "C#",
-        }
-        return major_keys_by_sharps.get(sharps, "C")
-    else:
-        return "C"
+        return tonic + _MODES[key_sig.mode]
+    if isinstance(key_sig, music21.key.KeySignature):
+        return _MAJOR_BY_SHARPS.get(key_sig.sharps, "C")
+    return "C"
 
 
 def _note_to_abc_token(note_or_chord, accidentals: Optional[_Accidentals] = None) -> str:
