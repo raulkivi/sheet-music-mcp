@@ -1,7 +1,7 @@
 """Measure ranges on the render tools (docs/conventions.md, Measure Ranges; UX Wave 3, B2).
 
 ``measures=[start, end]`` cuts the score with ``sheet_music_mcp_core.measures.select_measures``
-once, before backend dispatch, so MuseScore and Verovio receive the same cut score. The backends
+once, before rendering, so Verovio receives the cut score. The renderers
 are replaced by spies and their input is inspected with ``describe_score``.
 """
 
@@ -57,15 +57,11 @@ def root(tmp_path, monkeypatch):
     return tmp_path
 
 
-@pytest.fixture(params=["verovio", "musescore"])
-def backend(request):
-    """Force one backend; yields its name (the suffix of its private render functions)."""
-    command = "mscore4" if request.param == "musescore" else None
-    with (
-        patch("render_mcp.engine._MUSESCORE_CMD", command),
-        patch("render_mcp.engine._VEROVIO_AVAILABLE", True),
-    ):
-        yield request.param
+@pytest.fixture
+def backend():
+    """Verovio, the only backend; yields the suffix of its private render functions."""
+    with patch("render_mcp.engine._VEROVIO_AVAILABLE", True):
+        yield "verovio"
 
 
 def _pdf_spy(backend: str):
@@ -120,7 +116,6 @@ class TestEngineCut:
 
     def test_tuple_range_is_accepted(self, tmp_path):
         with (
-            patch("render_mcp.engine._MUSESCORE_CMD", None),
             patch("render_mcp.engine._VEROVIO_AVAILABLE", True),
             _pdf_spy("verovio") as spy,
         ):
@@ -140,7 +135,6 @@ class TestEngineCut:
     @pytest.mark.parametrize("measures", [[5, 99], [0, 2], [4, 3]])
     def test_out_of_range_or_reversed_is_invalid_parameter(self, measures, tmp_path):
         with (
-            patch("render_mcp.engine._MUSESCORE_CMD", None),
             patch("render_mcp.engine._VEROVIO_AVAILABLE", True),
             _pdf_spy("verovio") as spy,
             pytest.raises(ProcessingError) as excinfo,
@@ -167,7 +161,6 @@ class TestServer:
 
     async def test_render_to_pdf_cuts_before_the_backend(self, root):
         with (
-            patch("render_mcp.engine._MUSESCORE_CMD", None),
             patch("render_mcp.engine._VEROVIO_AVAILABLE", True),
             _pdf_spy("verovio") as spy,
         ):
@@ -181,7 +174,6 @@ class TestServer:
 
     async def test_render_to_image_cuts_before_the_backend(self, root):
         with (
-            patch("render_mcp.engine._MUSESCORE_CMD", None),
             patch("render_mcp.engine._VEROVIO_AVAILABLE", True),
             _image_spy("verovio") as spy,
         ):
@@ -216,8 +208,7 @@ class TestServer:
 class TestRealRender:
     def test_verovio_renders_a_cut_score_to_svg(self, tmp_path):
         out = tmp_path / "cut.svg"
-        with patch("render_mcp.engine._MUSESCORE_CMD", None):
-            result = render_to_image(SIX_BARS, 1, "svg", 150, str(out), measures=[3, 4])
+        result = render_to_image(SIX_BARS, 1, "svg", 150, str(out), measures=[3, 4])
 
         assert result["total_pages"] == 1
         svg = out.read_text(encoding="utf-8")

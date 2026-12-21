@@ -131,7 +131,6 @@ class TestBlankPageNet:
 
     @pytest.mark.parametrize("fmt", ["pdf", "png", "svg"])
     def test_a_page_without_measures_is_an_error(self, fmt, tmp_path, monkeypatch):
-        monkeypatch.setattr(engine, "_MUSESCORE_CMD", None)
         monkeypatch.setattr(engine, "_verovio_toolkit", _BlankToolkit)
         out = str(tmp_path / f"out.{fmt}")
         with pytest.raises(ProcessingError) as error:

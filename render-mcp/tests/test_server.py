@@ -89,7 +89,7 @@ class TestListCapabilities:
         assert "render_to_pdf" in data["tools"]
         assert "render_to_image" in data["tools"]
         assert "list_capabilities" in data["tools"]
-        assert "musescore_available" in data
+        assert "musescore_available" not in data  # REN-12: Verovio is the only backend
         assert "verovio_available" in data
 
     async def test_verovio_shown_as_available(self):
@@ -121,7 +121,6 @@ class TestRenderToPdfValidation:
 
     async def test_no_backend_returns_processing_failed(self):
         with (
-            patch("render_mcp.engine._MUSESCORE_CMD", None),
             patch("render_mcp.engine._VEROVIO_AVAILABLE", False),
         ):
             result = await call_tool("render_to_pdf", {"musicxml": VALID_MUSICXML})
@@ -188,7 +187,6 @@ class TestRenderToImageValidation:
 
     async def test_no_backend_returns_processing_failed(self):
         with (
-            patch("render_mcp.engine._MUSESCORE_CMD", None),
             patch("render_mcp.engine._VEROVIO_AVAILABLE", False),
         ):
             result = await call_tool("render_to_image", {"musicxml": VALID_MUSICXML})
@@ -222,7 +220,6 @@ class TestHealthCheck:
 
     async def test_health_check_degraded_when_no_backend(self):
         with (
-            patch("render_mcp.engine._MUSESCORE_CMD", None),
             patch("render_mcp.engine._VEROVIO_AVAILABLE", False),
         ):
             result = await call_tool("health_check", {})

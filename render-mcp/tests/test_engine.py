@@ -2,16 +2,15 @@
 
 import zipfile
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
+import pypdf
 import pytest
 
 from render_mcp.engine import (
     ProcessingError,
-    _get_pdf_page_count,
     _get_image_dimensions,
     detect_backend,
-    musescore_available,
     render_to_pdf,
     render_to_image,
     verovio_available,
@@ -51,10 +50,7 @@ SIMPLE_MUSICXML = """\
 class TestDetectBackend:
     def test_returns_string_or_none(self):
         result = detect_backend()
-        assert result in ("musescore", "verovio", None)
-
-    def test_musescore_available_is_bool(self):
-        assert isinstance(musescore_available(), bool)
+        assert result in ("verovio", None)
 
     def test_verovio_available_is_bool(self):
         assert isinstance(verovio_available(), bool)
@@ -75,7 +71,6 @@ class TestDetectBackend:
 class TestRenderToPdfNoBackend:
     def test_raises_when_no_backend(self, tmp_path):
         with (
-            patch("render_mcp.engine._MUSESCORE_CMD", None),
             patch("render_mcp.engine._VEROVIO_AVAILABLE", False),
         ):
             with pytest.raises(ProcessingError) as exc:
@@ -85,94 +80,17 @@ class TestRenderToPdfNoBackend:
 
 
 # ---------------------------------------------------------------------------
-# render_to_pdf — MuseScore path (mocked subprocess)
-# ---------------------------------------------------------------------------
-
-class TestRenderToPdfMuseScore:
-    def test_calls_musescore_subprocess(self, tmp_path):
-        out_pdf = tmp_path / "out.pdf"
-
-        mock_result = MagicMock()
-        mock_result.returncode = 0
-
-        def fake_musescore(args, **kwargs):
-            # MuseScore writes the -o path: the committer's temporary file beside the target.
-            Path(args[args.index("-o") + 1]).write_bytes(b"%PDF-1.4 fake")
-            return mock_result
-
-        with (
-            patch("render_mcp.engine._MUSESCORE_CMD", "mscore4"),
-            patch("render_mcp.engine._VEROVIO_AVAILABLE", False),
-            patch("render_mcp.engine.subprocess.run", side_effect=fake_musescore) as mock_run,
-            patch("render_mcp.engine._get_pdf_page_count", return_value=3),
-        ):
-            path, pages = render_to_pdf(SIMPLE_MUSICXML, str(out_pdf))
-
-        assert path == str(out_pdf)
-        assert pages == 3
-        assert out_pdf.read_bytes() == b"%PDF-1.4 fake"
-        args = mock_run.call_args[0][0]
-        assert "mscore4" in args
-        written = Path(args[args.index("-o") + 1])
-        assert written.parent == tmp_path
-        assert written.suffix == ".pdf"
-        assert [p.name for p in tmp_path.iterdir()] == ["out.pdf"]
-
-    def test_raises_on_nonzero_returncode(self, tmp_path):
-        out_pdf = tmp_path / "out.pdf"
-
-        mock_result = MagicMock()
-        mock_result.returncode = 1
-        mock_result.stderr = "Something went wrong"
-
-        with (
-            patch("render_mcp.engine._MUSESCORE_CMD", "mscore4"),
-            patch("render_mcp.engine._VEROVIO_AVAILABLE", False),
-            patch("render_mcp.engine.subprocess.run", return_value=mock_result),
-        ):
-            with pytest.raises(ProcessingError) as exc:
-                render_to_pdf(SIMPLE_MUSICXML, str(out_pdf))
-            assert exc.value.error_code == "PROCESSING_FAILED"
-
-    def test_raises_when_output_file_missing(self, tmp_path):
-        out_pdf = tmp_path / "out.pdf"
-
-        mock_result = MagicMock()
-        mock_result.returncode = 0
-
-        with (
-            patch("render_mcp.engine._MUSESCORE_CMD", "mscore4"),
-            patch("render_mcp.engine._VEROVIO_AVAILABLE", False),
-            patch("render_mcp.engine.subprocess.run", return_value=mock_result),
-        ):
-            with pytest.raises(ProcessingError) as exc:
-                render_to_pdf(SIMPLE_MUSICXML, str(out_pdf))
-            assert exc.value.error_code == "PROCESSING_FAILED"
-
-
-# ---------------------------------------------------------------------------
 # render_to_image — no backend available
 # ---------------------------------------------------------------------------
 
 class TestRenderToImageNoBackend:
     def test_raises_when_no_backend(self, tmp_path):
         with (
-            patch("render_mcp.engine._MUSESCORE_CMD", None),
             patch("render_mcp.engine._VEROVIO_AVAILABLE", False),
         ):
             with pytest.raises(ProcessingError) as exc:
                 render_to_image(SIMPLE_MUSICXML, 1, "png", 150, str(tmp_path / "out.png"))
             assert exc.value.error_code == "PROCESSING_FAILED"
-
-
-# ---------------------------------------------------------------------------
-# _get_pdf_page_count
-# ---------------------------------------------------------------------------
-
-class TestGetPdfPageCount:
-    def test_returns_zero_for_missing_file(self, tmp_path):
-        count = _get_pdf_page_count(str(tmp_path / "nonexistent.pdf"))
-        assert count == 0
 
 
 # ---------------------------------------------------------------------------
@@ -242,8 +160,7 @@ class TestIntegration:
         musicxml_str = _read_mxl(fixtures[0])
         out_pdf = str(tmp_path / "output.pdf")
 
-        with patch("render_mcp.engine._MUSESCORE_CMD", None):
-            pdf_path, page_count = render_to_pdf(musicxml_str, out_pdf)
+        pdf_path, page_count = render_to_pdf(musicxml_str, out_pdf)
 
         assert Path(pdf_path).exists()
         assert Path(pdf_path).stat().st_size > 100
@@ -256,10 +173,9 @@ class TestIntegration:
         musicxml_str = _read_mxl(fixtures[0])
         out_pdf = str(tmp_path / "output.pdf")
 
-        with patch("render_mcp.engine._MUSESCORE_CMD", None):
-            _, page_count = render_to_pdf(musicxml_str, out_pdf)
+        _, page_count = render_to_pdf(musicxml_str, out_pdf)
 
-        actual = _get_pdf_page_count(out_pdf)
+        actual = len(pypdf.PdfReader(out_pdf).pages)
         assert actual == page_count
 
     def test_render_to_image_png(self, tmp_path):
@@ -269,8 +185,7 @@ class TestIntegration:
         musicxml_str = _read_mxl(fixtures[0])
         out_png = str(tmp_path / "output.png")
 
-        with patch("render_mcp.engine._MUSESCORE_CMD", None):
-            result = render_to_image(musicxml_str, 1, "png", 150, out_png)
+        result = render_to_image(musicxml_str, 1, "png", 150, out_png)
 
         assert Path(out_png).exists()
         assert result["format"] == "png"
@@ -287,8 +202,7 @@ class TestIntegration:
         musicxml_str = _read_mxl(fixtures[0])
         out_svg = str(tmp_path / "output.svg")
 
-        with patch("render_mcp.engine._MUSESCORE_CMD", None):
-            result = render_to_image(musicxml_str, 1, "svg", 150, out_svg)
+        result = render_to_image(musicxml_str, 1, "svg", 150, out_svg)
 
         assert Path(out_svg).exists()
         content = Path(out_svg).read_text()
@@ -301,15 +215,13 @@ class TestIntegration:
 
         musicxml_str = _read_mxl(fixtures[0])
 
-        with patch("render_mcp.engine._MUSESCORE_CMD", None):
-            with pytest.raises(ProcessingError) as exc:
-                render_to_image(musicxml_str, 999, "png", 150, str(tmp_path / "out.png"))
+        with pytest.raises(ProcessingError) as exc:
+            render_to_image(musicxml_str, 999, "png", 150, str(tmp_path / "out.png"))
         assert exc.value.error_code == "INVALID_PARAMETER"
 
     def test_invalid_musicxml_raises(self, tmp_path):
-        with patch("render_mcp.engine._MUSESCORE_CMD", None):
-            with pytest.raises(ProcessingError) as exc:
-                render_to_pdf("not xml", str(tmp_path / "out.pdf"))
+        with pytest.raises(ProcessingError) as exc:
+            render_to_pdf("not xml", str(tmp_path / "out.pdf"))
         assert exc.value.error_code == "INVALID_INPUT"
 
     def test_higher_dpi_produces_larger_png(self, tmp_path):
@@ -318,9 +230,8 @@ class TestIntegration:
 
         musicxml_str = _read_mxl(fixtures[0])
 
-        with patch("render_mcp.engine._MUSESCORE_CMD", None):
-            r72 = render_to_image(musicxml_str, 1, "png", 72, str(tmp_path / "72dpi.png"))
-            r300 = render_to_image(musicxml_str, 1, "png", 300, str(tmp_path / "300dpi.png"))
+        r72 = render_to_image(musicxml_str, 1, "png", 72, str(tmp_path / "72dpi.png"))
+        r300 = render_to_image(musicxml_str, 1, "png", 300, str(tmp_path / "300dpi.png"))
 
         assert r300["width_px"] > r72["width_px"]
         assert r300["height_px"] > r72["height_px"]

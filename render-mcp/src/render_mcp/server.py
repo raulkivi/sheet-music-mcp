@@ -37,7 +37,6 @@ from .engine import (
     cairosvg_available,
     detect_backend,
     get_health_status,
-    musescore_available,
     render_to_image,
     render_to_pdf,
     verovio_available,
@@ -518,7 +517,6 @@ async def _health_check(arguments: dict, ctx) -> CallToolResult:
     lines = [
         f"render-mcp status: {status['status'].upper()}",
         f"  Backend:   {status['backend'] or 'none'}",
-        f"  MuseScore: {'✓' if status['musescore_available'] else '✗'}",
         f"  Verovio:   {'✓' if status['verovio_available'] else '✗'}",
         f"  cairosvg:  {'✓' if status['cairosvg_available'] else '✗'}",
     ]
@@ -558,24 +556,10 @@ async def call_tool_result(name: str, arguments: dict, ctx=None) -> CallToolResu
 async def _plain_tool(name: str, arguments: dict, ctx) -> list:
     if name == "list_capabilities":
         backend = detect_backend()
-        ms_available = musescore_available()
         vr_available = verovio_available()
 
         backend_version = "unknown"
-        if ms_available:
-            try:
-                import subprocess
-                r = subprocess.run(
-                    [backend, "--version"],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                )
-                first_line = (r.stdout + r.stderr).strip().split("\n")[0]
-                backend_version = first_line.strip() or "unknown"
-            except Exception:
-                pass
-        elif vr_available:
+        if vr_available:
             try:
                 import importlib.metadata
                 backend_version = importlib.metadata.version("verovio")
@@ -600,7 +584,6 @@ async def _plain_tool(name: str, arguments: dict, ctx) -> list:
                         ],
                         "backend": backend,
                         "backend_version": backend_version,
-                        "musescore_available": ms_available,
                         "verovio_available": vr_available,
                     },
                     indent=2,
@@ -648,17 +631,9 @@ def main():
 
     backend = detect_backend()
     if backend is None:
-        logger.warning(
-            "No rendering backend available. "
-            "Install MuseScore 4 or run: uv add verovio cairosvg"
-        )
+        logger.warning("No rendering backend available. Run: uv add verovio cairosvg")
     else:
         logger.info("Active backend: %s", backend)
-        if musescore_available():
-            from .engine import _MUSESCORE_CMD
-            logger.info("MuseScore command: %s", _MUSESCORE_CMD)
-        if verovio_available():
-            logger.info("Verovio: available")
 
     if not cairosvg_available():
         logger.warning(

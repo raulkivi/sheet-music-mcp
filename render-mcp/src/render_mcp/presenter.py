@@ -20,7 +20,7 @@ PDF_OUTPUT_SCHEMA = {
     "properties": {
         "pdf_path": {"type": "string", "description": "Where the PDF was written"},
         "page_count": {"type": "integer", "minimum": 0},
-        "backend": {"type": ["string", "null"], "description": "'verovio' or 'musescore'"},
+        "backend": {"type": ["string", "null"], "description": "'verovio'"},
     },
     "required": ["pdf_path", "page_count", "backend"],
 }
@@ -55,7 +55,7 @@ PDF_HANDLE_OUTPUT_SCHEMA = {
         "pdf_id": {"type": "string", "description": "Opaque handle; read the PDF with read_pdf_chunk"},
         "byte_length": {"type": "integer", "minimum": 0},
         "page_count": {"type": "integer", "minimum": 0},
-        "backend": {"type": ["string", "null"], "description": "'verovio' or 'musescore'"},
+        "backend": {"type": ["string", "null"], "description": "'verovio'"},
     },
     "required": ["pdf_id", "byte_length", "page_count", "backend"],
 }

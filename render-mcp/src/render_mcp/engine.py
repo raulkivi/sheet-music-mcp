@@ -9,11 +9,11 @@ Pipeline:
         → render_to_image()  → image file at output_path, returns image metadata dict
 
 Both first make sure Verovio can draw every part (``score_check``: timewise scores converted,
-unusable ones INVALID_INPUT), then cut the score to an optional ``measures=[start, end]`` with the core's
-``select_measures`` and only then dispatch to MuseScore or Verovio, so the backends see the
-same cut score and know nothing of ranges. The backends write to a temporary file that the core's
-``OutputCommitter`` then publishes at ``output_path``, failing instead of replacing a file or
-following a symlink that appeared there in the meantime.
+unusable ones INVALID_INPUT), then cut the score to an optional ``measures=[start, end]`` with the
+core's ``select_measures`` and only then render with Verovio, which knows nothing of ranges. The
+renderers write to a temporary file that the core's ``OutputCommitter`` then publishes at
+``output_path``, failing instead of replacing a file or following a symlink that appeared there in
+the meantime. Verovio is the only backend: the MuseScore CLI branch was removed (REN-12).
 
     MusicXML string + page, width, zoom
         → SvgPageRenderer.render() → one page's SVG for the Score Viewer (Verovio only)
@@ -23,9 +23,6 @@ import hashlib
 import io
 import logging
 import math
-import shutil
-import subprocess
-import tempfile
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
@@ -44,17 +41,6 @@ logger = logging.getLogger(__name__)
 # Backend detection (cached at module load)
 # ---------------------------------------------------------------------------
 
-# MuseScore command names to try, in order of preference
-_MUSESCORE_CMDS = ("mscore4", "musescore4", "musescore")
-
-
-def _find_musescore_cmd() -> Optional[str]:
-    for cmd in _MUSESCORE_CMDS:
-        if shutil.which(cmd):
-            return cmd
-    return None
-
-
 def _check_verovio() -> bool:
     try:
         import verovio  # noqa: F401
@@ -72,22 +58,13 @@ def _check_cairosvg() -> bool:
 
 
 # Cached at module load time
-_MUSESCORE_CMD: Optional[str] = _find_musescore_cmd()
 _VEROVIO_AVAILABLE: bool = _check_verovio()
 _CAIROSVG_AVAILABLE: bool = _check_cairosvg()
 
 
 def detect_backend() -> Optional[str]:
-    """Return the active rendering backend: 'musescore', 'verovio', or None."""
-    if _MUSESCORE_CMD:
-        return "musescore"
-    if _VEROVIO_AVAILABLE:
-        return "verovio"
-    return None
-
-
-def musescore_available() -> bool:
-    return _MUSESCORE_CMD is not None
+    """Return the rendering backend: 'verovio', or None when Verovio is not installed."""
+    return "verovio" if _VEROVIO_AVAILABLE else None
 
 
 def verovio_available() -> bool:
@@ -108,15 +85,13 @@ def get_health_status() -> dict:
         "server": "render-mcp",
         "status": "ok" if backend is not None else "degraded",
         "backend": backend,
-        "musescore_available": musescore_available(),
         "verovio_available": verovio_available(),
         "cairosvg_available": cairosvg_available(),
         "notes": (
             []
             if backend is not None
             else [
-                "No rendering backend found. "
-                "Install MuseScore 4 or run: uv add verovio cairosvg"
+                "No rendering backend found. Run: uv add verovio cairosvg"
             ]
         )
         + (
@@ -208,51 +183,11 @@ def render_to_pdf(
             (INVALID_PARAMETER) or rendering fails.
     """
     musicxml_str = select_measures(renderable_score(musicxml_str), measures)
-    backend = detect_backend()
-    if backend is None:
-        raise ProcessingError(
-            "No rendering backend available. "
-            "Install MuseScore 4 (https://musescore.org) or run: pip install verovio cairosvg",
-            "PROCESSING_FAILED",
-        )
-
-    render = _render_pdf_musescore if backend == "musescore" else _render_pdf_verovio
+    _require_backend()
     _, page_count = (committer or _COMMITTER).commit(
-        output_path, lambda temporary: render(musicxml_str, str(temporary), page_size=page_size)
+        output_path, lambda temporary: _render_pdf_verovio(musicxml_str, str(temporary), page_size=page_size)
     )
     return output_path, page_count
-
-
-def _render_pdf_musescore(musicxml_str: str, output_path: str, page_size: str = DEFAULT_PAGE_SIZE) -> tuple[str, int]:
-    """Render via MuseScore CLI."""
-    with tempfile.NamedTemporaryFile(suffix=".musicxml", delete=False, mode="w", encoding="utf-8") as f:
-        f.write(musicxml_str)
-        tmp_input = f.name
-
-    try:
-        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        result = subprocess.run(
-            [_MUSESCORE_CMD, "-o", output_path, tmp_input],
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        if result.returncode != 0:
-            raise ProcessingError(
-                f"MuseScore rendering failed (exit {result.returncode}): "
-                f"{result.stderr.strip()}",
-                "PROCESSING_FAILED",
-            )
-        # The committer's temporary file exists (empty) before MuseScore runs.
-        if not Path(output_path).exists() or Path(output_path).stat().st_size == 0:
-            raise ProcessingError(
-                "MuseScore completed but did not produce a PDF file.",
-                "PROCESSING_FAILED",
-            )
-        page_count = _get_pdf_page_count(output_path)
-        return output_path, page_count
-    finally:
-        Path(tmp_input).unlink(missing_ok=True)
 
 
 def _render_pdf_verovio(musicxml_str: str, output_path: str, page_size: str = DEFAULT_PAGE_SIZE) -> tuple[str, int]:
@@ -288,6 +223,14 @@ def _render_pdf_verovio(musicxml_str: str, output_path: str, page_size: str = DE
             writer.write(f)
 
     return output_path, page_count
+
+
+def _require_backend() -> None:
+    if detect_backend() is None:
+        raise ProcessingError(
+            "No rendering backend available. Run: uv add verovio cairosvg",
+            "PROCESSING_FAILED",
+        )
 
 
 def _drawn_page(tk, page: int, page_size: str) -> str:
@@ -343,96 +286,15 @@ def render_to_image(
             output_path that exists by the time the file is published, or render failure.
     """
     musicxml_str = select_measures(renderable_score(musicxml_str), measures)
-    backend = detect_backend()
-    if backend is None:
-        raise ProcessingError(
-            "No rendering backend available. "
-            "Install MuseScore 4 or run: pip install verovio cairosvg",
-            "PROCESSING_FAILED",
-        )
-
-    render = _render_image_musescore if backend == "musescore" else _render_image_verovio
+    _require_backend()
     result = (committer or _COMMITTER).commit(
         output_path,
-        lambda temporary: render(
+        lambda temporary: _render_image_verovio(
             musicxml_str, page, fmt, dpi, str(temporary), background=background, page_size=page_size
         ),
     )
     result["image_path"] = output_path
     return result
-
-
-def _render_image_musescore(
-    musicxml_str: str, page: int, fmt: str, dpi: int, output_path: str, **options
-) -> dict:
-    """Render image via MuseScore CLI."""
-    if fmt not in ("png", "svg"):
-        raise ProcessingError(
-            f"Unsupported format {fmt!r}. Use 'png' or 'svg'.", "INVALID_PARAMETER"
-        )
-
-    suffix = f".{fmt}"
-    with tempfile.NamedTemporaryFile(suffix=".musicxml", delete=False, mode="w", encoding="utf-8") as f:
-        f.write(musicxml_str)
-        tmp_input = f.name
-
-    # MuseScore writes page images as output-N.ext
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        stem = "render"
-        tmp_out_base = str(Path(tmp_dir) / (stem + suffix))
-        try:
-            result = subprocess.run(
-                [_MUSESCORE_CMD, "-o", tmp_out_base, tmp_input, "-r", str(dpi)],
-                capture_output=True,
-                text=True,
-                timeout=120,
-            )
-        finally:
-            Path(tmp_input).unlink(missing_ok=True)
-
-        if result.returncode != 0:
-            raise ProcessingError(
-                f"MuseScore rendering failed (exit {result.returncode}): "
-                f"{result.stderr.strip()}",
-                "PROCESSING_FAILED",
-            )
-
-        # Find the generated file — MuseScore may add `-N` suffix for page N
-        candidates = [
-            Path(tmp_dir) / f"{stem}{suffix}",
-            Path(tmp_dir) / f"{stem}-{page}{suffix}",
-        ]
-        found = next((c for c in candidates if c.exists()), None)
-        if found is None:
-            # Fallback: look for any file matching the pattern
-            matches = list(Path(tmp_dir).glob(f"{stem}*{suffix}"))
-            if not matches:
-                raise ProcessingError(
-                    "MuseScore completed but did not produce an image file.",
-                    "PROCESSING_FAILED",
-                )
-            found = sorted(matches)[page - 1] if page <= len(matches) else matches[0]
-
-        # Count total pages from all generated files
-        all_pages = sorted(Path(tmp_dir).glob(f"{stem}*{suffix}"))
-        total_pages = len(all_pages)
-
-        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        import shutil as _shutil
-        _shutil.copy2(str(found), output_path)
-
-    result_dict: dict = {
-        "image_path": output_path,
-        "format": fmt,
-        "page": page,
-        "total_pages": total_pages,
-        "backend": "musescore",
-    }
-    if fmt == "png":
-        w, h = _get_image_dimensions(output_path)
-        result_dict["width_px"] = w
-        result_dict["height_px"] = h
-    return result_dict
 
 
 def _render_image_verovio(
@@ -616,17 +478,6 @@ class SvgPageRenderer:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-def _get_pdf_page_count(pdf_path: str) -> int:
-    """Return the page count of a PDF file."""
-    try:
-        import pypdf
-        with open(pdf_path, "rb") as f:
-            reader = pypdf.PdfReader(f)
-            return len(reader.pages)
-    except Exception:
-        return 0
-
 
 def _get_image_dimensions(image_path: str) -> tuple[int, int]:
     """Return (width, height) in pixels for a PNG/image file."""
