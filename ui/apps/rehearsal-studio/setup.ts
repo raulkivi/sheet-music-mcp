@@ -63,6 +63,10 @@ export async function loadStudioReadiness(host: StudioHost): Promise<StudioReadi
   ) {
     throw new Error("The Studio host returned an invalid server inventory.");
   }
+  // A host that has no server configured is a total host failure: report no server as checked.
+  if (SERVER_IDS.every((server) => discovered.servers[server].availability === "not_configured")) {
+    throw new Error("The Studio host has no servers configured.");
+  }
   const reports = await Promise.all(
     SERVER_IDS.map(async (server): Promise<StudioHealthReport> => {
       try {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FakeStudioHost } from "@sheet-music-mcp/ui-kit/studio/FakeStudioHost";
 import { SERVER_IDS, type ServerId } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { resolveCapability } from "@sheet-music-mcp/ui-kit/studio/capabilityMap";
@@ -7,6 +7,7 @@ import {
   loadStudioReadiness,
   setupDiagnosticsText,
 } from "./setup.ts";
+import { UnavailableStudioHost } from "./studio.ts";
 
 const health = (
   server: ServerId,
@@ -76,6 +77,14 @@ describe("Studio setup aggregation", () => {
     } as unknown as StudioHost;
 
     await expect(loadStudioReadiness(host)).rejects.toThrow("Host transport is gone.");
+  });
+
+  it("treats a host with no configured server as a total failure and runs no health check", async () => {
+    const host = new UnavailableStudioHost();
+    const invoke = vi.spyOn(host, "invoke");
+
+    await expect(loadStudioReadiness(host)).rejects.toThrow("The Studio host has no servers configured.");
+    expect(invoke).not.toHaveBeenCalled();
   });
 
   it("accepts an empty health report without disabling its workflows", async () => {
