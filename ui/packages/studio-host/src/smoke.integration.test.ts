@@ -4,7 +4,7 @@
 // (`uv sync --frozen --extra dev` in render-mcp/), so the default run needs no Python.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,13 +17,19 @@ const RENDER_MCP = join(REPO_ROOT, "render-mcp");
 const hasUv = spawnSync("uv", ["--version"], { stdio: "ignore" }).status === 0;
 const ready = hasUv && existsSync(join(RENDER_MCP, ".venv")) && existsSync(join(RENDER_MCP, "pyproject.toml"));
 
-/** Every descendant of a process, from /proc (Linux); empty elsewhere. */
+/**
+ * Every descendant of a process, from /proc (Linux); empty elsewhere. Children are read from every
+ * thread: uv starts the Python server from a worker thread, not from its main one.
+ */
 function descendants(pid: number): number[] {
   const found: number[] = [];
   const visit = (parent: number) => {
-    let children: number[] = [];
+    const children: number[] = [];
     try {
-      children = readFileSync(`/proc/${parent}/task/${parent}/children`, "utf8").trim().split(/\s+/).filter(Boolean).map(Number);
+      for (const task of readdirSync(`/proc/${parent}/task`)) {
+        const text = readFileSync(`/proc/${parent}/task/${task}/children`, "utf8");
+        children.push(...text.trim().split(/\s+/).filter(Boolean).map(Number));
+      }
     } catch {
       return;
     }
@@ -62,6 +68,8 @@ describe.skipIf(!ready)("studio host with the real render-mcp (integration)", ()
 
       expect(pids).toHaveLength(1);
       const tree = [pids[0]!, ...descendants(pids[0]!)];
+      // uv and the Python server it started (the tree is known on Linux only).
+      if (existsSync("/proc/self/task")) expect(tree.length).toBeGreaterThanOrEqual(2);
       expect(tree.every(isRunning)).toBe(true);
       await host.stop();
       for (const pid of tree) await waitForExit(pid, 10_000);
