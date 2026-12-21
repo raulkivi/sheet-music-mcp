@@ -8,11 +8,12 @@ Pipeline:
         → render_to_pdf()    → PDF file at output_path, returns (path, page_count)
         → render_to_image()  → image file at output_path, returns image metadata dict
 
-Both first cut the score to an optional ``measures=[start, end]`` with the core's
-``select_measures`` and only then dispatch to MuseScore or Verovio, so the backends see the
-same cut score and know nothing of ranges. The backends write to a temporary file that the core's
-``OutputCommitter`` then publishes at ``output_path``, failing instead of replacing a file or
-following a symlink that appeared there in the meantime.
+Both first make sure Verovio can draw every part (``score_check``: timewise scores converted,
+unusable ones INVALID_INPUT), then cut the score to an optional ``measures=[start, end]`` with the
+core's ``select_measures`` and only then render with Verovio, which knows nothing of ranges. The
+renderers write to a temporary file that the core's ``OutputCommitter`` then publishes at
+``output_path``, failing instead of replacing a file or following a symlink that appeared there in
+the meantime. Verovio is the only backend: the MuseScore CLI branch was removed (REN-12).
 
     MusicXML string + page, width, zoom
         → SvgPageRenderer.render() → one page's SVG for the Score Viewer (Verovio only)
@@ -22,9 +23,6 @@ import hashlib
 import io
 import logging
 import math
-import shutil
-import subprocess
-import tempfile
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 
@@ -32,6 +30,10 @@ from sheet_music_mcp_core.errors import ProcessingError  # re-exported for serve
 from sheet_music_mcp_core.measures import select_measures
 from sheet_music_mcp_core.output_commit import OutputCommitter
 
+from .paper import fit_to_paper
+from .part_filter import keep_parts
+from .score_check import renderable_score
+from .score_header import with_header_credits
 from .smufl_text import to_system_text
 
 logger = logging.getLogger(__name__)
@@ -39,17 +41,6 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Backend detection (cached at module load)
 # ---------------------------------------------------------------------------
-
-# MuseScore command names to try, in order of preference
-_MUSESCORE_CMDS = ("mscore4", "musescore4", "musescore")
-
-
-def _find_musescore_cmd() -> Optional[str]:
-    for cmd in _MUSESCORE_CMDS:
-        if shutil.which(cmd):
-            return cmd
-    return None
-
 
 def _check_verovio() -> bool:
     try:
@@ -68,22 +59,13 @@ def _check_cairosvg() -> bool:
 
 
 # Cached at module load time
-_MUSESCORE_CMD: Optional[str] = _find_musescore_cmd()
 _VEROVIO_AVAILABLE: bool = _check_verovio()
 _CAIROSVG_AVAILABLE: bool = _check_cairosvg()
 
 
 def detect_backend() -> Optional[str]:
-    """Return the active rendering backend: 'musescore', 'verovio', or None."""
-    if _MUSESCORE_CMD:
-        return "musescore"
-    if _VEROVIO_AVAILABLE:
-        return "verovio"
-    return None
-
-
-def musescore_available() -> bool:
-    return _MUSESCORE_CMD is not None
+    """Return the rendering backend: 'verovio', or None when Verovio is not installed."""
+    return "verovio" if _VEROVIO_AVAILABLE else None
 
 
 def verovio_available() -> bool:
@@ -104,15 +86,13 @@ def get_health_status() -> dict:
         "server": "render-mcp",
         "status": "ok" if backend is not None else "degraded",
         "backend": backend,
-        "musescore_available": musescore_available(),
         "verovio_available": verovio_available(),
         "cairosvg_available": cairosvg_available(),
         "notes": (
             []
             if backend is not None
             else [
-                "No rendering backend found. "
-                "Install MuseScore 4 or run: uv add verovio cairosvg"
+                "No rendering backend found. Run: uv add verovio cairosvg"
             ]
         )
         + (
@@ -131,6 +111,48 @@ def get_health_status() -> dict:
 _COMMITTER = OutputCommitter()
 
 # ---------------------------------------------------------------------------
+# Printed page layout (REN-6)
+# ---------------------------------------------------------------------------
+
+# Verovio page units are tenths of a millimeter (its default page is A4, 2100 x 2970), so
+# 254 units make an inch; PDF points and PNG pixels are derived from that.
+VEROVIO_UNITS_PER_INCH = 254
+PAGE_SIZES = {"A4": (2100, 2970), "Letter": (2159, 2794)}
+DEFAULT_PAGE_SIZE = "A4"
+
+
+def print_options(page_size: str = DEFAULT_PAGE_SIZE) -> dict:
+    """Verovio options for printed pages: breaks at the paper size, title and creators in the header.
+
+    Pages are trimmed to their content (``adjustPageHeight``) and then put on the paper by
+    ``paper.fit_to_paper``, which also shrinks a system taller than the paper instead of cutting it.
+    """
+    if page_size not in PAGE_SIZES:
+        raise ProcessingError(
+            f"Unknown page_size {page_size!r}.",
+            "INVALID_PARAMETER",
+            hint="Use one of: " + ", ".join(PAGE_SIZES) + ".",
+        )
+    width, height = PAGE_SIZES[page_size]
+    return {
+        "pageWidth": width,
+        "pageHeight": height,
+        "adjustPageHeight": True,
+        "adjustPageWidth": False,
+        "header": "auto",
+        "footer": "none",
+    }
+
+
+def _print_toolkit(musicxml_str: str, page_size: str):
+    """A Verovio toolkit with the score laid out on ``page_size`` pages, header credits added."""
+    tk = _verovio_toolkit()
+    tk.setOptions(print_options(page_size))
+    if not tk.loadData(with_header_credits(musicxml_str)):
+        raise ProcessingError("Verovio failed to load MusicXML", "INVALID_INPUT")
+    return tk
+
+# ---------------------------------------------------------------------------
 # render_to_pdf
 # ---------------------------------------------------------------------------
 
@@ -139,6 +161,8 @@ def render_to_pdf(
     output_path: str,
     measures: Optional[Sequence[int]] = None,
     *,
+    parts: Optional[Sequence[str]] = None,
+    page_size: str = DEFAULT_PAGE_SIZE,
     committer: Optional[OutputCommitter] = None,
 ) -> tuple[str, int]:
     """Render a MusicXML score to a PDF file.
@@ -148,82 +172,34 @@ def render_to_pdf(
         output_path: Destination path for the PDF file; it must not exist.
         measures: Optional inclusive [start, end] printed measure numbers; only those bars
             are rendered (docs/conventions.md, Measure Ranges).
+        parts: Optional part IDs, names or voices to draw (``part_filter``); all parts when None.
+        page_size: Paper size of every page, a key of ``PAGE_SIZES`` (default A4).
         committer: Publishes the file exclusively; the module default when omitted.
 
     Returns:
         (output_path, page_count) tuple.
 
     Raises:
-        ProcessingError: if no backend is available, the measure range is invalid
+        ProcessingError: if the score cannot be drawn in full (INVALID_INPUT, see
+            ``score_check``), no backend is available, the measure range is invalid
             (INVALID_PARAMETER), output_path exists by the time the file is published
             (INVALID_PARAMETER) or rendering fails.
     """
-    musicxml_str = select_measures(musicxml_str, measures)
-    backend = detect_backend()
-    if backend is None:
-        raise ProcessingError(
-            "No rendering backend available. "
-            "Install MuseScore 4 (https://musescore.org) or run: pip install verovio cairosvg",
-            "PROCESSING_FAILED",
-        )
-
-    render = _render_pdf_musescore if backend == "musescore" else _render_pdf_verovio
+    musicxml_str = select_measures(keep_parts(renderable_score(musicxml_str), parts), measures)
+    _require_backend()
     _, page_count = (committer or _COMMITTER).commit(
-        output_path, lambda temporary: render(musicxml_str, str(temporary))
+        output_path, lambda temporary: _render_pdf_verovio(musicxml_str, str(temporary), page_size=page_size)
     )
     return output_path, page_count
 
 
-def _render_pdf_musescore(musicxml_str: str, output_path: str) -> tuple[str, int]:
-    """Render via MuseScore CLI."""
-    with tempfile.NamedTemporaryFile(suffix=".musicxml", delete=False, mode="w", encoding="utf-8") as f:
-        f.write(musicxml_str)
-        tmp_input = f.name
-
-    try:
-        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        result = subprocess.run(
-            [_MUSESCORE_CMD, "-o", output_path, tmp_input],
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        if result.returncode != 0:
-            raise ProcessingError(
-                f"MuseScore rendering failed (exit {result.returncode}): "
-                f"{result.stderr.strip()}",
-                "PROCESSING_FAILED",
-            )
-        # The committer's temporary file exists (empty) before MuseScore runs.
-        if not Path(output_path).exists() or Path(output_path).stat().st_size == 0:
-            raise ProcessingError(
-                "MuseScore completed but did not produce a PDF file.",
-                "PROCESSING_FAILED",
-            )
-        page_count = _get_pdf_page_count(output_path)
-        return output_path, page_count
-    finally:
-        Path(tmp_input).unlink(missing_ok=True)
-
-
-def _render_pdf_verovio(musicxml_str: str, output_path: str) -> tuple[str, int]:
+def _render_pdf_verovio(musicxml_str: str, output_path: str, page_size: str = DEFAULT_PAGE_SIZE) -> tuple[str, int]:
     """Render via Verovio → SVG → cairosvg → PDF."""
-    import verovio
-    import cairosvg
     import pypdf
 
-    tk = _verovio_toolkit()
-    tk.setOptions({
-        "pageWidth": 1800,
-        "pageHeight": 2546,
-        "adjustPageHeight": 1,
-        "adjustPageWidth": 0,
-        "footer": "none",
-        "header": "none",
-    })
+    from . import cairo_output
 
-    if not tk.loadData(musicxml_str):
-        raise ProcessingError("Verovio failed to load MusicXML", "INVALID_INPUT")
+    tk = _print_toolkit(musicxml_str, page_size)
 
     page_count = tk.getPageCount()
     if page_count == 0:
@@ -234,8 +210,8 @@ def _render_pdf_verovio(musicxml_str: str, output_path: str) -> tuple[str, int]:
     # Render each page SVG → single-page PDF, then merge
     page_pdfs: list[bytes] = []
     for page_num in range(1, page_count + 1):
-        svg = tk.renderToSVG(page_num)
-        pdf_page = cairosvg.svg2pdf(bytestring=svg.encode("utf-8"))
+        svg = _drawn_page(tk, page_num, page_size)
+        pdf_page = cairo_output.svg_to_pdf(svg, units_per_inch=VEROVIO_UNITS_PER_INCH)
         page_pdfs.append(pdf_page)
 
     if len(page_pdfs) == 1:
@@ -252,6 +228,26 @@ def _render_pdf_verovio(musicxml_str: str, output_path: str) -> tuple[str, int]:
     return output_path, page_count
 
 
+def _require_backend() -> None:
+    if detect_backend() is None:
+        raise ProcessingError(
+            "No rendering backend available. Run: uv add verovio cairosvg",
+            "PROCESSING_FAILED",
+        )
+
+
+def _drawn_page(tk, page: int, page_size: str) -> str:
+    """Page ``page`` as SVG on its paper; a page without a single measure is a failure, not a blank result."""
+    svg = tk.renderToSVG(page)
+    if 'class="measure"' not in svg:
+        raise ProcessingError(
+            f"Verovio drew no measure on page {page}.",
+            "PROCESSING_FAILED",
+            hint="Check the score with describe_score; it may hold no music Verovio can read.",
+        )
+    return fit_to_paper(svg, *PAGE_SIZES[page_size])
+
+
 # ---------------------------------------------------------------------------
 # render_to_image
 # ---------------------------------------------------------------------------
@@ -264,6 +260,9 @@ def render_to_image(
     output_path: str,
     measures: Optional[Sequence[int]] = None,
     *,
+    background: str = "white",
+    parts: Optional[Sequence[str]] = None,
+    page_size: str = DEFAULT_PAGE_SIZE,
     committer: Optional[OutputCommitter] = None,
 ) -> dict:
     """Render a single page of a MusicXML score to PNG or SVG.
@@ -276,6 +275,10 @@ def render_to_image(
         output_path: Destination path for the image file; it must not exist.
         measures: Optional inclusive [start, end] printed measure numbers; only those bars
             are rendered, and ``page`` counts pages of the cut score.
+        background: PNG page background, ``"white"`` (default) or ``"transparent"``.
+        parts: Optional parts to draw, as for ``render_to_pdf``.
+        page_size: Paper size of the page layout, as for ``render_to_pdf``; ``dpi`` counts
+            pixels per inch of that paper.
         committer: Publishes the file exclusively; the module default when omitted.
 
     Returns:
@@ -283,122 +286,38 @@ def render_to_image(
                         width_px, height_px (PNG only).
 
     Raises:
-        ProcessingError: on backend unavailability, invalid measure range or page, an
+        ProcessingError: on a score that cannot be drawn in full (INVALID_INPUT), backend
+            unavailability, invalid measure range or page, an
             output_path that exists by the time the file is published, or render failure.
     """
-    musicxml_str = select_measures(musicxml_str, measures)
-    backend = detect_backend()
-    if backend is None:
-        raise ProcessingError(
-            "No rendering backend available. "
-            "Install MuseScore 4 or run: pip install verovio cairosvg",
-            "PROCESSING_FAILED",
-        )
-
-    render = _render_image_musescore if backend == "musescore" else _render_image_verovio
+    musicxml_str = select_measures(keep_parts(renderable_score(musicxml_str), parts), measures)
+    _require_backend()
     result = (committer or _COMMITTER).commit(
-        output_path, lambda temporary: render(musicxml_str, page, fmt, dpi, str(temporary))
+        output_path,
+        lambda temporary: _render_image_verovio(
+            musicxml_str, page, fmt, dpi, str(temporary), background=background, page_size=page_size
+        ),
     )
     result["image_path"] = output_path
     return result
 
 
-def _render_image_musescore(
-    musicxml_str: str, page: int, fmt: str, dpi: int, output_path: str
-) -> dict:
-    """Render image via MuseScore CLI."""
-    if fmt not in ("png", "svg"):
-        raise ProcessingError(
-            f"Unsupported format {fmt!r}. Use 'png' or 'svg'.", "INVALID_PARAMETER"
-        )
-
-    suffix = f".{fmt}"
-    with tempfile.NamedTemporaryFile(suffix=".musicxml", delete=False, mode="w", encoding="utf-8") as f:
-        f.write(musicxml_str)
-        tmp_input = f.name
-
-    # MuseScore writes page images as output-N.ext
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        stem = "render"
-        tmp_out_base = str(Path(tmp_dir) / (stem + suffix))
-        try:
-            result = subprocess.run(
-                [_MUSESCORE_CMD, "-o", tmp_out_base, tmp_input, "-r", str(dpi)],
-                capture_output=True,
-                text=True,
-                timeout=120,
-            )
-        finally:
-            Path(tmp_input).unlink(missing_ok=True)
-
-        if result.returncode != 0:
-            raise ProcessingError(
-                f"MuseScore rendering failed (exit {result.returncode}): "
-                f"{result.stderr.strip()}",
-                "PROCESSING_FAILED",
-            )
-
-        # Find the generated file — MuseScore may add `-N` suffix for page N
-        candidates = [
-            Path(tmp_dir) / f"{stem}{suffix}",
-            Path(tmp_dir) / f"{stem}-{page}{suffix}",
-        ]
-        found = next((c for c in candidates if c.exists()), None)
-        if found is None:
-            # Fallback: look for any file matching the pattern
-            matches = list(Path(tmp_dir).glob(f"{stem}*{suffix}"))
-            if not matches:
-                raise ProcessingError(
-                    "MuseScore completed but did not produce an image file.",
-                    "PROCESSING_FAILED",
-                )
-            found = sorted(matches)[page - 1] if page <= len(matches) else matches[0]
-
-        # Count total pages from all generated files
-        all_pages = sorted(Path(tmp_dir).glob(f"{stem}*{suffix}"))
-        total_pages = len(all_pages)
-
-        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        import shutil as _shutil
-        _shutil.copy2(str(found), output_path)
-
-    result_dict: dict = {
-        "image_path": output_path,
-        "format": fmt,
-        "page": page,
-        "total_pages": total_pages,
-        "backend": "musescore",
-    }
-    if fmt == "png":
-        w, h = _get_image_dimensions(output_path)
-        result_dict["width_px"] = w
-        result_dict["height_px"] = h
-    return result_dict
-
-
 def _render_image_verovio(
-    musicxml_str: str, page: int, fmt: str, dpi: int, output_path: str
+    musicxml_str: str,
+    page: int,
+    fmt: str,
+    dpi: int,
+    output_path: str,
+    background: str = "white",
+    page_size: str = DEFAULT_PAGE_SIZE,
 ) -> dict:
     """Render image via Verovio → SVG (→ PNG if requested)."""
-    import verovio
-
     if fmt not in ("png", "svg"):
         raise ProcessingError(
             f"Unsupported format {fmt!r}. Use 'png' or 'svg'.", "INVALID_PARAMETER"
         )
 
-    tk = _verovio_toolkit()
-    tk.setOptions({
-        "pageWidth": 1800,
-        "pageHeight": 2546,
-        "adjustPageHeight": 1,
-        "adjustPageWidth": 0,
-        "footer": "none",
-        "header": "none",
-    })
-
-    if not tk.loadData(musicxml_str):
-        raise ProcessingError("Verovio failed to load MusicXML", "INVALID_INPUT")
+    tk = _print_toolkit(musicxml_str, page_size)
 
     total_pages = tk.getPageCount()
     if total_pages == 0:
@@ -410,7 +329,7 @@ def _render_image_verovio(
             "INVALID_PARAMETER",
         )
 
-    svg = tk.renderToSVG(page)
+    svg = _drawn_page(tk, page, page_size)
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
 
     result_dict: dict = {
@@ -424,11 +343,10 @@ def _render_image_verovio(
     if fmt == "svg":
         Path(output_path).write_text(svg, encoding="utf-8")
     else:
-        import cairosvg
-        # Verovio SVGs use fixed pixel dimensions; scale by dpi/96 to honour the
-        # caller's resolution request (96 px/in is the CSS/screen reference).
-        scale = dpi / 96.0
-        png_bytes = cairosvg.svg2png(bytestring=svg.encode("utf-8"), scale=scale)
+        from . import cairo_output
+
+        # The SVG is sized in Verovio units (254 per inch); scale them to dpi pixels per inch.
+        png_bytes = cairo_output.svg_to_png(svg, scale=dpi / VEROVIO_UNITS_PER_INCH, background=background)
         Path(output_path).write_bytes(png_bytes)
         w, h = _get_image_dimensions(output_path)
         result_dict["width_px"] = w
@@ -484,9 +402,10 @@ def _verovio_toolkit():
 
     import verovio
 
-    toolkit = verovio.toolkit()
     # verovio sets its default resource path per thread, on the importing thread only; a toolkit
-    # made on a worker thread would otherwise look for fonts at the wheel's build-time path.
+    # made on a worker thread would otherwise look for fonts at the wheel's build-time path (and
+    # print font errors on construction, hence no fonts until the path is set).
+    toolkit = verovio.toolkit(False)
     toolkit.setResourcePath(str(files("verovio") / "data"))
     return toolkit
 
@@ -517,7 +436,8 @@ class SvgPageRenderer:
         notes as Unicode symbols, for hosts whose CSP blocks that font).
 
         Raises:
-            ProcessingError: INVALID_INPUT if Verovio cannot read the score, INVALID_PARAMETER
+            ProcessingError: INVALID_INPUT if Verovio cannot read or fully draw the score
+                (``score_check``), INVALID_PARAMETER
                 (hint: the page range) if ``page`` is past the last page of this layout or
                 ``text_font`` is not a known mode.
         """
@@ -550,7 +470,7 @@ class SvgPageRenderer:
             self._toolkit = self._score_hash = None
             toolkit = self._toolkit_factory()
             toolkit.setOptions(_viewer_options(layout))
-            if not toolkit.loadData(musicxml):
+            if not toolkit.loadData(renderable_score(musicxml)):
                 raise ProcessingError("Verovio failed to load MusicXML", "INVALID_INPUT")
             self._toolkit, self._score_hash, self._layout = toolkit, score_hash, layout
         elif layout != self._layout:
@@ -563,17 +483,6 @@ class SvgPageRenderer:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-def _get_pdf_page_count(pdf_path: str) -> int:
-    """Return the page count of a PDF file."""
-    try:
-        import pypdf
-        with open(pdf_path, "rb") as f:
-            reader = pypdf.PdfReader(f)
-            return len(reader.pages)
-    except Exception:
-        return 0
-
 
 def _get_image_dimensions(image_path: str) -> tuple[int, int]:
     """Return (width, height) in pixels for a PNG/image file."""

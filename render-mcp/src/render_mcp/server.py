@@ -30,17 +30,18 @@ from sheet_music_mcp_core.wiring import make_handlers, make_resource_handlers
 from . import __version__
 from .health import build_health_report
 from .engine import (
+    PAGE_SIZES,
     ProcessingError,
     SvgPageRenderer,
     TEXT_FONTS,
     cairosvg_available,
     detect_backend,
     get_health_status,
-    musescore_available,
     render_to_image,
     render_to_pdf,
     verovio_available,
 )
+from .pdf_reuse import ReusedPdfs
 from .presenter import (
     IMAGE_OUTPUT_SCHEMA,
     PAGE_SVG_OUTPUT_SCHEMA,
@@ -54,10 +55,12 @@ from .presenter import (
     present_pdf_handle,
 )
 from .utils import (
+    BACKGROUNDS,
     DPI_DEFAULT,
     PAGE_DEFAULT,
     generate_image_path,
     generate_pdf_path,
+    validate_background,
     validate_dpi,
     validate_image_format,
     validate_page,
@@ -94,13 +97,28 @@ DEFAULT_UI_REGISTRY = UiRegistry(
 )
 ui_registry = DEFAULT_UI_REGISTRY
 
-# Keeps the last score the viewer paged through parsed (engine.SvgPageRenderer). It runs in a
-# worker thread and one Verovio toolkit is not thread-safe, so calls take turns.
+# Keeps the last score the viewer paged through parsed (engine.SvgPageRenderer).
 page_renderer = SvgPageRenderer()
-_page_renderer_lock = asyncio.Lock()
+
+# Rendering blocks for up to seconds per score, so it runs off the event loop (REN-4, core C6).
+# Verovio keeps process-wide font state and one toolkit is not thread-safe, so renders take turns.
+_render_lock = asyncio.Lock()
+
+
+async def _run_render(function, *args, **kwargs):
+    """``function(*args, **kwargs)`` in a worker thread, one render at a time."""
+    async with _render_lock:
+        return await asyncio.to_thread(function, *args, **kwargs)
 
 # PDFs the Score Viewer downloads: written inside the output root, read back by id in chunks.
 pdf_store = FileArtifactStore()
+# The id of each score's PDF, handed out again while it is live, so one score is written once
+# (REN-9); checks and renders take turns so two calls for one score render once.
+reused_pdfs = ReusedPdfs()
+_get_pdf_lock = asyncio.Lock()
+# Default-named outputs of render_to_pdf / render_to_image join the core's retention sweep through
+# it (REN-9); its ids are never handed out. Caller-chosen paths are never swept.
+output_store = FileArtifactStore()
 
 
 def _score_properties() -> dict:
@@ -112,12 +130,61 @@ def _score_properties() -> dict:
     return properties
 
 
+def _page_size_property(what: str) -> dict:
+    return {
+        "page_size": {
+            "type": "string",
+            "enum": list(PAGE_SIZES),
+            "description": f"Paper size of {what} (default: A4)",
+        }
+    }
+
+
+PARTS_PROPERTY = {
+    "parts": {
+        "type": "array",
+        "items": {"type": "string"},
+        "minItems": 1,
+        "description": (
+            "Parts to draw, each a part ID, name or voice (e.g. 'P1', 'Soprano', 'S'). "
+            "Default: all parts."
+        ),
+    }
+}
+
+
+def _layout_arguments(arguments: dict) -> dict:
+    """Engine keyword arguments for the options the caller gave (parts, page_size, background)."""
+    return {name: arguments[name] for name in ("parts", "page_size", "background") if name in arguments}
+
+
+def _layout_error(arguments: dict) -> CallToolResult | None:
+    page_size = arguments.get("page_size")
+    if page_size is not None and page_size not in PAGE_SIZES:
+        return _error(
+            error_content(
+                f"Unsupported page_size {page_size!r}. Valid page sizes: {', '.join(PAGE_SIZES)}",
+                "INVALID_PARAMETER",
+            )
+        )
+    background = arguments.get("background")
+    if background is not None:
+        ok, message = validate_background(background)
+        if not ok:
+            return _error(error_content(message, "INVALID_PARAMETER"))
+    return None
+
+
 def _measures_argument(arguments: dict) -> dict:
     """``{"measures": ...}`` when the caller passed a range, else ``{}`` (conventions, Measure Ranges).
 
     The engine cuts the score before backend dispatch; without a range the call is unchanged.
     """
     return {"measures": arguments["measures"]} if arguments.get("measures") is not None else {}
+
+
+# Called by the Score Viewer only; hidden from the model when the host supports app visibility.
+APP_ONLY_TOOLS = ("render_page_svg", "get_pdf", "read_pdf_chunk")
 
 
 async def list_tools():
@@ -132,6 +199,8 @@ async def list_tools():
                 "properties": {
                     **_score_properties(),
                     **MEASURES_PROPERTY,
+                    **PARTS_PROPERTY,
+                    **_page_size_property("every page"),
                     "output_path": {
                         "type": "string",
                         "description": "Path to write PDF file (auto-generated if omitted)",
@@ -154,6 +223,7 @@ async def list_tools():
                 "properties": {
                     **_score_properties(),
                     **MEASURES_PROPERTY,
+                    **PARTS_PROPERTY,
                     "page": {
                         "type": "integer",
                         "description": "Page number to render, 1-indexed (default: 1)",
@@ -169,6 +239,12 @@ async def list_tools():
                             "Resolution for PNG output in dots per inch "
                             "(default: 150, range: 72–600)"
                         ),
+                    },
+                    **_page_size_property("the page layout; dpi counts pixels per inch of it"),
+                    "background": {
+                        "type": "string",
+                        "enum": list(BACKGROUNDS),
+                        "description": "PNG page background: 'white' (default) or 'transparent'",
                     },
                     "output_path": {
                         "type": "string",
@@ -309,6 +385,9 @@ async def _render_pdf(arguments: dict, ctx) -> CallToolResult:
     except ProcessingError as e:
         return _error(processing_error_content(e))
     output_path = arguments.get("output_path")
+    failure = _layout_error(arguments)
+    if failure:
+        return failure
 
     try:
         resolved_output = generate_pdf_path(output_path)
@@ -316,13 +395,17 @@ async def _render_pdf(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content(str(e), "INVALID_PARAMETER"))
 
     try:
-        pdf_path, page_count = render_to_pdf(musicxml, resolved_output, **_measures_argument(arguments))
+        pdf_path, page_count = await _run_render(
+            render_to_pdf, musicxml, resolved_output, **_measures_argument(arguments), **_layout_arguments(arguments)
+        )
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
         logger.error("render_to_pdf unexpected error: %s", e)
         return _error(error_content(f"Rendering failed: {e}", "PROCESSING_FAILED"))
 
+    if output_path is None:
+        _retain(pdf_path, "application/pdf")
     content, structured = present_pdf(pdf_path, page_count, detect_backend())
     return CallToolResult(content=content, structured_content=structured)
 
@@ -340,6 +423,9 @@ async def _render_image(arguments: dict, ctx) -> CallToolResult:
     for ok, err in (validate_page(page), validate_image_format(fmt), validate_dpi(dpi)):
         if not ok:
             return _error(error_content(err, "INVALID_PARAMETER"))
+    failure = _layout_error(arguments)
+    if failure:
+        return failure
 
     try:
         resolved_output = generate_image_path(output_path, fmt)
@@ -347,61 +433,81 @@ async def _render_image(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content(str(e), "INVALID_PARAMETER"))
 
     try:
-        result = render_to_image(musicxml, page, fmt, dpi, resolved_output, **_measures_argument(arguments))
+        result = await _run_render(
+            render_to_image,
+            musicxml,
+            page,
+            fmt,
+            dpi,
+            resolved_output,
+            **_measures_argument(arguments),
+            **_layout_arguments(arguments),
+        )
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
         logger.error("render_to_image unexpected error: %s", e)
         return _error(error_content(f"Rendering failed: {e}", "PROCESSING_FAILED"))
 
+    if output_path is None:
+        _retain(result["image_path"], "image/png" if fmt == "png" else "image/svg+xml")
     content, structured = present_image(result)
     return CallToolResult(content=content, structured_content=structured)
 
 
 async def _render_page_svg(arguments: dict, ctx) -> CallToolResult:
-    musicxml = arguments["musicxml"]
-    failure = _inline_score_error(musicxml)
-    if failure:
-        return failure
     try:
-        # Verovio layout of a large score takes long enough to stall other requests.
-        async with _page_renderer_lock:
-            page = await asyncio.to_thread(
-                page_renderer.render,
-                musicxml,
-                arguments["page"],
-                arguments["width_px"],
-                arguments["zoom"],
-                arguments.get("text_font", "embedded"),
-            )
+        musicxml = _checked_inline(arguments["musicxml"])
+    except ProcessingError as e:
+        return _error(processing_error_content(e))
+    try:
+        page = await _run_render(
+            page_renderer.render,
+            musicxml,
+            arguments["page"],
+            arguments["width_px"],
+            arguments["zoom"],
+            arguments.get("text_font", "embedded"),
+        )
     except ProcessingError as e:
         return _error(processing_error_content(e))
     content, structured = present_page_svg(page)
     return CallToolResult(content=content, structured_content=structured)
 
 
-def _inline_score_error(musicxml: str) -> CallToolResult | None:
-    """The error for an inline score an app-only tool must not process, else ``None``.
+def _checked_inline(musicxml: str) -> str:
+    """The inline score of an app-only tool as a score file would be read (REN-8, REN-11).
 
     App-only tools are still callable by any client, so the score gets the checks a score file
-    gets: the size limit (FILE_TOO_LARGE) and the core's safe parser (INVALID_INPUT).
+    gets: the size limit (FILE_TOO_LARGE) and the core's safe parser (INVALID_INPUT). The text
+    comes back without a leading BOM or blank lines, which Verovio cannot read.
     """
+    return check_score_text(musicxml, max_bytes=max_score_bytes())
+
+
+def _retain(path: str, kind: str) -> None:
+    """List a default-named output for the retention sweep; a failure only means it is kept."""
     try:
-        check_score_text(musicxml, max_bytes=max_score_bytes())
-    except ProcessingError as e:
-        return _error(processing_error_content(e))
-    return None
+        output_store.put(Path(path), kind)
+    except Exception as e:
+        logger.warning("Could not list %s for the retention sweep: %s", path, e)
 
 
 async def _get_pdf(arguments: dict, ctx) -> CallToolResult:
-    musicxml = arguments["musicxml"]
-    failure = _inline_score_error(musicxml)
-    if failure:
-        return failure
     try:
-        path = new_output_path("score", ".pdf", subdir="pdf")
-        pdf_path, page_count = await asyncio.to_thread(render_to_pdf, musicxml, str(path))
-        pdf_id = pdf_store.put(Path(pdf_path), "application/pdf")
+        musicxml = _checked_inline(arguments["musicxml"])
+    except ProcessingError as e:
+        return _error(processing_error_content(e))
+    try:
+        async with _get_pdf_lock:
+            reused = reused_pdfs.lookup(pdf_store, musicxml)
+            if reused is None:
+                path = new_output_path("score", ".pdf", subdir="pdf")
+                pdf_path, page_count = await _run_render(render_to_pdf, musicxml, str(path))
+                pdf_id = pdf_store.put(Path(pdf_path), "application/pdf")
+                reused_pdfs.remember(musicxml, pdf_id, page_count)
+            else:
+                pdf_id, page_count = reused.pdf_id, reused.page_count
         byte_length = pdf_store.info(pdf_id).byte_length
     except ProcessingError as e:
         return _error(processing_error_content(e))
@@ -430,7 +536,6 @@ async def _health_check(arguments: dict, ctx) -> CallToolResult:
     lines = [
         f"render-mcp status: {status['status'].upper()}",
         f"  Backend:   {status['backend'] or 'none'}",
-        f"  MuseScore: {'✓' if status['musescore_available'] else '✗'}",
         f"  Verovio:   {'✓' if status['verovio_available'] else '✗'}",
         f"  cairosvg:  {'✓' if status['cairosvg_available'] else '✗'}",
     ]
@@ -470,24 +575,10 @@ async def call_tool_result(name: str, arguments: dict, ctx=None) -> CallToolResu
 async def _plain_tool(name: str, arguments: dict, ctx) -> list:
     if name == "list_capabilities":
         backend = detect_backend()
-        ms_available = musescore_available()
         vr_available = verovio_available()
 
         backend_version = "unknown"
-        if ms_available:
-            try:
-                import subprocess
-                r = subprocess.run(
-                    [backend, "--version"],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                )
-                first_line = (r.stdout + r.stderr).strip().split("\n")[0]
-                backend_version = first_line.strip() or "unknown"
-            except Exception:
-                pass
-        elif vr_available:
+        if vr_available:
             try:
                 import importlib.metadata
                 backend_version = importlib.metadata.version("verovio")
@@ -502,17 +593,16 @@ async def _plain_tool(name: str, arguments: dict, ctx) -> list:
                         "server": "render-mcp",
                         "version": __version__,
                         "input_formats": ["musicxml", "mxl"],
-                        "input_parameters": ["musicxml", "musicxml_path", "measures"],
-                        "output_formats": ["pdf", "png", "svg"],
-                        "tools": [
-                            "render_to_pdf",
-                            "render_to_image",
-                            "describe_score",
-                            "list_capabilities",
+                        "input_parameters": [
+                            "musicxml", "musicxml_path", "measures", "parts", "page_size",
+                            "background",
                         ],
+                        "page_sizes": list(PAGE_SIZES),
+                        "output_formats": ["pdf", "png", "svg"],
+                        "tools": [tool.name for tool in await list_tools()],
+                        "app_only_tools": list(APP_ONLY_TOOLS),
                         "backend": backend,
                         "backend_version": backend_version,
-                        "musescore_available": ms_available,
                         "verovio_available": vr_available,
                     },
                     indent=2,
@@ -560,17 +650,9 @@ def main():
 
     backend = detect_backend()
     if backend is None:
-        logger.warning(
-            "No rendering backend available. "
-            "Install MuseScore 4 or run: uv add verovio cairosvg"
-        )
+        logger.warning("No rendering backend available. Run: uv add verovio cairosvg")
     else:
         logger.info("Active backend: %s", backend)
-        if musescore_available():
-            from .engine import _MUSESCORE_CMD
-            logger.info("MuseScore command: %s", _MUSESCORE_CMD)
-        if verovio_available():
-            logger.info("Verovio: available")
 
     if not cairosvg_available():
         logger.warning(

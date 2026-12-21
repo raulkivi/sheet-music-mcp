@@ -14,12 +14,11 @@ NO_BACKEND_HINT = "No rendering backend found; render_to_pdf and render_to_image
 CAIRO_HINT = "PNG and PDF output via Verovio will fail; SVG still works."
 
 
-def raw(backend, musescore=False, verovio=False, cairosvg=False, notes=()):
+def raw(backend, verovio=False, cairosvg=False, notes=()):
     return {
         "server": "render-mcp",
         "status": "ok" if backend else "degraded",
         "backend": backend,
-        "musescore_available": musescore,
         "verovio_available": verovio,
         "cairosvg_available": cairosvg,
         "notes": list(notes),
@@ -30,7 +29,6 @@ def expected_text(status):
     lines = [
         f"render-mcp status: {status['status'].upper()}",
         f"  Backend:   {status['backend'] or 'none'}",
-        f"  MuseScore: {'✓' if status['musescore_available'] else '✗'}",
         f"  Verovio:   {'✓' if status['verovio_available'] else '✗'}",
         f"  cairosvg:  {'✓' if status['cairosvg_available'] else '✗'}",
     ]
@@ -58,18 +56,6 @@ async def test_verovio_with_cairosvg_is_ready(monkeypatch):
             {"name": "cairosvg", "status": "ok"},
         ],
     }
-
-
-async def test_musescore_backend_has_no_version(monkeypatch):
-    report = await run(monkeypatch, raw("musescore", musescore=True))
-    assert report == {"status": "ready", "checks": [{"name": "Rendering backend", "status": "ok"}]}
-
-
-async def test_musescore_with_verovio_still_checks_cairosvg(monkeypatch):
-    report = await run(monkeypatch, raw("musescore", musescore=True, verovio=True, cairosvg=False))
-    assert report["status"] == "degraded"
-    assert [c["name"] for c in report["checks"]] == ["Rendering backend", "cairosvg"]
-    assert report["checks"][0] == {"name": "Rendering backend", "status": "ok"}
 
 
 async def test_no_backend_fails(monkeypatch):

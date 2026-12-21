@@ -1,7 +1,7 @@
 """Output files are created exclusively (core OutputCommitter; core remediation C2).
 
 The backends are replaced by fakes that write into the path they are given, so the tests need
-neither MuseScore nor Verovio.
+no Verovio.
 """
 
 import json
@@ -29,19 +29,15 @@ def root(tmp_path, monkeypatch):
     return out.resolve()
 
 
-@pytest.fixture(params=["verovio", "musescore"])
-def backend(request):
-    """Force one backend; yields its name (the suffix of its private render functions)."""
-    command = "mscore4" if request.param == "musescore" else None
-    with (
-        patch("render_mcp.engine._MUSESCORE_CMD", command),
-        patch("render_mcp.engine._VEROVIO_AVAILABLE", True),
-    ):
-        yield request.param
+@pytest.fixture
+def backend():
+    """Verovio, the only backend; yields the suffix of its private render functions."""
+    with patch("render_mcp.engine._VEROVIO_AVAILABLE", True):
+        yield "verovio"
 
 
 def _fake_pdf(backend, data=b"%PDF-fake", before_return=None):
-    def render(text, path):
+    def render(text, path, **options):
         Path(path).write_bytes(data)
         if before_return:
             before_return(path)
@@ -51,7 +47,7 @@ def _fake_pdf(backend, data=b"%PDF-fake", before_return=None):
 
 
 def _fake_image(backend, data=b"<svg/>"):
-    def render(text, page, fmt, dpi, path):
+    def render(text, page, fmt, dpi, path, **options):
         Path(path).write_bytes(data)
         return {"image_path": path, "format": fmt, "page": page, "total_pages": 1, "backend": backend}
 
@@ -99,7 +95,7 @@ class TestEngineCommitsExclusively:
         barrier = threading.Barrier(2)
         outcomes = []
 
-        def render(text, path):
+        def render(text, path, **options):
             Path(path).write_bytes(threading.current_thread().name.encode())
             barrier.wait(timeout=5)
             return path, 1
@@ -123,7 +119,7 @@ class TestEngineCommitsExclusively:
         assert [path.name for path in root.iterdir()] == ["score.pdf"]
 
     def test_failed_render_leaves_no_file(self, root, backend):
-        def fail(text, path):
+        def fail(text, path, **options):
             Path(path).write_bytes(b"half")
             raise ProcessingError("Verovio failed to load MusicXML", "INVALID_INPUT")
 
@@ -157,7 +153,6 @@ class TestDefaultNames:
         monkeypatch.setattr(core_paths, "_timestamp", lambda: "20261221-120000-000000")
 
         with (
-            patch("render_mcp.engine._MUSESCORE_CMD", None),
             patch("render_mcp.engine._VEROVIO_AVAILABLE", True),
             patch("render_mcp.engine._CAIROSVG_AVAILABLE", True),
             _fake_pdf("verovio"),

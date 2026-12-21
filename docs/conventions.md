@@ -392,6 +392,8 @@ MusicXML document between tools ([wave 2 plan](research/ux-wave2-plan.md)).
   (`FILE_TOO_LARGE`) and the defusedxml parse (`INVALID_INPUT`, entity declarations refused).
   `load_score()` applies them; a tool that takes inline MusicXML without `load_score()` calls
   `scores.check_score_text()`. Never parse untrusted MusicXML with `xml.etree` or `lxml` directly.
+- Both return the text without a byte-order mark or whitespace before the first tag, the same for
+  inline text and files; pass on the text they return, not the argument.
 
 ### Read policy
 

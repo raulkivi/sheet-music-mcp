@@ -44,11 +44,11 @@ def health_checks(status: dict) -> list[HealthCheck]:
             HealthCheck(
                 "Rendering backend",
                 "ok",
-                version=_verovio_version() if backend == "verovio" else None,
+                version=_verovio_version(),
             )
         ]
 
-    # cairosvg only matters for the Verovio path; a MuseScore backend does not use it.
+    # cairosvg turns Verovio's SVG into PDF and PNG.
     if status["verovio_available"]:
         if status["cairosvg_available"]:
             checks.append(HealthCheck("cairosvg", "ok"))

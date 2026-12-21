@@ -1,6 +1,6 @@
 # render-mcp — Technical Architecture
 
-**Last changed:** 2026-12-20 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Overview
 
@@ -12,7 +12,9 @@ with Verovio WebAssembly in the page where the host allows it, and otherwise ask
 `render_page_svg` tool for each page ([Score Viewer](#score-viewer-mcp-apps)). `health_check` links
 the Setup Doctor (`ui://render/setup-doctor`). The Rehearsal Studio page is not served here (STU-1);
 the local Studio host calls these tools instead. The only server state is the cache of
-the last score `render_page_svg` parsed and the table of PDFs `get_pdf` wrote (lost on restart).
+the last score `render_page_svg` parsed, the table of PDFs `get_pdf` wrote and the scores whose PDF
+it reuses (all lost on restart). Default-named outputs are listed in the core's artifact ledger
+on disk, so the retention sweep deletes them after `SHEET_MUSIC_OUTPUT_RETENTION_DAYS`.
 
 ---
 
@@ -25,10 +27,14 @@ flowchart TD
   core["<b>sheet_music_mcp_core</b><br/>wiring.make_handlers(): hides app-only tools from non-UI clients<br/>wiring.make_resource_handlers()<br/>ui.UiRegistry, PackageAssetSource"]
   assets["<b>render_mcp/ui/assets/</b><br/>score-viewer.html, setup-doctor.html<br/>built in ui/, gitignored, packaged by hatch"]
   presenter["<b>presenter.py</b><br/>present_pdf()<br/>present_image()<br/>present_page_svg()<br/>*_OUTPUT_SCHEMA"]
-  engine["<b>engine.py</b><br/>detect_backend()<br/>render_to_pdf()<br/>render_to_image()<br/>page_layout()<br/>SvgPageRenderer<br/>_render_pdf_verovio()<br/>_render_image_verovio()<br/>_render_pdf_musescore()<br/>_render_image_musescore()<br/>_get_pdf_page_count()<br/>_get_image_dimensions()"]
-  utils["<b>utils.py</b><br/>validate_dpi()<br/>validate_page()<br/>validate_image_format()<br/>generate_pdf_path()<br/>generate_image_path()"]
+  engine["<b>engine.py</b><br/>render_to_pdf()<br/>render_to_image()<br/>print_options()<br/>page_layout()<br/>SvgPageRenderer"]
+  prep["<b>score_check.py, part_filter.py, score_header.py</b><br/>renderable_score(), keep_parts(), with_header_credits()"]
+  page["<b>paper.py, smufl_outlines.py</b><br/>fit_to_paper(), outline_text_glyphs()"]
+  cairo["<b>cairo_output.py</b><br/>svg_to_pdf(), svg_to_png()"]
+  reuse["<b>pdf_reuse.py</b><br/>ReusedPdfs"]
+  utils["<b>utils.py</b><br/>validate_dpi()<br/>validate_page()<br/>validate_image_format()<br/>validate_background()<br/>generate_pdf_path()<br/>generate_image_path()"]
   verovio["<b>verovio</b><br/>toolkit()<br/>loadData()<br/>renderToSVG"]
-  cairosvg["<b>cairosvg</b><br/>svg2pdf()<br/>svg2png() (scale=)"]
+  cairosvg["<b>cairosvg</b><br/>convert to PDF and PNG"]
   pypdf["<b>pypdf</b><br/>PdfReader()<br/>PdfWriter()<br/>merge pages"]
   libcairo["<b>libcairo.so.2</b><br/>(system library)"]
   client -->|stdio JSON-RPC| server
@@ -38,8 +44,12 @@ flowchart TD
   server --> presenter
   server --> engine
   server --> utils
+  server --> reuse
+  engine --> prep
   engine --> verovio
-  engine --> cairosvg
+  engine --> page
+  engine --> cairo
+  cairo --> cairosvg
   engine --> pypdf
   cairosvg --> libcairo
 ```
@@ -66,8 +76,19 @@ MCP protocol layer. Contains no rendering logic.
   parsed with defusedxml, or `musicxml_path` confined to the read roots and read (`.mxl` too). The handlers are wired with
   `make_handlers(..., pass_context=True)` so `load_score` can ask the client for its roots.
   Everything after that is unchanged, so a path call and an inline call give the same result
-- Validates all parameters (via `utils.py`) before calling the engine; passes `measures` on
-  only when the caller gave it (`_measures_argument`), so default calls are unchanged
+- Validates all parameters (via `utils.py`) before calling the engine; passes `measures`,
+  `parts`, `page_size` and `background` on only when the caller gave them (`_measures_argument`,
+  `_layout_arguments`), so default calls are unchanged
+- Runs every render through `_run_render`: `asyncio.to_thread` under one `asyncio.Lock`, so the
+  event loop stays free and renders take turns (Verovio's font state is process-wide and one
+  toolkit is not thread-safe). Inline scores go through `_checked_inline` (core
+  `check_score_text`), which returns the text without a leading BOM or blank lines
+- Lists default-named outputs of `render_to_pdf` and `render_to_image` in `output_store` (a
+  `FileArtifactStore`) via `_retain`, so the core's retention sweep deletes them; a caller's
+  `output_path` is never listed. `get_pdf` asks `reused_pdfs` (`pdf_reuse.ReusedPdfs`) first and
+  returns the same `pdf_id` for the same score while the stored file is unchanged
+- `list_capabilities` lists every registered tool, `APP_ONLY_TOOLS`, the render parameters and
+  `PAGE_SIZES`
 - Returns a raised `ProcessingError` with `processing_error_content`, keeping its `hint`
 - `call_tool_result()` is what the server wires: the render tools return a `CallToolResult`
   whose `content` and `structuredContent` come from `presenter.py`; render errors are `isError`
@@ -92,29 +113,37 @@ All rendering logic. No MCP imports.
 
 | Function | Description |
 |----------|-------------|
-| `detect_backend()` | Return `"musescore"` if MuseScore CLI is in PATH, else `"verovio"` |
-| `musescore_available()` | True if MuseScore CLI found |
+| `detect_backend()` | `"verovio"` when Verovio imports, else `None` (the only backend; MuseScore was removed, REN-12) |
 | `verovio_available()` | True if verovio importable |
-| `render_to_pdf(musicxml, output_path, measures=None)` | Cut to `measures` (`select_measures`), then dispatch to MuseScore or Verovio PDF pipeline |
-| `render_to_image(musicxml, page, fmt, dpi, output_path, measures=None)` | Cut to `measures`, then dispatch to MuseScore or Verovio image pipeline |
+| `print_options(page_size)` | Verovio options for PDF and PNG: the paper in 0.1 mm units (`PAGE_SIZES`: A4 2100 x 2970, Letter 2159 x 2794), `adjustPageHeight`, `header: "auto"`, `footer: "none"` |
+| `render_to_pdf(musicxml, output_path, measures=None, *, parts, page_size, committer)` | `renderable_score` -> `keep_parts` -> `select_measures`, then Verovio -> one PDF page per SVG -> pypdf merge |
+| `render_to_image(musicxml, page, fmt, dpi, output_path, measures=None, *, background, parts, page_size, committer)` | The same preparation, then one page as SVG or PNG |
 | `page_layout(container_width, zoom)` | Verovio `scale`, `pageWidth`, `pageHeight` for a viewer width and zoom; mirrors `ui/packages/kit/src/score/paging.ts` `layoutFor()` (JavaScript rounding) |
 | `SvgPageRenderer.render(musicxml, page, width_px, zoom, text_font="embedded")` | One page as SVG for the Score Viewer; keeps the last score parsed (see below); `text_font="system"` runs the SVG through `smufl_text` |
-| `smufl_text.to_system_text(svg)` | Pure (no `mcp`, no Verovio): strips the `@font-face` rule and maps SMuFL text glyphs to Unicode musical symbols from `smufl-text-map.json` |
-| `_render_pdf_verovio(musicxml, output_path)` | Verovio → SVG per page → cairosvg PDF → pypdf merge |
-| `_render_image_verovio(musicxml, page, fmt, dpi, output_path)` | Verovio → SVG → PNG or SVG file |
-| `_render_pdf_musescore(musicxml, output_path)` | MuseScore CLI subprocess → PDF |
-| `_render_image_musescore(musicxml, page, fmt, dpi, output_path)` | MuseScore CLI subprocess → PNG |
-| `_get_pdf_page_count(pdf_path)` | Count pages via pypdf.PdfReader |
+| `_drawn_page(tk, page, page_size)` | One page's SVG fitted to the paper; `PROCESSING_FAILED` when Verovio drew no measure |
 | `_get_image_dimensions(image_path)` | Get width/height via PIL Image.size |
+
+The helpers below are pure (no `mcp`; Verovio only where named):
+
+| Module | Function | Description |
+|--------|----------|-------------|
+| `score_check.py` | `renderable_score(text)` | Timewise -> partwise; `INVALID_INPUT` with a hint for a namespaced root, an empty part list, an undeclared part or a part without measures (REN-3) |
+| `part_filter.py` | `keep_parts(text, parts)` | Keeps the parts the core resolver picks (`PartSelectionError`, `INVALID_PARAMETER`, for no match); `None` returns the text |
+| `score_header.py` | `with_header_credits(text)` | Adds `<credit>` elements for title, lyricist, composer and arranger when the score has none, so Verovio's header shows them (REN-6) |
+| `paper.py` | `fit_to_paper(svg, w, h)` | Wraps a page in a paper-sized SVG, centered, scaled down when a system is taller than the paper (REN-6, REN-10) |
+| `smufl_outlines.py` | `outline_text_glyphs(svg)` | Replaces each Leipzig text-font glyph with its outline path from Verovio's `data/Leipzig/` (REN-1); `MissingGlyphError` (`PROCESSING_FAILED`) for a glyph without one |
+| `cairo_output.py` | `svg_to_pdf(svg, units_per_inch)`, `svg_to_png(svg, scale, background)` | cairosvg with a hook that draws each outlined glyph at the text cursor and advances it |
+| `smufl_text.py` | `to_system_text(svg)` | Strips the `@font-face` rule and maps SMuFL text glyphs to Unicode musical symbols from `smufl-text-map.json` (viewer `text_font="system"`) |
+| `pdf_reuse.py` | `ReusedPdfs.lookup(store, musicxml)`, `remember(...)` | The `get_pdf` id of a score (SHA-256, 32 entries), handed out again only while the store serves the file unchanged (REN-9) |
 
 Backend is detected once at module import time; it cannot change while the server is running.
 
 **Measure ranges (UX Wave 3, B2).** The two public functions apply
-`sheet_music_mcp_core.measures.select_measures(musicxml, measures)` once, before backend
-dispatch. The `_render_*` backend functions never see a range: MuseScore and Verovio get the
-same cut score, which keeps the key, time, clef, divisions and tempo in force at `start`.
-`measures=None` returns the text unchanged. A bad range raises `MeasureRangeError`
-(`INVALID_PARAMETER`, hint "This score has measures A–B.") before any backend runs.
+`sheet_music_mcp_core.measures.select_measures(musicxml, measures)` once, after the score check
+and part selection. The `_render_*` functions never see a range; the cut score keeps the key,
+time, clef, divisions and tempo in force at `start`. `measures=None` returns the text unchanged.
+A bad range raises `MeasureRangeError` (`INVALID_PARAMETER`, hint "This score has measures
+A-B.") before Verovio runs.
 
 **Viewer pages (`SvgPageRenderer`).** `server.page_renderer` keeps one Verovio toolkit and the
 SHA-256 of the score it loaded. A call with the same score and layout only renders; a new width
@@ -147,66 +176,38 @@ Input validation and path helpers.
 
 ## Data Flow
 
-### PDF rendering (Verovio path)
+### PDF rendering
 
-```
-call_tool("render_to_pdf", {musicxml | musicxml_path, output_path, measures?})
-  │
-  ├─ references: load_score (inline text or the confined file; size limit and safe parse for both)
-  ├─ utils: generate_pdf_path
-  ├─ engine: render_to_pdf → select_measures(musicxml, measures)   ← no-op without measures
-  │
-  └─ engine: _render_pdf_verovio(musicxml, output_path)
-        │
-        ├─ tk = verovio.toolkit()
-        ├─ tk.loadData(musicxml)
-        ├─ page_count = tk.getPageCount()
-        ├─ page_pdfs = []
-        │
-        ├─ for page in 1..page_count:
-        │     svg_str = tk.renderToSVG(page)        ← Verovio: MusicXML → SVG
-        │     pdf_bytes = cairosvg.svg2pdf(          ← cairosvg: SVG → single-page PDF
-        │         bytestring=svg_str.encode(),
-        │         scale=1.0                          ← no DPI scaling for PDF
-        │     )
-        │     page_pdfs.append(pdf_bytes)
-        │
-        ├─ writer = pypdf.PdfWriter()
-        ├─ for pdf_bytes in page_pdfs:
-        │     reader = pypdf.PdfReader(BytesIO(pdf_bytes))
-        │     writer.add_page(reader.pages[0])
-        │
-        ├─ writer.write(output_path)
-        └─ return (output_path, page_count)
+```mermaid
+flowchart TD
+  request["call_tool render_to_pdf<br/>musicxml or musicxml_path, measures?, parts?, page_size?"]
+  load["references.load_score<br/>size limit, safe parse"]
+  path["utils.generate_pdf_path"]
+  prep["renderable_score -> keep_parts -> select_measures"]
+  tk["Verovio toolkit<br/>print_options(page_size), with_header_credits"]
+  pagesvg["per page: renderToSVG -> fit_to_paper -> outline_text_glyphs"]
+  pdf["cairo_output.svg_to_pdf, units_per_inch = 254"]
+  merge["pypdf merge, OutputCommitter publishes"]
+  retain["_retain when the name was generated"]
+  request --> load --> path --> prep --> tk --> pagesvg --> pdf --> merge --> retain
 ```
 
-### Image rendering (Verovio path)
+### Image rendering
 
-```
-call_tool("render_to_image", {musicxml, page=2, format="png", dpi=150})
-  │
-  ├─ references: load_score (as for PDF)
-  ├─ utils: validate_dpi, validate_page, validate_image_format
-  │
-  └─ engine: _render_image_verovio(musicxml, page=2, fmt="png", dpi=150, output_path)
-        │
-        ├─ tk = verovio.toolkit()
-        ├─ tk.loadData(musicxml)
-        ├─ total_pages = tk.getPageCount()
-        ├─ check page ≤ total_pages (error if out of range)
-        │
-        ├─ svg_str = tk.renderToSVG(2)
-        │
-        ├─ if fmt == "png":
-        │     scale = dpi / 96.0              ← DPI scaling (96 px/in = CSS reference)
-        │     png_bytes = cairosvg.svg2png(
-        │         bytestring=svg_str.encode(),
-        │         scale=scale                 ← scale parameter, not dpi parameter
-        │     )
-        │     write png_bytes to output_path
-        │     width, height = PIL.Image.open(output_path).size
-        │
-        └─ return {image_path, format, width_px, height_px, page, total_pages, backend}
+```mermaid
+flowchart TD
+  request["call_tool render_to_image<br/>page, format, dpi, background?, measures?, parts?, page_size?"]
+  check["utils: validate_dpi, validate_page,<br/>validate_image_format, validate_background"]
+  prep["renderable_score -> keep_parts -> select_measures"]
+  tk["Verovio toolkit, page in range?"]
+  pagesvg["renderToSVG(page) -> fit_to_paper -> outline_text_glyphs"]
+  fmt{"format"}
+  svg["write the SVG"]
+  png["cairo_output.svg_to_png<br/>scale = dpi / 254, white or transparent"]
+  out["OutputCommitter publishes, _retain when generated"]
+  request --> check --> prep --> tk --> pagesvg --> fmt
+  fmt -->|svg| svg --> out
+  fmt -->|png| png --> out
 ```
 
 ---
@@ -256,17 +257,19 @@ when the HTML is packaged, without it otherwise). The core's `make_handlers` dro
 model in Claude Code CLI or Cursor never sees it; `tools/call` still validates and runs it. It
 takes inline MusicXML only (`additionalProperties: false`), never a path.
 
-**Part filter and highlight.** Both live in the page (`ui/packages/kit/src/score/parts.ts`, pure
+**Part filter and highlight.** In the viewer both live in the page (`ui/packages/kit/src/score/parts.ts`, pure
 functions, Vitest). The filter removes the other parts' `<score-part>` and `<part>` blocks from the
 MusicXML and re-loads the result into the active renderer, so the WASM path and `render_page_svg`
-page the same filtered score with the same layout; the server stays unaware of it (and of part IDs).
+page the same filtered score with the same layout. Text-only clients get the same filter from the
+`parts` parameter of the render tools (`part_filter.py`); the viewer does not use it.
 Highlight adds a `dimmed` class to the staff groups (and system labels) of the other parts: Verovio
 draws one `g.staff` per staff in every measure, in score order, so the dimmed indexes come from
 each part's staff count. The model hears the highlighted part's ID with the page, never its name.
 
 **PDF download.** The viewer's "Download PDF" calls the app-only `get_pdf` with the inline score. The
 server renders it (in a worker thread) to `<output root>/pdf/score-<timestamp>.pdf`, stores the file in
-a `FileArtifactStore` and returns only an opaque `pdf_id`; the page then pages `read_pdf_chunk`
+a `FileArtifactStore` and returns only an opaque `pdf_id`; the same score gets the same `pdf_id`
+back while that file is live and unchanged (`pdf_reuse.py`); the page then pages `read_pdf_chunk`
 (core `chunk_payload`, 512 KiB per call; the tool accepts up to 1 MiB) into a Blob and saves it as `score.pdf`. If the sandbox blocks
 downloads the page posts the D6 `ui/message`, as for SVG.
 
@@ -282,85 +285,41 @@ glyphs to Unicode musical symbols in `system-ui, serif`. The mapping is `smufl-t
 SVG as `<img src="data:image/svg+xml,…">` would also render the font but loses the SVG DOM that
 voice highlighting needs.
 
+**Text font in PDF and PNG.** cairosvg cannot load Verovio's embedded font, so the tempo-mark note
+printed as a missing-glyph box (REN-1). `smufl_outlines.outline_text_glyphs` replaces each Leipzig
+`<tspan>` with a group holding the glyph's outline (from `verovio/data/Leipzig/<code>.xml`, scaled
+from 1000 units per em to the font size) and its advance. cairosvg lays text out itself, so
+`cairo_output._PenAnchored` draws that group at the current text cursor and moves the cursor by the
+advance; the rest of the line ("= 90") follows as before.
+
 ---
 
-## DPI Scaling
+## Units and DPI
 
-Verovio SVGs have fixed pixel dimensions (e.g. 1800×2546 px) regardless of DPI. cairosvg honours the SVG's intrinsic dimensions unless told to scale.
+Print layout uses Verovio's own unit, 0.1 mm, so 254 units make an inch and the page is the paper
+(A4: 2100 x 2970). `fit_to_paper` gives the SVG the paper's size and a `viewBox`, centers the
+music and scales it down only when it is wider or taller than the paper.
 
-The correct way to control output resolution is via the `scale` parameter, not `dpi`:
-
-```
-scale = dpi / 96.0
-```
-
-96 px/in is the CSS reference resolution. At 150 DPI:
-- scale = 150 / 96.0 = 1.5625
-- Output image is 1.5625× the SVG's intrinsic pixel size
-
-Using `dpi=` in cairosvg does **not** correctly apply to SVGs with fixed pixel dimensions.
+- PDF: `svg_to_pdf(svg, units_per_inch=254)` passes `dpi=254` to cairosvg, so A4 is 595 x 842 pt.
+- PNG: `scale = dpi / 254`, so A4 at 150 DPI is 1240 x 1754 px and 600 DPI stays within cairo's
+  size limit even for a 40-staff system (REN-10).
 
 ---
 
 ## PDF Pipeline Detail
 
-For multi-page scores, one SVG is rendered per page, converted to a single-page PDF, and then all pages are merged:
-
-```
-MusicXML
-  → verovio.toolkit.renderToSVG(1) → SVG page 1
-  → verovio.toolkit.renderToSVG(2) → SVG page 2
-  ...
-  → cairosvg.svg2pdf(page_1_svg) → PDF bytes (1 page)
-  → cairosvg.svg2pdf(page_2_svg) → PDF bytes (1 page)
-  ...
-  → pypdf.PdfWriter
-       .add_page(page_1)
-       .add_page(page_2)
-       ...
-  → writer.write(output.pdf)
-```
-
-For a single-page score, pypdf merge is still performed (a single-page PdfWriter.write is a valid PDF).
+One SVG is rendered per page, converted to a single-page PDF, and all pages are merged with
+`pypdf.PdfWriter`, which is written to a temporary file the `OutputCommitter` publishes. For a
+single-page score the merge is skipped.
 
 ---
 
-## Backend Detection
+## Backend
 
-At module import time, `detect_backend()` is called once:
-
-```python
-def _find_musescore_cmd():
-    for name in ["mscore4", "musescore4", "musescore"]:
-        if shutil.which(name):
-            return name
-    return None
-
-def detect_backend():
-    if _find_musescore_cmd():
-        return "musescore"
-    if _check_verovio():
-        return "verovio"
-    return None
-```
-
-On the current development machine, MuseScore CLI is not installed. Verovio is the active backend.
-
----
-
-## MuseScore CLI Path (available when installed)
-
-If MuseScore is detected, rendering is delegated to it via subprocess:
-
-```python
-# PDF
-subprocess.run([mscore_cmd, "-o", output_path, tmp_input_mxl])
-
-# PNG at specified DPI
-subprocess.run([mscore_cmd, "-o", tmp_out_base, tmp_input_mxl, "-r", str(dpi)])
-```
-
-MuseScore names output files as `render.png` (single page) or `render-N.png` for page N. The engine finds the correct file by pattern-matching.
+Verovio is the only backend. The MuseScore branch was removed (REN-12): it switched on silently
+whenever `mscore4` or `musescore` was on the path, returned page 1 for an out-of-range page and
+probed a different command than it ran. `detect_backend()` returns `"verovio"` or `None`; with
+`None` every render is `PROCESSING_FAILED` naming `uv add verovio cairosvg`.
 
 ---
 
@@ -373,6 +332,9 @@ MuseScore names output files as `render.png` (single page) or `render-N.png` for
 | Scenario | Code |
 |----------|------|
 | MusicXML parse failure | `INVALID_INPUT` |
+| Score Verovio would draw blank (namespaced root, empty part list, undeclared part, part without measures) | `INVALID_INPUT` with `hint` |
+| Unknown `page_size` or `background`; a `parts` entry matching no part | `INVALID_PARAMETER` |
+| Page with no measure drawn; text-font glyph without an outline | `PROCESSING_FAILED` |
 | Page number out of range | `INVALID_PARAMETER` |
 | Unsupported image format | `INVALID_PARAMETER` |
 | DPI out of range | `INVALID_PARAMETER` |
@@ -383,7 +345,6 @@ MuseScore names output files as `render.png` (single page) or `render-N.png` for
 | Inline `musicxml` too large / not MusicXML or declaring entities (every tool) | `FILE_TOO_LARGE` / `INVALID_INPUT` |
 | No backend available | `PROCESSING_FAILED` |
 | Verovio rendering error | `PROCESSING_FAILED` |
-| MuseScore subprocess failure | `PROCESSING_FAILED` |
 | `render_page_svg` page past the end of the layout | `INVALID_PARAMETER` with `hint` (page range) |
 | `render_page_svg` with a path or unknown argument | `INVALID_PARAMETER` (schema) |
 | `get_pdf` non-score / oversize score | `INVALID_INPUT` / `FILE_TOO_LARGE` |
@@ -426,6 +387,11 @@ publish it with the core's `OutputCommitter`: the file is created only if the na
 never replacing a file or following a symlink that appeared there since the path was checked. The
 loser of two calls with one `output_path` gets `INVALID_PARAMETER`. Files are mode 0600.
 
+Default-named outputs are listed in the core artifact ledger (`output_store.put`); the core's
+retention sweep deletes them after `SHEET_MUSIC_OUTPUT_RETENTION_DAYS` (default 30). A file the
+caller named with `output_path` is never listed or deleted. `get_pdf` files under
+`<output root>/pdf/` are listed by `pdf_store` the same way; handle expiry never deletes a file.
+
 ---
 
 ## File Layout
@@ -439,7 +405,11 @@ render-mcp/
 │       ├── server.py     ← MCP layer (tool registration, dispatch, UI registry)
 │       ├── presenter.py  ← content + structuredContent, output schemas
 │       ├── health.py     ← health checks mapped to the shared report
-│       ├── engine.py     ← Rendering logic (Verovio, cairosvg, pypdf, MuseScore, viewer pages)
+│       ├── engine.py     ← Rendering logic (Verovio, cairosvg, pypdf, viewer pages)
+│       ├── score_check.py, part_filter.py, score_header.py  ← score preparation (pure)
+│       ├── paper.py, smufl_outlines.py, cairo_output.py      ← page fitting, glyph outlines, cairosvg
+│       ├── smufl_text.py, smufl-text-map.json                ← viewer text_font="system"
+│       ├── pdf_reuse.py  ← get_pdf reuse by score hash
 │       ├── utils.py      ← Validation, path generation
 │       └── ui/assets/    ← score-viewer.html, setup-doctor.html; built by ui/ (npm run copy-assets), gitignored
 └── tests/
@@ -459,6 +429,12 @@ render-mcp/
     ├── test_health_report.py      ← engine status → health report
     ├── test_health_mapping.py     ← health_check structuredContent, schema, Setup Doctor link
     ├── test_mcp_protocol.py, test_result_content.py, test_tool_metadata.py, test_server_json.py
+    ├── test_score_check.py, test_part_filter.py, test_score_header.py, test_paper.py
+    ├── test_smufl_outlines.py     ← outlines on real Verovio SVG, cairosvg pen hook
+    ├── test_event_loop.py         ← renders leave the event loop free (REN-4)
+    ├── test_output_retention.py   ← default outputs ledgered, output_path never (REN-9)
+    ├── test_backend_choice.py     ← Verovio even with mscore4 on the path (REN-12)
+    ├── test_real_output.py        ← integration: real PDF/PNG text, glyphs, paper, header
     ├── test_packaging.py          ← integration: wheel ships the viewer, AC-R1
     └── fixtures/
 ```

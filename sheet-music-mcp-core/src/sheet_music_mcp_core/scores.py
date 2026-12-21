@@ -93,14 +93,14 @@ def read_score_file(path: str | os.PathLike, *, max_bytes: int) -> str:
     ``.xml`` member outside ``META-INF/``. A member whose uncompressed size exceeds ``max_bytes`` is
     rejected from its header before extracting, and every read is bounded, so neither a large file
     nor a zip bomb is loaded (FILE_TOO_LARGE). The text is decoded from its BOM or declared
-    encoding (default UTF-8) and a BOM is removed. Declared encodings are limited to UTF-8/16/32,
+    encoding (default UTF-8); a BOM and whitespace before the first tag are removed. Declared encodings are limited to UTF-8/16/32,
     ASCII, ISO-8859-x and windows-125x. Bad archives, other encodings or undecodable text:
     INVALID_INPUT.
     Callers confine the path first (``paths.confine_read_path``).
     """
     path = Path(path)
     data = _read_mxl(path, max_bytes) if path.suffix.lower() == ".mxl" else _read_plain(path, max_bytes)
-    return _decode(data)
+    return _without_lead(_decode(data))
 
 
 def _read_plain(path: Path, max_bytes: int) -> bytes:
@@ -191,12 +191,20 @@ def check_score_text(text: str, *, max_bytes: int) -> str:
 
     Larger than ``max_bytes`` UTF-8 bytes: FILE_TOO_LARGE, measured before parsing. Then
     ``parse_score``: not well-formed, not MusicXML, entity declarations or external references:
-    INVALID_INPUT. The text is returned unchanged.
+    INVALID_INPUT. The text is returned as ``read_score_file`` returns a file's: without a leading
+    BOM or whitespace before the first tag, otherwise unchanged.
     """
     if len(text) > max_bytes or len(text.encode("utf-8", "surrogatepass")) > max_bytes:
         raise _too_large(max_bytes)
+    text = _without_lead(text)
     parse_score(text)
     return text
+
+
+def _without_lead(text: str) -> str:
+    """``text`` without a BOM and XML whitespace before its first tag (pasted or edited scores
+    often start with a blank line, which XML allows nowhere before the declaration)."""
+    return text.removeprefix("\ufeff").lstrip(" \t\r\n")
 
 
 def _allowed_encoding(declared: str) -> str:
@@ -237,7 +245,7 @@ def parse_score(text: str | bytes) -> Element:
     # Parse UTF-8 bytes without the encoding declaration: a str keeping a declaration such as
     # UTF-16 can fail to parse on some Python versions.
     try:
-        data = _TEXT_DECLARATION.sub(r"\1", text.removeprefix("\ufeff"), count=1).encode("utf-8")
+        data = _TEXT_DECLARATION.sub(r"\1", _without_lead(text), count=1).encode("utf-8")
         root = SafeET.fromstring(data)
     except DefusedXmlException:
         raise ScoreFormatError("The score declares entities or external references, which are not allowed") from None

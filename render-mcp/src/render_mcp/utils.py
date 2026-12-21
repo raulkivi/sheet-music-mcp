@@ -9,6 +9,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_OUTPUT_SUBDIR = "render"
 
 VALID_IMAGE_FORMATS = ("png", "svg")
+BACKGROUNDS = ("white", "transparent")
 DPI_MIN = 72
 DPI_MAX = 600
 DPI_DEFAULT = 150
@@ -26,6 +27,13 @@ def validate_image_format(fmt: str) -> tuple[bool, str]:
             f"Unsupported image format {fmt!r}. "
             f"Valid formats: {', '.join(VALID_IMAGE_FORMATS)}"
         )
+    return True, ""
+
+
+def validate_background(background: str) -> tuple[bool, str]:
+    """Validate a PNG background: ``white`` or ``transparent``."""
+    if background not in BACKGROUNDS:
+        return False, f"Unsupported background {background!r}. Valid backgrounds: {', '.join(BACKGROUNDS)}"
     return True, ""
 
 
