@@ -29,6 +29,7 @@ from typing import Optional, Sequence
 from sheet_music_mcp_core.errors import ProcessingError  # re-exported for server.py
 from sheet_music_mcp_core.measures import select_measures
 from sheet_music_mcp_core.parts import music21_part_infos, resolve_part
+from sheet_music_mcp_core.tempos import DEFAULT_QUARTER_BPM, quarter_bpm
 
 from .abc_prepare import prepare_abc
 from .loss_report import LossReport
@@ -693,8 +694,8 @@ def _part_to_abc_tune(part, tune_num: int, score, part_name: str) -> tuple[str, 
 
     # Tempo
     tempo_mark = _first_element(part, "MetronomeMark") or _first_element(score, "MetronomeMark")
-    bpm = _tempo_number(tempo_mark)
-    q_field = f"1/4={int(bpm)}" if bpm else "1/4=120"
+    q_field = _tempo_field(tempo_mark) or f"1/4={int(DEFAULT_QUARTER_BPM)}"
+    bpm = (quarter_bpm(tempo_mark) if tempo_mark is not None else None) or DEFAULT_QUARTER_BPM
 
     # --- Build header ---
     lines = [
@@ -814,7 +815,7 @@ class _Changes:
         self.meter = time_sig.ratioString if time_sig is not None else "4/4"
         self.bar_quarters = time_sig.barDuration.quarterLength if time_sig is not None else 4.0
         self.key = _key_to_abc(key_sig) if key_sig is not None else "C"
-        self.bpm = bpm or 120
+        self.bpm = bpm
 
     def fields(self, measure, accidentals: "_Accidentals") -> list[str]:
         found = []
@@ -829,10 +830,10 @@ class _Changes:
             accidentals.set_key(key_sig)
             found.append(f"[K:{self.key}]")
         for mark in measure.recurse().getElementsByClass("MetronomeMark"):
-            bpm = _tempo_number(mark)
-            if bpm and bpm != self.bpm:
+            bpm = quarter_bpm(mark)  # compared in quarter notes per minute, whatever the unit
+            if bpm and bpm != self.bpm and (field := _tempo_field(mark)):
                 self.bpm = bpm
-                found.append(f"[Q:1/4={int(bpm)}]")
+                found.append(f"[Q:{field}]")
         return found
 
 
@@ -898,12 +899,23 @@ def _wrap_bars(bars: list[str], separators: Optional[list[str]] = None, lead: st
     return "\n".join(result_lines)
 
 
-def _tempo_number(tempo_mark) -> Optional[float]:
-    """The shown tempo of a MetronomeMark, else its sounding tempo (a bare ``<sound tempo>``,
-    which is how a measure range carries the tempo into its first bar)."""
-    if tempo_mark is None:
+def _tempo_field(mark) -> Optional[str]:
+    """A MetronomeMark as the value of ABC ``Q:``: its shown number with its beat unit as a
+    fraction of a whole note (dotted quarter = 60 is ``3/8=60``), else its sounding tempo (a bare
+    ``<sound tempo>``, which is how a measure range carries the tempo into its first bar) per
+    quarter note. None for a mark without a number (text only)."""
+    if mark is None:
         return None
-    return getattr(tempo_mark, "number", None) or getattr(tempo_mark, "numberSounding", None)
+    number = getattr(mark, "number", None)
+    if number and not getattr(mark, "numberImplicit", False):
+        unit = Fraction(mark.referent.quarterLength).limit_denominator(64) / 4
+        return f"{unit.numerator}/{unit.denominator}={_bpm_text(number)}"
+    bpm = quarter_bpm(mark)
+    return f"1/4={_bpm_text(bpm)}" if bpm else None
+
+
+def _bpm_text(value: float) -> str:
+    return str(int(round(value)))
 
 
 def _find_title(part, score) -> str:

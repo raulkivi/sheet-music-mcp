@@ -563,3 +563,26 @@ class TestTitlesAndPartNames:
         score = _score(abc_to_musicxml("X:1\nT:Hymn - Soprano\nM:4/4\nL:1/8\nK:C\nc8 |]\n")["musicxml"])
         assert score.metadata.bestTitle == "Hymn"
         assert score.parts[0].partName == "Soprano"
+
+
+class TestTempoBeatUnit:
+    """ABC-12: the tempo beat unit was ignored (dotted quarter = 60 became quarter = 60)."""
+
+    def test_dotted_quarter_in_six_eight_keeps_its_quarter_tempo(self):
+        from sheet_music_mcp_core.tempos import tempo_map
+
+        original = (CORPUS / "satb05_bb_major_68_dotted_tempo.musicxml").read_text(encoding="utf-8")
+        abc = musicxml_to_abc(original, "Soprano")["abc"]
+        assert "Q:3/8=" in abc
+        back = abc_to_musicxml(abc)["musicxml"]
+        assert tempo_map(_score(back).parts[0]) == tempo_map(_score(original).parts[0])
+
+    def test_half_note_tempo_change(self):
+        xml = _bars_xml(_metronome(80) + _n("C", 4, 4, "whole"), _metronome(50, "half") + _n("D", 4, 4, "whole"))
+        abc = musicxml_to_abc(xml)["abc"]
+        assert "[Q:1/2=50]" in abc
+        assert musicxml_to_abc(xml)["warnings"] == []
+
+    def test_same_quarter_tempo_in_another_unit_is_no_change(self):
+        xml = _bars_xml(_metronome(90) + _n("C", 4, 4, "whole"), _metronome(60, "quarter", dotted=True) + _n("D", 4, 4, "whole"))
+        assert "[Q:" not in musicxml_to_abc(xml)["abc"]
