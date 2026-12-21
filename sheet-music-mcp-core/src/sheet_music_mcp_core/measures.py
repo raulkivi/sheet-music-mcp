@@ -2,6 +2,7 @@
 
 ``select_measures`` cuts a score down to a range of printed measure numbers before an engine
 parses it, keeping the key, time, clef, divisions, transposition and tempo in force at the start.
+Measure identity (labels, pickups, numbering that restarts) is ``measure_index.MeasureIndex``.
 Parses with ``scores.parse_score`` (defusedxml), never music21, and has no MCP imports: engines
 may use it. Errors name measure numbers only, never document text.
 """
@@ -9,16 +10,17 @@ may use it. Errors name measure numbers only, never document text.
 from __future__ import annotations
 
 import copy
-import re
 from types import MappingProxyType
 from typing import Sequence
 from xml.etree import ElementTree
 from xml.etree.ElementTree import Element
 
-from .errors import ProcessingError
+from .measure_index import MeasureIndex, MeasureRangeError
 from .scores import _local, _metronome_bpm, _number, _tidy, parse_score
 
-__all__ = ["MEASURES_PROPERTY", "MeasureRangeError", "parse_range", "printed_numbers", "select_measures"]
+__all__ = [
+    "MEASURES_PROPERTY", "MeasureIndex", "MeasureRangeError", "parse_range", "printed_numbers", "select_measures",
+]
 
 MAX_MEASURE = 99999
 
@@ -38,8 +40,6 @@ MEASURES_PROPERTY = MappingProxyType(
 
 _SHAPE_HINT = f"Pass [start, end]: two whole numbers from 0 to {MAX_MEASURE}, start first, e.g. [17, 24]."
 _DECLARATION = '<?xml version="1.0" encoding="UTF-8"?>\n'
-# The leading integer of a measure number ("12a" -> 12), bounded so int() stays cheap.
-_LEADING_NUMBER = re.compile(r"\d{1,6}(?!\d)")
 # Children of <attributes> in MusicXML schema order; carried elements are inserted to keep it.
 _ATTRIBUTE_ORDER = (
     "footnote", "level", "divisions", "key", "time", "staves", "part-symbol", "instruments", "clef",
@@ -52,13 +52,6 @@ _TIMED = ("note", "backup", "forward")
 
 # Keep the conventional prefix for xlink attributes (credit images, links) when serializing.
 ElementTree.register_namespace("xlink", "http://www.w3.org/1999/xlink")
-
-
-class MeasureRangeError(ProcessingError):
-    """A measure range is malformed or outside the score (INVALID_PARAMETER)."""
-
-    def __init__(self, message: str, *, hint: str):
-        super().__init__(message, "INVALID_PARAMETER", hint=hint)
 
 
 def parse_range(value, *, param: str = "measures") -> tuple[int, int] | None:
@@ -80,21 +73,18 @@ def printed_numbers(root: Element) -> list[int]:
 
     The leading integer of ``number`` ("12a" -> 12). A first measure marked ``implicit="yes"`` (a
     pickup) is 0. A number without a leading integer ("X1", "") takes the previous measure's
-    number, or 0 for the first measure. Timewise scores use the top-level measures.
+    number, or 0 for the first measure. Timewise scores use the top-level measures. The same as
+    ``MeasureIndex.from_score(root).bars``.
     """
-    numbers: list[int] = []
-    for position, measure in enumerate(_first_part_measures(root)):
-        if position == 0 and measure.get("implicit") == "yes":
-            numbers.append(0)
-        elif match := _LEADING_NUMBER.match(measure.get("number", "").strip()):
-            numbers.append(int(match.group()))
-        else:
-            numbers.append(numbers[-1] if numbers else 0)
-    return numbers
+    return MeasureIndex.from_score(root).bars
 
 
-def select_measures(text: str | bytes, measures: Sequence[int] | None) -> str | bytes:
+def select_measures(text: str | bytes, measures: Sequence[int] | None, *, run: int | None = None) -> str | bytes:
     """The score cut down to the measures whose printed number is within ``measures``.
+
+    Ranges follow ``MeasureIndex.positions``: bounded by the score's lowest and highest number, and
+    a range printed in more than one numbering run (numbers that restart) is INVALID_PARAMETER
+    unless ``run`` (1-based) names the run.
 
     Every part keeps the measures at the positions kept in the first part. The first kept measure
     (of each run of kept measures) gets the divisions, key, time, clefs, staves, transposition
@@ -107,7 +97,7 @@ def select_measures(text: str | bytes, measures: Sequence[int] | None) -> str | 
         return text
     start, end = _pair(measures, "measures")
     root = parse_score(text)
-    keep = _kept_positions(printed_numbers(root), start, end)
+    keep = set(MeasureIndex.from_score(root).positions(start, end, run=run))
     if _local(root.tag) == "score-partwise":
         for part in root.findall("part"):
             part_measures = part.findall("measure")
@@ -133,27 +123,6 @@ def _pair(value, param: str) -> tuple[int, int]:
     if not all(0 <= item <= MAX_MEASURE for item in value):
         raise MeasureRangeError(f"{param} must be between 0 and {MAX_MEASURE}.", hint=_SHAPE_HINT)
     return value[0], value[1]
-
-
-def _kept_positions(numbers: list[int], start: int, end: int) -> set[int]:
-    if not numbers:
-        raise MeasureRangeError(f"Measures {start}–{end} are not in this score.", hint="This score has no measures.")
-    hint = f"This score has measures {numbers[0]}–{numbers[-1]}."
-    if start > end:
-        raise MeasureRangeError(f"measures start ({start}) is after its end ({end}).", hint=hint)
-    if start < numbers[0] or end > numbers[-1]:
-        raise MeasureRangeError(f"Measures {start}–{end} are outside this score.", hint=hint)
-    keep = {position for position, number in enumerate(numbers) if start <= number <= end}
-    if not keep:
-        raise MeasureRangeError(f"No measure is numbered {start}–{end}.", hint=hint)
-    return keep
-
-
-def _first_part_measures(root: Element) -> list[Element]:
-    if _local(root.tag) == "score-partwise":
-        part = root.find("part")
-        return part.findall("measure") if part is not None else []
-    return root.findall("measure")
 
 
 def _timewise_parts(measures: list[Element]) -> dict[str, list[Element | None]]:

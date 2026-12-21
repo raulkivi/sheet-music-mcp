@@ -41,6 +41,9 @@ def _score(*measures, numbers=None, implicit_first=False):
     return partwise([("P1", "Voice", None, list(measures))], numbers=numbers, implicit_first=implicit_first)
 
 
+RESTARTING = [str(n) for n in range(1, 7)] + ["1", "2", "3"]
+
+
 PICKUP = _score(
     attributes(time="4/4", clef=("G", 2)) + note("G", 4),
     note("C", 5, duration=8),
@@ -355,8 +358,9 @@ class TestSelectMeasures:
 
         assert first_pitches(select_measures(score, [2, 2]))[0]["pitch"] == "D4"
 
-    def test_carries_state_into_each_kept_run(self):
-        # Two movements numbered from 1: [2, 2] keeps bar 2 of each, after bars in other keys.
+    @pytest.mark.parametrize(("run", "fifths"), [(1, ["0"]), (2, ["3"])])
+    def test_run_picks_one_movement_and_carries_its_state(self, run, fifths):
+        # Two movements numbered from 1: [2, 2] is in both, so the run names the one to keep.
         score = _score(
             attributes(fifths=0, time="4/4") + note("C", 4, duration=8),
             note("C", 4, duration=8),
@@ -365,10 +369,37 @@ class TestSelectMeasures:
             numbers=["1", "2", "1", "2"],
         )
 
-        root = parse_score(select_measures(score, [2, 2]))
+        root = parse_score(select_measures(score, [2, 2], run=run))
 
         measures = root.find("part").findall("measure")
-        assert [measure.findtext("attributes/key/fifths") for measure in measures] == ["0", "3"]
+        assert [measure.findtext("attributes/key/fifths") for measure in measures] == fifths
+        assert [measure.findtext("attributes/time/beats") for measure in measures] == ["4"]
+
+    def test_restarting_numbers_keep_the_unambiguous_range(self):
+        # Numbers 1 to 6, then 1 to 3: [4, 5] is printed in the first run only.
+        score = _score(*(note("C", 4) for _ in range(9)), numbers=RESTARTING)
+
+        root = parse_score(select_measures(score, [4, 5]))
+
+        assert _numbers(root) == ["4", "5"]
+
+    def test_restarting_numbers_ambiguous_range_is_rejected(self):
+        score = _score(*(note("C", 4) for _ in range(9)), numbers=RESTARTING)
+
+        with pytest.raises(MeasureRangeError) as caught:
+            select_measures(score, [1, 2])
+
+        payload = caught.value.to_payload()
+        assert payload["error_code"] == "INVALID_PARAMETER"
+        assert "run 1: 1-6" in payload["hint"] and "run 2: 1-3" in payload["hint"]
+
+    def test_non_numeric_labels_and_missing_numbers_do_not_crash(self):
+        score = _score(
+            attributes() + note("C", 4), note("D", 4), note("E", 4), note("F", 4), numbers=["0", "X1", "12a", "13"]
+        ).replace('number="X1"', "")
+
+        assert _numbers(parse_score(select_measures(score, [12, 13]))) == ["12a", "13"]
+        assert _numbers(parse_score(select_measures(score, [0, 0]))) == ["0", None]
 
 
 class TestSelectMeasuresErrors:
