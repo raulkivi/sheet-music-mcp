@@ -1,0 +1,81 @@
+"""MusicXML -> ABC -> MusicXML fidelity: one test class per remediation item (ABC-n).
+
+Real music21, no mocks: the conversion is pure Python and the defects live in how the serializer
+and music21's ABC reader agree.
+"""
+
+from __future__ import annotations
+
+import music21
+import pytest
+
+from musicxml_abc_mcp.abc_edit import apply_abc_edit
+from musicxml_abc_mcp.engine import abc_to_musicxml, musicxml_to_abc, validate_abc
+
+from .edit_fixtures import SCORE
+
+
+def _score(musicxml: str):
+    return music21.converter.parseData(musicxml, format="musicxml")
+
+
+def _names(musicxml: str, part: int = 0) -> list[str]:
+    """Spelled pitches of every note of one part, chords flattened, in order."""
+    return [p.nameWithOctave for p in _score(musicxml).parts[part].flatten().pitches]
+
+
+def _abc(body: str, key: str = "C", meter: str = "4/4") -> str:
+    return f"X:1\nT:t\nM:{meter}\nL:1/8\nK:{key}\n{body}\n"
+
+
+def _bar_xml(fifths: int, notes: list[tuple[str, int, int | None]], *, beats: int = 4) -> str:
+    """One bar of quarter notes, (step, octave, alter); alter None writes no <alter>."""
+    body = "".join(
+        f"<note><pitch><step>{step}</step>{'' if alter is None else f'<alter>{alter}</alter>'}"
+        f"<octave>{octave}</octave></pitch><duration>1</duration><type>quarter</type></note>"
+        for step, octave, alter in notes
+    )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1">'
+        '<part-list><score-part id="P1"><part-name>S</part-name></score-part></part-list>'
+        '<part id="P1"><measure number="1"><attributes><divisions>1</divisions>'
+        f"<key><fifths>{fifths}</fifths></key><time><beats>{beats}</beats><beat-type>4</beat-type></time>"
+        f"<clef><sign>G</sign><line>2</line></clef></attributes>{body}</measure></part></score-partwise>"
+    )
+
+
+class TestAccidentalsCarryInTheBar:
+    """ABC-1: music21 applies ABC 2.1 accidental propagation only under ``%abc-2.1``."""
+
+    def test_sharp_carries_to_later_notes_of_the_letter(self):
+        xml = abc_to_musicxml(_abc("^F2 F2 f2 F2 | F8 |]"))["musicxml"]
+        assert _names(xml) == ["F#4", "F#4", "F#5", "F#4", "F4"]
+
+    def test_user_declared_version_is_kept(self):
+        xml = abc_to_musicxml("%abc-1.6\n" + _abc("^F2 F2 F4 |]"))["musicxml"]
+        assert _names(xml) == ["F#4", "F4", "F4"]
+
+    def test_export_declares_the_standard(self):
+        abc = musicxml_to_abc(_bar_xml(0, [("C", 4, None)] * 4))["abc"]
+        assert abc.splitlines()[0] == "%abc-2.1"
+        assert abc.count("%abc-2.1") == 1
+
+    def test_naturals_and_flats_in_e_flat_round_trip(self):
+        xml = _bar_xml(-3, [("B", 4, 0), ("B", 4, 0), ("B", 4, -1), ("B", 4, -1)])
+        back = abc_to_musicxml(musicxml_to_abc(xml)["abc"])["musicxml"]
+        assert _names(back) == ["B4", "B4", "B-4", "B-4"]
+
+    def test_natural_in_another_octave_after_a_sharp(self):
+        xml = _bar_xml(0, [("F", 4, 1), ("F", 5, 0), ("F", 4, 1), ("F", 5, None)])
+        back = abc_to_musicxml(musicxml_to_abc(xml)["abc"])["musicxml"]
+        assert _names(back) == ["F#4", "F5", "F#4", "F5"]
+
+    def test_validate_abc_parses_with_the_standard(self):
+        # Under 2.1 the second F is F sharp, so the bar is fine either way; the check is that
+        # validate_abc accepts a version line it did not add itself.
+        assert validate_abc("%abc-2.1\n" + _abc("^F2 F2 F4 |]"))["valid"] is True
+
+    def test_apply_abc_edit_carries_accidentals(self):
+        result = apply_abc_edit(SCORE, "P1", [2, 2], _abc("^F2 F2 F4 |"))
+        part = _score(result["musicxml"]).parts[0]
+        assert [p.nameWithOctave for p in part.measure(2).pitches] == ["F#4", "F#4", "F#4"]

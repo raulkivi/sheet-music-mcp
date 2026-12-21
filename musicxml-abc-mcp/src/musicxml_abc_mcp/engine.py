@@ -22,6 +22,7 @@ Known limitations (documented here rather than hidden):
 """
 
 import logging
+import re
 from fractions import Fraction
 from typing import Optional, Sequence
 
@@ -30,6 +31,13 @@ from sheet_music_mcp_core.measures import select_measures
 from sheet_music_mcp_core.parts import music21_part_infos, resolve_part
 
 logger = logging.getLogger(__name__)
+
+# music21 applies the ABC 2.1 rules (an accidental carries to later notes of its letter in the
+# bar) only when the text declares the version; without it, it reads ABC 1.3 rules.
+ABC_VERSION_LINE = "%abc-2.1"
+# music21 looks for a version line in the first 100 characters (ABCFile.readstr).
+_VERSION_WINDOW = 100
+_DECLARED_VERSION = re.compile(r"%abc-\d+\.\d+")
 
 
 # ---------------------------------------------------------------------------
@@ -96,7 +104,7 @@ def musicxml_to_abc(
         abc_tunes.append(tune)
         warnings.extend(part_warnings)
 
-    abc_text = "\n\n".join(abc_tunes)
+    abc_text = ABC_VERSION_LINE + "\n" + "\n\n".join(abc_tunes)
     return {
         "abc": abc_text,
         "parts_included": [info.id for _, info in selected],
@@ -125,7 +133,7 @@ def abc_to_musicxml(abc_str: str) -> dict:
         raise ProcessingError("ABC string is empty.", "INVALID_INPUT")
 
     try:
-        result = music21.converter.parseData(abc_str, format="abc")
+        result = parse_abc(abc_str)
     except Exception as e:
         raise ProcessingError(f"Failed to parse ABC: {e}", "INVALID_INPUT")
 
@@ -180,10 +188,23 @@ def validate_abc(abc_str: str) -> dict:
         warnings.append("Missing K: (key) header — required to terminate the header block.")
 
     try:
-        music21.converter.parseData(abc_str, format="abc")
+        parse_abc(abc_str)
         return {"valid": True, "errors": [], "warnings": warnings}
     except Exception as e:
         return {"valid": False, "errors": [str(e)], "warnings": warnings}
+
+
+def parse_abc(abc_str: str):
+    """Parse ABC with music21 under the ABC 2.1 rules, unless the text declares its own version.
+
+    The one entry point to music21's ABC reader: ``abc_to_musicxml``, ``validate_abc`` and
+    ``apply_abc_edit`` (through ``abc_to_musicxml``) all read ABC the same way.
+    """
+    import music21.converter
+
+    if not _DECLARED_VERSION.search(abc_str[:_VERSION_WINDOW]):
+        abc_str = f"{ABC_VERSION_LINE}\n{abc_str}"
+    return music21.converter.parseData(abc_str, format="abc")
 
 
 # ---------------------------------------------------------------------------
@@ -196,22 +217,32 @@ _STEP_LETTERS = {"C": "C", "D": "D", "E": "E", "F": "F", "G": "G", "A": "A", "B"
 
 class _Accidentals:
     """Tracks which letters are altered so naturals are written where ABC would otherwise
-    apply the key signature or an earlier accidental in the bar."""
+    apply the key signature or an earlier accidental in the bar.
+
+    ABC 2.1 (and music21 under ``%abc-2.1``) carries an accidental to the letter in every
+    octave; some readers carry it in its own octave only. A natural is written when either
+    reading would alter the note, so the ABC means the same to both.
+    """
 
     def __init__(self, key_sig=None):
         self.key = {}
         if key_sig is not None:
             self.key = {p.step: (p.alter or 0) for p in key_sig.alteredPitches}
-        self.bar: dict[tuple[str, int], int] = {}
+        self.letter: dict[str, int] = {}
+        self.octave: dict[tuple[str, int], int] = {}
 
     def new_bar(self) -> None:
-        self.bar = {}
+        self.letter = {}
+        self.octave = {}
 
     def needs_natural(self, step: str, octave: int, alter: int) -> bool:
         """Record the note; True when alter 0 must be written as '='."""
-        current = self.bar.get((step, octave), self.key.get(step, 0))
-        self.bar[(step, octave)] = alter
-        return alter == 0 and current != 0
+        in_key = self.key.get(step, 0)
+        by_letter = self.letter.get(step, in_key)
+        by_octave = self.octave.get((step, octave), in_key)
+        self.letter[step] = alter
+        self.octave[(step, octave)] = alter
+        return alter == 0 and (by_letter != 0 or by_octave != 0)
 
 
 def _pitch_to_abc(pitch, accidentals: Optional[_Accidentals] = None) -> str:
