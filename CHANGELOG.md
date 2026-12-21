@@ -6,9 +6,9 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 
 ## Unreleased
 
-Versions: `sheet-music-mcp-core` 0.3.10; `musicxml-abc-mcp` 0.5.2; `omr-mcp` 0.5.2;
-`render-mcp` 0.5.3; `comparer-mcp` 0.5.2; `synth-mcp` 0.5.2; `pitch-mcp` 0.6.1. Every server
-requires core 0.3.10 or later, so publish the core first.
+Versions: `sheet-music-mcp-core` 0.3.11; `musicxml-abc-mcp` 0.5.3; `omr-mcp` 0.5.3;
+`render-mcp` 0.5.4; `comparer-mcp` 0.5.3; `synth-mcp` 0.5.3; `pitch-mcp` 0.6.2. Every server
+requires core 0.3.11 or later, so publish the core first.
 
 ### Added
 
@@ -369,6 +369,23 @@ round trip; not checked with a human voice or a real microphone. Details per ite
 - render-mcp: the app-only score fetch prepares the score on the shared blocking pool.
 
 ### Changed
+
+- **Limits on work and memory (core 0.3.11; patch releases of all six servers).** Small or broken
+  inputs could keep a server busy for hours or exhaust its memory. Now:
+  - Repeats are counted before they are played out. A score that would play more than 5000 bars in
+    a part or 500,000 notes in all is refused by synth-mcp and by comparer-mcp's `expand_repeats`
+    (`INVALID_INPUT`); pitch-mcp uses it as written. OMR results that miss repeat starts can reach
+    this, because each repeat end then goes back to the beginning. Every server refuses a score
+    with an ending numbered for more than 100 times.
+  - comparer-mcp stops a comparison after `COMPARER_MAX_SECONDS` (default 300) with
+    `PROCESSING_FAILED`, and refuses bars or scores too large to align (`INVALID_INPUT`).
+  - musicxml-abc-mcp: `abc_to_musicxml` and `validate_abc` refuse ABC over 65536 characters, the
+    limit `apply_abc_edit` already had.
+  - omr-mcp reads the score Audiveris exports with the `SHEET_MUSIC_MAX_SCORE_BYTES` limit.
+  - pitch-mcp keeps at most 32 sessions open; a further one is refused until one is stopped.
+
+  Check when upgrading: raise `COMPARER_MAX_SECONDS` if you compare very large scores.
+  `render-mcp` 0.5.4 changes only in requiring this core.
 
 - **omr-mcp 0.5.0: image and PDF paths only from the allowed folders (core 0.3.9).** omr-mcp now
   reads sheet-music images and PDFs by path only from its output folder, the folders the MCP
