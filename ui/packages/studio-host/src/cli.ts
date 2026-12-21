@@ -11,6 +11,7 @@ import { SERVER_IDS } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
 import { createStudioHost } from "./host.ts";
 import { startStudioServer } from "./http/server.ts";
 import { checkoutConfig, ConfigError, parseHostConfig, type HostConfig } from "./launchConfig.ts";
+import { ReferenceStore } from "./referenceStore.ts";
 import { createRunFolder, removeStaleRunFolders } from "./runFolders.ts";
 import { stopOnSignals, type SignalSource } from "./shutdown.ts";
 
@@ -44,7 +45,7 @@ sheet-music servers it needs. Press Ctrl+C to stop the page and every server.
                      {"source": "checkout", "directory": "..."}
   --port N           the port on 127.0.0.1 (default: a free port)
   --check            print whether each server is reachable and healthy, then stop
-  --output-root DIR  where the servers write files (default: a new temporary folder, removed after)
+  --output-root DIR  where the servers write files (default: this run's temporary folder, removed after)
   --server-logs      show the servers' own log output
 `;
 
@@ -193,16 +194,17 @@ export async function main(argv: readonly string[], deps: MainDeps = defaultDeps
     page = readFileSync(deps.pageFile, "utf8");
   }
 
-  // Runs killed hard leave their output folders behind; remove those of earlier runs.
+  // Runs killed hard leave their run folders behind; remove those of earlier runs.
   removeStaleRunFolders({ parent: deps.tempDir });
-  const temporary = args.outputRoot === undefined ? createRunFolder(deps.tempDir) : undefined;
-  const outputRoot = temporary ?? resolve(args.outputRoot!);
-  const cleanup = () => {
-    if (temporary !== undefined) rmSync(temporary, { recursive: true, force: true });
-  };
+  // This run's own folder: the reference store (uploads, copied artifacts) and, unless
+  // --output-root names another folder, the servers' output. Removed when the run stops.
+  const runFolder = createRunFolder(deps.tempDir);
+  const outputRoot = args.outputRoot === undefined ? runFolder : resolve(args.outputRoot);
+  const cleanup = () => rmSync(runFolder, { recursive: true, force: true });
   const host = createStudioHost({
     config,
     outputRoot,
+    store: ReferenceStore.create(runFolder),
     connectorOptions: args.serverLogs ? { serverLogs: deps.stderr } : {},
   });
 

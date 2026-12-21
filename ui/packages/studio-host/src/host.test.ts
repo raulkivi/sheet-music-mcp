@@ -1,11 +1,16 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SERVER_IDS, type ServerId } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
-import type { StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
+import { isStudioReference, type StudioReference } from "@sheet-music-mcp/ui-kit/studio/references";
 import { stdioConnector, type Connector, type ServerConnection, type ToolCallResult } from "./connection.ts";
 import { CallLimiter } from "./callLimiter.ts";
 import { createStudioHost, LocalStudioHost } from "./host.ts";
 import type { LaunchSpec } from "./launchConfig.ts";
 import { ServerPool } from "./pool.ts";
+import { ReferenceStore } from "./referenceStore.ts";
 import { fakeSpec, isRunning } from "./testing.ts";
 
 const CLOCK = () => new Date("2026-12-21T10:00:00.000Z");
@@ -23,17 +28,27 @@ function stubConnection(result: ToolCallResult | Error, tools = ["health_check",
   };
 }
 
-function hostWith(connection: ServerConnection, server: ServerId = "render-mcp"): LocalStudioHost {
+const folders: string[] = [];
+
+/** A reference store in a new temporary run folder, removed after the test. */
+function newStore(): ReferenceStore {
+  const folder = mkdtempSync(join(tmpdir(), "studio-host-test-"));
+  folders.push(folder);
+  return ReferenceStore.create(folder);
+}
+
+function hostWith(connection: ServerConnection, server: ServerId = "render-mcp", store: ReferenceStore = newStore()): LocalStudioHost {
   const pool = new ServerPool({
     resolve: (id) => (id === server ? { command: "fake", args: [], env: {} } : undefined),
     connect: async () => connection,
   });
-  return new LocalStudioHost({ pool, clock: CLOCK });
+  return new LocalStudioHost({ pool, clock: CLOCK, store });
 }
 
 const pools: ServerPool[] = [];
 afterEach(async () => {
   await Promise.all(pools.splice(0).map((pool) => pool.stop()));
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
 describe("LocalStudioHost.discover with real child processes", () => {
@@ -45,7 +60,7 @@ describe("LocalStudioHost.discover with real child processes", () => {
     };
     const pool = new ServerPool({ resolve: (server) => specs[server], connect: stdioConnector({ startTimeoutMs: 5_000 }) });
     pools.push(pool);
-    const snapshot = await new LocalStudioHost({ pool, clock: CLOCK }).discover();
+    const snapshot = await new LocalStudioHost({ pool, clock: CLOCK, store: newStore() }).discover();
 
     expect(Object.keys(snapshot.servers).sort()).toEqual([...SERVER_IDS].sort());
     expect(snapshot.servers["render-mcp"]).toEqual({
@@ -67,7 +82,7 @@ describe("LocalStudioHost.discover with real child processes", () => {
       resolve: () => fakeSpec("ok"),
       connect: stdioConnector({ startTimeoutMs: 5_000, onSpawn: (pid) => pids.push(pid) }),
     });
-    const host = new LocalStudioHost({ pool, clock: CLOCK });
+    const host = new LocalStudioHost({ pool, clock: CLOCK, store: newStore() });
     await host.discover();
     expect(pids).toHaveLength(SERVER_IDS.length);
     await host.stop();
@@ -117,7 +132,7 @@ describe("LocalStudioHost.invoke", () => {
 
   it("refuses an unknown server without starting anything", async () => {
     const connect = vi.fn<Connector>();
-    const host = new LocalStudioHost({ pool: new ServerPool({ resolve: () => fakeSpec("ok"), connect }), clock: CLOCK });
+    const host = new LocalStudioHost({ pool: new ServerPool({ resolve: () => fakeSpec("ok"), connect }), clock: CLOCK, store: newStore() });
     const outcome = await host.invoke({ server: "evil-mcp" as ServerId, tool: "health_check" });
     expect(outcome).toMatchObject({ ok: false, state: "failed", error: { code: "TOOL_UNAVAILABLE", recoverable: false } });
     expect(connect).not.toHaveBeenCalled();
@@ -131,19 +146,6 @@ describe("LocalStudioHost.invoke", () => {
       expect(outcome).toMatchObject({ ok: false, state: "failed", error: { code: "TOOL_UNAVAILABLE" } });
     }
     expect(callTool).not.toHaveBeenCalled();
-  });
-
-  it("refuses references and parents, which this phase does not carry", async () => {
-    const reference = { id: "r1" } as unknown as StudioReference;
-    const host = hostWith(stubConnection({ structuredContent: {} }));
-    expect(await host.invoke({ server: "render-mcp", tool: "health_check", refs: { musicxml: reference } })).toMatchObject({
-      ok: false,
-      error: { code: "TOOL_UNAVAILABLE" },
-    });
-    expect(await host.invoke({ server: "render-mcp", tool: "health_check", parent: reference })).toMatchObject({
-      ok: false,
-      error: { code: "TOOL_UNAVAILABLE" },
-    });
   });
 
   it("refuses arguments larger than the request bound", async () => {
@@ -209,7 +211,7 @@ describe("LocalStudioHost call limits", () => {
       },
     };
     const limiter = new CallLimiter({ maxConcurrent: 4, maxQueued: 4, timeoutMs: 40 });
-    const host = new LocalStudioHost({ pool: poolFor(connection), clock: CLOCK, limiter });
+    const host = new LocalStudioHost({ pool: poolFor(connection), clock: CLOCK, limiter, store: newStore() });
     const outcome = await host.invoke({ server: "render-mcp", tool: "health_check" });
     expect(outcome).toMatchObject({ ok: false, state: "failed", error: { code: "SERVER_UNAVAILABLE" } });
     expect(seen?.aborted).toBe(true);
@@ -233,7 +235,7 @@ describe("LocalStudioHost call limits", () => {
       },
     };
     const limiter = new CallLimiter({ maxConcurrent: 2, maxQueued: 2, timeoutMs: 10_000 });
-    const host = new LocalStudioHost({ pool: poolFor(connection), clock: CLOCK, limiter });
+    const host = new LocalStudioHost({ pool: poolFor(connection), clock: CLOCK, limiter, store: newStore() });
     const calls = Array.from({ length: 5 }, () => host.invoke({ server: "render-mcp", tool: "health_check" }));
     while (release.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -252,15 +254,197 @@ describe("LocalStudioHost call limits", () => {
 });
 
 describe("LocalStudioHost methods of later phases", () => {
-  it("settles read, deliver, importFiles and ask with unavailable outcomes", async () => {
+  it("settles ask with the assistant unavailable, and importFiles with the page's own picker", async () => {
     const host = hostWith(stubConnection({}));
-    const reference = { id: "r1" } as unknown as StudioReference;
-    expect(await host.read(reference)).toMatchObject({ ok: false, error: { code: "SERVER_UNAVAILABLE" } });
-    expect(await host.deliver({ reference })).toMatchObject({ ok: false, error: { code: "SERVER_UNAVAILABLE" } });
-    expect(await host.importFiles({ accept: ["score"] })).toMatchObject({ ok: false, error: { code: "SERVER_UNAVAILABLE" } });
+    expect(await host.importFiles({ accept: ["score"] })).toMatchObject({ ok: false, error: { code: "FEATURE_UNAVAILABLE" } });
     expect(
       await host.ask({ kind: "chat", text: "hi", sessionId: "s", contextVersion: "c", history: [], context: {} }),
     ).toMatchObject({ ok: false, error: { code: "ASSISTANT_UNAVAILABLE" } });
+  });
+});
+
+const SCORE_TYPE = "application/vnd.recordare.musicxml+xml";
+const SCORE_TEXT = '<?xml version="1.0"?><score-partwise version="4.0"><part-list/></score-partwise>';
+const PDF_BYTES = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(3000, 7)]);
+const CONTRACTS = fileURLToPath(new URL("../../../test/fixtures/contracts/", import.meta.url));
+
+/** A connection whose tools answer from a script; records every call with its arguments. */
+function scripted(answers: Record<string, (args: Record<string, unknown>) => ToolCallResult | Promise<ToolCallResult>>) {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const connection: ServerConnection = {
+    ...stubConnection({}, ["health_check", ...Object.keys(answers)]),
+    callTool: async (name, args) => {
+      calls.push({ name, args });
+      const answer = answers[name];
+      if (answer === undefined) throw new Error(`no answer for ${name}`);
+      return answer(args);
+    },
+  };
+  return { connection, calls };
+}
+
+/** render-mcp's get_pdf and read_pdf_chunk over PDF_BYTES, 1000 bytes per chunk. */
+function pdfTools(bytes: Buffer = PDF_BYTES) {
+  return {
+    get_pdf: () => ({ structuredContent: { pdf_id: "server-pdf-7", byte_length: bytes.length, page_count: 1, backend: "verovio" } }),
+    read_pdf_chunk: (args: Record<string, unknown>) => {
+      const offset = args.offset as number;
+      const slice = bytes.subarray(offset, offset + 1000);
+      return {
+        structuredContent: {
+          artifact_id: args.pdf_id,
+          offset,
+          length: slice.length,
+          byte_length: bytes.length,
+          eof: offset + slice.length >= bytes.length,
+          data_b64: slice.toString("base64"),
+        },
+      };
+    },
+  };
+}
+
+async function uploadedScore(host: LocalStudioHost, name = "Ave verum.musicxml", text = SCORE_TEXT): Promise<StudioReference> {
+  const outcome = await host.importUpload({ kind: "score", name, bytes: Buffer.from(text) });
+  if (!outcome.ok) throw new Error(outcome.error.error);
+  return outcome.references[0]!;
+}
+
+describe("LocalStudioHost.importUpload (phase 3)", () => {
+  it("stores an uploaded score in its own folder under a name it chooses and returns an opaque reference", async () => {
+    const store = newStore();
+    const host = hostWith(stubConnection({}), "render-mcp", store);
+    const outcome = await host.importUpload({ kind: "score", name: "../../Ave verum.musicxml", bytes: Buffer.from(SCORE_TEXT) });
+    expect(outcome).toMatchObject({ ok: true, references: [{ kind: "score", version: 1, mediaType: SCORE_TYPE, label: "Ave verum", provenance: { origin: "host" } }] });
+    if (!outcome.ok) return;
+    const [reference] = outcome.references;
+    expect(isStudioReference(reference)).toBe(true);
+    expect(readdirSync(store.folder)).toEqual([reference!.id]);
+    expect(readFileSync(join(store.folder, reference!.id), "utf8")).toBe(SCORE_TEXT);
+  });
+
+  it("refuses content that is not a score, a kind it does not import, and a file over the bound", async () => {
+    const store = newStore();
+    const pool = new ServerPool({ resolve: () => undefined, connect: async () => stubConnection({}) });
+    const host = new LocalStudioHost({ pool, store, maxUploadBytes: 1024 });
+    expect(await host.importUpload({ kind: "score", name: "a.musicxml", bytes: Buffer.from("<html></html>") })).toMatchObject({ ok: false, error: { code: "UNSUPPORTED_FORMAT" } });
+    expect(await host.importUpload({ kind: "source-image", name: "a.png", bytes: Buffer.from("x") })).toMatchObject({ ok: false, error: { code: "UNSUPPORTED_FORMAT" } });
+    const large = await host.importUpload({ kind: "score", name: "a.musicxml", bytes: Buffer.from(`<score-partwise>${"x".repeat(2000)}</score-partwise>`) });
+    expect(large).toMatchObject({ ok: false, error: { code: "FILE_TOO_LARGE", error: expect.stringMatching(/1 KiB/) } });
+    expect(readdirSync(store.folder)).toEqual([]);
+  });
+});
+
+describe("LocalStudioHost.invoke with references (phase 3)", () => {
+  it("sends the referenced score's text to render_page_svg and returns the page", async () => {
+    const page = { svg: "<svg/>", page: 1, page_count: 2 };
+    const { connection, calls } = scripted({ render_page_svg: () => ({ structuredContent: page }) });
+    const host = hostWith(connection);
+    const score = await uploadedScore(host);
+    const outcome = await host.invoke({ server: "render-mcp", tool: "render_page_svg", args: { page: 1, width_px: 800, zoom: 1 }, refs: { musicxml: score } });
+    expect(outcome).toEqual({ ok: true, state: "succeeded", data: page, references: [] });
+    expect(calls).toEqual([{ name: "render_page_svg", args: { page: 1, width_px: 800, zoom: 1, musicxml: SCORE_TEXT } }]);
+  });
+
+  it("replays render-mcp's recorded render_page_svg result (UIP-2) as the page reads it", async () => {
+    const recorded = JSON.parse(readFileSync(join(CONTRACTS, "render-mcp", "render_page_svg.json"), "utf8")) as ToolCallResult;
+    const host = hostWith(scripted({ render_page_svg: () => recorded }).connection);
+    const outcome = await host.invoke({ server: "render-mcp", tool: "render_page_svg", args: { musicxml: SCORE_TEXT, page: 1, width_px: 800, zoom: 1 } });
+    expect(outcome).toEqual({ ok: true, state: "succeeded", data: recorded.structuredContent, references: [] });
+    expect(outcome.ok && typeof outcome.data.svg === "string" && typeof outcome.data.page_count === "number").toBe(true);
+  });
+
+  it("refuses a path input and an outdated parent before calling the server", async () => {
+    const { connection, calls } = scripted(pdfTools());
+    const store = newStore();
+    const host = hostWith(connection, "render-mcp", store);
+    const score = await uploadedScore(host);
+    expect(await host.invoke({ server: "render-mcp", tool: "render_page_svg", args: { musicxml_path: "/home/singer/a.musicxml", page: 1, width_px: 800, zoom: 1 } })).toMatchObject({
+      ok: false,
+      state: "failed",
+      error: { code: "PATH_REJECTED" },
+    });
+    store.add({ kind: "score", mediaType: SCORE_TYPE, bytes: Buffer.from(SCORE_TEXT), continues: score, provenance: { origin: "musicxml-abc-mcp", parent: score.id } });
+    expect(await host.invoke({ server: "render-mcp", tool: "get_pdf", parent: score, refs: { musicxml: score } })).toMatchObject({
+      ok: false,
+      error: { code: "STALE_REFERENCE" },
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("copies get_pdf's artifact through read_pdf_chunk and hands the page a PDF reference in place of the server's id", async () => {
+    const { connection, calls } = scripted(pdfTools());
+    const host = hostWith(connection);
+    const score = await uploadedScore(host);
+    const outcome = await host.invoke({ server: "render-mcp", tool: "get_pdf", parent: score, refs: { musicxml: score } });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    const [pdf] = outcome.references;
+    expect(outcome.references).toHaveLength(1);
+    expect(isStudioReference(pdf)).toBe(true);
+    expect(pdf).toMatchObject({ kind: "pdf", mediaType: "application/pdf", version: 1, label: "Ave verum", provenance: { origin: "render-mcp", tool: "get_pdf", parent: score.id } });
+    expect(outcome.data).toEqual({ pdf_id: pdf!.id, byte_length: PDF_BYTES.length, page_count: 1, backend: "verovio" });
+    expect(JSON.stringify(outcome)).not.toContain("server-pdf-7");
+    expect(calls.map((call) => call.name)).toEqual(["get_pdf", "read_pdf_chunk", "read_pdf_chunk", "read_pdf_chunk", "read_pdf_chunk"]);
+    expect(calls[0]!.args).toEqual({ musicxml: SCORE_TEXT });
+    expect(calls[1]!.args).toEqual({ pdf_id: "server-pdf-7", offset: 0, length: 1024 * 1024 });
+
+    const read = await host.read(pdf!);
+    expect(read).toEqual({ ok: true, reference: pdf, mediaType: "application/pdf", content: { encoding: "base64", base64: PDF_BYTES.toString("base64") } });
+  });
+
+  it("refuses an artifact larger than the bound and keeps nothing of it", async () => {
+    const store = newStore();
+    const pool = new ServerPool({ resolve: () => ({ command: "fake", args: [], env: {} }), connect: async () => scripted(pdfTools()).connection });
+    const host = new LocalStudioHost({ pool, store, maxArtifactBytes: 2048 });
+    const score = await uploadedScore(host);
+    const outcome = await host.invoke({ server: "render-mcp", tool: "get_pdf", refs: { musicxml: score } });
+    expect(outcome).toMatchObject({ ok: false, error: { code: "FILE_TOO_LARGE" } });
+    expect(readdirSync(store.folder)).toEqual([score.id]);
+  });
+
+  it("discards the product of a call aborted while its artifact is read", async () => {
+    const store = newStore();
+    const controller = new AbortController();
+    const tools = pdfTools();
+    const { connection } = scripted({
+      ...tools,
+      read_pdf_chunk: (args) => {
+        controller.abort();
+        return tools.read_pdf_chunk(args);
+      },
+    });
+    const host = hostWith(connection, "render-mcp", store);
+    const score = await uploadedScore(host);
+    const outcome = await host.invoke({ server: "render-mcp", tool: "get_pdf", refs: { musicxml: score } }, { signal: controller.signal });
+    expect(outcome).toMatchObject({ ok: false, state: "canceled", error: { code: "CANCELED" } });
+    expect(readdirSync(store.folder)).toEqual([score.id]);
+  });
+});
+
+describe("LocalStudioHost.read and deliver (phase 3)", () => {
+  it("reads a score as text and refuses a reference it did not issue", async () => {
+    const host = hostWith(stubConnection({}));
+    const score = await uploadedScore(host);
+    expect(await host.read(score)).toEqual({ ok: true, reference: score, mediaType: SCORE_TYPE, content: { encoding: "text", text: SCORE_TEXT } });
+    expect(await host.read({ ...score, version: 3 })).toMatchObject({ ok: false, error: { code: "RESOURCE_NOT_FOUND" } });
+    expect(await host.read("../etc/passwd" as unknown as StudioReference)).toMatchObject({ ok: false, error: { code: "RESOURCE_NOT_FOUND" } });
+    const controller = new AbortController();
+    controller.abort();
+    expect(await host.read(score, { signal: controller.signal })).toMatchObject({ ok: false, error: { code: "CANCELED" } });
+  });
+
+  it("names a delivery from the base name it was given, with the kind's extension, and writes nothing", async () => {
+    const store = newStore();
+    const host = hostWith(stubConnection({}), "render-mcp", store);
+    const score = await uploadedScore(host);
+    expect(await host.deliver({ reference: score, name: "../../outside/Ave.musicxml" })).toEqual({
+      ok: true,
+      receipt: { referenceId: score.id, name: "Ave.musicxml", mediaType: SCORE_TYPE },
+    });
+    expect(await host.deliver({ reference: score })).toMatchObject({ ok: true, receipt: { name: "Ave verum v1.musicxml" } });
+    expect(await host.deliver({ reference: { ...score, id: "ref-other" } })).toMatchObject({ ok: false, error: { code: "RESOURCE_NOT_FOUND" } });
+    expect(readdirSync(store.folder)).toEqual([score.id]);
   });
 });
 
@@ -280,6 +464,7 @@ describe("createStudioHost", () => {
       connect,
       fileExists: (path) => path === "/repo/render-mcp/pyproject.toml",
       clock: CLOCK,
+      store: newStore(),
     });
     const snapshot = await host.discover();
     expect(snapshot.servers["render-mcp"].availability).toBe("reachable");

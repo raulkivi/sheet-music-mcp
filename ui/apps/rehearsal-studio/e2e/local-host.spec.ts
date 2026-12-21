@@ -3,7 +3,9 @@
 // the servers the host started. The servers are the Node fake MCP server of the studio-host tests,
 // so no Python is needed. Run `npm run build` first, as for every spec.
 
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import type { ServerId } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
@@ -12,6 +14,7 @@ import { LocalStudioHost } from "../../../packages/studio-host/src/host.ts";
 import { startStudioServer, type StudioServer } from "../../../packages/studio-host/src/http/server.ts";
 import type { LaunchSpec } from "../../../packages/studio-host/src/launchConfig.ts";
 import { ServerPool } from "../../../packages/studio-host/src/pool.ts";
+import { ReferenceStore } from "../../../packages/studio-host/src/referenceStore.ts";
 import { fakeSpec } from "../../../packages/studio-host/src/testing.ts";
 
 const PAGE = fileURLToPath(new URL("../../../dist/rehearsal-studio.html", import.meta.url));
@@ -23,16 +26,19 @@ const FAKES: Partial<Record<ServerId, LaunchSpec>> = {
 
 let host: LocalStudioHost;
 let server: StudioServer;
+let runFolder: string;
 
 test.beforeAll(async () => {
+  runFolder = mkdtempSync(join(tmpdir(), "studio-host-e2e-"));
   const pool = new ServerPool({ resolve: (id) => FAKES[id], connect: stdioConnector({ startTimeoutMs: 10_000 }) });
-  host = new LocalStudioHost({ pool });
+  host = new LocalStudioHost({ pool, store: ReferenceStore.create(runFolder) });
   server = await startStudioServer({ host, page: readFileSync(PAGE, "utf8") });
 });
 
 test.afterAll(async () => { // codespell:ignore afterall
   await server?.close();
   await host?.stop();
+  if (runFolder !== undefined) rmSync(runFolder, { recursive: true, force: true });
 });
 
 test("the local host serves the page and its Setup tab shows the servers it started", async ({ page }) => {
