@@ -1026,6 +1026,9 @@ def health_check() -> dict:
             mx_result = abc_to_musicxml(abc_text)
             if not mx_result.get("musicxml") or "<score-partwise" not in mx_result["musicxml"]:
                 raise ValueError("abc_to_musicxml returned invalid MusicXML")
+            difference = _first_difference(_SMOKE_MUSICXML, mx_result["musicxml"])
+            if difference:
+                raise ValueError(f"the round trip changed the music: {difference}")
             result["checks"]["round_trip"] = {"ok": True}
         except Exception as e:
             result["checks"]["round_trip"] = {"ok": False, "error": str(e)}
@@ -1058,16 +1061,66 @@ _SMOKE_MUSICXML = """\
     <measure number="1">
       <attributes>
         <divisions>4</divisions>
-        <key><fifths>0</fifths></key>
+        <key><fifths>-3</fifths></key>
         <time><beats>4</beats><beat-type>4</beat-type></time>
       </attributes>
       <note>
-        <pitch><step>C</step><octave>4</octave></pitch>
+        <pitch><step>F</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>4</duration><type>quarter</type><accidental>sharp</accidental>
+      </note>
+      <note>
+        <pitch><step>F</step><alter>1</alter><octave>4</octave></pitch>
         <duration>4</duration><type>quarter</type>
+      </note>
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>8</duration><tie type="start"/><type>half</type><accidental>natural</accidental>
+        <notations><tied type="start"/></notations>
+      </note>
+    </measure>
+    <measure number="2">
+      <note>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>8</duration><tie type="stop"/><type>half</type>
+        <notations><tied type="stop"/></notations>
+      </note>
+      <note>
+        <pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch>
+        <duration>8</duration><type>half</type>
       </note>
     </measure>
   </part>
 </score-partwise>"""
+
+
+def _notes_by_measure(musicxml_str: str) -> list[list[tuple]]:
+    """Per measure: (pitch or "rest", quarter length, tie) of each note, for the smoke check."""
+    from music21 import converter
+
+    part = converter.parseData(musicxml_str, format="musicxml").parts[0]
+    return [
+        [
+            (
+                " ".join(p.nameWithOctave for p in getattr(n, "pitches", ())) or "rest",
+                float(n.quarterLength),
+                n.tie.type if n.tie is not None else None,
+            )
+            for n in measure.recurse().notesAndRests
+            if not n.style.hideObjectOnPrint
+        ]
+        for measure in part.getElementsByClass("Measure")
+    ]
+
+
+def _first_difference(expected: str, actual: str) -> str | None:
+    """The first measure whose notes differ between two scores, described; None when equal."""
+    before, after = _notes_by_measure(expected), _notes_by_measure(actual)
+    if len(before) != len(after):
+        return f"{len(before)} measures became {len(after)}"
+    for number, (old, new) in enumerate(zip(before, after), 1):
+        if old != new:
+            return f"measure {number} had {old}, now {new}"
+    return None
 
 
 def _require_music21():
