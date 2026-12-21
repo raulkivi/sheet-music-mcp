@@ -76,3 +76,37 @@ class TestPartLevel:
         diffs = compare_time_signatures(ref, tgt)
 
         assert [(d.measure_number, d.reference_value, d.target_value) for d in diffs] == [(2, "4/4", "3/4")]
+
+
+class TestKeyMode:
+    """CMP-6: a key with a mode equals the same key signature written without one."""
+
+    def test_one_sharp_major_against_one_sharp_without_mode_is_no_difference(self):
+        ref = _part_with_measures(_measure(1, [key.Key("G")]))
+        tgt = _part_with_measures(_measure(1, [key.KeySignature(1)]))
+
+        assert compare_key_signatures(ref, tgt) == []
+        assert compare_key_signatures(tgt, ref) == []
+
+    def test_same_sharps_with_different_modes_differ(self):
+        ref = _part_with_measures(_measure(1, [key.Key("G")]))
+        tgt = _part_with_measures(_measure(1, [key.Key("e")]))
+
+        diffs = compare_key_signatures(ref, tgt)
+
+        assert [(d.reference_value, d.target_value) for d in diffs] == [("G major", "e minor")]
+
+    def test_different_sharps_differ_even_without_modes(self):
+        ref = _part_with_measures(_measure(1, [key.Key("G")]))
+        tgt = _part_with_measures(_measure(1, [key.KeySignature(2)]))
+
+        assert len(compare_key_signatures(ref, tgt)) == 1
+
+    def test_engine_mode_in_one_score_only_is_no_difference(self):
+        def doc(mode):
+            return score(part("P1", "Soprano", bar("1", "G4", "A4", "B4", "C5", key=1, mode=mode, time="4/4")))
+
+        result = compare(doc("major"), doc(None))
+
+        assert result.part_diffs[0].key_sig_diffs == []
+        assert result.summary.key_signature_diffs == 0
