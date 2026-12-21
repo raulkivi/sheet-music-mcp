@@ -1,6 +1,6 @@
 # musicxml-abc-mcp Requirements
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Purpose
 
@@ -19,20 +19,43 @@ The server MUST convert a MusicXML document to ABC notation (standard v2.1).
 - All parts MUST be included by default
 - If a `part` filter is supplied (part ID, name or voice), only that part MUST appear in the output
 - If the requested part matches no part, or several, the server MUST return `INVALID_PARAMETER` with the valid parts in `choices`
+- Each staff of a multi-staff part MUST be its own tune, named by its staff ID (`P2-Staff1`); the
+  score-part ID (`P2`) or the part's name MUST select all its staves (ABC-15)
 - The output MUST be valid ABC that music21 can parse back to a score
+- The output MUST start with `%abc-2.1` and MUST write an accidental wherever the pitch differs
+  from what the key signature and the earlier notes of that letter in the bar imply (ABC-1)
+- Several voices in one bar MUST be written as overlays (`&`), with `x` for a voice's gaps; notes
+  that overlap inside one voice are dropped with a warning, never replaced by a rest (ABC-2)
+- Grace notes MUST be written as grace groups (`{D}`, `{/D}` for slashed) (ABC-5)
+- Modal keys MUST be written with their mode (`K:Ddor`); locrian is written by its signature (ABC-6)
+- Ties MUST be written as `-`, on chords too (ABC-8)
+- Meter, key and tempo changes MUST be written as inline fields at the start of their bar, repeat
+  bar lines as `|:`, `:|`, `::`, and endings as `|1`, `:|2` (ABC-10)
+- Each tune MUST carry `T:<title> - <part name>` when the score has a title (ABC-11)
+- `Q:` MUST carry the beat unit of the score's tempo (`Q:3/8=60`) (ABC-12)
 
 ### FR-2 — ABC to MusicXML conversion
 
 The server MUST convert an ABC notation string to a MusicXML document.
 
 - The output MUST be valid MusicXML parseable by music21
+- ABC 2.1 accidental rules MUST apply (an accidental carries to later notes of its letter in the
+  bar, in every octave), whatever the input's version line (ABC-1)
+- Several tunes MUST become parts that all start at offset 0 (ABC-3), named from their `T:` line
+  (`Title - Soprano` gives title "Title", part "Soprano") with stable IDs `P1`..`Pn` (ABC-11)
+- Measures MUST be numbered from 1, or from 0 when the first bar is shorter than the meter (ABC-4)
+- Overlays (`&`), spacers (`x`), grace groups, chord ties, inline `[K:]`, `[M:]`, `[Q:]` fields
+  and modal keys MUST be read (ABC-2, ABC-5, ABC-6, ABC-8, ABC-10)
+- A tune header with neither `L:` nor `M:` MUST be read with `L:1/8` (ABC 2.1 3.1.7) (ABC-14)
 
 ### FR-3 — ABC validation
 
 The server MUST accept an ABC string and return whether it is syntactically valid, along with any parse errors or warnings.
 
 - Validation MUST NOT require a MusicXML reference
-- Errors MUST include line number where available
+- Errors MUST include line number where available. Static checks run before music21 and give
+  `Line N:` messages: an unknown key in `K:` and a letter that is not a note are errors; a bar
+  longer than its meter is a warning (ABC-14)
 
 ### FR-3a — Score references (UX Wave 2)
 
@@ -71,7 +94,9 @@ Scores MAY be passed and returned as file paths instead of inline text
 The server MUST replace a range of bars of one part with edited ABC and keep the rest of the score.
 
 - Inputs: the score (`musicxml` or `musicxml_path`, read with `references.load_score`), `part`
-  (the shared part resolver; MusicXML score-part IDs), `measures: [start, end]` (printed numbers,
+  (the shared part resolver; MusicXML score-part IDs, and staff IDs `P2-Staff1` of a multi-staff
+  part, as `musicxml_to_abc` returns them: such an edit replaces that staff only and keeps the
+  others), `measures: [start, end]` (printed numbers,
   as FR-3b) and `abc` (one tune, one part). Output through `references.deliver_score`
   (`return: auto|path|inline`).
 - Every other part MUST stay byte-identical, and so MUST the header (declaration, DOCTYPE,
@@ -85,10 +110,16 @@ The server MUST replace a range of bars of one part with edited ABC and keep the
   right bar lines, and tempo, rehearsal, segno and coda directions before its first note. Key,
   time, clef and tempo from the ABC header MUST NOT be written into the score.
 - Durations MUST be rescaled to the part's `divisions`. A tie across an ABC bar line MUST keep its
-  stop.
+  stop. Without `L:`, the unit length MUST be the one the tune's `M:` implies (L:1/16 below 3/4).
+- A new note whose onset, pitch and duration equal an original note of the same bar MUST keep that
+  note's ties, notations, lyrics and the directions before it; a tie, slur or hairpin end is kept
+  only when its other end is kept or lies outside the range (ABC-9). An unchanged export applied
+  again MUST leave the part's notations unchanged and give no warnings.
 - The result MUST carry `warnings[]` in the shared contract
   ([conventions: Warnings](../../docs/conventions.md#warnings)): `DYNAMICS_DROPPED`,
-  `LYRICS_DROPPED` and `ARTICULATION_DROPPED` when an edited bar had them and the edit has none, and
+  `LYRICS_DROPPED`, `ARTICULATION_DROPPED`, `TIES_DROPPED`, `SLURS_DROPPED` and `NOTATION_DROPPED`
+  when an edited bar keeps fewer of them than it had (the message gives the count kept), also on
+  the untouched bar holding a tie, slur or hairpin end whose partner the edit removed, and
   `MEASURE_DURATION_MISMATCH` when an edited bar's length differs from the original bar.
 - A reversed or out-of-range `measures`, or an unknown or ambiguous part, MUST return
   `INVALID_PARAMETER` (with `hint` or `choices`). ABC that fails to parse, several tunes or voices,
@@ -132,15 +163,25 @@ unchanged.
 
 ### NFR-1 — Round-trip fidelity
 
-A MusicXML → ABC → MusicXML round-trip MUST preserve note pitches and durations. The note count in the output MUST be within ±2% of the input note count.
+A MusicXML -> ABC -> MusicXML round-trip MUST preserve, per part, the part name, the bar count, the
+printed bar numbers and, for every note, rest and chord, its pitches, duration, tie and voice. It
+MUST also preserve the title, key, meter and tempo changes, and repeats with endings. The shared
+SATB corpus is checked with `sheet_music_mcp_core.testing.assert_same_content`, and a second
+round trip MUST give the same ABC.
 
-The following are NOT required to survive a round-trip:
-- Dynamic markings (forte, piano, crescendo, etc.)
-- Complex articulations (trills, ornaments, fingerings)
+The following are NOT required to survive a round-trip (not exported yet):
+- Dynamic markings and hairpins
+- Slurs, articulations, fermatas, ornaments, fingerings
 - Lyrics
-- Rehearsal marks
+- Segno, coda, D.C./D.S., text directions and rehearsal marks
 
-These losses MUST be documented in the tool response via the `warnings` field and in the README.
+Each kind present MUST be named once in `warnings` ("... (first in measure N)"); the loss report
+(`loss_report.py`) is the single place that lists them. Known, tested limits of what is kept:
+grace notes come back slashed; hidden rests come back as gaps (`<forward>`); voices are
+renumbered 1..n; locrian is written by its major signature; a K:/M:/Q: change in the middle of a
+bar of user ABC applies from the start of that bar; music21 does not read `||` back; an ending
+spanning several bars before `:|` is read only in the `|1 ... :|2` form; grace notes after the
+last note of a bar are dropped with a warning.
 
 ### NFR-2 — Compactness
 
@@ -190,7 +231,7 @@ Input:
 Output:
   abc              string        ABC notation string
   parts_included   list[string]  MusicXML score-part ids of the parts included (e.g. "P1")
-  warnings         list[string]  known lossy conversions (e.g. dynamics dropped)
+  warnings         list[string]  one per kind of marking ABC does not carry, with its first measure
 ```
 
 ### IR-3 — Tool: `abc_to_musicxml`
@@ -248,8 +289,8 @@ Input:
 
 Output:
   valid     boolean
-  errors    list[string]  parse errors with line numbers where available
-  warnings  list[string]  non-fatal issues (e.g. missing recommended headers)
+  errors    list[string]  parse errors, "Line N: ..." for the static checks
+  warnings  list[string]  non-fatal issues (e.g. a bar longer than its meter, with its line)
 ```
 
 ### IR-5 — Tool: `list_capabilities`
@@ -395,6 +436,17 @@ Integration tests MUST:
   and assert the other parts are identical and the edited bars keep their pitches
 - Assert the `warnings` field is populated when dynamic markings are present in the input
 
+Default-run (no backend beyond music21) content checks:
+
+- `tests/test_round_trip_corpus.py`: every score of the shared SATB corpus round-trips with
+  `assert_same_content` (part names strict) and a second round trip gives the same ABC
+- `tests/test_abc_fidelity.py`: one test class per ABC-1 to ABC-12 defect
+- `tests/test_abc_edit_notations.py`: an unchanged export of bars 2-3 of every corpus part applied
+  with `apply_abc_edit` keeps every notation count and gives no warnings
+- `tests/test_multi_staff.py`: every ID one tool returns is accepted by the other (ABC-15)
+- `tests/test_health_round_trip.py`: `health_check` is degraded when its round trip changes notes
+
 ### TR-3 — Test fixtures
 
 A simple MusicXML fixture and a 4-part SATB MXL fixture MUST be committed to `tests/fixtures/`.
+The content tests also use the shared corpus `../tests/fixtures/scores/` (12 SATB scores).

@@ -2,7 +2,37 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Proposed. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
+**Status:** ABC-1 to ABC-15 done (2026-12-21); two P3 improvements done, three deferred.
+Index: [docs/remediation/README.md](../../docs/remediation/README.md).
+
+## Outcome
+
+Every item was reproduced with a failing test before the fix. The commits are on top of
+origin/main 790aa06 (wave 1).
+
+| ID | Outcome | Commit |
+|----|---------|--------|
+| ABC-1 | Done | 1d17a0a musicxml-abc: read and write ABC under the 2.1 accidental rules (ABC-1) |
+| ABC-2 | Done | 1cb3065 musicxml-abc: export and import voices on one staff as ABC overlays (ABC-2) |
+| ABC-3 | Done | 592ad68 musicxml-abc: import the tunes of a multi-part ABC side by side (ABC-3) |
+| ABC-4 | Done | 9d2c2fd musicxml-abc: number imported ABC bars from 1 unless the first is a pickup (ABC-4) |
+| ABC-5 | Done; grace notes after a bar's last note are dropped with a warning | 79c62e1 musicxml-abc: write grace notes as ABC grace groups (ABC-5) |
+| ABC-6 | Done; locrian written by its signature | 8a288a1 musicxml-abc: write modal keys with their ABC mode (ABC-6) |
+| ABC-7 | Done | bf4c594 musicxml-abc: name every kind of marking the ABC export drops (ABC-7) |
+| ABC-8 | Done | ec9072f musicxml-abc: write and read back ties, chord ties included (ABC-8) |
+| ABC-9 | Done | 854507b musicxml-abc: keep the notations of notes an ABC edit leaves unchanged (ABC-9) |
+| ABC-10 | Done | 3489247 musicxml-abc: write and read meter, key and tempo changes, repeats and endings (ABC-10) |
+| ABC-11 | Done | 89df4c4 musicxml-abc: keep the title and part names of multi-part ABC (ABC-11) |
+| ABC-12 | Done | 8503771 musicxml-abc: write the tempo with its beat unit (ABC-12) |
+| ABC-13 | Done | 883e2be musicxml-abc: read a tuplet specifier as one token when splitting bars (ABC-13) |
+| ABC-14 | Done | bca8631 musicxml-abc: check keys, note letters and bar lengths in validate_abc (ABC-14) |
+| ABC-15 | Done | ed30a81 musicxml-abc: one part ID scheme for multi-staff parts in export and edit (ABC-15) |
+| Corpus | Done | da42ae0 musicxml-abc: round-trip the shared SATB corpus in the default run |
+| P3 `health_check` | Done | a663f06 musicxml-abc: health_check compares the notes of its round trip (ABC P3) |
+| P3 `M:` in edits | Done | 1201883 musicxml-abc: keep the meter's default unit length when splitting edit bars (ABC P3) |
+| P3 lyrics `w:` | Deferred: a new export and import feature (verses, hyphens, melisma), larger than a defect fix | - |
+| P3 decorations | Deferred: needs music21 read-back checks per decoration; the losses are named in `warnings` meanwhile | - |
+| P3 APP-10 `abc_id` | Deferred: belongs to the MCP Apps plan and the workbench page | - |
 
 ## Scope
 
@@ -56,7 +86,8 @@ MCP-free engine with music21 10.5.2. Priorities and working rules are defined in
 
 ## Dependencies
 
-- Release Q1: no MXL fixtures are committed, so all six integration tests skip. ABC-1 to ABC-12
+- Release Q1 (resolved: the shared corpus is committed and the six integration tests run): no
+  MXL fixtures were committed, so all six integration tests skipped. ABC-1 to ABC-12
   need a committed corpus and a content-level round-trip comparison (Release Q2).
 - Core C4 and C5 for ABC-4 and ABC-12.
 

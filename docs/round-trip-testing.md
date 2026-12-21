@@ -1,7 +1,7 @@
 # Round-Trip Testing Across MCP Servers
 
 Analysis date: 2026-08-16
-**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 Note: comparer-mcp now has `compare_scores(detail="summary"|"changes"|"report"|"full")`. `compare_musicxml`, `compare_musicxml_files`, `quick_similarity`, `list_changes` and `generate_comparison_report` are deprecated aliases of it; the loops below work with either.
 
@@ -82,6 +82,16 @@ loop, so it isn't actionable without adding one.
 instead of a parse-only smoke test. ABC notation drops or approximates things MusicXML
 carries (articulations, some voicing/layout detail); a parse-success check can't catch
 that kind of semantic drift, but a structured diff would.
+
+**Status (2026-12-21, remediation ABC-1 to ABC-15):** the default test run of musicxml-abc-mcp
+round-trips all 12 scores of `tests/fixtures/scores/` and compares them with
+`sheet_music_mcp_core.testing.assert_same_content` (part names, bar counts and numbers, and the
+pitches, duration, tie and voice of every event), and checks that a second round trip gives the
+same ABC (`musicxml-abc-mcp/tests/test_round_trip_corpus.py`). What ABC does not carry is named
+in `warnings` and listed in `musicxml-abc-mcp/docs/requirements.md` (NFR-1). `health_check`
+compares the pitches, durations and ties of each measure of its smoke round trip and reports
+`degraded` on a difference. A similarity score through comparer-mcp is not used: the content
+digest is stricter and needs no second server.
 
 ---
 
@@ -210,6 +220,9 @@ boolean; at least one fixture demonstrates semantic drift that a parse-only chec
 would have missed.
 
 **Effort:** ~1 day.
+
+**Status:** done in the remediation (see section 2), with the core content digest in place of
+`compare_musicxml`; the regression fixtures are the ABC-1 to ABC-15 tests.
 
 ---
 

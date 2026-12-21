@@ -646,7 +646,7 @@ def _duration_to_abc(quarter_length: float) -> str:
 
 
 # ABC 2.1 section 3.1.14 mode abbreviations that music21 reads back with the right signature
-# (it reads K:Bloc as five sharps, so locrian is written by its signature instead).
+# (it reads B locrian, "K:B" plus "loc", as five sharps, so locrian is written by its signature).
 _MODES = {"major": "", "ionian": "", "minor": "m", "aeolian": "aeo", "dorian": "dor",
           "phrygian": "phr", "lydian": "lyd", "mixolydian": "mix"}
 _MAJOR_BY_SHARPS = {
