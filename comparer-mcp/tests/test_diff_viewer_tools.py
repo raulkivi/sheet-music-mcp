@@ -87,6 +87,45 @@ class TestGetDiffScores:
         assert "passwd" not in envelope["error"]
 
 
+class TestGetDiffChanges:
+    """APP-6: compare_scores defaults to a summary; the viewer fetches the change list by diff_id."""
+
+    async def test_definition(self, packaged_ui):
+        tool = await _tool("get_diff_changes")
+
+        assert is_app_only(tool)
+        assert tool.meta["ui"]["resourceUri"] == "ui://comparer/diff-viewer"
+        assert tool.annotations.model_dump(exclude_none=True) == dict(READ_ONLY)
+        assert tool.input_schema["required"] == ["diff_id"]
+        assert tool.input_schema["additionalProperties"] is False
+
+    async def test_a_summary_comparison_still_has_its_change_list_by_id(self, packaged_ui):
+        summary = await call_tool_result("compare_scores", PAIR)
+        assert "changes" not in summary.structured_content
+
+        result = await call_tool_result("get_diff_changes", {"diff_id": summary.structured_content["diff_id"]})
+
+        assert not result.is_error, result.content[0].text
+        data = result.structured_content
+        jsonschema.validate(data, (await _tool("get_diff_changes")).output_schema)
+        full = (await call_tool_result("compare_scores", {**PAIR, "detail": "changes"})).structured_content
+        assert data["changes"] == full["changes"]
+        assert (data["count"], data["total_changes"], data["truncated"]) == (
+            full["count"],
+            full["total_changes"],
+            full["truncated"],
+        )
+        assert data["diff_id"] == summary.structured_content["diff_id"]
+        # The list is for the page only: the text does not repeat it.
+        assert "PITCH_CHANGE" not in result.content[0].text
+
+    async def test_unknown_id_is_an_invalid_parameter_error(self):
+        result = await call_tool_result("get_diff_changes", {"diff_id": "nope"})
+
+        assert result.is_error
+        assert json.loads(result.content[0].text)["error_code"] == "INVALID_PARAMETER"
+
+
 class TestExportDiffScores:
     @pytest.fixture(autouse=True)
     def output_root(self, tmp_path, monkeypatch):

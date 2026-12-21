@@ -228,7 +228,7 @@ Open: AC-C2 (size-bounded `content`, proposal P7) is not implemented.
 How the scores reach the page: the viewer cannot read paths, and `compare_scores` returns only the
 differences. When the HTML is packaged, `compare_scores` stores the pair and its options in a
 `DiffBook` (`diff_book.py`, an `ExpiringTable`: 1 hour, 16 entries) and adds an opaque `diff_id` to
-`structuredContent` (and the `content` text). Two app-only tools (`_meta.ui.visibility: ["app"]`,
+`structuredContent` (and the `content` text). Three app-only tools (`_meta.ui.visibility: ["app"]`,
 listed only to clients that support MCP Apps) take that id and never a path; an unknown or expired
 id is `INVALID_PARAMETER` without echoing the id:
 
@@ -236,6 +236,11 @@ id is `INVALID_PARAMETER` without echoing the id:
   scores annotated as `export_annotated_musicxml` does, so Verovio draws the changed notes in the
   legend colors. The annotated pair is computed on first use and kept with the id's record, so
   repeated fetches and `export_diff_scores` reuse one comparison (CMP-14).
+- `get_diff_changes(diff_id)` returns the `detail="changes"` view of that comparison (`changes`,
+  `count`, `total_changes`, `truncated`, `summary`, `similarity_score`, `warnings`) plus `diff_id`,
+  whatever `detail` the call asked for. `compare_scores` defaults to a summary, so this is how the
+  Diff Viewer gets its change list (MCP Apps plan, APP-6). The view is kept with the record when
+  `compare_scores` runs, so nothing is compared again. The text block is one line.
 - `export_diff_scores(diff_id)` writes the two annotated scores under the output root (`return: path`)
   and returns `{reference_annotated_musicxml_path, target_annotated_musicxml_path, ...}` plus
   resource links. It stands in for `export_annotated_musicxml`, which needs the original scores or

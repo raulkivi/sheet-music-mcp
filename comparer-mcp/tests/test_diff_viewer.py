@@ -64,7 +64,7 @@ class TestToolLinking:
         others = [
             t
             for n, t in (await _tools()).items()
-            if n not in LINKED and n not in ("health_check", "get_diff_scores", "export_diff_scores")
+            if n not in LINKED and n not in ("health_check", "get_diff_scores", "get_diff_changes", "export_diff_scores")
         ]
 
         assert others
@@ -73,7 +73,7 @@ class TestToolLinking:
     async def test_the_app_only_tools_are_the_viewers_two_helpers(self, packaged_ui):
         # Scores reach the page by diff_id (tests/test_diff_viewer_tools.py); the model never sees them.
         names = {name for name, tool in (await _tools()).items() if is_app_only(tool)}
-        assert names == {"get_diff_scores", "export_diff_scores"}
+        assert names == {"get_diff_scores", "get_diff_changes", "export_diff_scores"}
 
     async def test_linked_tools_declare_output_schemas(self):
         tools = await _tools()

@@ -11,6 +11,8 @@ size. The full engine result, matches included, is still available from the Pyth
 
 from __future__ import annotations
 
+import json
+
 from sheet_music_mcp_core.errors import ProcessingError
 from sheet_music_mcp_core.measures import parse_range
 from sheet_music_mcp_core.params import aliased
@@ -135,6 +137,15 @@ def _change_schema() -> dict:
     return schema
 
 
+def _diff_changes_schema() -> dict:
+    """``get_diff_changes``: the ``changes`` view of compare_scores, with its diff_id."""
+    schema = json.loads(json.dumps(COMPARE_SCORES_OUTPUT_SCHEMA))
+    for name in ("report", "part_diffs"):
+        schema["properties"].pop(name)
+    schema["required"] = [*schema["required"], "diff_id", "changes", "count", "total_changes", "truncated"]
+    return schema
+
+
 COMPARE_SCORES_OUTPUT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -162,3 +173,6 @@ COMPARE_SCORES_OUTPUT_SCHEMA = {
     },
     "required": ["detail", "similarity_score", "summary"],
 }
+
+
+DIFF_CHANGES_OUTPUT_SCHEMA = _diff_changes_schema()

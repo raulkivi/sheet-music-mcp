@@ -30,7 +30,9 @@ from .comparison_view import (
     COMPARE_SCORES_OUTPUT_SCHEMA,
     DEFAULT_DETAIL,
     DETAILS,
+    DIFF_CHANGES_OUTPUT_SCHEMA,
     merged_options,
+    view_of,
 )
 from .diff_book import DiffBook
 from .engine import ProcessingError, compare, health_check
@@ -41,6 +43,7 @@ from .presenter import (
     EXPORT_DIFF_OUTPUT_SCHEMA,
     REPORT_OUTPUT_SCHEMA,
     present_comparison,
+    present_diff_changes,
     present_diff_scores,
     present_report,
     present_view,
@@ -297,6 +300,19 @@ async def list_tools():
             meta=ui_registry.meta_for(DIFF_VIEWER, app_only=True),
         ),
         Tool(
+            name="get_diff_changes",
+            title="Changes of a comparison",
+            annotations=ToolAnnotations(**READ_ONLY),
+            description=(
+                "For the Diff Viewer app only: the change list of a compare_scores result (as "
+                "detail='changes' returns it), whatever detail that call asked for. Takes a "
+                "diff_id, never a path."
+            ),
+            input_schema=_DIFF_ID_SCHEMA,
+            output_schema=DIFF_CHANGES_OUTPUT_SCHEMA,
+            meta=ui_registry.meta_for(DIFF_VIEWER, app_only=True),
+        ),
+        Tool(
             name="export_diff_scores",
             title="Save the color-annotated scores of a comparison",
             annotations=ToolAnnotations(**WRITES_FILE),
@@ -432,7 +448,9 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
             content, view = present_view(result, detail)
             if ui_registry.meta_for(DIFF_VIEWER) is not None:
                 # Only a build that can show the viewer needs the scores kept for it.
-                view["diff_id"] = diff_book.remember(reference_xml, target_xml, options)
+                view["diff_id"] = diff_book.remember(
+                    reference_xml, target_xml, options, changes=view_of(result, "changes")
+                )
                 content = [TextContent(type="text", text=json.dumps(view, indent=2))]
             return _result((content, view))
         except ProcessingError as e:
@@ -581,6 +599,16 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
             logger.error("get_diff_scores unexpected error: %s", e)
             return _error(f"Unexpected error: {e}", "PROCESSING_FAILED")
 
+    elif name == "get_diff_changes":
+        try:
+            diff_id = arguments.get("diff_id")
+            record = diff_book.get(diff_id)
+            if record.changes is None:
+                raise ProcessingError("This comparison has no change list", "INVALID_PARAMETER")
+            return _result(present_diff_changes({**record.changes, "diff_id": diff_id}))
+        except ProcessingError as e:
+            return _processing_error(e)
+
     elif name == "export_diff_scores":
         try:
             record = diff_book.get(arguments.get("diff_id"))
@@ -621,6 +649,7 @@ async def _dispatch(name: str, arguments: dict, ctx=None):
                 "generate_comparison_report",
                 "export_annotated_musicxml",
                 "get_diff_scores",
+                "get_diff_changes",
                 "export_diff_scores",
                 "list_capabilities",
                 "health_check",
@@ -690,7 +719,7 @@ def main():
     logger.info(
         "comparer-mcp ready. Tools: compare_scores, compare_musicxml, compare_musicxml_files, "
         "quick_similarity, list_changes, generate_comparison_report, "
-        "export_annotated_musicxml, get_diff_scores, export_diff_scores, list_capabilities, health_check, describe_score"
+        "export_annotated_musicxml, get_diff_scores, get_diff_changes, export_diff_scores, list_capabilities, health_check, describe_score"
     )
 
     async def _run():
