@@ -22,6 +22,7 @@ from sheet_music_mcp_core.output_commit import OutputCommitter
 from .onnx_compat import fix_negative_convtranspose_pads
 from .page_merge import MergedScore, PageMerger
 from .score_output import encode_score, output_target
+from .stale_temp import private_temp_prefix
 from .utils import RESOLUTION_HINT, RefusedInput, ResolutionCheck, check_image_file, check_resolution
 
 logger = logging.getLogger(__name__)
@@ -72,7 +73,7 @@ _workspace_context: threading.local = threading.local()
 def _engine_workspace():
     """A temporary folder that holds every engine output folder of one recognition and is removed
     with everything in it once the result has been read (OMR-12)."""
-    with tempfile.TemporaryDirectory(prefix="omr-engine-", ignore_cleanup_errors=True) as folder:
+    with tempfile.TemporaryDirectory(prefix=private_temp_prefix("omr-engine-"), ignore_cleanup_errors=True) as folder:
         previous = getattr(_workspace_context, "folder", None)
         _workspace_context.folder = folder
         try:

@@ -13,6 +13,8 @@ from PIL import Image
 import logging
 from sheet_music_mcp_core.errors import ProcessingError
 
+from .stale_temp import private_temp_prefix
+
 # Moved to the shared core in UX Wave 2; re-exported so existing imports keep working.
 from sheet_music_mcp_core.paths import confine_output_path  # noqa: F401
 
@@ -151,7 +153,7 @@ def copy_to_private_file(
     """
     if max_bytes is None:
         max_bytes = MAX_IMAGE_SIZE
-    folder = Path(tempfile.mkdtemp(prefix="omr-src-"))
+    folder = Path(tempfile.mkdtemp(prefix=private_temp_prefix("omr-src-")))
     target = folder / (Path(name).name or "input")
     try:
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0)
@@ -302,7 +304,7 @@ def _rasterize(pdfium, path, dpi: int) -> list[Path]:
         document = pdfium.PdfDocument(str(path))
     except pdfium.PdfiumError as error:
         raise unsupported from error
-    folder = Path(tempfile.mkdtemp(prefix="omr-pdf-"))
+    folder = Path(tempfile.mkdtemp(prefix=private_temp_prefix("omr-pdf-")))
     try:
         try:
             if len(document) == 0:
@@ -370,7 +372,7 @@ def rasterize_pdf_bytes(data: bytes, dpi: int = PDF_RASTER_DPI) -> list[Path]:
             f"PDF too large: {len(data)} bytes (max: {MAX_IMAGE_SIZE} bytes)",
             "FILE_TOO_LARGE",
         )
-    folder = Path(tempfile.mkdtemp(prefix="omr-pdf-src-"))
+    folder = Path(tempfile.mkdtemp(prefix=private_temp_prefix("omr-pdf-src-")))
     try:
         source = folder / "inline.pdf"
         source.write_bytes(data)

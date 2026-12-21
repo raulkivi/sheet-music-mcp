@@ -382,6 +382,19 @@ async def _run():
 asyncio.run(_run())
 ```
 
+Before the event loop starts, `main()` calls `stale_temp.sweep_stale_temp_folders()` once. It
+removes private folders that a stopped or killed server left in the temporary folder (input copies,
+PDF pages, engine workspaces): one `scandir` of `tempfile.gettempdir()`, and only direct children
+whose name starts with one of `stale_temp.TEMP_PREFIXES`, that `lstat` shows as a real directory
+owned by the current user with mode bits for the owner only, last modified more than
+`STALE_AFTER_SECONDS` (24 hours; 0 or less turns it off) ago, and whose tagged process id is not a
+running process. The server names these folders `<prefix><pid>-<random>`
+(`stale_temp.private_temp_prefix`), so one server never removes the folders of another that is
+still running, however long its job queue; folders from before the tag are judged by age alone.
+Removal is `shutil.rmtree` only where `rmtree.avoids_symlink_attacks` is true (it never follows a
+symlink inside the folder); elsewhere, and off POSIX, nothing is removed. Errors are logged as
+warnings without file names and never stop startup.
+
 The server process is single-threaded, but engine calls no longer block the asyncio event loop:
 `_run_with_progress()` (added 2026-08-16) runs them via the core's `run_blocking` (Core C6), so the stdio
 transport stays responsive during a multi-second-to-multi-minute recognition call. Each tool call
@@ -408,6 +421,7 @@ omr-mcp/
 │       ├── recognition_warnings.py ← structured warnings[]
 │       ├── health.py        ← health_check report
 │       ├── onnx_compat.py   ← ConvTranspose pad fix for onnxruntime
+│       ├── stale_temp.py    ← startup sweep of abandoned private temporary folders
 │       ├── ui/assets/       ← built recognition-review.html (gitignored, packaged)
 │       └── utils.py         ← Input validation, base64, image info
 └── tests/
