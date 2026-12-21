@@ -14,7 +14,7 @@ from music21 import key as key_mod
 from music21 import meter as meter_mod
 from sheet_music_mcp_core.measure_index import MeasureIndex
 
-from comparer_mcp.events import NoteEvent, voice_events
+from comparer_mcp.events import NoteEvent, fill_gaps, voice_events
 from comparer_mcp.measure_aligner import MeasureContent, MeasurePair, pair_by_position
 from comparer_mcp.models import SignatureDiff
 from comparer_mcp.utils import note_signature
@@ -212,8 +212,17 @@ def match_voices(ref_voices: dict, tgt_voices: dict) -> list[tuple]:
 
 
 def measure_events(measure) -> dict[object, list[NoteEvent]]:
-    """Map voice number -> the voice's note events (tie chains merged), as ``measure_voices``."""
-    return {voice: voice_events(notes) for voice, notes in measure_voices(measure).items()}
+    """Map voice number -> the voice's note events (tie chains merged), as ``measure_voices``.
+
+    Gaps in a voice (``<forward>``) are filled with rests up to the end of the measure's longest
+    voice, so they equal explicit rests.
+    """
+    events = {voice: voice_events(notes) for voice, notes in measure_voices(measure).items()}
+    end = max(
+        (event.offset + event.quarter_length for voice_events_ in events.values() for event in voice_events_),
+        default=0.0,
+    )
+    return {voice: fill_gaps(voice_events_, end) for voice, voice_events_ in events.items()}
 
 
 def measure_content(measure) -> MeasureContent:

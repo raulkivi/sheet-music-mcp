@@ -5,6 +5,9 @@ so it matches a whole note. The chain keeps its outside ties: "stop" when it con
 from the previous measure, "start" when it goes on into the next, "continue" for both. The
 music21 objects stay reachable in ``elements`` so the annotator can color every one of them.
 
+A gap in a voice (a ``<forward>``, which music21 leaves empty) becomes a rest event, so it equals
+an explicit rest of the same length; ``fill_gaps`` does this up to the end of the measure.
+
 No MCP imports; music21 objects are duck-typed.
 """
 
@@ -12,6 +15,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Optional, Sequence
+
+from music21 import note as note_mod
 
 from comparer_mcp.pitches import pitch_keys
 
@@ -91,3 +96,24 @@ def voice_events(elements: Sequence) -> list[NoteEvent]:
 def _event(chain: list) -> NoteEvent:
     total = sum(float(element.duration.quarterLength) for element in chain)
     return NoteEvent(tuple(chain), float(chain[0].offset), total)
+
+
+def fill_gaps(events: list[NoteEvent], end: float) -> list[NoteEvent]:
+    """``events`` with a rest event in every gap before, between and after them up to ``end``.
+
+    The rest is a new music21 Rest outside any stream (nothing to color in the score).
+    """
+    filled: list[NoteEvent] = []
+    position = 0.0
+    for event in events:
+        if event.offset - position > _EPSILON:
+            filled.append(_gap(position, event.offset))
+        filled.append(event)
+        position = max(position, event.offset + event.quarter_length)
+    if end - position > _EPSILON:
+        filled.append(_gap(position, end))
+    return filled
+
+
+def _gap(start: float, end: float) -> NoteEvent:
+    return NoteEvent((note_mod.Rest(quarterLength=end - start),), start, end - start)
