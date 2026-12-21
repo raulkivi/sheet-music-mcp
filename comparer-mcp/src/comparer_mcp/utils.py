@@ -6,9 +6,11 @@ No MCP SDK imports and no comparison orchestration logic here.
 
 from typing import Optional
 
-from music21 import chord as chord_mod
+from music21 import duration as duration_mod
 
+from comparer_mcp.events import NoteEvent, single
 from comparer_mcp.models import NoteInfo
+from comparer_mcp.pitches import components, is_chord, is_pitched, pitch_key, pitch_keys, pitch_name
 
 
 def validate_musicxml(musicxml: str) -> tuple[bool, str]:
@@ -23,83 +25,63 @@ def validate_musicxml(musicxml: str) -> tuple[bool, str]:
     return True, ""
 
 
-def note_to_info(note_obj, ignore_articulations: bool = False) -> NoteInfo:
-    """Convert a music21 Note/Rest/Chord into a NoteInfo snapshot.
+def as_event(note_obj) -> NoteEvent:
+    """``note_obj`` as a NoteEvent (a bare music21 note, chord or rest becomes a one-element event)."""
+    return note_obj if isinstance(note_obj, NoteEvent) else single(note_obj)
 
-    When ignore_articulations is True, NoteInfo.articulations is always []
-    (options.ignore_articulations, docs/architecture.md §8).
+
+def _lyrics(element) -> Optional[str]:
+    texts = [lyric.text for lyric in getattr(element, "lyrics", None) or [] if lyric.text]
+    return " ".join(texts) if texts else None
+
+
+def _articulations(elements) -> list[str]:
+    """Articulation names of the event's notes, first seen first, without repeats."""
+    names: list[str] = []
+    for element in elements:
+        for articulation in getattr(element, "articulations", None) or []:
+            if articulation.name not in names:
+                names.append(articulation.name)
+    return names
+
+
+def _duration_type(event: NoteEvent) -> str:
+    if len(event.elements) == 1:
+        return event.first.duration.type or "complex"
+    return duration_mod.Duration(event.quarter_length).type or "complex"
+
+
+def note_to_info(note_obj, ignore_articulations: bool = False) -> NoteInfo:
+    """Convert a NoteEvent, or a music21 Note/Rest/Chord, into a NoteInfo snapshot.
+
+    A tie chain reports its summed duration and its outside tie. When ignore_articulations is
+    True, NoteInfo.articulations is always [] (options.ignore_articulations).
     """
-    is_rest = note_obj.isRest
-    is_chord = isinstance(note_obj, chord_mod.ChordBase)
+    event = as_event(note_obj)
+    first = event.first
+    is_rest = event.is_rest
 
     midi: Optional[int]
     if is_rest:
         pitch_str = "rest"
         midi = None
     else:
-        components = sorted(_components(note_obj), key=_pitch_key)
-        pitch_str = ",".join(_pitch_name(component) for component in components)
-        midis = [component.pitch.midi for component in components if _is_pitched(component)]
+        sounding = sorted(components(first), key=pitch_key)
+        pitch_str = ",".join(pitch_name(component) for component in sounding)
+        midis = [component.pitch.midi for component in sounding if is_pitched(component)]
         midi = midis[0] if midis else None
-
-    tie_type = note_obj.tie.type if note_obj.tie is not None else None
-
-    lyrics = None
-    note_lyrics = getattr(note_obj, "lyrics", None)
-    if note_lyrics:
-        texts = [lyric.text for lyric in note_lyrics if lyric.text]
-        if texts:
-            lyrics = " ".join(texts)
-
-    if ignore_articulations:
-        articulations = []
-    else:
-        articulations = [a.name for a in getattr(note_obj, "articulations", None) or []]
 
     return NoteInfo(
         pitch=pitch_str,
         midi=midi,
-        duration=float(note_obj.duration.quarterLength),
-        duration_type=note_obj.duration.type or "complex",
+        duration=event.quarter_length,
+        duration_type=_duration_type(event),
         is_rest=is_rest,
-        is_chord=is_chord,
-        tie=tie_type,
-        lyrics=lyrics,
-        articulations=articulations,
+        is_chord=is_chord(first),
+        tie=event.tie,
+        lyrics=_lyrics(first),
+        articulations=[] if ignore_articulations else _articulations(event.elements),
     )
-
-
-def _components(note_obj) -> list:
-    """The single notes of a note or chord (pitched or unpitched)."""
-    if isinstance(note_obj, chord_mod.ChordBase):
-        return list(note_obj.notes)
-    return [note_obj]
-
-
-def _is_pitched(component) -> bool:
-    return hasattr(component, "pitch")
-
-
-def _pitch_key(component) -> tuple:
-    """Sortable identity of one sounding note: MIDI number, or display position when unpitched.
-
-    Unpitched (percussion) notes have no pitch, only a staff position (``displayName``, e.g. "E4").
-    """
-    if _is_pitched(component):
-        return (0, component.pitch.midi, "")
-    staff_step = component.displayOctave * 7 + "CDEFGAB".index(component.displayStep)
-    return (1, staff_step, component.displayName)
-
-
-def _pitch_name(component) -> str:
-    return component.pitch.nameWithOctave if _is_pitched(component) else component.displayName
-
-
-def pitch_keys(note_obj) -> tuple:
-    """Sorted pitch identities of a note, chord or unpitched note; () for a rest."""
-    if note_obj.isRest:
-        return ()
-    return tuple(sorted(_pitch_key(component) for component in _components(note_obj)))
 
 
 def note_signature(note_obj) -> tuple:
@@ -109,4 +91,5 @@ def note_signature(note_obj) -> tuple:
     equal: same pitch(es) (display position for unpitched notes), same duration,
     same rest/non-rest status.
     """
-    return (pitch_keys(note_obj), round(float(note_obj.duration.quarterLength), 6), note_obj.isRest)
+    event = as_event(note_obj)
+    return (pitch_keys(event.first), round(event.quarter_length, 6), event.is_rest)

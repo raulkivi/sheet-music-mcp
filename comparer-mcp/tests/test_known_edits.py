@@ -198,3 +198,42 @@ class TestMeasureInserted:
         soprano = result.part_diffs[0]
         assert all(md.measure_label == md.target_measure_label for md in soprano.measure_diffs)
         assert len(soprano.measure_diffs) == 12
+
+
+LYRICS = "satb04_f_major_44_lyrics_ties.musicxml"
+
+
+class TestLyricChanged:
+    def _edited(self):
+        root = _root(LYRICS)
+        third = _measure(root, "P1", "1").findall("note")[2]
+        third.find("lyric/text").text = "a"
+        return _xml(root)
+
+    def test_reports_exactly_that_syllable(self):
+        result = compare(_text(LYRICS), self._edited())
+
+        assert changes(result) == [("Soprano", "1", "LYRIC_CHANGE")]
+        assert structural(result) == NO_STRUCTURAL_CHANGE
+
+    def test_reverse_direction_reports_the_same_syllable(self):
+        assert changes(compare(self._edited(), _text(LYRICS))) == [("Soprano", "1", "LYRIC_CHANGE")]
+
+
+class TestTieRemoved:
+    def _edited(self):
+        root = _root(LYRICS)
+        for number in ("2", "3"):
+            note = _measure(root, "P1", number).findall("note")[0]
+            for tie in note.findall("tie"):
+                note.remove(tie)
+            for notations in note.findall("notations"):
+                for tied in notations.findall("tied"):
+                    notations.remove(tied)
+        return _xml(root)
+
+    def test_reports_both_ends_of_the_tie(self):
+        result = compare(_text(LYRICS), self._edited())
+
+        assert changes(result) == [("Soprano", "2", "TIE_CHANGE"), ("Soprano", "3", "TIE_CHANGE")]
+        assert structural(result) == NO_STRUCTURAL_CHANGE

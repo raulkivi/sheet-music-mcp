@@ -37,13 +37,18 @@ class NoteDiff:
     measure_number: int
     beat: float  # beat position within measure
     voice: int
-    operation: str  # MATCH | PITCH_CHANGE | DURATION_CHANGE | SUBSTITUTION | INSERTION | DELETION
+    # MATCH | PITCH_CHANGE | DURATION_CHANGE | SUBSTITUTION | INSERTION | DELETION, or for notes equal
+    # in pitch and duration LYRIC_CHANGE | TIE_CHANGE | ARTICULATION_CHANGE | SPELLING
+    operation: str
     reference: Optional[NoteInfo]  # None for INSERTION
     target: Optional[NoteInfo]  # None for DELETION
     interval_error: Optional[int] = None  # semitones, for pitch differences
     measure_label: str = ""
     target_measure_number: Optional[int] = None
     target_measure_label: Optional[str] = None
+    # For notes equal in pitch and duration: every notation difference (LYRIC_CHANGE, TIE_CHANGE,
+    # ARTICULATION_CHANGE, SPELLING); the first is the operation.
+    attribute_changes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -125,6 +130,11 @@ class ComparisonSummary:
     notes_extra: int  # in target but not reference
     key_signature_diffs: int
     time_signature_diffs: int
+    # Notes equal in pitch and duration whose operation is a notation difference (CMP-7)
+    notes_lyric_changed: int = 0
+    notes_tie_changed: int = 0
+    notes_articulation_changed: int = 0
+    notes_spelling_changed: int = 0
 
     def to_dict(self) -> dict:
         return asdict(self)

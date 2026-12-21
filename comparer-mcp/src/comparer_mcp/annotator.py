@@ -22,6 +22,7 @@ from typing import Optional
 from music21.musicxml.m21ToXml import GeneralObjectExporter
 
 from comparer_mcp.engine import compare_with_annotations
+from comparer_mcp.utils import as_event
 
 COLORS = {
     "PITCH_CHANGE": "#FF8800",
@@ -29,6 +30,10 @@ COLORS = {
     "SUBSTITUTION": "#AA22AA",
     "INSERTION": "#22AA22",
     "DELETION": "#CC2222",
+    "LYRIC_CHANGE": "#008888",
+    "TIE_CHANGE": "#886600",
+    "ARTICULATION_CHANGE": "#666666",
+    "SPELLING": "#CC6699",
 }
 
 
@@ -51,14 +56,14 @@ def annotate(reference_xml: str, target_xml: str, options: Optional[dict] = None
         reference_xml, target_xml, options
     )
 
-    for _note_diff, aligned in aligned_pairs:
-        color = COLORS.get(aligned.operation)
+    for note_diff, aligned in aligned_pairs:
+        color = COLORS.get(note_diff.operation)
         if color is None:
             continue
-        if aligned.reference is not None:
-            aligned.reference.style.color = color
-        if aligned.target is not None:
-            aligned.target.style.color = color
+        for side in (aligned.reference, aligned.target):
+            if side is not None:
+                for element in as_event(side).elements:
+                    element.style.color = color
 
     return {
         "reference_annotated_musicxml": _to_musicxml_string(reference_score),

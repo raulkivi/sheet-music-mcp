@@ -387,8 +387,9 @@ class TestCompareWithAnnotations:
         # The aligned reference/target objects belong to reference_score/target_score
         # (not the original pre-parse scores) so that annotator.py can color and
         # re-serialize exactly what was compared.
-        assert aligned.reference in reference_score.recurse().notes
-        assert aligned.target in target_score.recurse().notes
+        # Each side is a note event; its elements are the compared music21 notes.
+        assert all(element in reference_score.recurse().notes for element in aligned.reference.elements)
+        assert all(element in target_score.recurse().notes for element in aligned.target.elements)
 
 
 class TestCompareResultToDict:

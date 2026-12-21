@@ -29,7 +29,7 @@ from comparer_mcp.measure_comparator import (
     compare_time_signatures,
     match_voices,
     measure_content,
-    measure_voices,
+    measure_events,
 )
 from comparer_mcp.measure_aligner import MeasurePair, align_parts
 from comparer_mcp.measure_selection import MeasureRange
@@ -41,6 +41,14 @@ from comparer_mcp.models import (
     PartDiff,
 )
 from comparer_mcp.note_aligner import align_notes
+from comparer_mcp.note_attributes import (
+    ARTICULATION_CHANGE,
+    ATTRIBUTE_OPERATIONS,
+    LYRIC_CHANGE,
+    SPELLING,
+    TIE_CHANGE,
+    attribute_changes,
+)
 from comparer_mcp.part_matcher import match_parts
 from comparer_mcp.utils import note_to_info, validate_musicxml
 
@@ -48,6 +56,10 @@ from comparer_mcp.utils import note_to_info, validate_musicxml
 # of the similarity formula (docs/architecture.md §5): right on one axis,
 # wrong on the other.
 _PARTIAL_MATCH_OPS = {"PITCH_CHANGE", "DURATION_CHANGE"}
+# Right in pitch and duration, different in notation (lyric, tie, articulation, spelling): between
+# a match and a partial match, so a lyric change lowers the score less than a pitch change.
+_ATTRIBUTE_CHANGE_CREDIT = 0.75
+_PARTIAL_MATCH_CREDIT = 0.5
 
 _STRUCTURE_WEIGHT = 0.3
 _NOTE_WEIGHT = 0.7
@@ -178,8 +190,8 @@ def _compare_measure(
     ignore_articulations: bool = False,
     aligned_collector: Optional[list] = None,
 ) -> MeasureDiff:
-    ref_voices = measure_voices(ref_measure)
-    tgt_voices = measure_voices(tgt_measure)
+    ref_voices = measure_events(ref_measure)
+    tgt_voices = measure_events(tgt_measure)
 
     note_diffs = []
     for voice_number, ref_notes, tgt_notes in match_voices(ref_voices, tgt_voices):
@@ -191,18 +203,23 @@ def _compare_measure(
             tgt_info = (
                 note_to_info(op.target, ignore_articulations) if op.target is not None else None
             )
-            beat = float(op.reference.beat) if op.reference is not None else float(op.target.beat)
+            beat = op.reference.beat if op.reference is not None else op.target.beat
+            operation, attributes = op.operation, []
+            if operation == "MATCH":
+                attributes = attribute_changes(ref_info, tgt_info)
+                operation = attributes[0] if attributes else operation
             note_diff = NoteDiff(
                 measure_number=ref_id.bar,
                 beat=beat,
                 voice=voice_number,
-                operation=op.operation,
+                operation=operation,
                 reference=ref_info,
                 target=tgt_info,
                 interval_error=_interval_error(ref_info, tgt_info),
                 measure_label=ref_id.label,
                 target_measure_number=tgt_id.bar,
                 target_measure_label=tgt_id.label,
+                attribute_changes=attributes,
             )
             note_diffs.append(note_diff)
             if aligned_collector is not None:
@@ -233,7 +250,8 @@ def _note_score(note_diffs: list) -> float:
         return 1.0
     identical = sum(1 for nd in note_diffs if nd.operation == "MATCH")
     partial = sum(1 for nd in note_diffs if nd.operation in _PARTIAL_MATCH_OPS)
-    return (identical + 0.5 * partial) / len(note_diffs)
+    notation = sum(1 for nd in note_diffs if nd.operation in ATTRIBUTE_OPERATIONS)
+    return (identical + _PARTIAL_MATCH_CREDIT * partial + _ATTRIBUTE_CHANGE_CREDIT * notation) / len(note_diffs)
 
 
 def _compare_part(
@@ -352,6 +370,10 @@ def _build_summary(match_result, part_diffs: list, info_of: dict) -> ComparisonS
         notes_extra=_count("INSERTION"),
         key_signature_diffs=sum(len(pd.key_sig_diffs) for pd in part_diffs),
         time_signature_diffs=sum(len(pd.time_sig_diffs) for pd in part_diffs),
+        notes_lyric_changed=_count(LYRIC_CHANGE),
+        notes_tie_changed=_count(TIE_CHANGE),
+        notes_articulation_changed=_count(ARTICULATION_CHANGE),
+        notes_spelling_changed=_count(SPELLING),
     )
 
 

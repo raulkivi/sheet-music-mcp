@@ -17,7 +17,10 @@ DETAILS = ("summary", "changes", "report", "full")
 DEFAULT_DETAIL = "summary"
 
 # The kinds a change can have: NoteDiff.operation without MATCH, which is not a change.
-CHANGE_KINDS = ["PITCH_CHANGE", "DURATION_CHANGE", "SUBSTITUTION", "INSERTION", "DELETION"]
+CHANGE_KINDS = [
+    "PITCH_CHANGE", "DURATION_CHANGE", "SUBSTITUTION", "INSERTION", "DELETION",
+    "LYRIC_CHANGE", "TIE_CHANGE", "ARTICULATION_CHANGE", "SPELLING",
+]
 
 
 def merged_options(arguments: dict) -> dict | None:

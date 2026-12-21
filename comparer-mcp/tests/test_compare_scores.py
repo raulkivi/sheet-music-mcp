@@ -15,7 +15,10 @@ from .test_server import REFERENCE_XML, TARGET_XML
 
 PAIR = {"reference_xml": REFERENCE_XML, "target_xml": TARGET_XML}
 DETAILS = ("summary", "changes", "report", "full")
-CHANGE_KINDS = ["PITCH_CHANGE", "DURATION_CHANGE", "SUBSTITUTION", "INSERTION", "DELETION"]
+CHANGE_KINDS = [
+    "PITCH_CHANGE", "DURATION_CHANGE", "SUBSTITUTION", "INSERTION", "DELETION",
+    "LYRIC_CHANGE", "TIE_CHANGE", "ARTICULATION_CHANGE", "SPELLING",
+]
 DEPRECATED = (
     "compare_musicxml",
     "compare_musicxml_files",

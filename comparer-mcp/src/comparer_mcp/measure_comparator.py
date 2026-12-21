@@ -13,6 +13,7 @@ from music21 import key as key_mod
 from music21 import meter as meter_mod
 from sheet_music_mcp_core.measure_index import MeasureIndex
 
+from comparer_mcp.events import NoteEvent, voice_events
 from comparer_mcp.measure_aligner import MeasureContent, MeasurePair, pair_by_position
 from comparer_mcp.models import SignatureDiff
 from comparer_mcp.utils import note_signature
@@ -191,10 +192,15 @@ def match_voices(ref_voices: dict, tgt_voices: dict) -> list[tuple]:
     return pairs
 
 
+def measure_events(measure) -> dict[object, list[NoteEvent]]:
+    """Map voice number -> the voice's note events (tie chains merged), as ``measure_voices``."""
+    return {voice: voice_events(notes) for voice, notes in measure_voices(measure).items()}
+
+
 def measure_content(measure) -> MeasureContent:
     """The notes of ``measure`` as ``(voice, onset, note signature)`` items, for measure alignment."""
     items = []
-    for voice, notes in measure_voices(measure).items():
-        for element in notes:
-            items.append((str(voice), round(float(element.offset), 6), note_signature(element)))
+    for voice, events in measure_events(measure).items():
+        for event in events:
+            items.append((str(voice), round(event.offset, 6), note_signature(event)))
     return MeasureContent(tuple(sorted(items, key=repr)))
