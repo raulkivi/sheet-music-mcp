@@ -292,6 +292,11 @@ round trip; not checked with a human voice or a real microphone. Details per ite
   the Practice Coach stops its microphone and playback. Other pages do not use them yet.
 - **One sanitizing path for score SVG.** Every page puts notation into the document through one
   kit function.
+- **Score SVG is filtered by allow-list.** Only the SVG elements, attributes and style
+  properties that engraved scores use are kept; everything else is dropped. Style rules inside
+  a score are kept only when scoped to that score's own id, so a crafted score cannot restyle
+  the page. A score cannot run script or load anything from outside. Known limits are listed
+  under UIP-6 in `ui/docs/ui-platform-remediation-plan.md`.
 - **Recorded tool results as page fixtures.** Page tests read results recorded from the real
   servers, and a Python test in render, comparer, musicxml-abc and pitch fails when a tool's
   result drifts from its recording.
