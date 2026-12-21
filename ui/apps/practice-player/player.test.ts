@@ -746,6 +746,34 @@ describe("starting pitches", () => {
     expect(ui.clips).toEqual([]);
   });
 
+  it("reads a clip named by audio_id through read_audio_chunk and plays it", async () => {
+    const answer: ToolResult = { content: [], structuredContent: { text: "S: D5", audio_id: "a1", byte_length: 6 } };
+    const { player, args, ui } = await open({ answers: { starting_pitches: answer } });
+    await player.startingPitches();
+    expect(args("read_audio_chunk").at(-1)).toMatchObject({ audio_id: "a1", offset: 0 });
+    expect(ui.view.startingPitches).toBe("S: D5");
+    expect(ui.clips).toEqual([`data:audio/wav;base64,${btoa("RIFFxx")}`]);
+  });
+
+  it("shows the notes alone when the clip named by audio_id cannot be read", async () => {
+    const answer: ToolResult = { content: [], structuredContent: { text: "S: D5", audio_id: "gone", byte_length: 6 } };
+    const { player, ui } = await open({ answers: { starting_pitches: answer } });
+    await player.startingPitches();
+    expect(ui.view.startingPitches).toBe("S: D5");
+    expect(ui.view.notice).toBeUndefined();
+    expect(ui.clips).toEqual([]);
+  });
+
+  it("shows the notes alone when the server has no clip (audio_unavailable)", async () => {
+    const answer: ToolResult = { content: [], structuredContent: { text: "S: D5", audio_unavailable: "No soundfont is configured." } };
+    const { player, args, ui } = await open({ answers: { starting_pitches: answer } });
+    const reads = args("read_audio_chunk").length;
+    await player.startingPitches();
+    expect(ui.view.startingPitches).toBe("S: D5");
+    expect(args("read_audio_chunk")).toHaveLength(reads);
+    expect(ui.clips).toEqual([]);
+  });
+
   it("says so when the call fails", async () => {
     const { player, ui } = await open({ answers: { starting_pitches: { isError: true, content: [] } } });
     await player.startingPitches();

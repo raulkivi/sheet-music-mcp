@@ -62,7 +62,9 @@ Other options (`npm run studio-host -- --help` lists them all):
 - **Add scores** takes an uncompressed MusicXML file (`.musicxml` or `.xml`, at most 16 MiB).
 - **View** draws the score.
 - **Export** downloads the score as a PDF.
-- **Practice** renders a part with the soundfont and plays it in the browser.
+- **Practice** renders a part with the soundfont and plays it in the browser. **Starting pitches**
+  shows each part's first note and plays a short clip of them; without a soundfont it shows the
+  notes only.
 - **Coach** listens through the browser's microphone (allow it when the browser asks), follows the
   part you sing and grades your pitch.
 - **Import** takes a photo or scan of a page (PNG or JPEG) or a PDF, at most 16 MiB each, and
@@ -80,7 +82,6 @@ Other options (`npm run studio-host -- --help` lists them all):
 - Keeping your scores between runs: scores and exports are removed when the Studio stops. Download
   what you want to keep.
 - The Coach with this computer's microphone through the server: only the browser microphone is used.
-- Starting pitches.
 - Keeping a recognition running across a page reload: reloading the page cancels it. At most two
   recognitions run at once on one Studio.
 - The assistant (Kratt).

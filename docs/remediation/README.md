@@ -22,7 +22,7 @@ indexes one plan per component, so each can be scheduled, reviewed and released 
 | sheet-music-mcp-core | [sheet-music-mcp-core/docs/remediation-plan.md](../../sheet-music-mcp-core/docs/remediation-plan.md) | 13 | Generated files are never cleaned up |
 | MCP Apps pages | [ui/docs/mcp-apps-remediation-plan.md](../../ui/docs/mcp-apps-remediation-plan.md) | 14 | Pages cannot read the results of the tools that open them |
 | UI platform (kit, build, tests) | [ui/docs/ui-platform-remediation-plan.md](../../ui/docs/ui-platform-remediation-plan.md) | 9 | Mock host hides gaps a real host would expose |
-| Rehearsal Studio | [ui/docs/rehearsal-studio-remediation-plan.md](../../ui/docs/rehearsal-studio-remediation-plan.md) | 6 | The local Studio host serves Setup, View, PDF export, Practice, Coach, import from scans, editing and comparing (phases 0 to 5); its release (phase 7) waits on the owner's recorded run; next are the starting-pitches button, compressed `.mxl` uploads and a library kept between runs (STU-1, STU-2 done) |
+| Rehearsal Studio | [ui/docs/rehearsal-studio-remediation-plan.md](../../ui/docs/rehearsal-studio-remediation-plan.md) | 6 | The local Studio host serves Setup, View, PDF export, Practice, Coach, import from scans, editing and comparing (phases 0 to 5); its release (phase 7) waits on the owner's recorded run; starting pitches work through it; next are compressed `.mxl` uploads and a library kept between runs (STU-1, STU-2 done) |
 | Release, CI, tests and docs | [release-and-quality-plan.md](release-and-quality-plan.md) | 10 | Unit suites pass while engines are mocked |
 
 ## How to read a plan

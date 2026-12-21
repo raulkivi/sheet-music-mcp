@@ -14,7 +14,9 @@
 //               starts the Python server; prints "child-pid=<pid>" on stderr
 //   polite-tree like ok (stops at the end of stdin), but leaves a child that ignores SIGTERM
 //   synth       stands in for synth-mcp: synthesize answers a short WAV read through
-//               read_audio_chunk, and get_score_xml the score it was made from
+//               read_audio_chunk, and get_score_xml the score it was made from; starting_pitches
+//               answers the first pitch of each part and, for a score with a pitched note, a clip
+//               as an audio_id (as synth-mcp 0.5.0 does), else "audio_unavailable" and no clip
 //   pitch       stands in for pitch-mcp: load_score opens a session, start_monitoring takes
 //               pushed audio only, push_audio_chunk answers a position at once, list_sessions and
 //               stop_monitoring; prints "stopped=<session>" on stderr for each stopped session.
@@ -128,6 +130,21 @@ function synthToolResult(id, name, args) {
       sample_rate: 8000,
       tempo_factor: Number(args?.tempo_factor ?? 1),
     });
+    return true;
+  }
+  if (name === "starting_pitches") {
+    const text = String(args?.musicxml ?? "");
+    const step = /<step>([A-G])<\/step>\s*(?:<alter>-?[0-9]+<\/alter>\s*)?<octave>([0-9])<\/octave>/.exec(text);
+    const parts = partsOf(text).map((part) => ({ id: part.id, name: part.name, label: part.name, pitch: step === null ? null : `${step[1]}${step[2]}` }));
+    const body = { text: step === null ? "No starting pitches." : `Starting pitch: ${step[1]}${step[2]}`, parts, duration_seconds: null };
+    if (step === null) {
+      structured(id, { ...body, audio_unavailable: "The selected parts have no notes." });
+      return true;
+    }
+    audioCount += 1;
+    const clipId = `fake-clip-${audioCount}`;
+    scores.set(clipId, text);
+    structured(id, { ...body, duration_seconds: 2, audio_id: clipId, byte_length: WAV.length });
     return true;
   }
   if (name === "read_audio_chunk" && scores.has(args?.audio_id)) {
@@ -414,7 +431,7 @@ function toolResult(id, name, args) {
 
 const TOOLS = {
   ok: ["render_page_svg", "get_pdf", "read_pdf_chunk"],
-  synth: ["synthesize", "read_audio_chunk", "get_score_xml"],
+  synth: ["synthesize", "read_audio_chunk", "get_score_xml", "starting_pitches"],
   pitch: ["load_score", "start_monitoring", "push_audio_chunk", "list_sessions", "stop_monitoring", "get_score_for_session"],
   omr: ["start_recognition", "get_recognition_job", "cancel_recognition", "get_recognized_score", "get_source_preview"],
   abc: ["musicxml_to_abc", "validate_abc", "apply_abc_edit"],

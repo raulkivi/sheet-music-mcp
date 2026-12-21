@@ -1,4 +1,4 @@
-// Phases 2 to 5 of the local Studio host (ui/docs/rehearsal-studio-host-design.md): the built page
+// Phases 2 to 5 of the local Studio host, and the follow-ups (starting pitches) (ui/docs/rehearsal-studio-host-design.md): the built page
 // is opened from the real host's loopback listener, not from the mock host. Its Setup tab lists the
 // servers the host started; a score picked in the browser is uploaded to the host, shown in View
 // and exported as a PDF download; Practice plays the track the host copied from synth-mcp; the
@@ -186,6 +186,35 @@ test("Practice plays the track the host copied, and the Coach grades the browser
   // The page read the track through the host, and asked for no server microphone.
   expect(tools).not.toContain("synth-mcp/read_audio_chunk");
   expect(calls.filter((call) => call.tool === "start_monitoring").map((call) => call.args?.source)).toEqual(["pushed"]);
+  expect(violations).toEqual([]);
+});
+
+/** Asks for the starting pitches in Practice: the notes show, and the clip plays from a data: URL. */
+async function startingPitches(page: Page): Promise<void> {
+  await page.getByRole("tab", { name: "Practice" }).click();
+  await expect(page.locator("#practice-pitches")).toBeEnabled({ timeout: 90_000 });
+  await page.locator("#practice-pitches").click();
+  await expect(page.locator("#practice-pitches-text")).toBeVisible();
+  await expect(page.locator("#practice-pitches-text")).toContainText("Starting pitch");
+  await expect(page.locator("#practice-clip")).toHaveAttribute("src", /^data:audio\/wav;base64,UklGR/, { timeout: 30_000 });
+}
+
+test("Starting pitches plays the clip the host copied, read through the host and never by the server's id", async ({ page }) => {
+  const violations = cspViolations(page);
+  const calls = liveCalls(page);
+  const received: string[] = [];
+  page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => received.push(String(payload))));
+  await openSoprano(page, server.url);
+  await startingPitches(page);
+  const pitches = calls.filter((call) => call.tool === "starting_pitches");
+  expect(pitches).toHaveLength(1);
+  expect(pitches[0]!.refs).toHaveProperty("musicxml");
+  expect(pitches[0]!.args ?? {}).not.toHaveProperty("output_path");
+  expect(calls.map((call) => call.tool)).not.toContain("read_audio_chunk");
+  // The page saw the host's audio reference, never the fake server's clip id.
+  expect(received.join("\n")).not.toContain("fake-clip-");
+  expect(received.join("\n")).toMatch(/"audio_id":"ref-[0-9a-f]{32}"/);
+  await expect(page.locator("#practice-notice")).not.toContainText("starting pitches are not available");
   expect(violations).toEqual([]);
 });
 
@@ -520,6 +549,7 @@ test.describe("with the real synth-mcp and pitch-mcp", () => {
     const calls = liveCalls(page);
     await openSoprano(page, realServer.url);
     await practice(page);
+    await startingPitches(page);
     await coach(page, /on_pitch/);
     expect(calls.filter((call) => call.tool === "push_audio_chunk").length).toBeGreaterThan(0);
     expect(violations).toEqual([]);

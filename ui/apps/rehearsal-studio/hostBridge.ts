@@ -27,6 +27,10 @@ const SCORE_TOOLS = new Set([
 const AUDIO_CHUNK_TOOL = "read_audio_chunk";
 /** Tracks whose bytes the bridge keeps: the one playing and the one being swapped in. */
 const KEPT_TRACKS = 2;
+/** The tool whose short clip the bridge keeps apart from the tracks, so asking for it drops no track. */
+const CLIP_TOOL = "starting_pitches";
+/** Starting-pitches clips the bridge keeps: the latest one. */
+const KEPT_CLIPS = 1;
 
 function errorResult(error: string, code: string): ToolResult {
   return { isError: true, content: [{ type: "text", text: JSON.stringify({ error, error_code: code }) }] };
@@ -76,6 +80,8 @@ export class StudioHostBridge implements HostBridge {
   private readonly assistantSession = createAssistantSessionId("adapter");
   /** Audio references the host handed out as a call's audio_id, newest last, with their bytes once read. */
   private readonly tracks = new Map<string, { reference: StudioReference; bytes?: Promise<Uint8Array | ToolResult> }>();
+  /** The latest starting-pitches clip the host handed out as an audio reference. */
+  private readonly clips = new Map<string, { reference: StudioReference; bytes?: Promise<Uint8Array | ToolResult> }>();
 
   constructor(
     private readonly host: StudioHost,
@@ -134,7 +140,9 @@ export class StudioHostBridge implements HostBridge {
     args: Record<string, unknown>,
     options: InvokeOptions = {},
   ): Promise<ToolResult> {
-    const track = name === AUDIO_CHUNK_TOOL && typeof args.audio_id === "string" ? this.tracks.get(args.audio_id) : undefined;
+    const track = name === AUDIO_CHUNK_TOOL && typeof args.audio_id === "string"
+      ? (this.tracks.get(args.audio_id) ?? this.clips.get(args.audio_id))
+      : undefined;
     if (track !== undefined) return this.readTrackChunk(track, args);
     const scoreInput = SCORE_TOOLS.has(name) && this.score !== undefined;
     const toolArgs = Object.fromEntries(
@@ -164,7 +172,7 @@ export class StudioHostBridge implements HostBridge {
         }],
       };
     }
-    if (outcome.ok) this.keepTracks(outcome);
+    if (outcome.ok) this.keepTracks(outcome, name === CLIP_TOOL ? this.clips : this.tracks, name === CLIP_TOOL ? KEPT_CLIPS : KEPT_TRACKS);
     return toolResult(outcome);
   }
 
@@ -173,12 +181,16 @@ export class StudioHostBridge implements HostBridge {
    * as the audio_id; its chunks are then read through `read`, since the page may not call a
    * server's chunk tool there. A host that passes the server's id keeps the chunk tool.
    */
-  private keepTracks(outcome: Extract<InvokeOutcome, { ok: true }>): void {
+  private keepTracks(
+    outcome: Extract<InvokeOutcome, { ok: true }>,
+    kept: Map<string, { reference: StudioReference; bytes?: Promise<Uint8Array | ToolResult> }>,
+    limit: number,
+  ): void {
     const id = outcome.data.audio_id;
     const reference = outcome.references.find((candidate) => candidate.kind === "audio" && candidate.id === id);
     if (reference === undefined) return;
-    this.tracks.set(reference.id, { reference });
-    while (this.tracks.size > KEPT_TRACKS) this.tracks.delete(this.tracks.keys().next().value as string);
+    kept.set(reference.id, { reference });
+    while (kept.size > limit) kept.delete(kept.keys().next().value as string);
   }
 
   private async readTrackChunk(

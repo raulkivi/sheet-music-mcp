@@ -291,6 +291,10 @@ describe("LocalStudioHost methods of later phases", () => {
 
 const SCORE_TYPE = "application/vnd.recordare.musicxml+xml";
 const SCORE_TEXT = '<?xml version="1.0"?><score-partwise version="4.0"><part-list/></score-partwise>';
+/** A one-part score with one note, C4. */
+const NOTE_SCORE_TEXT =
+  '<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Soprano</part-name></score-part></part-list>' +
+  '<part id="P1"><measure number="1"><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration></note></measure></part></score-partwise>';
 const PDF_BYTES = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(3000, 7)]);
 const CONTRACTS = fileURLToPath(new URL("../../../test/fixtures/contracts/", import.meta.url));
 
@@ -593,16 +597,101 @@ describe("LocalStudioHost Practice (phase 4)", () => {
     expect(calls).toEqual([]);
   });
 
-  it("refuses the page a chunk read and starting_pitches, which writes a file", async () => {
+  it("refuses the page a chunk read", async () => {
     const { connection, calls } = scripted(synthTools());
     const host = hostWith(connection, "synth-mcp");
     expect(await host.invoke({ server: "synth-mcp", tool: "read_audio_chunk", args: { audio_id: "server-audio-3", offset: 0, length: 10 } })).toMatchObject({
       error: { code: "TOOL_UNAVAILABLE" },
     });
-    expect(await host.invoke({ server: "synth-mcp", tool: "starting_pitches", args: { musicxml: SCORE_TEXT } })).toMatchObject({
+    expect(calls).toEqual([]);
+  });
+});
+
+/** synth-mcp 0.5.0's starting_pitches: the clip as an audio_id read like a track, or no clip. */
+function startingPitchesTools(clip: boolean, bytes: Buffer = WAV_BYTES) {
+  const synth = synthTools(bytes);
+  return {
+    read_audio_chunk: synth.read_audio_chunk,
+    starting_pitches: (): ToolCallResult => ({
+      content: [{ type: "text", text: JSON.stringify({ text: "S: D5", audio_path: "/srv/out/audio/starting-pitches.wav" }) }],
+      structuredContent: clip
+        ? { text: "S: D5", parts: [{ id: "P1", name: "Soprano", label: "S", pitch: "D5" }], duration_seconds: 1.5, audio_id: "server-audio-3", byte_length: bytes.length }
+        : { text: "S: D5", parts: [{ id: "P1", name: "Soprano", label: "S", pitch: "D5" }], duration_seconds: null, audio_unavailable: "No soundfont is configured." },
+    }),
+  };
+}
+
+describe("LocalStudioHost starting pitches", () => {
+  it("copies the clip through read_audio_chunk and hands the page an audio reference in place of the server's id", async () => {
+    const { connection, calls } = scripted(startingPitchesTools(true));
+    const host = hostWith(connection, "synth-mcp");
+    const score = await uploadedScore(host);
+    const outcome = await host.invoke({ server: "synth-mcp", tool: "starting_pitches", parent: score, refs: { musicxml: score } });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    const [clip] = outcome.references;
+    expect(outcome.references).toHaveLength(1);
+    expect(clip).toMatchObject({ kind: "audio", mediaType: "audio/wav", version: 1, provenance: { origin: "synth-mcp", tool: "starting_pitches", parent: score.id } });
+    expect(outcome.data).toMatchObject({ text: "S: D5", audio_id: clip!.id, byte_length: WAV_BYTES.length });
+    expect(JSON.stringify(outcome)).not.toContain("server-audio-3");
+    expect(JSON.stringify(outcome)).not.toContain("/srv/");
+    expect(calls.map((call) => call.name)).toEqual(["starting_pitches", "read_audio_chunk", "read_audio_chunk", "read_audio_chunk"]);
+    expect(calls[0]!.args).toEqual({ musicxml: SCORE_TEXT });
+    expect(await host.read(clip!)).toMatchObject({ ok: true, content: { encoding: "base64", base64: WAV_BYTES.toString("base64") } });
+  });
+
+  it("answers the text alone when there is no clip", async () => {
+    const { connection, calls } = scripted(startingPitchesTools(false));
+    const host = hostWith(connection, "synth-mcp");
+    const score = await uploadedScore(host);
+    const outcome = await host.invoke({ server: "synth-mcp", tool: "starting_pitches", refs: { musicxml: score } });
+    expect(outcome).toMatchObject({ ok: true, references: [], data: { text: "S: D5", audio_unavailable: "No soundfont is configured." } });
+    if (outcome.ok) expect(outcome.data).not.toHaveProperty("audio_id");
+    expect(calls.map((call) => call.name)).toEqual(["starting_pitches"]);
+  });
+
+  it("refuses an output_path or a score path without calling the server", async () => {
+    const { connection, calls } = scripted(startingPitchesTools(true));
+    const host = hostWith(connection, "synth-mcp");
+    const score = await uploadedScore(host);
+    for (const args of [{ output_path: "clip.wav" }, { musicxml_path: "score.musicxml" }]) {
+      expect(await host.invoke({ server: "synth-mcp", tool: "starting_pitches", args, refs: { musicxml: score } }), JSON.stringify(args)).toMatchObject({
+        ok: false,
+        error: { code: "PATH_REJECTED" },
+      });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses the clip's server id later: the page reads the clip through its reference only", async () => {
+    const { connection } = scripted(startingPitchesTools(true));
+    const host = hostWith(connection, "synth-mcp");
+    const score = await uploadedScore(host);
+    await host.invoke({ server: "synth-mcp", tool: "starting_pitches", refs: { musicxml: score } });
+    expect(await host.invoke({ server: "synth-mcp", tool: "read_audio_chunk", args: { audio_id: "server-audio-3", offset: 0, length: 10 } })).toMatchObject({
       error: { code: "TOOL_UNAVAILABLE" },
     });
-    expect(calls).toEqual([]);
+  });
+
+  it("plays starting pitches with the fake synth server over stdio: a clip for a score with notes, text alone for one without", async () => {
+    const pool = new ServerPool({
+      resolve: (server) => (server === "synth-mcp" ? fakeSpec("synth") : undefined),
+      connect: stdioConnector({ startTimeoutMs: 5_000 }),
+    });
+    pools.push(pool);
+    const host = new LocalStudioHost({ pool, clock: CLOCK, store: newStore() });
+    const withNotes = await uploadedScore(host, "Notes.musicxml", NOTE_SCORE_TEXT);
+    const clip = await host.invoke({ server: "synth-mcp", tool: "starting_pitches", refs: { musicxml: withNotes } });
+    expect(clip).toMatchObject({ ok: true, data: { text: expect.stringContaining("C4") }, references: [{ kind: "audio" }] });
+    if (!clip.ok) return;
+    expect(clip.data.audio_id).toBe(clip.references[0]!.id);
+    const read = await host.read(clip.references[0]!);
+    expect(read.ok && read.content.encoding === "base64" ? Buffer.from(read.content.base64, "base64").subarray(0, 4).toString("latin1") : "").toBe("RIFF");
+
+    const silent = await uploadedScore(host, "Rests.musicxml", SCORE_TEXT);
+    const text = await host.invoke({ server: "synth-mcp", tool: "starting_pitches", refs: { musicxml: silent } });
+    expect(text).toMatchObject({ ok: true, references: [], data: { audio_unavailable: expect.any(String) } });
+    if (text.ok) expect(text.data).not.toHaveProperty("audio_id");
   });
 });
 

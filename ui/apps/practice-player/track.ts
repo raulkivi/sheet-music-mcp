@@ -160,9 +160,17 @@ export interface StartingPitches {
   text: string;
   /** A data: URL for the short piano clip, when the server sent it inline. */
   audioUrl?: string;
+  /**
+   * The clip's id for `read_audio_chunk`, when it did not come inline (synth-mcp 0.5.0 names it in
+   * the structured content; the local Studio host answers its own audio reference there).
+   */
+  audioId?: string;
 }
 
-/** `starting_pitches`: the note names and, when small enough to come inline, the clip. */
+/**
+ * `starting_pitches`: the note names and the clip, inline when the server sent it so, else by its
+ * `audio_id`. An answer without a clip (`audio_unavailable`, no `audio_id`) has the text only.
+ */
 export function readStartingPitches(result: ToolResult): StartingPitches | undefined {
   if (result.isError) return undefined;
   const blocks = (result.content ?? []) as { type?: string; text?: string; data?: string; mimeType?: string }[];
@@ -180,5 +188,7 @@ export function readStartingPitches(result: ToolResult): StartingPitches | undef
   }
   if (!text) return undefined;
   const audio = blocks.find((block) => block.type === "audio" && typeof block.data === "string");
-  return audio ? { text, audioUrl: `data:${audio.mimeType ?? "audio/wav"};base64,${audio.data}` } : { text };
+  if (audio) return { text, audioUrl: `data:${audio.mimeType ?? "audio/wav"};base64,${audio.data}` };
+  const audioId = result.structuredContent?.audio_id;
+  return typeof audioId === "string" && audioId !== "" ? { text, audioId } : { text };
 }
