@@ -347,7 +347,12 @@ where:
   structure_score = matched_parts / max(parts_ref, parts_tgt)
                   × matched_measures / max(measures_ref, measures_tgt)
 
-  note_score = (notes_identical + 0.5 × partial_matches) / total_notes_compared
+  note_score = (notes_identical + 0.5 * partial_matches)
+             / (total_notes_compared + unmatched_notes)
+
+  unmatched_notes = notes and rests of missing and extra measures of matched parts, and of
+                    missing and extra parts, within the selected measures (CMP-2): material only
+                    one score has counts as deleted or inserted
 
   partial_matches = notes with only pitch OR only duration wrong
                     (as implemented also a rest change of the same length), and notes with only
@@ -360,6 +365,10 @@ Default weights:
 
 This ensures that a file with the right structure but many wrong notes still
 scores lower than a file that gets most notes right but is missing a measure.
+
+When no measure of either score is in scope (`engine._overall_similarity` returns None) the
+result scores 0 and carries `NOTHING_COMPARED_WARNING`. A part's own `similarity_score` uses the
+same note term over its matched, missing and extra measures; a measure's covers its aligned notes.
 
 ---
 

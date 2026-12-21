@@ -15,7 +15,7 @@ voice-aware alignment, and articulation comparison.
 """
 
 from pathlib import Path
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from music21 import converter
 from sheet_music_mcp_core.errors import ProcessingError  # re-exported for server.py
@@ -66,6 +66,13 @@ _PARTIAL_MATCH_CREDIT = 0.5
 
 _STRUCTURE_WEIGHT = 0.3
 _NOTE_WEIGHT = 0.7
+
+# The compared set was empty: no measure and no note of either score was in scope. The score is
+# 0 with this warning rather than a perfect score for comparing nothing (CMP-2).
+NOTHING_COMPARED_WARNING = (
+    "Nothing was compared: no measure of either score is in the selected parts and measures, "
+    "so the similarity score is 0."
+)
 
 
 # Input formats (docs/requirements.md "Interfaces"): .musicxml, .xml, or
@@ -292,10 +299,43 @@ def _credit(note_diff: NoteDiff) -> float:
     return 0.0
 
 
-def _note_score(note_diffs: list) -> float:
-    if not note_diffs:
+def _note_score(note_diffs: list, unmatched_notes: int = 0) -> float:
+    """Credit of the aligned notes over every note in scope (docs/architecture.md section 5).
+
+    ``unmatched_notes`` are the notes and rests of measures or parts only one score has: each
+    counts as a deletion or insertion, with no credit. With no note at all in scope there is
+    nothing to disagree on, so the note term is 1.
+    """
+    total = len(note_diffs) + unmatched_notes
+    if not total:
         return 1.0
-    return sum(_credit(ndiff) for ndiff in note_diffs) / len(note_diffs)
+    return sum(_credit(ndiff) for ndiff in note_diffs) / total
+
+
+def _event_count(measure) -> int:
+    """Notes, chords and rests in one measure, as the note aligner counts them."""
+    return sum(len(events) for events in measure_events(measure).values())
+
+
+class _PartOutcome(NamedTuple):
+    diff: PartDiff
+    unmatched_notes: int  # notes and rests of the part's missing and extra measures
+
+
+class _Unmatched(NamedTuple):
+    """In-scope measures and notes of a part that has no counterpart in the other score."""
+
+    measures: int
+    notes: int
+
+
+def _unmatched_part(part, measure_range: MeasureRange) -> _Unmatched:
+    in_scope = [
+        measure
+        for ref, measure in zip(MeasureIndex.from_music21(part), _measures_of(part))
+        if measure_range.contains_bar(ref.bar)
+    ]
+    return _Unmatched(len(in_scope), sum(_event_count(measure) for measure in in_scope))
 
 
 def _compare_part(
@@ -307,7 +347,7 @@ def _compare_part(
     measures: Optional[tuple[int, int]] = None,
     ignore_articulations: bool = False,
     aligned_collector: Optional[list] = None,
-) -> PartDiff:
+) -> _PartOutcome:
     ref_measures = _measures_of(ref_part)
     tgt_measures = _measures_of(tgt_part)
     ref_meters = time_signatures_in_force(ref_measures)
@@ -346,7 +386,10 @@ def _compare_part(
             )
 
     all_note_diffs = [ndiff for md in measure_diffs for ndiff in md.note_diffs]
-    note_score = _note_score(all_note_diffs)
+    unmatched_notes = sum(_event_count(ref_measures[ref.position]) for ref in missing) + sum(
+        _event_count(tgt_measures[ref.position]) for ref in extra
+    )
+    note_score = _note_score(all_note_diffs, unmatched_notes)
     matched_measures = len(measure_diffs)
     ref_count = sum(1 for ref in ref_index if measure_range.contains_bar(ref.bar))
     tgt_count = sum(1 for ref in tgt_index if measure_range.contains_bar(ref.bar))
@@ -361,7 +404,7 @@ def _compare_part(
         key_sig_diffs = [d for d in key_sig_diffs if start <= d.measure_number <= end]
         time_sig_diffs = [d for d in time_sig_diffs if start <= d.measure_number <= end]
 
-    return PartDiff(
+    diff = PartDiff(
         part_name=ref_info.name or tgt_info.name or ref_info.id,
         reference_part_id=ref_info.id,
         target_part_id=tgt_info.id,
@@ -374,6 +417,7 @@ def _compare_part(
         measures_missing_labels=[ref.label for ref in missing],
         measures_extra_labels=[ref.label for ref in extra],
     )
+    return _PartOutcome(diff, unmatched_notes)
 
 
 def _measures_of(part) -> list:
@@ -442,7 +486,11 @@ def _build_summary(match_result, part_diffs: list, info_of: dict) -> ComparisonS
     )
 
 
-def _overall_similarity(match_result, part_diffs: list) -> float:
+def _overall_similarity(
+    match_result, outcomes: list[_PartOutcome], unmatched_parts: list[_Unmatched]
+) -> Optional[float]:
+    """The weighted score of docs/architecture.md section 5, or None when nothing was in scope."""
+    part_diffs = [outcome.diff for outcome in outcomes]
     total_parts = max(
         len(match_result.matched) + len(match_result.missing),
         len(match_result.matched) + len(match_result.extra),
@@ -450,7 +498,10 @@ def _overall_similarity(match_result, part_diffs: list) -> float:
     part_structure_score = len(match_result.matched) / total_parts
 
     all_note_diffs = [ndiff for pd in part_diffs for md in pd.measure_diffs for ndiff in md.note_diffs]
-    note_score = _note_score(all_note_diffs)
+    unmatched_notes = sum(outcome.unmatched_notes for outcome in outcomes) + sum(
+        part.notes for part in unmatched_parts
+    )
+    note_score = _note_score(all_note_diffs, unmatched_notes)
 
     total_measure_positions = sum(
         len(pd.measure_diffs) + len(pd.measures_missing) + len(pd.measures_extra) for pd in part_diffs
@@ -460,6 +511,8 @@ def _overall_similarity(match_result, part_diffs: list) -> float:
         matched_measure_positions / total_measure_positions if total_measure_positions else 1.0
     )
 
+    if not total_measure_positions and not any(part.measures for part in unmatched_parts):
+        return None
     structure_score = part_structure_score * measure_structure_score
     return _STRUCTURE_WEIGHT * structure_score + _NOTE_WEIGHT * note_score
 
@@ -495,19 +548,29 @@ def _compare_scores(reference, target, options: Optional[dict] = None, aligned_c
         [info_of[id(p)] for p in target_parts],
     )
     alignments = _measure_alignments(match_result.matched)
-    part_diffs = [
+    outcomes = [
         _compare_part(
             ref, tgt, info_of[id(ref)], info_of[id(tgt)], pairs, measures, ignore_articulations,
             aligned_collector,
         )
         for (ref, tgt), pairs in zip(match_result.matched, alignments)
     ]
+    part_diffs = [outcome.diff for outcome in outcomes]
+    measure_range = MeasureRange(measures)
+    unmatched_parts = [
+        _unmatched_part(part, measure_range) for part in [*match_result.missing, *match_result.extra]
+    ]
+    similarity = _overall_similarity(match_result, outcomes, unmatched_parts)
+    warnings = _part_match_warnings(match_result, info_of)
+    if similarity is None:
+        similarity = 0.0
+        warnings.append(NOTHING_COMPARED_WARNING)
 
     result = ComparisonResult(
-        similarity_score=_overall_similarity(match_result, part_diffs),
+        similarity_score=similarity,
         summary=_build_summary(match_result, part_diffs, info_of),
         part_diffs=part_diffs,
-        warnings=_part_match_warnings(match_result, info_of),
+        warnings=warnings,
     )
     return result, reference, target
 

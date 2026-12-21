@@ -75,6 +75,12 @@ Weighted aggregate: 30% structure (parts + measures matched) + 70% note accuracy
 term a match counts 1, a notation-only difference 0.75, a pitch-only or duration-only change (or a
 rest change of the same length) 0.5, anything else 0.
 
+The note term covers every note and rest in scope on either side (CMP-2): those of measures and
+parts that only one score has count as deletions or insertions, with no credit, so a score that
+lacks three of four parts scores about 0.25, not 0.78. When nothing is in scope (no measure of
+either score in the selected parts and measures, for example `measures=[10,12]` on a four-bar
+score) the score is 0 and `warnings` says nothing was compared; it is never a silent 1.00.
+
 ### FR-5: Filtering
 
 Support filtering comparison by, via `options` on `compare()`/`compare_files()`:

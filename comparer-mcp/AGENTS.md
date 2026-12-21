@@ -16,7 +16,7 @@ version/arrangement comparison, OMR quality evaluation, round-trip fidelity test
 - `compare_scores` (C24) consolidates the five compare tools (`detail`: summary, changes, report, full); the old names are deprecated aliases for one minor release.
 - MCP Apps Diff Viewer done (`ui://comparer/diff-viewer`, `structuredContent`, output schemas, `diff_id`, two app-only tools; page in `ui/apps/diff-viewer/`); the Rehearsal Studio page is not served here (STU-1).
 - Remediation CMP-1 and CMP-3 to CMP-14 and the P3 improvements done (`docs/remediation-plan.md`, Outcome).
-- 539 unit tests (+7 integration, which need the omr-mcp `.mxl` samples). `server.py` exposes all 12 tools (two app-only).
+- 545 unit tests (+7 integration, which need the omr-mcp `.mxl` samples). `server.py` exposes all 12 tools (two app-only).
 - `engine.py`, `models.py`, `part_matcher.py`, `measure_aligner.py`, `measure_selection.py`, `measure_comparator.py`, `events.py`, `pitches.py`, `beats.py`, `note_aligner.py`, `note_attributes.py`, `report.py`, `annotator.py` and `utils.py` are implemented and independently usable.
 
 ---
@@ -166,6 +166,8 @@ Gotchas (remediation, 2026-12):
 - Do not read `note.beat` (a context search per note, most of the old run time); use `beats.BeatClock`.
 - Blocking work in handlers goes through `server._off_loop` (one call site, Core C6 later).
 - `compare_scores` caps changes at `comparison_view.MAX_CHANGES`; the deprecated aliases do not.
+- The similarity note term counts the notes of missing and extra measures and parts (CMP-2); an
+  empty compared set scores 0 with `engine.NOTHING_COMPARED_WARNING`, never 1.0.
 
 ---
 

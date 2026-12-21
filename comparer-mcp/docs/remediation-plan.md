@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Done except CMP-2 (see Outcome); APP-6 is left to the MCP Apps plan. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
+**Status:** Done (see Outcome); APP-6 is left to the MCP Apps plan. Index: [docs/remediation/README.md](../../docs/remediation/README.md).
 
 ## Scope
 
@@ -99,3 +99,4 @@ directions agree).
 | P3 architecture | Corrected: clef comparison, total duration and the structural flag are marked not built. | comparer: document the remediation (CMP-1 to CMP-14) |
 | P3 alias options | Done for `quick_similarity` and `list_changes`. | comparer: honor options in quick_similarity and list_changes (CMP-P3) |
 | P3 APP-6 | Not done here: the Diff Viewer page change belongs to the MCP Apps plan. | - |
+| CMP-2 | Fixed, in its own commit (it changes what `similarity_score` means). Notes and rests of missing or extra measures and parts count as deletions and insertions in the note term; with nothing in scope the score is 0 with a "Nothing was compared" warning. The plan's "disjoint measure numbers" test no longer applies as written, because measures are aligned by content since CMP-3; it is covered by a target part with none of the reference's bars, which scores 0. | comparer: count missing material in the similarity score (CMP-2) |

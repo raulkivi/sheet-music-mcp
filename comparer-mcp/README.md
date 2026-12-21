@@ -140,6 +140,9 @@ listed in `SHEET_MUSIC_INPUT_ROOTS`.
   symbols are not notes; percussion notes compare by staff position.
 - `interval_error` is signed (target minus reference, in semitones). Parts matched by pitch range
   or by position, rather than by name or voice, come with a warning.
+- `similarity_score` counts the notes of missing or extra measures and parts as deleted or
+  inserted, so a score missing three of four parts scores about 0.25. When nothing was compared
+  (for example a `measures` range outside both scores) the score is 0 and a warning says so.
 
 ## Using the engine directly
 
@@ -203,4 +206,4 @@ uv sync
 | Phase 4 — Advanced features (`options` wiring, `generate_comparison_report`, `export_annotated_musicxml`) | **Complete** — 134/134 tests passing (127 unit + 7 integration) |
 | UX Wave 2 — Score references (`reference_path`/`target_path`, `return` for the annotated export, `describe_score`) | **Complete** — 239 unit tests passing (+7 integration) |
 | UX Wave 3 and MCP Apps — `measures`, `compare_scores`, Diff Viewer page (`diff_id`, app-only tools) | **Complete** — 413 unit tests passing (+7 integration) |
-| Remediation CMP-1, CMP-3 to CMP-14 and P3: measures by position and aligned by content, notation differences, onset-aware alignment, bounded results | **Complete**: 539 unit tests passing (+7 integration) |
+| Remediation CMP-1 to CMP-14 and P3: measures by position and aligned by content, notation differences, onset-aware alignment, bounded results, missing material counted in the similarity | **Complete**: 545 unit tests passing (+7 integration) |
