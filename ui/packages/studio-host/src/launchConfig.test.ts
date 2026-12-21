@@ -35,6 +35,12 @@ describe("parseHostConfig", () => {
     expect(() => parseHostConfig({ servers: {}, shell: true }, "/repo")).toThrow(ConfigError);
   });
 
+  it("has no field for the listening address or port (security 1)", () => {
+    for (const field of ["listen", "address", "host", "bind", "port"]) {
+      expect(() => parseHostConfig({ servers: {}, [field]: "0.0.0.0" }, "/repo"), field).toThrow(ConfigError);
+    }
+  });
+
   it("refuses an unknown source and a version that is not a plain version string", () => {
     expect(() => parseHostConfig({ servers: { "render-mcp": { source: "pip" } } }, "/repo")).toThrow(ConfigError);
     for (const version of ["0.4.0; rm -rf /", "--from=x", "", "1.0 2", "a".repeat(65)]) {
