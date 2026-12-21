@@ -213,6 +213,73 @@ describe("ScoreViewer", () => {
     expect(ui.savedPath).toBe("/out/score.pdf");
   });
 
+  describe("path input and the opening call's arguments (APP-1, APP-9)", () => {
+    const SCORE_ID = { structuredContent: { ...PDF_RESULT.structuredContent, score_id: "s-1" } };
+    const fetched = (xml: string) => ({ get_score_xml: { structuredContent: { score_id: "s-1", musicxml: xml } } });
+
+    it("fetches the score of a path call by score_id and draws page 1", async () => {
+      const renderer = new FakeRenderer();
+      const { ui, bridge } = await started(
+        { toolInput: { arguments: { musicxml_path: "/scores/a.musicxml" } }, toolResult: SCORE_ID, toolAnswers: fetched("<from-server/>") },
+        [async () => renderer],
+      );
+      expect(bridge.calls).toContainEqual({ method: "tools/call", params: { name: "get_score_xml", arguments: { score_id: "s-1" } } });
+      expect(renderer.loaded).toBe("<from-server/>");
+      expect(ui.page).toMatchObject({ page: 1 });
+      expect(ui.notice).toBeUndefined();
+      expect(ui.savedPath).toBe("/out/score.pdf");
+    });
+
+    it("says so when the score cannot be fetched", async () => {
+      const { ui } = await started({
+        toolInput: { arguments: { musicxml_path: "/scores/a.musicxml" } },
+        toolResult: SCORE_ID,
+        toolAnswers: { get_score_xml: { isError: true, content: [{ type: "text", text: '{"error":"gone","error_code":"INVALID_PARAMETER"}' }] } },
+      });
+      expect(ui.notice).toBe(NOTICES.fetchFailed);
+      expect(ui.savedPath).toBe("/out/score.pdf");
+    });
+
+    it("draws the server's cut for an inline call with measures, and makes the PDF from it", async () => {
+      const renderer = new FakeRenderer();
+      const { bridge, viewer } = await started(
+        {
+          toolInput: { arguments: { musicxml: "<whole/>", measures: [5, 8] } },
+          toolResult: SCORE_ID,
+          toolAnswers: { ...fetched("<bars-5-8/>"), get_pdf: { isError: true, content: [] } },
+        },
+        [async () => renderer],
+      );
+      expect(renderer.loaded).toBe("<bars-5-8/>");
+      await viewer.downloadPdf();
+      expect(bridge.calls).toContainEqual({ method: "tools/call", params: { name: "get_pdf", arguments: { musicxml: "<bars-5-8/>" } } });
+    });
+
+    it("falls back to the whole inline score, with a status, when the server gives no score_id", async () => {
+      const renderer = new FakeRenderer();
+      const { ui } = await started({ toolInput: { arguments: { musicxml: "<whole/>", measures: [5, 8] } }, toolResult: PDF_RESULT }, [
+        async () => renderer,
+      ]);
+      expect(renderer.loaded).toBe("<whole/>");
+      expect(ui.statuses).toContain(NOTICES.wholeScore);
+    });
+
+    it("opens on the page the call asked for, clamped to the pages there are", async () => {
+      const three = await started({ toolInput: { arguments: { musicxml: "<score/>", page: 3 } }, toolResult: PDF_RESULT });
+      expect(three.ui.page).toMatchObject({ page: 3, pageCount: 5 });
+      const far = await started({ toolInput: { arguments: { musicxml: "<score/>", page: 40 } }, toolResult: PDF_RESULT });
+      expect(far.ui.page).toMatchObject({ page: 5, pageCount: 5 });
+    });
+
+    it("shows the render error, not a loading notice, when the call failed", async () => {
+      const { ui } = await started({
+        toolInput: { arguments: { musicxml_path: "/scores/a.musicxml" } },
+        toolResult: { isError: true, content: [{ type: "text", text: '{"error":"no","error_code":"FILE_NOT_FOUND"}' }] },
+      });
+      expect(ui.notice).toBe(NOTICES.renderFailed("FILE_NOT_FOUND"));
+    });
+  });
+
   it("shows which engine renders", async () => {
     const { ui } = await started({ toolInput: { arguments: { musicxml: "<score/>" } } });
     expect(ui.engine).toBe("wasm");

@@ -35,6 +35,25 @@ describe("openingCall", () => {
   });
 });
 
+describe("path scenarios (APP-1, APP-9)", () => {
+  it("open on a render call that reads a path and answers with a score_id", async () => {
+    const opening = await openingCall("path-measures");
+    expect(opening.tool).toBe("render_to_pdf");
+    expect(opening.input).toEqual({ musicxml_path: "satb-long.musicxml", measures: [5, 8] });
+    expect(opening.result.structuredContent).toMatchObject({ pdf_path: expect.any(String), score_id: "mock-score-satb-long-bars-5-8" });
+    expect((await openingCall("path-page")).tool).toBe("render_to_image");
+  });
+
+  it("with a real server run the call there with an output path of the right kind", async () => {
+    const calls: ToolCall[] = [];
+    const model: ToolBackend = { callTool: async (call) => (calls.push(call), { content: [] }) };
+    await openingCall("path-page", model);
+    expect(calls).toEqual([
+      { name: "render_to_image", arguments: { musicxml_path: "satb-long.musicxml", page: 3, format: "svg", output_path: "page.svg" } },
+    ]);
+  });
+});
+
 describe("ABC scenarios", () => {
   it("abc-edit opens on the model's abc_to_musicxml call, with the edit as its input", async () => {
     const opening = await openingCall("abc-edit");

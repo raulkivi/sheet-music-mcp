@@ -1,6 +1,8 @@
 // The mock host's query parameters, parsed once. Pure, so it is unit-tested in Node.
 //
 //   scenario  inline-long | inline-satb | path-only        (default inline-long); these open with render_to_pdf
+//             path | path-measures | path-page   open with a render call that reads musicxml_path and
+//             answers with a score_id (APP-1, APP-9); path-only is a server without score_id
 //             health-mixed | health-ready | health-empty | health-error   open with health_check (Setup Doctor)
 //             practice | practice-empty | practice-unknown-audio   open with synthesize (Practice Player); the host
 //             plays the model and runs it on the placeholder synth server
@@ -39,6 +41,9 @@ export const SCENARIOS = [
   "inline-long",
   "inline-satb",
   "path-only",
+  "path",
+  "path-measures",
+  "path-page",
   "studio-seeded",
   "studio-no-pdf",
   "studio-health-mixed",

@@ -21,6 +21,46 @@ export const PDF_RESULT: CallToolResult = {
   structuredContent: { pdf_path: "/tmp/sheet-music-output/score.pdf", page_count: 5, backend: "verovio" },
 };
 
+// Render calls that read musicxml_path (APP-1, APP-9). The score names are relative, so the real
+// render-mcp reads them from its output root, where the renderMcp fixture copies them; the
+// placeholder answers with a score_id that score-xml-mock.ts resolves.
+interface PathScenario {
+  tool: "render_to_pdf" | "render_to_image";
+  input: Record<string, unknown>;
+  scoreId: string;
+  realOutput: string;
+}
+
+const PATH_SCENARIOS: Partial<Record<ScenarioName, PathScenario>> = {
+  path: { tool: OPENING_TOOL, input: { musicxml_path: "satb-4bars.musicxml" }, scoreId: "mock-score-satb-4bars", realOutput: "score.pdf" },
+  "path-measures": {
+    tool: OPENING_TOOL,
+    input: { musicxml_path: "satb-long.musicxml", measures: [5, 8] },
+    scoreId: "mock-score-satb-long-bars-5-8",
+    realOutput: "bars.pdf",
+  },
+  "path-page": {
+    tool: "render_to_image",
+    input: { musicxml_path: "satb-long.musicxml", page: 3, format: "svg" },
+    scoreId: "mock-score-satb-long",
+    realOutput: "page.svg",
+  },
+};
+
+const IMAGE_RESULT = {
+  image_path: "/tmp/sheet-music-output/page.svg",
+  format: "svg",
+  page: 3,
+  total_pages: 9,
+  backend: "verovio",
+};
+
+function placeholderPathResult(scenario: PathScenario): CallToolResult {
+  const data = scenario.tool === OPENING_TOOL ? (PDF_RESULT.structuredContent as Record<string, unknown>) : IMAGE_RESULT;
+  const structuredContent = { ...data, score_id: scenario.scoreId };
+  return { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent };
+}
+
 export interface OpeningCall {
   /** The tool the host pretends the model called to open the view. */
   tool: string;
@@ -169,6 +209,12 @@ export async function openingCall(name: ScenarioName, model?: ToolBackend): Prom
   if (isOmrScenario(name)) {
     if (model) throw new Error("server=real runs render-mcp; the review scenarios use the placeholder tools");
     return { tool: OMR_OPENING_TOOL, input: OMR_INPUT, result: OMR_OPENING[name] };
+  }
+  const path = PATH_SCENARIOS[name];
+  if (path) {
+    if (!model) return { tool: path.tool, input: path.input, result: placeholderPathResult(path) };
+    const input = { ...path.input, output_path: path.realOutput };
+    return { tool: path.tool, input, result: await model.callTool({ name: path.tool, arguments: input }) };
   }
   // Health scenarios are fixed: the Setup Doctor needs no score and the real render-mcp is not asked.
   const health = HEALTH_SCENARIOS[name];

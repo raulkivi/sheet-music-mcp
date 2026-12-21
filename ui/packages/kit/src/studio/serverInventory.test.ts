@@ -44,6 +44,7 @@ describe("server inventory", () => {
       "pitch-mcp/get_score_for_session",
       "pitch-mcp/push_audio_chunk",
       "render-mcp/get_pdf",
+      "render-mcp/get_score_xml",
       "render-mcp/read_pdf_chunk",
       "render-mcp/render_page_svg",
       "synth-mcp/get_score_xml",
