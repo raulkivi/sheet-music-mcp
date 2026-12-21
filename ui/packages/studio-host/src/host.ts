@@ -31,7 +31,7 @@ import { SERVER_IDS, type ServerId } from "@sheet-music-mcp/ui-kit/studio/server
 import { isAllowedTool } from "./allowlist.ts";
 import { copyArtifact, DEFAULT_MAX_ARTIFACT_BYTES } from "./artifactCopy.ts";
 import { CallLimiter, CallRefused, type CallLimits } from "./callLimiter.ts";
-import { checkCoachCall, CoachScope, LISTING_TOOL, needsScope, OPENING_TOOL, type Admission } from "./coachSessions.ts";
+import { checkCoachCall, CoachScope, CoachSessionCap, LISTING_TOOL, needsScope, OPENING_TOOL, type Admission } from "./coachSessions.ts";
 import { MAX_ARGS_BYTES, planCall, type CallPlan } from "./callPlan.ts";
 import { stdioConnector, type Connector, type ServerConnection, type StdioConnectorOptions, type ToolCallResult } from "./connection.ts";
 import { launchSpec, type HostConfig } from "./launchConfig.ts";
@@ -109,6 +109,8 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
   readonly #limiter: CallLimiter;
   readonly #maxArtifactBytes: number;
   readonly #maxUploadBytes: number;
+  /** Live Coach sessions across every socket (MAX_LIVE_COACH_SESSIONS). */
+  readonly #coachCap = new CoachSessionCap();
 
   constructor(options: LocalStudioHostOptions) {
     this.#pool = options.pool;
@@ -164,7 +166,7 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
 
   /** A live socket's scope: its calls may use the one Coach session it opens. */
   openLiveScope(): LiveScope {
-    const scope = new CoachScope();
+    const scope = new CoachScope({ cap: this.#coachCap });
     return {
       invoke: (call, options) => this.#invoke(call, options, scope),
       close: async () => {

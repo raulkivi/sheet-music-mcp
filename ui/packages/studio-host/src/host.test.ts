@@ -8,6 +8,7 @@ import { isStudioReference, type StudioReference } from "@sheet-music-mcp/ui-kit
 import type { ToolCall } from "@sheet-music-mcp/ui-kit/studio/StudioHost";
 import { stdioConnector, type Connector, type ServerConnection, type ToolCallResult } from "./connection.ts";
 import { CallLimiter } from "./callLimiter.ts";
+import { MAX_LIVE_COACH_SESSIONS } from "./coachSessions.ts";
 import { createStudioHost, LocalStudioHost } from "./host.ts";
 import type { LaunchSpec } from "./launchConfig.ts";
 import { ServerPool } from "./pool.ts";
@@ -801,6 +802,21 @@ describe("LocalStudioHost Coach (phase 4)", () => {
       "load_score",
       "stop_monitoring pitch-s2",
     ]);
+  });
+
+  it(`holds at most ${MAX_LIVE_COACH_SESSIONS} Coach sessions across live sockets, and frees a place when a socket closes`, async () => {
+    let next = 0;
+    const tools = pitchTools();
+    const { host, calls, score } = await coachHost({ ...tools, load_score: () => tools.load_score({}, `pitch-s${(next += 1)}`) });
+    const load = { server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } } satisfies ToolCall;
+    const sockets = Array.from({ length: MAX_LIVE_COACH_SESSIONS + 1 }, () => host.openLiveScope());
+    for (const live of sockets.slice(0, MAX_LIVE_COACH_SESSIONS)) expect(await live.invoke(load)).toMatchObject({ ok: true });
+    const last = sockets[MAX_LIVE_COACH_SESSIONS]!;
+    expect(await last.invoke(load)).toMatchObject({ ok: false, error: { code: "SERVER_UNAVAILABLE", error: expect.stringMatching(/Coach sessions/) } });
+    expect(calls.filter((call) => call.name === "load_score")).toHaveLength(MAX_LIVE_COACH_SESSIONS);
+    await sockets[0]!.close();
+    expect(await last.invoke(load)).toMatchObject({ ok: true });
+    await Promise.all(sockets.slice(1).map((live) => live.close()));
   });
 
   it("refuses a malformed push and forgets a session the page stopped, without calling the server for either", async () => {
