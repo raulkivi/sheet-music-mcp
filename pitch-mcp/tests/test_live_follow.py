@@ -59,3 +59,86 @@ class TestRepeatedNotes:
         assert [n["note_name"] for n in session.note_sequence] == ["C4", "D4", "E4"]
         sing(session, singer.render(perfect(tied)))
         assert statuses(take_notes(session)) == [("C4", "on_pitch"), ("D4", "on_pitch"), ("E4", "on_pitch")]
+
+
+SCALE_24 = melody(
+    ["C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5", "B4", "A4", "G4", "F4", "E4", "D4", "C4",
+     "D4", "E4", "F4", "G4", "A4", "B4", "C5", "B4", "A4"],
+    bpm=120,
+)
+
+
+def scooped(notes, seconds=0.08, cents=150):
+    for i in range(len(notes)):
+        notes = singer.scoop(notes, i, seconds, cents)
+    return notes
+
+
+class TestLateStart:
+    """PIT-3: the clock starts at the first voiced frame, and one blip does not lose the take."""
+
+    def test_a_scale_started_six_seconds_late_with_scoops_is_all_on_pitch(self):
+        session = session_for(SCALE_24)
+        audio = np.concatenate([silence(6.0), singer.render(scooped(perfect(SCALE_24)))])
+        sing(session, audio)
+        notes = take_notes(session)
+        assert len(notes) == 24
+        assert [n["status"] for n in notes] == ["on_pitch"] * 24, statuses(notes)
+
+    def test_a_wrong_note_after_a_late_start_is_still_caught(self):
+        session = session_for(SCALE_24)
+        sung = singer.sharpen(scooped(perfect(SCALE_24)), 9, cents=-60)  # A4 flat
+        sing(session, np.concatenate([silence(6.0), singer.render(sung)]))
+        notes = take_notes(session)
+        assert notes[9]["status"] == "flat"
+        assert [n["status"] for i, n in enumerate(notes) if i != 9] == ["on_pitch"] * 23
+
+
+SCALE_8 = melody(["C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5"], bpm=120)
+
+
+class TestWrongNote:
+    """PIT-4: a wrong note that equals a later note does not jump the take ahead."""
+
+    def test_g_sung_for_e_is_wrong_and_f_stays_in_the_summary(self):
+        session = session_for(SCALE_8)
+        sing(session, singer.render(singer.sharpen(perfect(SCALE_8), 2, cents=300)))
+        notes = take_notes(session)
+        assert [n["expected"] for n in notes] == ["C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5"]
+        assert notes[2]["status"] == "sharp" and notes[2]["cents"] == pytest.approx(300, abs=10)
+        assert [n["status"] for i, n in enumerate(notes) if i != 2] == ["on_pitch"] * 7
+
+    def test_a_skipped_note_is_no_signal(self):
+        session = session_for(SCALE_8)
+        sung = perfect(SCALE_8)
+        sung = [n for i, n in enumerate(sung) if i != 3]  # F4 not sung: silence in its time
+        sing(session, singer.render(sung))
+        notes = take_notes(session)
+        assert statuses(notes)[3] == ("F4", "no_signal")
+        assert [n["status"] for i, n in enumerate(notes) if i != 3] == ["on_pitch"] * 7
+
+
+TIMINGS = {
+    "lead_in": dict(lead_in=1.0),
+    "breath": dict(breath_after=3, breath=1.0),
+    "80_percent_tempo": dict(tempo=0.8),
+    "120_percent_tempo": dict(tempo=1.2),
+}
+
+
+@pytest.mark.parametrize("case", TIMINGS, ids=list(TIMINGS))
+def test_live_correct_singing_off_the_written_timing_is_on_pitch(case):
+    session = session_for(SCALE_8)
+    sing(session, singer.render(singer.retime(perfect(SCALE_8), **TIMINGS[case])))
+    notes = take_notes(session)
+    assert statuses(notes) == [(n, "on_pitch") for n in ["C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5"]]
+
+
+@pytest.mark.parametrize("case", TIMINGS, ids=list(TIMINGS))
+def test_live_wrong_note_off_the_written_timing_is_caught(case):
+    session = session_for(SCALE_8)
+    sung = singer.retime(singer.sharpen(perfect(SCALE_8), 5, cents=60), **TIMINGS[case])
+    sing(session, singer.render(sung))
+    notes = take_notes(session)
+    assert notes[5]["status"] == "sharp"
+    assert [n["status"] for i, n in enumerate(notes) if i != 5] == ["on_pitch"] * 7

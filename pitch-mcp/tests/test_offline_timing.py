@@ -6,8 +6,6 @@ the real ``analyze_recording`` (pYIN, DTW): correct singing must be graded corre
 singing still wrong.
 """
 
-from dataclasses import replace
-
 import pytest
 
 from pitch_mcp.engine import analyze_recording
@@ -18,14 +16,7 @@ from .score_builder import C_MAJOR_SCALE, melody
 SCALE = melody(C_MAJOR_SCALE + C_MAJOR_SCALE[-2::-1], bpm=120)  # up and down: 15 notes
 
 
-def take(notes, *, tempo=1.0, lead_in=0.0, breath_after=None, breath=0.0):
-    """The notes sung at ``tempo`` times the written speed, after ``lead_in`` seconds of
-    silence, with ``breath`` seconds of silence after note ``breath_after``."""
-    out = []
-    for i, n in enumerate(notes):
-        shift = lead_in + (breath if breath_after is not None and i > breath_after else 0.0)
-        out.append(replace(n, start_sec=n.start_sec / tempo + shift, end_sec=n.end_sec / tempo + shift))
-    return out
+take = singer.retime
 
 
 def grade(tmp_path, notes, score=SCALE):
