@@ -101,13 +101,13 @@ an entry has no `apps/<name>/index.html` or points at a server package that does
 
 ### Wheel check
 
-`node scripts/check-wheel.mjs <server> <wheel>...` reads a built wheel's file list and fails when a
-page `apps.config.mjs` gives that server is missing or empty, or when the wheel holds a page the
-registry does not give it (`scripts/lib/wheel.mjs`, unit-tested in `test/wheel-pages.test.ts`). The
-publish workflow runs it between `uv build` and the upload, for every package, so a wheel built
-without `copy-assets` cannot be published. A source or git install has no pages at all: each server
-then adds a `UI pages` row (`warn`) to `health_check`, which the Setup Doctor shows, and logs one
-warning at startup that names the missing pages and the build command.
+Every wheel is checked for its pages before it can be published: `scripts/server-pages.mjs <server>`
+lists the pages `apps.config.mjs` gives a server, and `release-evidence check-wheel` (the Wheels
+workflow on every pull request, and the publish job before the upload) fails when one is missing or
+the wheel holds the Rehearsal Studio. A wheel built without `copy-assets` cannot be published. A
+source or git install has no pages at all: each server then adds a `UI pages` row (`warn`) to
+`health_check`, which the Setup Doctor shows, and logs one warning at startup that names the missing
+pages and the build command.
 
 ## Two render paths
 
