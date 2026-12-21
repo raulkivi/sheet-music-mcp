@@ -33,9 +33,13 @@ _HINT = "Pass one of the listed part names or IDs."
 
 @dataclass(frozen=True)
 class PartInfo:
+    """One selectable part. ``score_part`` is the MusicXML score-part id a staff belongs to when
+    one part has several staves (music21 gives each its own PartStaff), else ""."""
+
     id: str
     name: str
     abbreviation: str = ""
+    score_part: str = ""
 
 
 class PartSelectionError(ProcessingError):
@@ -55,6 +59,18 @@ def resolve_parts(requested: Sequence[str], available: Sequence[PartInfo]) -> li
     return resolved
 
 
+def resolve_one_part(requested: str, available: Sequence[PartInfo]) -> list[str]:
+    """Return the IDs of the one part matching ``requested``: all staves of a multi-staff part,
+    or a single ID. Reject a request that matches more than one part."""
+    matches = _match(requested, available)
+    if len({p.score_part or p.id for p in matches}) > 1:
+        raise PartSelectionError(
+            f"Part '{requested}' matches {len(matches)} parts; choose one.",
+            [_label(p) for p in matches],
+        )
+    return [p.id for p in matches]
+
+
 def resolve_part(requested: str, available: Sequence[PartInfo]) -> str:
     """Return the ID of the one part matching ``requested``; reject ambiguous requests."""
     matches = _match(requested, available)
@@ -67,24 +83,20 @@ def resolve_part(requested: str, available: Sequence[PartInfo]) -> str:
 
 
 def _match(request: str, available: Sequence[PartInfo]) -> list[PartInfo]:
-    # Tier 1: exact ID.
-    exact = [p for p in available if p.id == request]
+    # Tier 1: exact ID, or the score-part ID of every staff of a multi-staff part.
+    exact = [p for p in available if p.id == request] or [p for p in available if p.score_part == request]
     if exact:
         return exact
 
-    normalised = _normalise(request)
-    if normalised:
-        # Tier 2: name, abbreviation or ID after normalising.
-        named = [
-            p
-            for p in available
-            if normalised in (_normalise(p.name), _normalise(p.abbreviation), _normalise(p.id))
-        ]
+    key = _normalise(request)
+    if key:
+        # Tier 2: name, abbreviation, ID or score-part ID after normalizing.
+        named = [p for p in available if key in _keys(p)]
         if named:
             return named
 
         # Tier 3: voice role, optionally with a divisi number.
-        wanted = _role(normalised)
+        wanted = _role(key)
         if wanted is not None:
             role, number = wanted
             by_role = [
@@ -116,7 +128,8 @@ def music21_part_infos(parts: Iterable) -> list[PartInfo]:
     music21 replaces ``part.id`` with the part name, repeats it for same-named parts and gives
     unnamed parts a new integer on every parse, so the ID is the MusicXML score-part id kept as
     ``instrument.partId`` (``"P1"``). Parts without one get ``"P<position>"``. Staves of one
-    multi-staff part share a score-part id and keep music21's staff ids (``"P3-Staff1"``).
+    multi-staff part share a score-part id and keep music21's staff ids (``"P3-Staff1"``); their
+    ``score_part`` is that id, so the part's ID or name selects every staff.
     Engines must select parts by position against this list, never by ``part.id``.
     """
     parts = list(parts)
@@ -144,6 +157,7 @@ def music21_part_infos(parts: Iterable) -> list[PartInfo]:
                 part_id,
                 getattr(part, "partName", None) or "",
                 getattr(part, "partAbbreviation", None) or "",
+                xml_id if xml_id_counts[xml_id] > 1 else "",
             )
         )
     return infos
@@ -154,6 +168,11 @@ def _musicxml_part_id(part) -> str | None:
     instrument = get_instrument(returnDefault=False) if get_instrument else None
     part_id = getattr(instrument, "partId", None)
     return part_id if isinstance(part_id, str) and part_id else None
+
+
+def _keys(part: PartInfo) -> tuple[str, ...]:
+    """The normalized texts tier 2 matches: name, abbreviation, ID and score-part ID."""
+    return tuple(_normalise(text) for text in (part.name, part.abbreviation, part.id, part.score_part))
 
 
 def _normalise(text: str) -> str:

@@ -1,6 +1,6 @@
 [project]
 name = "synth-mcp"
-version = "0.3.1"
+version = "0.4.0"
 description = "MCP server that synthesizes audio from MusicXML with selectable voice parts and tempo control"
 readme = "README.md"
 authors = [
@@ -21,7 +21,7 @@ classifiers = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "sheet-music-mcp-core>=0.3.3,<0.4.0",
+    "sheet-music-mcp-core>=0.3.6,<0.4.0",
     "mcp>=2.3.0,<3.0.0",
     "music21>=9.0.0",
     "numpy>=1.26.0",  # clip downmix (also a music21 dependency)

@@ -122,3 +122,75 @@ class TestServerParameters:
         result = await call_tool("synthesize", {"musicxml": SATB, argument: ["Alto", "B"]})
 
         assert json.loads(result[0].text)["parts_included"] == ["P2", "P4"]
+
+
+class TestEmptySelection:
+    """SYN-5: a request that selects no part is an error, never a silent track."""
+
+    @pytest.mark.parametrize("argument", ["parts", "part_ids"])
+    async def test_schema_requires_at_least_one_part(self, argument):
+        from synth_mcp.server import list_tools
+
+        tool = next(t for t in await list_tools() if t.name == "synthesize")
+        assert tool.input_schema["properties"][argument]["minItems"] == 1
+
+    @pytest.mark.parametrize("argument", ["parts", "part_ids"])
+    async def test_empty_list_is_invalid_and_writes_no_file(self, argument, monkeypatch, tmp_path):
+        rendered = []
+        monkeypatch.setattr("synth_mcp.server.synthesize_midi", lambda *a: rendered.append(a) or fake_render(*a))
+
+        result = await call_tool("synthesize", {"musicxml": SATB, argument: []})
+
+        assert json.loads(result[0].text)["error_code"] == "INVALID_PARAMETER"
+        assert rendered == []
+        assert not any(p.is_file() for p in tmp_path.rglob("*.wav"))
+
+    def test_empty_list_through_the_protocol_is_invalid(self, monkeypatch):
+        import asyncio
+
+        from mcp import Client
+
+        from synth_mcp.server import app
+
+        async def _go():
+            async with Client(app) as client:
+                return await client.call_tool("synthesize", {"musicxml": SATB, "parts": []})
+
+        monkeypatch.setattr("synth_mcp.server.synthesize_midi", fake_render)
+        result = asyncio.run(_go())
+        assert result.is_error
+        assert "Input validation error" in result.content[0].text
+
+    def test_engine_rejects_an_empty_selection(self):
+        from sheet_music_mcp_core.errors import ProcessingError
+
+        with pytest.raises(ProcessingError) as excinfo:
+            extract_midi(SATB, [], 1.0)
+        assert excinfo.value.error_code == "INVALID_PARAMETER"
+
+    async def test_starting_pitches_rejects_an_empty_selection(self):
+        from synth_mcp.server import list_tools
+
+        tool = next(t for t in await list_tools() if t.name == "starting_pitches")
+        assert tool.input_schema["properties"]["parts"]["minItems"] == 1
+        result = await call_tool("starting_pitches", {"musicxml": SATB, "parts": []})
+        assert json.loads(result[0].text)["error_code"] == "INVALID_PARAMETER"
+
+
+class TestStartingPitchesAlias:
+    """Plan improvement: starting_pitches takes the deprecated part_ids alias like synthesize."""
+
+    async def test_schema_lists_the_alias(self):
+        from synth_mcp.server import list_tools
+
+        tool = next(t for t in await list_tools() if t.name == "starting_pitches")
+        assert tool.input_schema["properties"]["part_ids"]["description"].startswith("(Deprecated")
+
+    async def test_alias_selects_parts(self, monkeypatch):
+        monkeypatch.setattr("synth_mcp.clip.synthesize_midi", fake_render)
+        result = await call_tool("starting_pitches", {"musicxml": SATB, "part_ids": ["Alto"]})
+        assert [p["id"] for p in json.loads(result[0].text)["parts"]] == ["P2"]
+
+    async def test_both_names_at_once_are_rejected(self):
+        result = await call_tool("starting_pitches", {"musicxml": SATB, "parts": ["S"], "part_ids": ["A"]})
+        assert json.loads(result[0].text)["error_code"] == "INVALID_PARAMETER"

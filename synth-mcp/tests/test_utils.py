@@ -170,3 +170,32 @@ class TestEnsurePrivateDir:
         f.write_text("x")
         with pytest.raises(FileExistsError):
             ensure_private_dir(f)
+
+
+class TestOutputSuffix:
+    """SYN-8: synthesize writes WAV data, so only a .wav output_path is accepted."""
+
+    @pytest.mark.parametrize("name", ["track.mid", "track.midi", "track.MID"])
+    def test_midi_suffix_is_rejected(self, tmp_path, name):
+        with pytest.raises(ValueError, match=r"\.wav"):
+            generate_output_path(str(tmp_path / name))
+
+    async def test_synthesize_with_a_midi_path_is_invalid_and_writes_nothing(self, tmp_path, monkeypatch):
+        import json
+
+        from synth_mcp.server import call_tool
+
+        from .midi_helpers import fake_render, fixture
+
+        monkeypatch.setattr("synth_mcp.server.synthesize_midi", fake_render)
+        target = tmp_path / "track.mid"
+        result = await call_tool("synthesize", {"musicxml": fixture("satb_4bars.musicxml"), "output_path": str(target)})
+
+        assert json.loads(result[0].text)["error_code"] == "INVALID_PARAMETER"
+        assert not target.exists()
+
+    async def test_schema_says_wav(self):
+        from synth_mcp.server import list_tools
+
+        tool = next(t for t in await list_tools() if t.name == "synthesize")
+        assert ".wav" in tool.input_schema["properties"]["output_path"]["description"]

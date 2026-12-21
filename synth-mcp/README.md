@@ -1,6 +1,6 @@
 # synth-mcp
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 <!-- mcp-name: io.github.raulkivi/synth-mcp -->
 
@@ -161,14 +161,26 @@ an MCP root, or a folder in `SHEET_MUSIC_INPUT_ROOTS`. Prefer it, and pass on pa
 return. `describe_score` reports part IDs, ranges and duration without returning the score.
 
 `tempo_factor` range: 0.25–4.0. Values below 1.0 slow down; above 1.0 speed up. Does not affect pitch.
+It scales every tempo change in the score, wherever it is written, and the bars before the first
+tempo mark (quarter = 120).
+
+What you hear:
+
+- **Sounding pitch.** Transposing parts play at concert pitch: a tenor written in treble clef an
+  octave up sounds an octave lower than written.
+- **Repeats.** The whole score plays its written repeats and endings, in every part, also when they
+  are written in one part only. A jump (D.C., D.S.) written in some parts only is an error.
+- **Chord symbols** are not played.
+- **Length limit.** A track over 20 minutes (`SYNTH_MAX_AUDIO_SECONDS`, default 1200) is refused
+  before rendering.
 
 Practice options on `synthesize` (all optional; leaving them out gives the plain track):
 
 | Option | Values | Effect |
 |--------|--------|--------|
-| `measures` | `[start, end]` | Only these printed bars (a pickup is 0) |
+| `measures` | `[start, end]` | Only these printed bars (a pickup is 0), each played once in written order: repeat signs, endings and jumps inside the range are ignored |
 | `repeat` | 1–20 | Play the selection this many times |
-| `count_in_bars` | 0–4 | Wood-block clicks before the music |
+| `count_in_bars` | 0–4 | Wood-block clicks before the music; before a pickup the last count-in bar is shortened so the pickup comes on its own beat |
 | `metronome` | true / false | Clicks on every beat of the music too |
 | `timbre` | `score`, `piano`, `choir`, `organ` | Sound for every part (`score` keeps the score's instruments) |
 | `preset` + `focus_part` | `learning` (focus 1.5, others 0.5), `karaoke` (focus muted), `equal` | Part volumes |
@@ -197,7 +209,8 @@ VIRTUAL_ENV= SYNTH_SOUNDFONT_PATH=/usr/share/sounds/sf2/TimGM6mb.sf2 \
 ## Known limitations
 
 - music21's MIDI export may drop some articulations and dynamics
-- Audio output is always WAV; convert with `ffmpeg -i out.wav out.mp3` if needed
+- Audio output is always WAV (`output_path` must end in `.wav`); convert with
+  `ffmpeg -i out.wav out.mp3` if needed
 - Large scores (100+ measures) may take several seconds to synthesize
 
 ## System requirements

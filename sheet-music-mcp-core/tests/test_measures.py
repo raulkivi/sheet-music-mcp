@@ -242,6 +242,46 @@ class TestSelectMeasures:
 
         assert [sound.get("tempo") for sound in measure.iter("sound")] == ["80", "100"]
 
+    def test_carried_tempo_is_the_score_tempo_also_when_another_part_changed_it(self):
+        soprano = [attributes(time="2/4") + tempo(90) + note("C", 5, duration=4), note("D", 5, duration=4),
+                   note("E", 5, duration=4)]
+        alto = [attributes(time="2/4") + note("A", 4, duration=4), tempo(60) + note("B", 4, duration=4),
+                note("C", 5, duration=4)]
+        score = partwise([("P1", "Soprano", None, soprano), ("P2", "Alto", None, alto)])
+
+        cut = select_measures(score, [3, 3])
+
+        assert [sound.get("tempo") for sound in _first_measure(cut, 0).iter("sound")] == ["60"]
+        assert [sound.get("tempo") for sound in _first_measure(cut, 1).iter("sound")] == ["60"]
+
+    def test_score_tempo_is_carried_in_timewise_scores_too(self):
+        soprano = [attributes(time="2/4") + tempo(90) + note("C", 5, duration=4), note("D", 5, duration=4),
+                   note("E", 5, duration=4)]
+        alto = [attributes(time="2/4") + note("A", 4, duration=4), tempo(60) + note("B", 4, duration=4),
+                note("C", 5, duration=4)]
+        root = parse_score(select_measures(timewise([("P1", "Soprano", None, soprano), ("P2", "Alto", None, alto)]), [3, 3]))
+
+        soprano_part = root.find("measure").findall("part")[0]
+        assert [sound.get("tempo") for sound in soprano_part.iter("sound")] == ["60"]
+
+    def test_top_part_wins_when_parts_change_the_tempo_in_the_same_bar(self):
+        soprano = [attributes(time="2/4") + tempo(90) + note("C", 5, duration=4), note("D", 5, duration=4)]
+        alto = [attributes(time="2/4") + tempo(70) + note("A", 4, duration=4), note("B", 4, duration=4)]
+        score = partwise([("P1", "Soprano", None, soprano), ("P2", "Alto", None, alto)])
+
+        cut = select_measures(score, [2, 2])
+
+        assert [[s.get("tempo") for s in _first_measure(cut, i).iter("sound")] for i in (0, 1)] == [["90"], ["90"]]
+
+    def test_a_change_at_the_start_of_the_cut_in_another_part_is_carried(self):
+        soprano = [attributes(time="2/4") + tempo(90) + note("C", 5, duration=4), note("D", 5, duration=4)]
+        alto = [attributes(time="2/4") + note("A", 4, duration=4), tempo(60) + note("B", 4, duration=4)]
+        score = partwise([("P1", "Soprano", None, soprano), ("P2", "Alto", None, alto)])
+
+        cut = select_measures(score, [2, 2])
+
+        assert [[s.get("tempo") for s in _first_measure(cut, i).iter("sound")] for i in (0, 1)] == [["60"], ["60"]]
+
     def test_metronome_mark_is_carried_as_quarter_note_tempo(self):
         score = _score(
             attributes(time="2/4") + metronome("half", 40) + note("C", 4, duration=4),

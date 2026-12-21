@@ -263,3 +263,44 @@ class TestHealthCheck:
         tools = await list_tools()
         tool = next(t for t in tools if t.name == "health_check")
         assert tool.input_schema["required"] == []
+
+
+class TestBackendVersion:
+    """SYN-12: the FluidSynth version comes from the library binding, never a subprocess."""
+
+    @staticmethod
+    def _fake_binding(major, minor, micro):
+        def fluid_version(a, b, c):
+            a._obj.value, b._obj.value, c._obj.value = major, minor, micro
+
+        import types
+
+        return types.SimpleNamespace(fluid_version=fluid_version)
+
+    def test_version_from_a_fake_binding(self):
+        from synth_mcp.health import fluidsynth_version
+
+        assert fluidsynth_version(self._fake_binding(2, 3, 4)) == "2.3.4"
+
+    def test_binding_without_the_function_is_unknown(self):
+        import types
+
+        from synth_mcp.health import fluidsynth_version
+
+        assert fluidsynth_version(types.SimpleNamespace()) == "unknown"
+
+    async def test_list_capabilities_runs_no_subprocess(self, monkeypatch):
+        import subprocess
+
+        def forbidden(*args, **kwargs):
+            raise AssertionError("list_capabilities must not start a process")
+
+        monkeypatch.setattr(subprocess, "run", forbidden)
+        monkeypatch.setattr(subprocess, "Popen", forbidden)
+        monkeypatch.setenv("PATH", "")
+        monkeypatch.setattr("synth_mcp.health.load_fluidsynth", lambda: self._fake_binding(2, 4, 1))
+
+        data = json.loads((await call_tool("list_capabilities", {}))[0].text)
+
+        assert data["backend_version"] == "2.4.1"
+        assert data["fluidsynth_available"] is True

@@ -6,9 +6,9 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 
 ## Unreleased
 
-Versions: `sheet-music-mcp-core` 0.3.5; `musicxml-abc-mcp` 0.4.0; `omr-mcp` 0.4.0;
-`render-mcp` 0.4.0 (needs core 0.3.5); `comparer-mcp` 0.4.0. The other servers pick the core
-up through their existing bound.
+Versions: `sheet-music-mcp-core` 0.3.6; `musicxml-abc-mcp` 0.4.0; `omr-mcp` 0.4.0;
+`render-mcp` 0.4.0 (needs core 0.3.5); `comparer-mcp` 0.4.0; `synth-mcp` 0.4.0 (needs core
+0.3.6). The other servers pick the core up through their existing bound.
 
 ### Added
 
@@ -147,6 +147,35 @@ Checked with real comparisons of fixture scores against known edits. Details per
 - **Known limits.** Unrelated scores with the same rhythm score about 0.65. With a `measures` filter the reference
   bar decides whether a pair is in range. The UI labels do not yet know the new operations.
 
+### synth-mcp 0.4.0 (SYN-1 to SYN-13)
+
+Checked on rendered audio (FluidSynth 2.3.4) and on the scheduled MIDI; not checked by ear.
+Details per item are in `synth-mcp/docs/remediation-plan.md`.
+
+- **Transposing parts.** Parts play at sounding pitch; a tenor written in treble clef an octave
+  up used to play an octave too high.
+- **Measure ranges.** A `measures` cut plays each bar once, in written order. A cut that split a
+  repeat used to fail or play a bar twice; a cut holding a whole repeat used to play it twice.
+  Use `repeat` to hear a cut again. Whole-score playback still plays repeats.
+- **Tempo.** Bars before the first tempo mark follow `tempo_factor`. A tempo change written in a
+  lower part is played; it used to be lost, also in the full score.
+- **Repeats written in one part only.** The other parts are aligned to them; parts used to drift
+  out of step. Parts that still disagree, and repeats that cannot be expanded, are
+  `INVALID_INPUT`.
+- **Piano parts.** A piano's ID or name (`P2`, `Piano`) selects both staves in `parts`,
+  `part_gains` and `focus_part`.
+- **Count-in before a pickup** is shortened so the clicks and the pickup fill one bar. The result
+  has a new `count_in_seconds` field, which the Practice Player uses.
+- **Chord symbols** are silent; they used to sound as chords.
+- **Limits and errors.** `parts: []` is `INVALID_PARAMETER`. A request longer than
+  `SYNTH_MAX_AUDIO_SECONDS` (default 1200) is `INVALID_PARAMETER`. `output_path` must end in
+  `.wav`; a `.mid` path used to receive WAV data.
+- **Responsiveness.** Rendering runs off the event loop. `list_capabilities` reads the FluidSynth
+  version from the library and starts no process. `starting_pitches` accepts `part_ids`.
+- **Known limits.** There is no limiter: mixes of more than four parts at high gain may clip. In
+  an uncut score with repeats the Practice Player's playhead can disagree with the audio.
+  `describe_mix` lists a piano's staves separately.
+
 ### Changed
 
 - **Rehearsal Studio (STU-1, STU-2).** The six server wheels no longer contain the Rehearsal
@@ -157,6 +186,10 @@ Checked with real comparisons of fixture scores against known edits. Details per
 
 ### Fixed
 
+- core 0.3.6: a measure cut carries the score-wide tempo, so a tempo change written in a lower
+  part is kept (SYN-4). The part resolver matches a multi-staff instrument by its ID or name
+  (`PartInfo.score_part`, `resolve_one_part`); `resolve_part` reports such an ID as ambiguous
+  where it used to say "not found" (SYN-6).
 - core 0.3.5: an inline score with a leading byte order mark or blank lines is accepted, the same
   as a file (REN-11). `scores.check_score_text` now returns the normalized text.
 - omr: `recognize_sheet_to_file` decodes the engine output before publishing it, so output that

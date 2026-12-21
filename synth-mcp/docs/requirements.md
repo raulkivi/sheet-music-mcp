@@ -1,6 +1,6 @@
 # synth-mcp Requirements
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Purpose
 
@@ -31,6 +31,29 @@ The server MUST synthesize a WAV file from a MusicXML score using all parts when
 The server MUST accept a list of part IDs and synthesize only those parts.
 
 - If a supplied part ID does not exist in the score, the server MUST return an error identifying the invalid ID and listing valid IDs.
+- An empty list (`parts: []` or `part_ids: []`) MUST be rejected (`minItems: 1`;
+  `INVALID_PARAMETER` with the part `choices` from the engine), never rendered as silence (SYN-5).
+- The ID and name `describe_score` reports for a multi-staff part (a piano: `P2`, `Piano`) MUST
+  select every staff of it, in `parts`, `part_gains` and `focus_part` (core `PartInfo.score_part`,
+  `resolve_one_part`; SYN-6). A staff ID (`P2-Staff1`) still selects one staff.
+
+### FR-3a - What the track plays
+
+- **Sounding pitch.** Every selected part MUST play at sounding pitch: each note gets the
+  transposition in force at it (core `sounding.sounding_pitches`) before MIDI export, so a tenor
+  written in treble clef with `octave-change -1` sounds an octave below the written note, the
+  pitch `starting_pitches` reports (SYN-1).
+- **Repeats.** The whole score MUST play its written repeats and volta endings in every part.
+  Repeat barlines and endings written in some parts only are copied from the first part that has
+  any to the same bars of the others (`repeats.align_repeats`); parts that would still repeat
+  different bars (a jump such as D.C. in one part only), or repeats music21 cannot expand, are
+  `INVALID_INPUT` with a hint (SYN-10).
+- **Chord symbols** (`<harmony>`) MUST NOT be played (SYN-11).
+- **Length limit.** A track whose MIDI lasts longer than `SYNTH_MAX_AUDIO_SECONDS` (default 1200 s,
+  20 minutes; an invalid or non-positive value falls back to the default) MUST be rejected with
+  `INVALID_PARAMETER` and a hint before rendering; nothing is written (SYN-7). The length is read
+  from the MIDI's tempo map up to the last note-off (`engine.expected_seconds`); the WAV adds
+  FluidSynth's release tail, about 3 s.
 
 ### FR-4 — Tempo control
 
@@ -39,14 +62,20 @@ The server MUST accept a `tempo_factor` parameter and scale the score tempo acco
 - Range: 0.25–4.0 (inclusive)
 - Default: 1.0 (score tempo)
 - The score tempo applies to every part selection, including a lower part exported alone when
-  the tempo marking is written only in the top part
+  the tempo marking is written only in the top part. Every tempo mark of the score is played,
+  whichever part it is written in: the first selected part gets a copy of each mark at every
+  offset it lacks (topmost part wins at a shared offset; SYN-4)
+- When the score's first tempo mark comes after its start, the bars before it play at quarter =
+  120 x `tempo_factor` (a default mark is put at the start, so the count-in and repeat passes
+  use it too; SYN-3). A score without any mark plays at 120 x `tempo_factor`
 - Values below 1.0 slow down the playback; values above 1.0 speed it up
 - Pitch MUST NOT be affected by tempo changes
 - Values outside the valid range MUST be rejected with a clear error
 
 ### FR-5 — Output path
 
-The server MUST write the WAV file to the specified output path. If no path is provided, the server MUST auto-generate a new, unused path `audio/output-<timestamp>.wav` inside the output root (the artifact store only accepts files there).
+The server MUST write the WAV file to the specified output path, which MUST end in `.wav`
+(`.mid` and `.midi` were accepted but received WAV data; they are now `INVALID_PARAMETER`, SYN-8). If no path is provided, the server MUST auto-generate a new, unused path `audio/output-<timestamp>.wav` inside the output root (the artifact store only accepts files there).
 
 **Behavior change (MCP Apps):** the default output moved from `/tmp/synth-mcp-<uid>/output_*.wav` to `<output root>/audio/output-<timestamp>.wav`, where the output root is `SHEET_MUSIC_OUTPUT_ROOT` (default: a per-user data folder such as `~/.local/share/sheet-music-mcp`). Callers that read the default location must use the `audio_path` in the result. Each render is written to a temporary file beside the target and published there only if the name is still free (core `OutputCommitter`); a file or symlink that appeared at the target in the meantime is never replaced or followed, and the call fails with `INVALID_PARAMETER`. A stored WAV, and so an `audio_id`, therefore never changes.
 
@@ -54,7 +83,7 @@ The response MUST include the final output path.
 
 ### FR-5a — Score references
 
-`get_parts`, `synthesize` and `describe_score` MUST accept the score either inline (`musicxml`) or
+`get_parts`, `synthesize`, `starting_pitches` and `describe_score` MUST accept the score either inline (`musicxml`) or
 as a file path (`musicxml_path`: `.musicxml`, `.xml` or compressed `.mxl`). Exactly one of the two
 is required. Paths are read through `sheet_music_mcp_core.references.load_score`, which confines
 them to the read roots (output root, the client's MCP roots, `SHEET_MUSIC_INPUT_ROOTS`) and never
@@ -75,19 +104,28 @@ presence and duration, parsed without music21.
 as without the option: no CC7, no program change, no clicks, the whole score.
 
 - **`measures: [start, end]`** (B2): inclusive printed bar numbers (pickup = 0). The score is cut
-  with core `select_measures` before music21 parses it, keeping the key, time, clef and tempo in
-  force at `start`. Out of range or reversed → `INVALID_PARAMETER` with the score's range as hint.
+  with core `select_measures` before music21 parses it, keeping the key, time, clef,
+  transposition and tempo (the score's, whichever part set it) in force at `start`. The cut plays
+  each bar once, in written order: repeat barlines, volta brackets and jump marks inside it are
+  removed (`practice.written_order`; SYN-2), so a cut that splits a repeat, or holds a whole one,
+  plays its bars once (use `repeat` to hear it again). Out of range or reversed →
+  `INVALID_PARAMETER` with the score's range as hint.
 - **`repeat`** 1–20 (C9): the selected bars are played this many times; ties are cut at the joins.
 - **`count_in_bars`** 0–4 and **`metronome`** (C10): wood-block clicks on MIDI channel 10, GM 76
   on beat 1 and 77 on other beats, beats as music21 counts them (6/8 has two). The count-in uses
   the time signature and scaled tempo in force at the first played bar and moves the music later
-  by its length; `metronome` clicks every beat of the music too. No melodic track uses channel 10.
+  by its length; `metronome` clicks every beat of the music too. Before a pickup bar the last
+  count-in bar is shortened to the beats the pickup lacks, so count-in and pickup make one full
+  bar (4/4, one-beat pickup, one count-in bar: clicks on 1, 2, 3, the pickup on 4; SYN-9). A MIDI
+  marker (`music`) on the conductor track marks where the music starts, and `synthesize` returns
+  the count-in length as `count_in_seconds`. No melodic track uses channel 10.
 - **`timbre`** `score | piano | choir | organ` (C11): GM program 0, 52 or 19, one program change
   at tick 0 on every melodic channel; `score` keeps the score's instruments.
 - **`part_gains`**, **`preset`** and **`focus_part`** (C8): one CC7 at tick 0 per selected part,
   `round(100 × gain)` up to 1.0, then `round(100 + 27 × (gain − 1))` (0 → 0, 0.5 → 50, 1.0 → 100, 1.5 → 114, 2.0 → 127): gain 1.0 is MIDI's default channel volume 100, the level of a render without gains. Presets: learning focus 1.5 / others 0.5, karaoke focus 0 / others 1.0,
   equal 1.0; `part_gains` entries (part ID, name or voice, 0.0–2.0) override them, other parts get
-  1.0. With gains each melodic part gets its own MIDI channel (at most 15 pitched parts).
+  1.0. FluidSynth's CC7 curve is 40 log10(CC7 / 127) dB, so relative to gain 1.0 a gain of 2.0 is
+  about +4 dB and 0.5 about -12 dB. With gains each melodic part gets its own MIDI channel (at most 15 pitched parts).
   `learning` / `karaoke` without `focus_part`, an unknown `focus_part` or `part_gains` key, or
   `focus_part` without a preset → `INVALID_PARAMETER` (with the part `choices` where a part is
   missing or unknown).
@@ -194,11 +232,11 @@ Input (exactly one of musicxml / musicxml_path, JSON Schema oneOf):
   musicxml      string        MusicXML document as a string
   musicxml_path string        path to a .musicxml, .xml or .mxl file inside the read roots
   parts         list[string]  optional  parts to include as IDs, names or voices
-                                        (e.g. "P1", "Soprano", "S"); default: all parts
+                                        (e.g. "P1", "Soprano", "S"); at least one; default: all parts
   part_ids      list[string]  optional  deprecated alias of `parts` (removed next minor)
   tempo_factor  float         optional  0.25–4.0; default: 1.0
   output_path   string        optional  path to write WAV inside SHEET_MUSIC_OUTPUT_ROOT
-                                        (.wav, .mid or .midi; always written as WAV);
+                                        (.wav only; .mid and .midi are INVALID_PARAMETER);
                                         auto-generated as <output root>/audio/output-<timestamp>.wav if omitted
                                         (behaviour change: earlier releases used /tmp/synth-mcp-<uid>/)
   measures      [int, int]    optional  inclusive printed bar numbers; default: whole score
@@ -241,6 +279,8 @@ synthesize (SYNTH_OUTPUT_SCHEMA):
                     part_gains/preset; preset and part_gains resolved as for the MIDI). A part left
                     out reports gain 0.0.
   tempo_factor      number (1.0 when not given)
+  count_in_seconds  number   seconds of count-in before the music (0 without one), read from the
+                             MIDI; the Practice Player places the music with it (SYN-9)
 get_parts: {parts: [{id, name, measure_count}]}, the same data as content
 ```
 
@@ -270,7 +310,8 @@ uses only what this server already offers:
 - Audio: `read_audio_chunk` paged into a Blob (`loadAudio`, AC-S3); score: `get_score_xml`, drawn in
   the page with Verovio. Where the host refuses WebAssembly the audio still plays, without a score.
 - Playhead: Verovio's timemap, mapped to track time with the rendered `tempo_factor` and the
-  count-in length read from the score (AC-S5: a track rendered at 0.5 places a point at 2x its
+  count-in length `synthesize` returns (`count_in_seconds`; estimated from the score's first meter
+  and tempo only when an older server leaves it out) (AC-S5: a track rendered at 0.5 places a point at 2x its
   score time). With `prefers-reduced-motion` the page marks the bar and jumps by bar.
 - Tempo (25 % to 400 %) and loop change locally: `playbackRate` with `preservesPitch`, no call
   (decision DA4). The loop covers the track, which is the call's `measures`, without its count-in.
@@ -300,7 +341,9 @@ Title "Play starting pitches", `WRITES_FILE`.
 Input (exactly one of musicxml / musicxml_path, JSON Schema oneOf):
   musicxml       string        MusicXML document as a string
   musicxml_path  string        path to a .musicxml, .xml or .mxl file inside the read roots
-  parts          list[string]  optional  parts as IDs, names or voices; default: all parts
+  parts          list[string]  optional  parts as IDs, names or voices; at least one;
+                                         default: all parts
+  part_ids       list[string]  optional  deprecated alias of `parts`
   output_path    string        optional  .wav inside SHEET_MUSIC_OUTPUT_ROOT; default:
                                          <output root>/audio/starting-pitches-<timestamp>.wav
 
@@ -345,7 +388,9 @@ Output:
   output_formats       list[string]   ["wav"]
   tools                list[string]
   backend              string         "fluidsynth"
-  backend_version      string
+  backend_version      string         libfluidsynth's version through the binding's
+                                      fluid_version ("2.3.4"); "unknown" without it. No
+                                      process is started (SYN-12)
   fluidsynth_available boolean
   soundfont_loaded     boolean
   soundfont_path       string | null
@@ -359,6 +404,8 @@ Output:
 | `SHEET_MUSIC_OUTPUT_ROOT` | No | Folder `output_path` must be inside, and the first read root for `musicxml_path` (default: a per-user data folder such as `~/.local/share/sheet-music-mcp`) |
 | `SHEET_MUSIC_INPUT_ROOTS` | No | Extra folders `musicxml_path` may read from (`:`-separated; `;` on Windows) |
 | `SHEET_MUSIC_MAX_SCORE_BYTES` | No | Largest score file read, including an `.mxl` member uncompressed (default 16 MiB) |
+| `SYNTH_MAX_AUDIO_SECONDS` | No | Longest track `synthesize` renders, in seconds (default 1200; an invalid or non-positive value falls back to it) |
+| `SHEET_MUSIC_OUTPUT_RETENTION_DAYS` | No | Age after which WAVs written under generated names are deleted (core artifact store; default 30, 0 or less keeps them) |
 
 If `SYNTH_SOUNDFONT_PATH` is unset or points to a non-existent file, the server MUST start successfully but MUST return a `PROCESSING_FAILED` error with download instructions when `synthesize` is called.
 
@@ -370,8 +417,8 @@ If `SYNTH_SOUNDFONT_PATH` is unset or points to a non-existent file, the server 
 
 | Code | Condition |
 |------|-----------|
-| `INVALID_INPUT` | MusicXML cannot be parsed or declares entities or external references (inline or path); no parts found; bad `.mxl` |
-| `INVALID_PARAMETER` | Unknown part ID; tempo_factor out of range; a practice option out of range or inconsistent (see FR-5c); `measures` outside the score (with a `hint`); both or neither of `musicxml` / `musicxml_path`; path outside the read roots or with another suffix |
+| `INVALID_INPUT` | MusicXML cannot be parsed or declares entities or external references (inline or path); no parts found; bad `.mxl`; repeats that cannot be expanded or that differ between parts (SYN-10) |
+| `INVALID_PARAMETER` | Unknown part ID; empty part list; tempo_factor out of range; track longer than `SYNTH_MAX_AUDIO_SECONDS`; `output_path` not `.wav`; a practice option out of range or inconsistent (see FR-5c); `measures` outside the score (with a `hint`); both or neither of `musicxml` / `musicxml_path`; path outside the read roots or with another suffix |
 | `FILE_NOT_FOUND` | `musicxml_path` inside the roots does not exist |
 | `FILE_TOO_LARGE` | `musicxml` (UTF-8 bytes) or `musicxml_path` larger than `SHEET_MUSIC_MAX_SCORE_BYTES` |
 | `PROCESSING_FAILED` | FluidSynth not installed; soundfont not found; synthesis error |
@@ -388,7 +435,10 @@ If `SYNTH_SOUNDFONT_PATH` is unset or points to a non-existent file, the server 
 - Synthesis: pyfluidsynth (Python bindings for libfluidsynth)
 - No subprocess calls to a FluidSynth CLI binary; synthesis runs in-process via pyfluidsynth
 - `audio.driver=file` mode + `fluid_player_join()` for file rendering (not raw PCM streaming)
-- music21 part identification uses `part.id` (the part name) not the XML `<part id>` attribute
+- Parts are identified by their MusicXML `<score-part id>` through core `music21_part_infos`, never
+  by music21's `part.id` (see the Part Selection convention)
+- music21 and FluidSynth work runs off the event loop (`asyncio.to_thread`, one `_run_blocking`
+  call site in `server.py`; SYN-7)
 
 ---
 
@@ -413,6 +463,13 @@ Unit tests MUST cover:
   metronome clicks, timbre, defaults byte-identical
 - `starting_pitches` (`tests/test_starting_pitches.py`): text, clip MIDI, downmix, inline audio vs
   link, no-soundfont result
+- Remediation SYN-1 to SYN-13: sounding pitch (`test_transposition.py`), measure cuts
+  (`test_measure_cuts.py`), tempo marks (`test_tempo_marks.py`), empty and multi-staff selection
+  (`test_part_selection.py`, `test_multi_staff.py`), event loop and length limit
+  (`test_blocking_and_limits.py`), `.wav` only (`test_utils.py`), pickup count-in
+  (`test_practice_midi.py`), repeats in one part (`test_part_repeats.py`), chord symbols
+  (`test_chord_symbols.py`), backend version (`test_server.py`), retention
+  (`test_output_retention.py`); real audio in `test_remediation_audio.py` (integration)
 
 Unit tests MUST mock pyfluidsynth. They MUST NOT synthesize real audio.
 

@@ -33,6 +33,11 @@ SYNTH_OUTPUT_SCHEMA = {
         "byte_length": {"type": "integer", "minimum": 0, "description": "Size of the WAV file"},
         "parts": {"type": "array", "items": _PART, "description": "Every part of the score, in score order"},
         "tempo_factor": {"type": "number"},
+        "count_in_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Seconds of count-in clicks before the music starts (0 without a count-in)",
+        },
     },
     "required": ["audio_id", "duration_seconds", "sample_rate", "channels", "byte_length", "parts", "tempo_factor"],
 }
@@ -85,7 +90,8 @@ def present_parts(parts: dict) -> tuple[list, dict]:
 
 
 def present_track(content: list, *, audio_id: str, duration: float, wav_format: tuple[int, int],
-                  byte_length: int, parts: list[dict], tempo_factor: float) -> tuple[list, dict]:
+                  byte_length: int, parts: list[dict], tempo_factor: float,
+                  count_in_seconds: float = 0.0) -> tuple[list, dict]:
     """``(content, structured_content)`` for synthesize; ``content`` passes through unchanged."""
     sample_rate, channels = wav_format
     return content, {
@@ -96,6 +102,7 @@ def present_track(content: list, *, audio_id: str, duration: float, wav_format: 
         "byte_length": byte_length,
         "parts": parts,
         "tempo_factor": float(tempo_factor),
+        "count_in_seconds": round(count_in_seconds, 3),
     }
 
 

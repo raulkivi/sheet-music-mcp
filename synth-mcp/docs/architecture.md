@@ -1,6 +1,6 @@
 # synth-mcp — Technical Architecture
 
-**Last changed:** 2026-12-20 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Overview
 
@@ -57,7 +57,11 @@ MCP protocol layer. Contains no business logic.
 - Converts engine results and `ProcessingError` exceptions to `TextContent` JSON (always `content[0]`)
 - After a successful `synthesize`, appends a `resource_link` to the written WAV (`file://` URI,
   `audio/wav`) via `sheet_music_mcp_core.content.file_link`
-- Checks `SYNTH_SOUNDFONT_PATH` at `list_capabilities` time to report soundfont status
+- Checks `SYNTH_SOUNDFONT_PATH` at `list_capabilities` time to report soundfont status, and reads
+  the FluidSynth version through the binding (`health.fluidsynth_version`), never a subprocess
+- Runs music21 and FluidSynth work off the event loop: `_run_blocking` (`asyncio.to_thread`) is the
+  one call site for part resolution, `_midi_for` (`extract_midi` plus `check_length`), rendering
+  and the starting-pitches clip; swap in a shared helper there
 - Entry point via `mcp.server.stdio.stdio_server()`
 - Registers the Practice Player and Setup Doctor in one `UiRegistry` over this
   package's own `ui/assets` directory.
@@ -70,7 +74,11 @@ Core synthesis logic. No MCP imports.
 |----------|-------------|
 | `parse_parts(musicxml_str)` | Parse MusicXML with music21; return list of `{id, name, measure_count}` |
 | `resolve_part_ids(musicxml_str, requested)` | Resolve part IDs, names or voices to stable MusicXML part IDs |
-| `extract_midi(musicxml_str, part_ids, tempo_factor, *, measures, repeat, count_in_bars, metronome, timbre, part_gains, preset, focus_part)` | Cut bars, filter parts, practice steps, apply tempo, export to MIDI bytes |
+| `extract_midi(musicxml_str, part_ids, tempo_factor, *, measures, repeat, count_in_bars, metronome, timbre, part_gains, preset, focus_part)` | Cut bars, align repeats, filter parts, sounding pitch, practice steps, apply tempo, export to MIDI bytes; an empty `part_ids` is INVALID_PARAMETER |
+| `drop_chord_symbols(part)` | Removes `<harmony>` chord symbols, which music21 would export as notes (SYN-11) |
+| `to_sounding_pitch(part)` | Rewrites a copied part at sounding pitch with core `sounding_pitches`, then marks it so (SYN-1) |
+| `expected_seconds(midi_bytes)` / `count_in_seconds(midi_bytes)` | Seconds to the last note-off / to the `music` marker, following the MIDI's tempo events |
+| `check_length(midi_bytes, limit=None)` / `max_audio_seconds()` | INVALID_PARAMETER over `SYNTH_MAX_AUDIO_SECONDS` (default 1200 s), before rendering (SYN-7) |
 | `synthesize_midi(midi_bytes, output_path)` | Write MIDI to temp file; render to WAV via pyfluidsynth |
 | `_get_wav_duration(wav_path)` | Read WAV header; return duration in seconds |
 | `ProcessingError(message, error_code)` | Structured exception for all engine errors |
@@ -85,11 +93,22 @@ No MCP imports; each step is a no-op at its default.
 | `validate_options(repeat, count_in_bars, metronome, timbre)` | Bounds for direct engine calls; returns the timbre's GM program (None for `score`) |
 | `resolve_gains(parts, part_gains, preset, focus_part)` | One gain per selected part (preset base, `part_gains` overrides via `resolve_parts`), or None |
 | `cc7_value(gain)` | 0 → 0, 1.0 → `DEFAULT_CC7` (100, MIDI's default channel volume), 2.0 → 127; linear on each side of 1.0 |
-| `expand_repeats(score)` | Written repeats played out before clicks are laid (music21's export would do it anyway) |
+| `written_order(score)` | For a `measures` cut: repeat barlines become plain, volta brackets and jump marks go, so every bar plays once (SYN-2) |
+| `ensure_start_tempo(score)` | A quarter = 120 mark at the start when the first mark comes later, so scaling, the count-in and repeat passes use it (SYN-3) |
+| `has_repeats(score)` / `expand_repeats(score)` | Written repeats played out whenever there are any, before clicks are laid; `ExpanderException` becomes INVALID_INPUT |
+| `count_in_quarters(score, count_in_bars)` | The count-in length: the last bar shortened to the beats a pickup lacks (SYN-9) |
 | `repeat_music(score, times)` | Appends each part's bars `times − 1` more times; ties cut at the joins |
 | `scale_tempo(score, factor)` | Scales `number` and `numberSounding` of every MetronomeMark; default 120 × factor when none |
 | `add_clicks(score, count_in_bars, metronome)` | Shifts the music by the count-in, adds the wood-block click part (appended last) |
-| `tune_midi(midi_file, *, percussion, gains, program, clicks)` | After export: click track on channel 10 (program 0), one channel per melodic part with gains, program changes for timbre, CC7 at tick 0 |
+| `tune_midi(midi_file, *, percussion, gains, program, clicks, music_start=0.0)` | After export: click track on channel 10 (program 0), one channel per melodic part with gains, program changes for timbre, CC7 at tick 0, and the `music` marker where a count-in ends |
+
+### `repeats.py`
+
+Repeat structure shared by every part (SYN-10). No MCP imports. `align_repeats(text)` copies the
+repeat barlines and volta endings of the first part that has any to the same measure positions of
+the other parts (defusedxml parse through core `scores.parse_score`; the text is returned
+unchanged when the parts already agree). `check_aligned(before, after)` raises INVALID_INPUT when
+expansion lengthened the parts by different amounts (a jump written in one part only).
 
 ### `clip.py`
 
@@ -186,21 +205,29 @@ call_tool("synthesize", {musicxml | musicxml_path, parts, tempo_factor, output_p
   ├─ engine: extract_midi(musicxml, part_ids, tempo_factor, **practice options given)
   │     ├─ practice.validate_options(repeat, count_in_bars, metronome, timbre)
   │     ├─ core measures.select_measures(musicxml, measures)   (B2)
+  │     ├─ repeats.align_repeats(musicxml)                                  (SYN-10)
   │     ├─ music21.converter.parseData(musicxml)
   │     ├─ select parts by position against music21_part_infos(score.parts)
+  │     │     └─ empty selection -> INVALID_PARAMETER                        (SYN-5)
   │     ├─ practice.resolve_gains(selected infos, part_gains, preset, focus_part)   (C8)
   │     ├─ deep-copy selected parts into new Score
-  │     ├─ if the selected parts have no MetronomeMarks: copy the score's marks
-  │     │     (usually only in the top part) into the first selected part, at their offsets
-  │     ├─ if count-in or metronome: practice.expand_repeats(score)
+  │     ├─ per part: drop_chord_symbols, to_sounding_pitch                  (SYN-11, SYN-1)
+  │     ├─ if measures: practice.written_order(score)                       (SYN-2)
+  │     ├─ _carry_over_tempo_marks: every mark of the score into the first part (SYN-4)
+  │     ├─ practice.ensure_start_tempo(score)                               (SYN-3)
+  │     ├─ if repeats, count-in, metronome or repeat > 1:
+  │     │     practice.expand_repeats(score), repeats.check_aligned(...)    (SYN-10)
   │     ├─ practice.repeat_music(score, repeat)                             (C9)
   │     ├─ practice.scale_tempo(score, tempo_factor)
   │     │     └─ mark.number and mark.numberSounding *= tempo_factor
   │     │     └─ if no marks: insert MetronomeMark(120 * tempo_factor) at measure 1
+  │     ├─ practice.count_in_quarters(score, count_in_bars)                 (SYN-9)
   │     ├─ practice.add_clicks(score, count_in_bars, metronome)             (C10)
   │     ├─ music21.midi.translate.streamToMidiFile(score)
   │     ├─ practice.tune_midi(...) if gains, timbre or clicks               (C8, C10, C11)
   │     └─ return MIDI bytes
+  ├─ engine: check_length(midi_bytes) -> INVALID_PARAMETER over the limit   (SYN-7)
+  │   (extract_midi and check_length run in one asyncio.to_thread call)
   │
   ├─ engine: synthesize_midi(midi_bytes, output_path)
   │     ├─ write MIDI bytes to /tmp/synth_XXXXX.mid
@@ -257,6 +284,10 @@ call_tool("starting_pitches", {musicxml | musicxml_path, parts, output_path})
 - **Clicks.** One click bar per music bar (after repeat expansion), beats from
   `TimeSignature.beatCount` / `beatDuration`; a pickup's missing start (`paddingLeft`) aligns its
   beats to the end of the bar. Notes 76 (beat 1) and 77; the track's program is set to 0.
+- **Count-in before a pickup.** `count_in_quarters` shortens the last count-in bar to the beats
+  the pickup bar lacks (its `paddingLeft`), so the pickup comes on its own beat. `tune_midi` puts
+  a MIDI marker `music` on the conductor track at that tick; `count_in_seconds` reads it back with
+  the tempo events, and `synthesize` returns it as `count_in_seconds` for the Practice Player.
 - **Ties at repeat joins.** `repeat_music` drops the tie side that would cross a join (a
   `continue` becomes `start` or `stop`), so music21's `stripTies` never merges two passes.
 
@@ -295,11 +326,14 @@ A bare `<sound tempo>` (how `select_measures` carries the tempo into a cut score
 `number` None and `numberSounding` set, and music21's MIDI export prefers `numberSounding`, so
 both are scaled.
 
-MusicXML usually carries the tempo marking only in the top part. Before scaling, if none of the
-selected parts has a `MetronomeMark`, `_carry_over_tempo_marks()` copies the full score's marks
-(topmost part wins at a shared offset) into the first selected part at their original offsets.
-So a lower part exported alone plays at the score tempo, not MIDI's 120 BPM default. The 120 BPM
-fallback only applies when the whole score has no tempo marking.
+MusicXML usually carries the tempo marking only in the top part, and sometimes a change in a
+lower part. music21's conductor track keeps marks only in ascending offset order, reading the
+first part first, so `_carry_over_tempo_marks()` gives the first selected part a copy of every
+mark of the full score at each offset it lacks (topmost part wins at a shared offset). A part
+exported alone, and the full score, then play every tempo change (SYN-4). When the first mark comes
+after the start, `ensure_start_tempo()` puts quarter = 120 at the start before scaling, so the bars
+before it follow `tempo_factor` and a repeat back to the start restores the opening tempo (SYN-3).
+The core's `select_measures` carries the score's tempo (whichever part set it) into a cut.
 
 ---
 
@@ -323,7 +357,7 @@ fs.delete()                        ← cleanup
 
 Reverb and chorus are never left to the library: FluidSynth 2.4 changed their defaults (reverb room size 0.2 -> 0.5, level 0.9 -> 0.7, ...), which made a Choir Aahs tail ring about a second longer on Ubuntu 26.04 than on 24.04. `EFFECT_SETTINGS` pins the 2.3 values, so a render sounds the same on both. Num settings must be Python floats and int settings ints: pyfluidsynth picks the setter by type and FluidSynth ignores a mismatch.
 
-`fluid_player_join` is a C-level blocking call. It blocks the Python thread (and therefore the MCP event loop) until synthesis is complete. This is acceptable for Phase 1.
+`fluid_player_join` is a C-level blocking call. It blocks its Python thread until synthesis is complete, so `server.py` runs it (and the music21 work before it) through `asyncio.to_thread` and the event loop keeps answering (SYN-7).
 
 ---
 
@@ -401,6 +435,7 @@ synth-mcp/
 │       ├── server.py     ← MCP layer (tool registration, dispatch)
 │       ├── engine.py     ← Business logic (music21, pyfluidsynth)
 │       ├── practice.py   ← Practice-track steps (gains, repeat, clicks, timbre)
+│       ├── repeats.py    <- Repeat barlines aligned across parts (MCP-free)
 │       ├── clip.py       ← starting_pitches (text, clip MIDI, downmix)
 │       ├── presenter.py  ← content + structuredContent, output schemas
 │       ├── scorebook.py  ← MusicXML per audio_id, in step with the artifact store
@@ -415,5 +450,10 @@ synth-mcp/
     ├── test_practice_player.py, test_scorebook.py, test_content_golden.py (+ golden/)
     ├── test_health_report.py, test_health_mapping.py   ← health report, Setup Doctor link
     ├── midi_helpers.py   ← MIDI bytes → events for assertions
+    ├── score_builder.py  <- small MusicXML scores built inline for MIDI-level tests
+    ├── test_transposition.py, test_measure_cuts.py, test_tempo_marks.py, test_multi_staff.py,
+    │   test_blocking_and_limits.py, test_part_repeats.py, test_chord_symbols.py,
+    │   test_output_retention.py   <- remediation SYN-1 to SYN-13
+    ├── test_remediation_audio.py  <- the same results on real FluidSynth audio (integration)
     └── fixtures/         ← satb_4bars, six_eight, pickup_sound_tempo (.musicxml)
 ```

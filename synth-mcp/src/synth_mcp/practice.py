@@ -6,6 +6,8 @@ in engine.py runs them in order:
 
     validate_options()        → repeat, count_in_bars, metronome, timbre checked; timbre → program
     resolve_gains()           → one gain per selected part, or None (no CC7 at all)
+    written_order()           → repeat marks of a measures cut removed: bars play once, as written
+    ensure_start_tempo()      → a default mark at the start when the first mark comes later
     expand_repeats()          → written repeats played out, before bars are counted for clicks
     repeat_music()            → the selected bars appended repeat − 1 more times
     add_clicks()              → count-in bars before the music, metronome clicks through it
@@ -16,7 +18,8 @@ import copy
 from typing import Optional, Sequence
 
 from sheet_music_mcp_core.errors import ProcessingError
-from sheet_music_mcp_core.parts import PartInfo, resolve_part, resolve_parts
+from sheet_music_mcp_core.parts import PartInfo, resolve_one_part, resolve_parts
+from sheet_music_mcp_core.tempos import DEFAULT_QUARTER_BPM
 
 PRESETS = ("learning", "karaoke", "equal")
 # (focus part gain, other parts' gain) per preset (decision W3-2).
@@ -32,6 +35,9 @@ TIMBRES = {"score": None, "piano": 0, "choir": 52, "organ": 19}
 
 MAX_REPEAT = 20
 MAX_COUNT_IN_BARS = 4
+
+# MIDI marker at the tick where the music starts after a count-in (read by count_in_seconds).
+MUSIC_MARKER = b"music"
 
 PERCUSSION_CHANNEL = 10  # 1-indexed, as music21.midi.MidiEvent.channel
 ACCENT_CLICK = 76  # GM hi wood block, beat 1
@@ -108,8 +114,8 @@ def resolve_gains(
     gains = {part.id: 1.0 for part in parts}
     if preset is not None:
         focus_gain, other_gain = _PRESET_GAINS[preset]
-        focus = _focus_id(parts, preset, focus_part)
-        gains = {part.id: focus_gain if part.id == focus else other_gain for part in parts}
+        focus = _focus_ids(parts, preset, focus_part)
+        gains = {part.id: focus_gain if part.id in focus else other_gain for part in parts}
     for request, gain in (part_gains or {}).items():
         _check_gain(request, gain)
         for part_id in resolve_parts([request], parts):
@@ -117,16 +123,17 @@ def resolve_gains(
     return [gains[part.id] for part in parts]
 
 
-def _focus_id(parts: Sequence[PartInfo], preset: str, focus_part: Optional[str]) -> Optional[str]:
+def _focus_ids(parts: Sequence[PartInfo], preset: str, focus_part: Optional[str]) -> set[str]:
+    """IDs of the focus part: every staff of a multi-staff part (a piano), else one ID."""
     if focus_part is None:
         if preset in _FOCUS_PRESETS:
             raise _invalid(
-                f"preset '{preset}' needs focus_part: the part to practise.",
+                f"preset '{preset}' needs focus_part: the part to practice.",
                 hint="Pass focus_part as one of the listed part names or IDs.",
                 choices=[f"{p.name} ({p.id})" if p.name else p.id for p in parts],
             )
-        return None
-    return resolve_part(focus_part, parts)
+        return set()
+    return set(resolve_one_part(focus_part, parts))
 
 
 def _check_gain(request, gain) -> None:
@@ -139,12 +146,62 @@ def _check_gain(request, gain) -> None:
 # ---------------------------------------------------------------------------
 
 
+def written_order(score) -> None:
+    """Remove every repeat instruction from ``score``, in place, so it plays as written, once.
+
+    For a ``measures`` cut (docs/conventions.md, Measure Ranges: written order, repeats not
+    expanded). A cut can split a repeat or keep a jump without its target, which music21's
+    expansion at export rejects or plays wrongly. Repeat barlines become plain barlines of the
+    same style; volta brackets (endings) and jump marks (segno, coda, fine, D.C., D.S., also when
+    music21 read them from words) go.
+    """
+    import music21.bar
+    import music21.repeat
+    import music21.spanner
+
+    for bar in score.recurse().getElementsByClass("Measure"):
+        for side in ("leftBarline", "rightBarline"):
+            barline = getattr(bar, side)
+            if isinstance(barline, music21.bar.Repeat):
+                plain = barline.type if side == "rightBarline" else "regular"
+                setattr(bar, side, None if side == "leftBarline" else music21.bar.Barline(plain))
+    for mark in list(score.recurse().getElementsByClass(music21.repeat.RepeatExpression)):
+        mark.activeSite.remove(mark)
+    for bracket in list(score.recurse().getElementsByClass(music21.spanner.RepeatBracket)):
+        for site in list(bracket.sites):
+            if hasattr(site, "remove"):
+                site.remove(bracket)
+
+
+def has_repeats(score) -> bool:
+    """Whether the score holds any repeat barline, volta bracket or jump mark."""
+    import music21.repeat
+    import music21.spanner
+
+    return bool(
+        score.recurse().getElementsByClass(music21.repeat.RepeatMark).first()
+        or score.recurse().getElementsByClass(music21.spanner.RepeatBracket).first()
+    )
+
+
 def expand_repeats(score):
     """The score with written repeats played out, as music21's MIDI export would do anyway.
 
     Done before bars are counted for clicks, so the click part lines up with the played music.
+    Repeats music21 cannot follow (a repeat end without its start in a part, a jump without its
+    target) are INVALID_INPUT with a hint, not a failed export.
     """
-    return score.expandRepeats()
+    import music21.repeat
+
+    try:
+        return score.expandRepeats()
+    except music21.repeat.ExpanderException as e:
+        raise ProcessingError(
+            f"The score's repeats cannot be played out: {e}.",
+            "INVALID_INPUT",
+            hint="Check the repeat signs, endings and jumps, or play a range with measures (it "
+            "plays its bars once, as written).",
+        )
 
 
 def repeat_music(score, times: int) -> None:
@@ -201,6 +258,25 @@ def _drop_tie_side(element, side: str, *, keep: str) -> None:
             note.tie = music21.tie.Tie(keep)
 
 
+def ensure_start_tempo(score) -> None:
+    """Put a quarter = 120 mark (core ``DEFAULT_QUARTER_BPM``) at the start of the first part
+    when the score has tempo marks but none at its start, in place.
+
+    MIDI plays 120 until the first mark anyway, but only a real mark is scaled by
+    ``scale_tempo``, heard by the count-in and copied by repeats: without it, bars before the
+    first mark ignored ``tempo_factor``, and a repeat back to the start kept the last tempo.
+    A score without any mark is left alone (``scale_tempo`` handles it).
+    """
+    import music21.tempo
+
+    marks = list(score.recurse().getElementsByClass(music21.tempo.MetronomeMark))
+    if not marks or any(mark.getOffsetInHierarchy(score) == 0 for mark in marks):
+        return
+    bars = list(score.parts[0].getElementsByClass("Measure"))
+    if bars:
+        bars[0].insert(0, music21.tempo.MetronomeMark(number=DEFAULT_QUARTER_BPM))
+
+
 def scale_tempo(score, tempo_factor: float) -> None:
     """Multiply every MetronomeMark by ``tempo_factor``, in place.
 
@@ -223,14 +299,15 @@ def scale_tempo(score, tempo_factor: float) -> None:
     else:
         bars = list(score.parts[0].getElementsByClass("Measure"))
         if bars:
-            bars[0].insert(0, music21.tempo.MetronomeMark(number=120.0 * tempo_factor))
+            bars[0].insert(0, music21.tempo.MetronomeMark(number=DEFAULT_QUARTER_BPM * tempo_factor))
 
 
 def add_clicks(score, count_in_bars: int, metronome: bool) -> bool:
     """Add a wood-block click part on MIDI channel 10, in place; return whether one was added.
 
     ``count_in_bars`` bars of clicks in the time signature and tempo in force at the first bar
-    come first, and the music moves later by their length. With ``metronome``, every beat of the
+    come first, and the music moves later by their length (``count_in_quarters``: the last bar
+    is shortened by a pickup's missing beats). With ``metronome``, every beat of the
     music clicks too. Beats are music21's (6/8 has two); beat 1 is GM 76, other beats GM 77.
     """
     import music21.instrument
@@ -245,7 +322,7 @@ def add_clicks(score, count_in_bars: int, metronome: bool) -> bool:
     bar_length = meter.barDuration.quarterLength
     start_tempo = _start_tempo(score)
 
-    shift = count_in_bars * bar_length
+    shift = count_in_quarters(score, count_in_bars)
     if shift:
         for part in score.parts:
             part.shiftElements(shift)
@@ -260,7 +337,9 @@ def add_clicks(score, count_in_bars: int, metronome: bool) -> bool:
     click.partName = "Click"
     click.insert(0, music21.instrument.Woodblock())
     for n in range(count_in_bars):
-        click.insert(n * bar_length, _click_bar(meter, bar_length, 0.0))
+        # The last count-in bar ends where a pickup starts, so the pickup comes on its own beat.
+        last = shift - n * bar_length if n == count_in_bars - 1 else bar_length
+        click.insert(n * bar_length, _click_bar(meter, last, 0.0))
     if metronome:
         for bar in bars:
             meter = _time_signature(bar, meter)
@@ -269,6 +348,26 @@ def add_clicks(score, count_in_bars: int, metronome: bool) -> bool:
     # Appended last, so it becomes the last MIDI track (music21 exports parts in score order).
     score.append(click)
     return True
+
+
+def count_in_quarters(score, count_in_bars: int) -> float:
+    """Quarter notes the count-in moves the music later: ``count_in_bars`` bars of the first
+    meter, the last one shortened by the length of a pickup bar, so that it and the pickup make
+    one full bar (SYN-9).
+
+    A one-beat pickup in 4/4 after one count-in bar gives 3: clicks on 1, 2 and 3, the pickup
+    on 4.
+    """
+    import music21.meter
+
+    if not count_in_bars:
+        return 0.0
+    bars = list(score.parts[0].getElementsByClass("Measure"))
+    meter = _time_signature(bars[0]) if bars else music21.meter.TimeSignature("4/4")
+    bar_length = meter.barDuration.quarterLength
+    missing = float(bars[0].paddingLeft) if bars else 0.0  # the beats a pickup bar lacks
+    last = missing if 0 < missing < bar_length else bar_length
+    return (count_in_bars - 1) * bar_length + last
 
 
 def _time_signature(bar, current=None):
@@ -331,6 +430,7 @@ def tune_midi(
     gains: Optional[Sequence[float]],
     program: Optional[int],
     clicks: bool,
+    music_start: float = 0.0,
 ) -> None:
     """Channels, program changes and CC7 for practice tracks, in place.
 
@@ -339,8 +439,12 @@ def tune_midi(
     melodic part gets its own channel (music21 shares one between parts with the same
     instrument) and one CC7 at tick 0. ``program`` replaces the melodic program changes with one
     at tick 0 per channel. The click track stays on channel 10 with the standard kit; no melodic
-    track uses channel 10.
+    track uses channel 10. A count-in (``music_start`` quarters) gets a ``MUSIC_MARKER`` marker on
+    the conductor track where the music starts, so its length in seconds can be read back.
     """
+    if music_start > 0:
+        _add_marker(midi_file, MUSIC_MARKER, round(music_start * midi_file.ticksPerQuarterNote))
+
     part_tracks = midi_file.tracks[1:1 + len(percussion)]
     melodic = [t for t, perc in zip(part_tracks, percussion) if not perc]
 
@@ -371,6 +475,21 @@ def tune_midi(
     if gains is not None:
         for track, gain in zip(part_tracks, gains):
             _insert_at_start(track, [_cc7_event(track, channel, gain) for channel in sorted(_channels(track))])
+
+
+def _add_marker(midi_file, text: bytes, tick: int) -> None:
+    import music21.midi
+
+    track = midi_file.tracks[0]
+    event = music21.midi.MidiEvent(track, type=music21.midi.MetaEvents.MARKER)
+    event.data = text
+    timed = _timed(track)
+    # Before the end-of-track event, which must stay last.
+    at = next((i for i, (t, e) in enumerate(timed) if t > tick or e.type == music21.midi.MetaEvents.END_OF_TRACK),
+              len(timed))
+    timed.insert(at, (tick, event))
+    timed = [(max(t, tick) if e.type == music21.midi.MetaEvents.END_OF_TRACK else t, e) for t, e in timed]
+    _retime(track, timed)
 
 
 def _move_off_percussion_channel(melodic) -> None:

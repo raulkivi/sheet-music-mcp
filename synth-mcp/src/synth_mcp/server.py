@@ -30,9 +30,12 @@ from sheet_music_mcp_core.wiring import make_handlers, make_resource_handlers
 
 from . import __version__
 from .clip import clip_midi, clip_seconds, pitches_text, render_clip, starting_pitches
-from .health import build_health_report, health_text, probe
+from . import health
+from .health import build_health_report, fluidsynth_version, health_text, probe
 from .engine import (
     ProcessingError,
+    check_length,
+    count_in_seconds,
     describe_mix,
     extract_midi,
     parse_parts,
@@ -198,6 +201,7 @@ async def list_tools():
                     "parts": {
                         "type": "array",
                         "items": {"type": "string"},
+                        "minItems": 1,
                         "description": (
                             "Parts to include, each a part ID, name or voice "
                             "(e.g. 'P1', 'Soprano', 'S'). Default: all parts."
@@ -206,6 +210,7 @@ async def list_tools():
                     "part_ids": {
                         "type": "array",
                         "items": {"type": "string"},
+                        "minItems": 1,
                         "description": "(Deprecated: use `parts`) Parts to include.",
                     },
                     "tempo_factor": {
@@ -217,7 +222,10 @@ async def list_tools():
                     },
                     "output_path": {
                         "type": "string",
-                        "description": "Path to write WAV file (auto-generated if omitted)",
+                        "description": (
+                            "Path of the .wav file to write, inside the output folder "
+                            "(auto-generated if omitted)"
+                        ),
                     },
                     **_practice_properties(),
                 },
@@ -242,10 +250,17 @@ async def list_tools():
                     "parts": {
                         "type": "array",
                         "items": {"type": "string"},
+                        "minItems": 1,
                         "description": (
                             "Parts to include, each a part ID, name or voice "
                             "(e.g. 'P1', 'Soprano', 'S'). Default: all parts."
                         ),
+                    },
+                    "part_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "minItems": 1,
+                        "description": "(Deprecated: use `parts`) Parts to include.",
                     },
                     "output_path": {
                         "type": "string",
@@ -363,6 +378,21 @@ async def _get_parts(arguments: dict, ctx) -> CallToolResult:
 _COMMITTER = OutputCommitter()
 
 
+async def _run_blocking(function, *args, **kwargs):
+    """Run music21 or FluidSynth work off the event loop, so the server keeps answering (SYN-7).
+
+    The one place that decides how blocking work runs; swap in a shared helper here.
+    """
+    return await asyncio.to_thread(function, *args, **kwargs)
+
+
+def _midi_for(musicxml: str, part_ids, tempo_factor, practice: dict) -> bytes:
+    """MIDI bytes for the request, or INVALID_PARAMETER when the track would be too long."""
+    midi_bytes = extract_midi(musicxml, part_ids, tempo_factor, **practice)
+    check_length(midi_bytes)
+    return midi_bytes
+
+
 def _render_to_new_file(midi_bytes: bytes, target: str) -> float:
     """Render into a temporary file beside ``target``, then publish it there with the core's
     ``OutputCommitter``, which never replaces a file nor follows a symlink at ``target``.
@@ -397,7 +427,7 @@ async def _synthesize(arguments: dict, ctx) -> CallToolResult:
     part_ids = None
     if requested is not None:
         try:
-            part_ids = resolve_part_ids(musicxml, requested)
+            part_ids = await _run_blocking(resolve_part_ids, musicxml, requested)
         except ProcessingError as e:
             return _error(processing_error_content(e))
 
@@ -410,7 +440,7 @@ async def _synthesize(arguments: dict, ctx) -> CallToolResult:
     practice = {key: arguments[key] for key in PRACTICE_PARAMETERS if key in arguments}
 
     try:
-        midi_bytes = extract_midi(musicxml, part_ids, tempo_factor, **practice)
+        midi_bytes = await _run_blocking(_midi_for, musicxml, part_ids, tempo_factor, practice)
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
@@ -418,7 +448,10 @@ async def _synthesize(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content(f"MIDI extraction failed: {e}", "PROCESSING_FAILED"))
 
     try:
-        duration = _render_to_new_file(midi_bytes, resolved_output)
+        duration = await _run_blocking(_render_to_new_file, midi_bytes, resolved_output)
+        # Read from the MIDI, so the Practice Player places the music exactly (SYN-9: a pickup
+        # shortens the count-in).
+        lead = count_in_seconds(midi_bytes) if practice.get("count_in_bars") else 0.0
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
@@ -482,6 +515,7 @@ async def _synthesize(arguments: dict, ctx) -> CallToolResult:
             byte_length=byte_length,
             parts=mix,
             tempo_factor=tempo_factor,
+            count_in_seconds=lead,
         )
     )
 
@@ -545,26 +579,13 @@ async def _plain_tool(name: str, arguments: dict, ctx):
         soundfont_path = os.environ.get("SYNTH_SOUNDFONT_PATH", "")
         soundfont_loaded = bool(soundfont_path) and os.path.exists(soundfont_path)
 
-        fluidsynth_available = True
+        # The version comes from the loaded library, never a subprocess (SYN-12).
         try:
-            import fluidsynth  # noqa: F401
+            backend_version = fluidsynth_version(health.load_fluidsynth())
+            fluidsynth_available = True
         except (ImportError, OSError):
+            backend_version = "unknown"
             fluidsynth_available = False
-
-        backend_version = "unknown"
-        try:
-            import subprocess
-            r = subprocess.run(
-                ["fluidsynth", "--version"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            # FluidSynth prints e.g. "FluidSynth version 2.3.4\n..."
-            first_line = (r.stdout + r.stderr).strip().split("\n")[0]
-            backend_version = first_line.replace("FluidSynth version ", "").strip() or "unknown"
-        except Exception:
-            pass
 
         result = {
             "server": "synth-mcp",
@@ -604,7 +625,10 @@ async def _starting_pitches(arguments: dict, ctx):
     except ProcessingError as e:
         return processing_error_content(e)
 
-    requested = arguments.get("parts")
+    try:
+        requested = aliased(arguments, "parts", "part_ids")  # None → all parts
+    except ProcessingError as e:
+        return processing_error_content(e)
     if requested is not None and not isinstance(requested, list):
         return error_content("parts must be a list of strings", "INVALID_PARAMETER")
 
@@ -632,8 +656,8 @@ async def _starting_pitches(arguments: dict, ctx):
         return [TextContent(type="text", text=json.dumps(payload, indent=2))]
 
     try:
-        audio_path, duration = render_clip(
-            clip_midi(numbers), output_path or None, seconds=clip_seconds(len(numbers))
+        audio_path, duration = await _run_blocking(
+            render_clip, clip_midi(numbers), output_path or None, seconds=clip_seconds(len(numbers))
         )
     except ProcessingError as e:
         payload["audio_unavailable"] = str(e)

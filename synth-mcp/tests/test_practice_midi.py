@@ -11,6 +11,7 @@ from sheet_music_mcp_core.parts import PartInfo
 from synth_mcp.engine import extract_midi
 from synth_mcp.practice import DEFAULT_CC7, cc7_value, resolve_gains
 
+from .score_builder import Part, Score, note
 from .midi_helpers import (
     cc7,
     click_events,
@@ -363,8 +364,32 @@ class TestCountIn:
         assert _clicks(tracks, tpq) == [(0, 76), (1.5, 77)]
         assert first_melodic_note_tick(tracks) == 3 * tpq
 
-    def test_pickup_count_in_is_whole_bars(self):
+    # SYN-9: the last count-in bar is shortened by the pickup's missing beats, so the pickup
+    # lands on its own beat (3/4, one-beat pickup: "one, two", pickup on three).
+    def test_pickup_completes_the_last_count_in_bar(self):
         tpq, tracks = _midi(PICKUP, count_in_bars=1)
+        assert _clicks(tracks, tpq) == [(0, 76), (1, 77)]
+        assert first_melodic_note_tick(tracks) == 2 * tpq
+
+    def test_four_four_pickup_comes_on_the_fourth_beat(self):
+        text = Score([Part("P1", "Soprano", [note("G4", 1), note("C5"), note("D5")],
+                           numbers=["0", "1", "2"], implicit_first=True)]).xml()
+        tpq, tracks = _midi(text, count_in_bars=1)
+        assert _clicks(tracks, tpq) == [(0, 76), (1, 77), (2, 77)]
+        assert first_melodic_note_tick(tracks) == 3 * tpq
+
+    def test_only_the_last_count_in_bar_is_shortened(self):
+        tpq, tracks = _midi(PICKUP, count_in_bars=2)
+        assert _clicks(tracks, tpq) == [(0, 76), (1, 77), (2, 77), (3, 76), (4, 77)]
+        assert first_melodic_note_tick(tracks) == 5 * tpq
+
+    def test_pickup_count_in_with_metronome_keeps_the_beat(self):
+        tpq, tracks = _midi(PICKUP, count_in_bars=1, metronome=True)
+        # count-in "1 2", the pickup bar clicks its third beat, then bar 1 from its downbeat
+        assert _clicks(tracks, tpq)[:5] == [(0, 76), (1, 77), (2, 77), (3, 76), (4, 77)]
+
+    def test_count_in_of_a_cut_without_the_pickup_is_whole_bars(self):
+        tpq, tracks = _midi(PICKUP, count_in_bars=1, measures=[1, 2])
         assert _clicks(tracks, tpq) == [(0, 76), (1, 77), (2, 77)]
         assert first_melodic_note_tick(tracks) == 3 * tpq
 
@@ -536,3 +561,28 @@ def test_practice_and_clip_modules_do_not_import_mcp():
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "False"
+
+
+class TestCountInSeconds:
+    """SYN-9: the count-in length is returned, so the Practice Player need not guess it."""
+
+    def test_no_count_in_is_zero(self):
+        from synth_mcp.engine import count_in_seconds
+
+        assert count_in_seconds(extract_midi(SATB, None, 1.0)) == 0.0
+
+    def test_whole_bar_count_in(self):
+        from synth_mcp.engine import count_in_seconds
+
+        assert count_in_seconds(extract_midi(SATB, None, 1.0, count_in_bars=2)) == pytest.approx(8 * 60 / 90)
+
+    def test_pickup_count_in_at_a_scaled_tempo(self):
+        from synth_mcp.engine import count_in_seconds
+
+        midi = extract_midi(PICKUP, None, 0.5, count_in_bars=1, metronome=True)
+        assert count_in_seconds(midi) == pytest.approx(2 * 60 / 42)
+
+    def test_marker_sits_where_the_first_note_starts(self):
+        tpq, tracks = _midi(PICKUP, count_in_bars=1)
+        (marker,) = [e for e in tracks[0].events if e.kind == "6" or e.kind.endswith("MARKER")]
+        assert marker.tick == first_melodic_note_tick(tracks)

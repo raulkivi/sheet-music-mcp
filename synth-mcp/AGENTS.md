@@ -1,6 +1,6 @@
 # synth-mcp — Agent Instructions
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## What This Server Does
 
@@ -11,8 +11,10 @@ or any combination) and an optional tempo factor. Returns a path to a rendered W
 + UX Wave 3 (practice tracks: `measures`, `repeat`, count-in/metronome, `timbre`, part gains and
 presets; new `starting_pitches` tool) complete. MCP Apps pages built: Practice Player
 (`structuredContent`, app-only `read_audio_chunk` and `get_score_xml`; page in `ui/apps/practice-player/`, see requirements IR-3d)
-and Setup Doctor (`health_check`); the Rehearsal Studio page is not served here (STU-1). 502 unit + 21 integration tests (they need a soundfont and libfluidsynth; 14 run in CI, the other 7
-also need the local omr-mcp MXL fixtures).
+and Setup Doctor (`health_check`); the Rehearsal Studio page is not served here (STU-1).
+Remediation SYN-1 to SYN-13 done (`docs/remediation-plan.md`, outcome table). 602 unit + 29
+integration tests (they need a soundfont and libfluidsynth; 8 of them in
+`tests/test_remediation_audio.py` check the remediation results on real audio).
 
 ---
 
@@ -38,6 +40,7 @@ synth-mcp/
 │   ├── server.py            # MCP tool definitions and async handlers
 │   ├── engine.py            # music21 + pyfluidsynth pipeline — NO mcp imports
 │   ├── practice.py          # practice-track steps (gains, repeat, clicks, timbre, MIDI post-processing) — NO mcp imports
+│   ├── repeats.py           # repeat barlines aligned across parts before parsing (SYN-10) - NO mcp imports
 │   ├── clip.py              # starting_pitches text, clip MIDI, render + downmix to mono 16 kHz — NO mcp imports
 │   ├── presenter.py         # content + structuredContent, output schemas for the Practice Player tools
 │   ├── scorebook.py         # MusicXML per audio_id, kept in step with the artifact store — NO mcp imports
@@ -55,6 +58,11 @@ synth-mcp/
 │   ├── test_practice_server.py   # practice options through synthesize, schema
 │   ├── test_practice_timing.py   # count-in and click timing in seconds
 │   ├── test_starting_pitches.py  # starting_pitches tool, clip MIDI, downmix
+│   ├── test_transposition.py, test_measure_cuts.py, test_tempo_marks.py, test_multi_staff.py,
+│   │   test_blocking_and_limits.py, test_part_repeats.py, test_chord_symbols.py,
+│   │   test_output_retention.py  # remediation SYN-1 to SYN-13 (MIDI level)
+│   ├── test_remediation_audio.py # the same results on real FluidSynth audio (integration)
+│   ├── score_builder.py          # small MusicXML scores built inline for tests
 │   ├── midi_helpers.py           # MIDI bytes → events for assertions
 │   ├── audio_features.py         # audio analysis helpers
 │   └── fixtures/
@@ -74,7 +82,7 @@ MXL test fixtures: `../tests/fixtures/scores/` (12 SATB files, original, generat
 | Tool | Description |
 |------|-------------|
 | `get_parts` | Parse MusicXML and return list of parts with IDs and measure counts |
-| `synthesize` | Render selected parts to WAV with optional tempo scaling and practice options: `measures`, `repeat`, `count_in_bars`, `metronome`, `timbre`, `part_gains` / `preset` / `focus_part`; links `ui://synth/practice-player`, returns `audio_id` in `structuredContent` |
+| `synthesize` | Render selected parts to WAV with optional tempo scaling and practice options: `measures`, `repeat`, `count_in_bars`, `metronome`, `timbre`, `part_gains` / `preset` / `focus_part`; links `ui://synth/practice-player`, returns `audio_id` and `count_in_seconds` in `structuredContent` |
 | `starting_pitches` | Each part's first note as text (`"S: D5, A: A4, …"`) plus a short piano WAV (inline when ≤ 200 KB); text only, not an error, without a soundfont |
 | `describe_score` | Shared core tool: title, key, time, tempo, parts (ID, clef, range), measures, duration — no music21 |
 | `read_audio_chunk` | App-only: a base64 slice of a synthesized WAV by `audio_id` (`offset`, `length` ≤ 1 MiB; no paths) |
@@ -96,13 +104,14 @@ roots, `SHEET_MUSIC_INPUT_ROOTS`); never open a score path yourself.
 - **Backend:** music21 (MusicXML → MIDI) + pyfluidsynth with `audio.driver=file` (no subprocess)
 - **MXL fixtures:** `../tests/fixtures/scores/` (12 SATB files, original, generated)
 - **Python 3.11+**; `asyncio_mode = "auto"` in pytest config
+- **`SYNTH_MAX_AUDIO_SECONDS`** (default 1200): longest track `synthesize` renders
 
 ---
 
 ## Running Tests
 
 ```bash
-# Unit tests (fast, default; 501 tests)
+# Unit tests (fast, default; 602 tests)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v
 
 # Integration tests (need a soundfont)
@@ -133,7 +142,26 @@ Synthesis tests **skip automatically** when `SYNTH_SOUNDFONT_PATH` is unset.
   supplies `ctx` for the client's roots; direct test calls pass none.
 - **`confine_output_path` lives in the core.** `utils.confine_output_path` is a re-export of
   `sheet_music_mcp_core.paths.confine_output_path` (raises `PathPolicyError`, also a `ValueError`).
-- **`output_path` accepts `.mid` / `.midi` but always writes WAV** (known gap, not yet fixed).
+- **`output_path` must end in `.wav`** (SYN-8; `.mid` / `.midi` used to receive WAV data).
+- **Parts play at sounding pitch** (SYN-1): `engine.to_sounding_pitch` rewrites each copied part
+  with core `sounding_pitches` and sets `atSoundingPitch`; music21's MIDI export itself plays
+  written pitch.
+- **A `measures` cut plays in written order** (SYN-2): `practice.written_order` strips repeat
+  barlines, volta brackets and jump marks (also those music21 reads from words such as "D.C.")
+  from the cut, so a cut that holds a whole repeat plays it once.
+- **Tempo marks go into the first part** (SYN-3, SYN-4): music21's conductor track drops marks it
+  meets out of ascending order, first part first, so `_carry_over_tempo_marks` copies every mark
+  of the score into the first selected part, and `ensure_start_tempo` adds quarter = 120 at the
+  start when the first mark comes later.
+- **Written repeats are expanded in `extract_midi`** whenever there are any (SYN-10), after
+  `repeats.align_repeats` copied the first repeating part's barlines to the others; parts that
+  still grow by different amounts are INVALID_INPUT.
+- **Blocking work goes through `server._run_blocking`** (SYN-7, `asyncio.to_thread`). Tests that
+  replace `extract_midi` with a fake returning non-MIDI bytes must also replace
+  `server.check_length` (it parses the MIDI).
+- **The count-in end is a MIDI marker** `music` on track 0 (SYN-9); `engine.count_in_seconds`
+  reads it. The Practice Player uses the returned `count_in_seconds`, so a pickup's shorter
+  count-in does not move its playhead.
 - **Install the dev extra:** plain `uv sync` removes pytest; use `uv sync --extra dev`.
 - **Practice options are no-ops at their defaults** (DoD-1). `call_tool` passes only the practice
   options the caller gave to `extract_midi`; with none, the MIDI is byte-identical to before.

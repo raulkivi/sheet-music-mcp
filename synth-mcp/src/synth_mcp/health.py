@@ -14,7 +14,10 @@ from dataclasses import dataclass
 
 from sheet_music_mcp_core.health import HealthCheck, health_report
 
-__all__ = ["DOC", "Probe", "build_health_report", "health_checks", "health_text", "probe"]
+__all__ = [
+    "DOC", "Probe", "build_health_report", "fluidsynth_version", "health_checks", "health_text",
+    "load_fluidsynth", "probe",
+]
 
 DOC = "https://github.com/raulkivi/sheet-music-mcp/blob/main/synth-mcp/TROUBLESHOOTING.md"
 
@@ -28,6 +31,31 @@ class Probe:
     fluidsynth_error: str | None
     music21_version: str | None
     music21_error: str | None
+
+
+def load_fluidsynth():
+    """The pyfluidsynth binding; raises ImportError or OSError when it or the library is missing."""
+    import fluidsynth
+
+    return fluidsynth
+
+
+def fluidsynth_version(binding) -> str:
+    """The libfluidsynth version ("2.3.4") through the binding's ``fluid_version``, or "unknown".
+
+    Read from the loaded library, so no ``fluidsynth`` command is run (SYN-12).
+    """
+    import ctypes
+
+    function = getattr(binding, "fluid_version", None)
+    if function is None:
+        return "unknown"
+    major, minor, micro = ctypes.c_int(), ctypes.c_int(), ctypes.c_int()
+    try:
+        function(ctypes.byref(major), ctypes.byref(minor), ctypes.byref(micro))
+    except Exception:
+        return "unknown"
+    return f"{major.value}.{minor.value}.{micro.value}"
 
 
 def probe() -> Probe:
