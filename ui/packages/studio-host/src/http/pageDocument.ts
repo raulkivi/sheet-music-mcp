@@ -39,15 +39,15 @@ export function inlineScriptHashes(html: string): string[] {
   for (;;) {
     const start = findTag(lower, "<script", from);
     if (start === -1) break;
-    const openEnd = lower.indexOf(">", start);
-    if (openEnd === -1) break;
-    const endTag = findTag(lower, "</script", openEnd + 1);
+    const tagClose = lower.indexOf(">", start);
+    if (tagClose === -1) break;
+    const endTag = findTag(lower, "</script", tagClose + 1);
     if (endTag === -1) break;
     const endClose = lower.indexOf(">", endTag);
     if (endClose === -1) break;
     from = endClose + 1;
-    if (/\ssrc\s*=/i.test(html.slice(start + "<script".length, openEnd))) continue;
-    hashes.push(`'sha256-${createHash("sha256").update(html.slice(openEnd + 1, endTag), "utf8").digest("base64")}'`);
+    if (/\ssrc\s*=/i.test(html.slice(start + "<script".length, tagClose))) continue;
+    hashes.push(`'sha256-${createHash("sha256").update(html.slice(tagClose + 1, endTag), "utf8").digest("base64")}'`);
   }
   return hashes;
 }
