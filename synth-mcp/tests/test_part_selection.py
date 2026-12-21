@@ -175,3 +175,22 @@ class TestEmptySelection:
         assert tool.input_schema["properties"]["parts"]["minItems"] == 1
         result = await call_tool("starting_pitches", {"musicxml": SATB, "parts": []})
         assert json.loads(result[0].text)["error_code"] == "INVALID_PARAMETER"
+
+
+class TestStartingPitchesAlias:
+    """Plan improvement: starting_pitches takes the deprecated part_ids alias like synthesize."""
+
+    async def test_schema_lists_the_alias(self):
+        from synth_mcp.server import list_tools
+
+        tool = next(t for t in await list_tools() if t.name == "starting_pitches")
+        assert tool.input_schema["properties"]["part_ids"]["description"].startswith("(Deprecated")
+
+    async def test_alias_selects_parts(self, monkeypatch):
+        monkeypatch.setattr("synth_mcp.clip.synthesize_midi", fake_render)
+        result = await call_tool("starting_pitches", {"musicxml": SATB, "part_ids": ["Alto"]})
+        assert [p["id"] for p in json.loads(result[0].text)["parts"]] == ["P2"]
+
+    async def test_both_names_at_once_are_rejected(self):
+        result = await call_tool("starting_pitches", {"musicxml": SATB, "parts": ["S"], "part_ids": ["A"]})
+        assert json.loads(result[0].text)["error_code"] == "INVALID_PARAMETER"

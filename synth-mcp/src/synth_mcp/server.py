@@ -256,6 +256,12 @@ async def list_tools():
                             "(e.g. 'P1', 'Soprano', 'S'). Default: all parts."
                         ),
                     },
+                    "part_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "minItems": 1,
+                        "description": "(Deprecated: use `parts`) Parts to include.",
+                    },
                     "output_path": {
                         "type": "string",
                         "description": (
@@ -619,7 +625,10 @@ async def _starting_pitches(arguments: dict, ctx):
     except ProcessingError as e:
         return processing_error_content(e)
 
-    requested = arguments.get("parts")
+    try:
+        requested = aliased(arguments, "parts", "part_ids")  # None → all parts
+    except ProcessingError as e:
+        return processing_error_content(e)
     if requested is not None and not isinstance(requested, list):
         return error_content("parts must be a list of strings", "INVALID_PARAMETER")
 

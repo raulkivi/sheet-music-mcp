@@ -145,3 +145,19 @@ class TestPartRepeatsOnAudio:
         _, soprano = render(text, ["S"])
         _, alto = render(text, ["A"])
         assert alto == pytest.approx(soprano, abs=0.05)
+
+
+class TestHeadroomOnAudio:
+    def test_full_mix_at_maximum_gains_does_not_clip(self, render):
+        """Plan improvement: four parts at gain 2.0 stay below full scale (peak about 0.9 with
+        TimGM6mb; 0.97 with FluidR3_GM, so more parts may clip)."""
+        from pathlib import Path
+
+        from .audio_features import clipped_sample_count
+
+        scores = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "scores"
+        text = (scores / "satb12_c_minor_44_all_features.musicxml").read_text(encoding="utf-8")
+        gains = {"S": 2.0, "A": 2.0, "T": 2.0, "B": 2.0}
+        path, _ = render(text, tempo_factor=2.0, measures=[1, 4], part_gains=gains)
+        samples, _, _ = read_wav(path)
+        assert clipped_sample_count(samples) == 0
