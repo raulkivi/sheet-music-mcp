@@ -63,6 +63,14 @@ requires core 0.3.8 or later, so publish the core first.
   most 4 live sessions across all pages, and a session whose stop was not confirmed is kept
   until it is, so a new one may be refused for a moment.
 
+- **synth-mcp 0.5.0: starting pitches by id.** `starting_pitches` now also offers its piano clip
+  by id: with a clip, the result has `audio_id` and `byte_length`, and the app-only
+  `read_audio_chunk` reads it in chunks of up to 1 MiB, as for practice tracks. The tool also
+  returns structured content (text, parts, duration and the clip id, never the file path). The
+  text result, the inline audio, the file link and `audio_path` are unchanged. Check when
+  upgrading: `starting_pitches` errors are now marked as error results, with the same message
+  and code as before.
+
 - **Release gates and test quality (Q3 to Q10).** Publishing a server tag now fails while the
   `sheet-music-mcp-core` minimum it requires is not on PyPI, so publish the core first. Every
   server release needs manual evidence recorded on the tagged commit: new suites cover omr (real
