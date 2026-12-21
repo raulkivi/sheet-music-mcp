@@ -6,6 +6,7 @@ and music21's ABC reader agree.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import music21
@@ -532,3 +533,33 @@ class TestChangesAndRepeats:
             _attributes(beats=3, fifths=2) + _metronome(60) + _n("D", 4, 3, "half").replace("</type>", "</type><dot/>"),
         )
         assert musicxml_to_abc(xml)["warnings"] == []
+
+
+class TestTitlesAndPartNames:
+    """ABC-11: titles and part names were lost for multi-part ABC."""
+
+    def _xml(self) -> str:
+        return abc_to_musicxml(_tunes("c8 |]", "G8 |]", "E8 |]", "C,8 |]"))["musicxml"]
+
+    def test_title_and_part_names_come_from_the_tune_headers(self):
+        score = _score(self._xml())
+        assert score.metadata.bestTitle == "Hymn"
+        assert [part.partName for part in score.parts] == ["Soprano", "Alto", "Tenor", "Bass"]
+
+    def test_part_ids_are_stable(self):
+        xml = self._xml()
+        assert re.findall(r'<score-part id="([^"]+)"', xml) == ["P1", "P2", "P3", "P4"]
+        assert xml == self._xml()
+
+    def test_voice_letter_resolves_after_import(self):
+        assert musicxml_to_abc(self._xml(), part_id="S")["parts_included"] == ["P1"]
+        assert musicxml_to_abc(self._xml(), part_id="B")["parts_included"] == ["P4"]
+
+    def test_tunes_without_a_shared_title_are_named_by_their_title(self):
+        score = _score(abc_to_musicxml(_tunes("c8 |]", "G8 |]").replace("T:Hymn - ", "T:"))["musicxml"])
+        assert [part.partName for part in score.parts] == ["Soprano", "Alto"]
+
+    def test_single_tune_keeps_its_title(self):
+        score = _score(abc_to_musicxml("X:1\nT:Hymn - Soprano\nM:4/4\nL:1/8\nK:C\nc8 |]\n")["musicxml"])
+        assert score.metadata.bestTitle == "Hymn"
+        assert score.parts[0].partName == "Soprano"

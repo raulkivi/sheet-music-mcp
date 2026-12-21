@@ -157,6 +157,7 @@ def abc_to_musicxml(abc_str: str) -> dict:
     for tune in tunes:
         for part in tune.parts:
             _number_measures(part)
+    title = _name_parts(tunes)
     if isinstance(result, music21.stream.Opus):
         # Merge all scores into one
         if not tunes:
@@ -166,6 +167,7 @@ def abc_to_musicxml(abc_str: str) -> dict:
             for part in s.parts:
                 merged.insert(0, part)  # every tune is a part of the same piece: all start at 0
         result = merged
+    _set_title(result, title)
 
     try:
         xml_str = _hidden_rests_as_forward(music21.converter.toData(result, fmt="musicxml"))
@@ -380,6 +382,63 @@ def _end_voices_together(measure) -> None:
     bar = measure.barDuration.quarterLength - measure.paddingLeft
     if longest < bar:
         measure.paddingRight = bar - longest
+
+
+# musicxml_to_abc writes "T:<title> - <part name>"
+_TITLE_SEPARATOR = " - "
+
+
+def _name_parts(tunes: list) -> Optional[str]:
+    """Name each tune's part from its T: header and give it a stable ID (P1, P2, ...); return
+    the piece's title.
+
+    "T:Hymn - Soprano" in every tune gives the title "Hymn" and parts "Soprano", ...; tunes
+    without a shared title prefix are named by their whole T: (several tunes) or keep it as the
+    title (one tune).
+    """
+    titles = [(_tune_title(tune) or "") for tune in tunes]
+    split = [title.rpartition(_TITLE_SEPARATOR) for title in titles]
+    shared = {head for head, separator, _ in split if separator}
+    if len(shared) == 1 and all(separator for _, separator, _ in split):
+        piece, names = shared.pop(), [name for _, _, name in split]
+    elif len(tunes) > 1:
+        piece, names = None, titles
+    else:
+        piece, names = titles[0] or None, [""]
+    position = 0
+    for tune, name in zip(tunes, names):
+        for part in tune.parts:
+            position += 1
+            _identify(part, f"P{position}", name)
+    return piece
+
+
+def _identify(part, part_id: str, name: str) -> None:
+    """music21 writes a part's score-part ID from its first instrument (a random one without)."""
+    import music21.instrument
+
+    instruments = list(part.recurse().getElementsByClass("Instrument"))
+    if not instruments:
+        instruments = [music21.instrument.Instrument()]
+        part.insert(0, instruments[0])
+    instruments[0].partId = part_id
+    part.id = part_id
+    if name:
+        part.partName = name
+        instruments[0].partName = name
+
+
+def _tune_title(tune) -> Optional[str]:
+    metadata = getattr(tune, "metadata", None)
+    return getattr(metadata, "title", None) if metadata is not None else None
+
+
+def _set_title(score, title: Optional[str]) -> None:
+    import music21.metadata
+
+    if score.metadata is None:
+        score.metadata = music21.metadata.Metadata()
+    score.metadata.title = title
 
 
 def _number_measures(part) -> None:
@@ -848,14 +907,15 @@ def _tempo_number(tempo_mark) -> Optional[float]:
 
 
 def _find_title(part, score) -> str:
-    """Extract score title from metadata."""
+    """Extract score title from metadata: the work title, else the movement title (music21
+    reads its own MusicXML title back as the movement title only)."""
     import music21.metadata
 
     for container in (score, part):
         md = container.getElementsByClass(music21.metadata.Metadata)
         if md:
             m = md[0]
-            title = m.title
+            title = m.title or m.movementName
             if title:
                 return str(title)
 

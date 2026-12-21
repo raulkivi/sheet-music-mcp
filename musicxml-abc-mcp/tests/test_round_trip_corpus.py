@@ -1,7 +1,7 @@
 """MusicXML -> ABC -> MusicXML over the shared SATB corpus (tests/fixtures/scores/ at the repo root).
 
 Pure Python (music21), so it runs in the default suite. Every score must come back with the same
-parts, bars, bar numbers, pitches (spelled), durations, ties and voices. What ABC cannot carry is
+part names, bars, bar numbers, pitches (spelled), durations, ties and voices. What ABC cannot carry is
 named in ``warnings`` instead (tests below and in test_abc_fidelity.py).
 """
 
@@ -32,5 +32,13 @@ def test_round_trip_keeps_the_music(path):
     original = path.read_text(encoding="utf-8")
     abc = musicxml_to_abc(original)["abc"]
     back = abc_to_musicxml(abc)["musicxml"]
-    assert_same_content(_parse(original), _parse(back), ignore_part_names=True)
+    assert_same_content(_parse(original), _parse(back))
 
+
+
+@pytest.mark.parametrize("path", SCORES, ids=lambda path: path.stem)
+def test_round_trip_is_stable(path):
+    """A second round trip writes the same ABC as the first (title and part names included)."""
+    first = musicxml_to_abc(path.read_text(encoding="utf-8"))["abc"]
+    second = musicxml_to_abc(abc_to_musicxml(first)["musicxml"])["abc"]
+    assert second == first
