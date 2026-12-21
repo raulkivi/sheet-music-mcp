@@ -27,7 +27,12 @@ class NoteInfo:
 
 @dataclass
 class NoteDiff:
-    """Single note-level difference."""
+    """Single note-level difference.
+
+    ``measure_number`` is the reference measure's bar number (the leading integer of its printed
+    number, 0 for a pickup) and ``measure_label`` its printed number as written ("12a"); the
+    ``target_*`` pair names the target measure it was compared with.
+    """
 
     measure_number: int
     beat: float  # beat position within measure
@@ -36,6 +41,9 @@ class NoteDiff:
     reference: Optional[NoteInfo]  # None for INSERTION
     target: Optional[NoteInfo]  # None for DELETION
     interval_error: Optional[int] = None  # semitones, for pitch differences
+    measure_label: str = ""
+    target_measure_number: Optional[int] = None
+    target_measure_label: Optional[str] = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -55,13 +63,22 @@ class SignatureDiff:
 
 @dataclass
 class MeasureDiff:
-    """Comparison result for one matched pair of measures."""
+    """Comparison result for one matched pair of measures.
+
+    Measures are identified by position (0-based written order in their part); the numbers and
+    labels are for display and may repeat ("1", "1a", or a second "2").
+    """
 
     measure_number: int
     similarity_score: float
     voice_count_reference: int
     voice_count_target: int
     note_diffs: list[NoteDiff] = field(default_factory=list)
+    measure_label: str = ""
+    reference_position: int = 0
+    target_position: int = 0
+    target_measure_number: Optional[int] = None
+    target_measure_label: Optional[str] = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -78,8 +95,10 @@ class PartDiff:
     key_sig_diffs: list[SignatureDiff] = field(default_factory=list)
     time_sig_diffs: list[SignatureDiff] = field(default_factory=list)
     measure_diffs: list[MeasureDiff] = field(default_factory=list)
-    measures_missing: list[int] = field(default_factory=list)  # measure numbers
-    measures_extra: list[int] = field(default_factory=list)
+    measures_missing: list[int] = field(default_factory=list)  # bar numbers of reference measures
+    measures_extra: list[int] = field(default_factory=list)  # bar numbers of target measures
+    measures_missing_labels: list[str] = field(default_factory=list)  # their printed numbers
+    measures_extra_labels: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)

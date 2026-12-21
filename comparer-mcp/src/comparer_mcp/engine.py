@@ -6,7 +6,7 @@ docs/architecture.md §2.
 
 Orchestrates the layered comparison pipeline:
     part_matcher.match_parts()   -> matched/missing/extra parts
-    (measure matching by number, inline below)
+    measure_aligner                  -> which measure is compared with which (by position)
     note_aligner.align_notes()   -> per-measure note-level diff operations
 
 Phase 1 scope (see docs/PLAN.md): part + measure + note-level comparison and
@@ -19,6 +19,7 @@ from typing import Optional
 
 from music21 import converter
 from sheet_music_mcp_core.errors import ProcessingError  # re-exported for server.py
+from sheet_music_mcp_core.measure_index import MeasureIndex, MeasureRef
 from sheet_music_mcp_core.measures import parse_range
 from sheet_music_mcp_core.params import aliased
 from sheet_music_mcp_core.parts import music21_part_infos, resolve_parts
@@ -29,6 +30,8 @@ from comparer_mcp.measure_comparator import (
     match_voices,
     measure_voices,
 )
+from comparer_mcp.measure_aligner import pair_by_position
+from comparer_mcp.measure_selection import MeasureRange
 from comparer_mcp.models import (
     ComparisonResult,
     ComparisonSummary,
@@ -74,11 +77,6 @@ def _parse_score_from_path(path: Path):
         return converter.parse(str(path))
     except Exception as e:
         raise ProcessingError(f"Failed to parse MusicXML file: {e}", "INVALID_INPUT")
-
-
-def _measure_map(part) -> dict:
-    """Map measure number -> Measure for a music21 Part."""
-    return {m.number: m for m in part.getElementsByClass("Measure")}
 
 
 def _interval_error(ref_info, tgt_info) -> Optional[int]:
@@ -172,7 +170,8 @@ def _apply_score_options(reference, target, options: Optional[dict]):
 
 
 def _compare_measure(
-    measure_number: int,
+    ref_id: MeasureRef,
+    tgt_id: MeasureRef,
     ref_measure,
     tgt_measure,
     ignore_articulations: bool = False,
@@ -193,13 +192,16 @@ def _compare_measure(
             )
             beat = float(op.reference.beat) if op.reference is not None else float(op.target.beat)
             note_diff = NoteDiff(
-                measure_number=measure_number,
+                measure_number=ref_id.bar,
                 beat=beat,
                 voice=voice_number,
                 operation=op.operation,
                 reference=ref_info,
                 target=tgt_info,
                 interval_error=_interval_error(ref_info, tgt_info),
+                measure_label=ref_id.label,
+                target_measure_number=tgt_id.bar,
+                target_measure_label=tgt_id.label,
             )
             note_diffs.append(note_diff)
             if aligned_collector is not None:
@@ -212,11 +214,16 @@ def _compare_measure(
     tgt_voice_count = len(tgt_measure.voices) or 1
 
     return MeasureDiff(
-        measure_number=measure_number,
+        measure_number=ref_id.bar,
         similarity_score=similarity,
         voice_count_reference=ref_voice_count,
         voice_count_target=tgt_voice_count,
         note_diffs=note_diffs,
+        measure_label=ref_id.label,
+        reference_position=ref_id.position,
+        target_position=tgt_id.position,
+        target_measure_number=tgt_id.bar,
+        target_measure_label=tgt_id.label,
     )
 
 
@@ -237,41 +244,44 @@ def _compare_part(
     ignore_articulations: bool = False,
     aligned_collector: Optional[list] = None,
 ) -> PartDiff:
-    ref_measures = _measure_map(ref_part)
-    tgt_measures = _measure_map(tgt_part)
-
-    all_numbers = sorted(set(ref_measures) | set(tgt_measures))
-    if measures:
-        start, end = measures
-        all_numbers = [n for n in all_numbers if start <= n <= end]
+    ref_measures = list(ref_part.getElementsByClass("Measure"))
+    tgt_measures = list(tgt_part.getElementsByClass("Measure"))
+    ref_index = MeasureIndex.from_music21(ref_part)
+    tgt_index = MeasureIndex.from_music21(tgt_part)
+    measure_range = MeasureRange(measures)
+    measure_range.check(ref_index)
+    measure_range.check(tgt_index)
 
     measure_diffs = []
-    measures_missing = []
-    measures_extra = []
+    missing: list[MeasureRef] = []
+    extra: list[MeasureRef] = []
 
-    for number in all_numbers:
-        ref_measure = ref_measures.get(number)
-        tgt_measure = tgt_measures.get(number)
-        if ref_measure is None:
-            measures_extra.append(number)
-        elif tgt_measure is None:
-            measures_missing.append(number)
+    for pair in pair_by_position(len(ref_measures), len(tgt_measures)):
+        ref_id = ref_index[pair.reference] if pair.reference is not None else None
+        tgt_id = tgt_index[pair.target] if pair.target is not None else None
+        if not measure_range.contains(ref_id, tgt_id):
+            continue
+        if ref_id is None:
+            extra.append(tgt_id)
+        elif tgt_id is None:
+            missing.append(ref_id)
         else:
             measure_diffs.append(
                 _compare_measure(
-                    number, ref_measure, tgt_measure, ignore_articulations, aligned_collector
+                    ref_id,
+                    tgt_id,
+                    ref_measures[pair.reference],
+                    tgt_measures[pair.target],
+                    ignore_articulations,
+                    aligned_collector,
                 )
             )
 
     all_note_diffs = [nd for md in measure_diffs for nd in md.note_diffs]
     note_score = _note_score(all_note_diffs)
     matched_measures = len(measure_diffs)
-    if measures:
-        start, end = measures
-        ref_count = sum(1 for n in ref_measures if start <= n <= end)
-        tgt_count = sum(1 for n in tgt_measures if start <= n <= end)
-    else:
-        ref_count, tgt_count = len(ref_measures), len(tgt_measures)
+    ref_count = sum(1 for ref in ref_index if measure_range.contains_bar(ref.bar))
+    tgt_count = sum(1 for ref in tgt_index if measure_range.contains_bar(ref.bar))
     total_measures = max(ref_count, tgt_count) or 1
     structure_score = matched_measures / total_measures
     similarity = _STRUCTURE_WEIGHT * structure_score + _NOTE_WEIGHT * note_score
@@ -291,8 +301,10 @@ def _compare_part(
         key_sig_diffs=key_sig_diffs,
         time_sig_diffs=time_sig_diffs,
         measure_diffs=measure_diffs,
-        measures_missing=measures_missing,
-        measures_extra=measures_extra,
+        measures_missing=[ref.bar for ref in missing],
+        measures_extra=[ref.bar for ref in extra],
+        measures_missing_labels=[ref.label for ref in missing],
+        measures_extra_labels=[ref.label for ref in extra],
     )
 
 

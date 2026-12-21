@@ -35,17 +35,22 @@ def _headline(result: ComparisonResult) -> str:
     return f"Overall similarity: {pct}% ({verdict})"
 
 
-def _span(start: int, end: int) -> str:
+def _span(start: str, end: str) -> str:
     return f"measure {start}" if start == end else f"measures {start}–{end}"
+
+
+def _label(note_diff) -> str:
+    """The printed number of the reference measure, or its bar number when it has none."""
+    return note_diff.measure_label or str(note_diff.measure_number)
 
 
 def _plural(count: int, singular: str) -> str:
     return singular if count == 1 else f"{singular}s"
 
 
-def _describe_run(operation: str, items: list, start: int, end: int) -> str:
+def _describe_run(operation: str, items: list) -> str:
     count = len(items)
-    span = _span(start, end)
+    span = _span(_label(items[0]), _label(items[-1]))
 
     if operation == "PITCH_CHANGE":
         errors = {nd.interval_error for nd in items if nd.interval_error is not None}
@@ -59,33 +64,33 @@ def _describe_run(operation: str, items: list, start: int, end: int) -> str:
     return f"{count} {_plural(count, label)} in {span}"
 
 
-def _group_runs(note_diffs: list) -> list:
+def _group_runs(measure_diffs: list) -> list:
+    """Consecutive same-operation changes, in written order; a run may span adjacent measures."""
     non_match = sorted(
-        (nd for nd in note_diffs if nd.operation != "MATCH"),
-        key=lambda nd: (nd.measure_number, nd.beat),
+        (
+            (md.reference_position, nd)
+            for md in measure_diffs
+            for nd in md.note_diffs
+            if nd.operation != "MATCH"
+        ),
+        key=lambda item: (item[0], item[1].beat),
     )
     runs = []
-    for nd in non_match:
-        if (
-            runs
-            and runs[-1]["operation"] == nd.operation
-            and nd.measure_number - runs[-1]["end"] <= 1
-        ):
-            runs[-1]["end"] = nd.measure_number
+    for position, nd in non_match:
+        if runs and runs[-1]["operation"] == nd.operation and position - runs[-1]["end"] <= 1:
+            runs[-1]["end"] = position
             runs[-1]["items"].append(nd)
         else:
-            runs.append(
-                {"operation": nd.operation, "start": nd.measure_number, "end": nd.measure_number, "items": [nd]}
-            )
+            runs.append({"operation": nd.operation, "end": position, "items": [nd]})
     return runs
 
 
 def _describe_part(part_diff: PartDiff) -> list:
     lines = []
 
-    for number in part_diff.measures_missing:
+    for number in _labels(part_diff.measures_missing_labels, part_diff.measures_missing):
         lines.append(f"measure {number} missing from target")
-    for number in part_diff.measures_extra:
+    for number in _labels(part_diff.measures_extra_labels, part_diff.measures_extra):
         lines.append(f"measure {number} added in target (not in reference)")
 
     for diff in part_diff.key_sig_diffs:
@@ -96,11 +101,17 @@ def _describe_part(part_diff: PartDiff) -> list:
         target = diff.target_value if diff.target_value is not None else "(missing)"
         lines.append(f"time signature at measure {diff.measure_number}: {diff.reference_value} → {target}")
 
-    all_note_diffs = [nd for md in part_diff.measure_diffs for nd in md.note_diffs]
-    for run in _group_runs(all_note_diffs):
-        lines.append(_describe_run(run["operation"], run["items"], run["start"], run["end"]))
+    for run in _group_runs(part_diff.measure_diffs):
+        lines.append(_describe_run(run["operation"], run["items"]))
 
     return lines
+
+
+def _labels(labels: list, numbers: list) -> list:
+    """Printed measure numbers, falling back to bar numbers where a label is blank or absent."""
+    if len(labels) != len(numbers):
+        return [str(number) for number in numbers]
+    return [label or str(number) for label, number in zip(labels, numbers)]
 
 
 def generate_report(result: ComparisonResult) -> str:

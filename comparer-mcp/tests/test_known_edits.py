@@ -1,0 +1,139 @@
+"""Real comparisons, unmocked: one known edit to a repository fixture, and exactly that edit reported.
+
+Each test edits one of the original SATB fixtures (tests/fixtures/scores at the repository root)
+with ElementTree and checks that the differences name the edit at the right part and measure,
+with nothing reported anywhere else, in both directions.
+"""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+from xml.etree import ElementTree
+
+import pytest
+
+from comparer_mcp.engine import compare
+
+FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "scores"
+ALL_FIXTURES = sorted(path.name for path in FIXTURES.glob("satb*.musicxml"))
+SIMPLE = "satb01_c_major_44.musicxml"
+
+
+def _root(name: str) -> ElementTree.Element:
+    return ElementTree.fromstring(_text(name).encode("utf-8"))
+
+
+def _text(name: str) -> str:
+    return (FIXTURES / name).read_text(encoding="utf-8")
+
+
+def _xml(root: ElementTree.Element) -> str:
+    return ElementTree.tostring(root, encoding="unicode")
+
+
+def _part(root, part_id: str):
+    return root.find(f"part[@id='{part_id}']")
+
+
+def _measure(root, part_id: str, number: str):
+    return _part(root, part_id).find(f"measure[@number='{number}']")
+
+
+def _first_pitched_note(measure):
+    return next(note for note in measure.findall("note") if note.find("pitch") is not None)
+
+
+def changes(result) -> list[tuple]:
+    """(part, measure label, operation) of every difference, in report order."""
+    return [
+        (pd.part_name, nd.measure_label, nd.operation)
+        for pd in result.part_diffs
+        for md in pd.measure_diffs
+        for nd in md.note_diffs
+        if nd.operation != "MATCH"
+    ]
+
+
+def structural(result) -> dict:
+    s = result.summary
+    return {
+        "parts_missing": s.parts_missing,
+        "parts_extra": s.parts_extra,
+        "measures_missing": s.measures_missing,
+        "measures_extra": s.measures_extra,
+        "key_signature_diffs": s.key_signature_diffs,
+        "time_signature_diffs": s.time_signature_diffs,
+    }
+
+
+NO_STRUCTURAL_CHANGE = {
+    "parts_missing": [],
+    "parts_extra": [],
+    "measures_missing": 0,
+    "measures_extra": 0,
+    "key_signature_diffs": 0,
+    "time_signature_diffs": 0,
+}
+
+
+@pytest.mark.parametrize("name", ALL_FIXTURES)
+def test_identical_fixture_reports_no_differences(name):
+    text = _text(name)
+
+    result = compare(text, text)
+
+    assert changes(result) == []
+    assert structural(result) == NO_STRUCTURAL_CHANGE
+    assert result.similarity_score == pytest.approx(1.0)
+
+
+class TestOnePitchChanged:
+    def _edited(self):
+        root = _root(SIMPLE)
+        pitch = _first_pitched_note(_measure(root, "P3", "5")).find("pitch")
+        pitch.find("octave").text = str(int(pitch.find("octave").text) - 1)
+        return _xml(root)
+
+    def test_reports_exactly_that_note(self):
+        result = compare(_text(SIMPLE), self._edited())
+
+        assert changes(result) == [("Alto", "5", "PITCH_CHANGE")]
+        assert structural(result) == NO_STRUCTURAL_CHANGE
+
+    def test_reverse_direction_reports_the_same_note(self):
+        forward = compare(_text(SIMPLE), self._edited())
+        backward = compare(self._edited(), _text(SIMPLE))
+
+        assert changes(backward) == changes(forward)
+        assert backward.similarity_score == pytest.approx(forward.similarity_score)
+        (ahead,) = [nd for pd in forward.part_diffs for md in pd.measure_diffs for nd in md.note_diffs
+                    if nd.operation != "MATCH"]
+        (behind,) = [nd for pd in backward.part_diffs for md in pd.measure_diffs for nd in md.note_diffs
+                     if nd.operation != "MATCH"]
+        assert (ahead.reference.pitch, ahead.target.pitch) == (behind.target.pitch, behind.reference.pitch)
+
+
+class TestOneDurationChanged:
+    def _edited(self):
+        """Measure 4 of the Bass: the first two notes swap durations (same total)."""
+        root = _root(SIMPLE)
+        measure = _measure(root, "P7", "4")
+        notes = measure.findall("note")
+        original = [copy.deepcopy(n) for n in notes]
+        first, second = notes[0], notes[1]
+        assert first.find("duration").text != second.find("duration").text
+        for target, source in ((first, original[1]), (second, original[0])):
+            for tag in ("duration", "type"):
+                target.find(tag).text = source.find(tag).text
+            for dot in target.findall("dot"):
+                target.remove(dot)
+            for dot in source.findall("dot"):
+                target.insert(list(target).index(target.find("type")) + 1, copy.deepcopy(dot))
+        return _xml(root)
+
+    def test_reports_only_measure_4_of_the_bass(self):
+        result = compare(_text(SIMPLE), self._edited())
+
+        assert changes(result) == [("Bass", "4", "DURATION_CHANGE"), ("Bass", "4", "DURATION_CHANGE")]
+        assert structural(result) == NO_STRUCTURAL_CHANGE
