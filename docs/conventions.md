@@ -434,6 +434,23 @@ Tools that produce a score take `return: "auto" | "path" | "inline"` (default `a
 In `path` mode a failed write is `PROCESSING_FAILED`, with a `hint` to set a writable
 `SHEET_MUSIC_OUTPUT_ROOT` or call again with `return: "inline"`.
 
+### Output files
+
+`confine_output_path()` checks that an `output_path` is free when the call starts; that is not
+enough, because another call (or a planted symlink) can take the name before the file is written.
+Create every output file exclusively:
+
+- Default names come only from `paths.new_output_path(stem, suffix, subdir=...)`: unique even for
+  two calls in the same instant, never an existing file.
+- Write through `output_commit.OutputCommitter().commit(target, write)`: `write(temporary)` fills
+  a temporary file (mode 0600, same folder and suffix as the target), which is then published with
+  a hard link that fails if the name exists and never follows a symlink there; where hard links are
+  unsupported it falls back to an `O_CREAT | O_EXCL | O_NOFOLLOW` copy. A taken name is
+  `INVALID_PARAMETER` (`output_path already exists`), a folder that cannot be written
+  `PROCESSING_FAILED` with a hint. The temporary file is removed on success and on every failure.
+  `commit_bytes(target, data)` publishes bytes.
+- Never write an `output_path` with replace semantics (`open(path, "w")`, `os.replace`).
+
 Use `references.deliver_score()`. Because these tools may write a file, they use the
 `WRITES_FILE` or `WRITES_FILE_DOWNLOADS` annotation preset.
 
@@ -511,6 +528,7 @@ code every server needs, so it is written and tested once.
 | `params` | `aliased()` for deprecated parameter names | no |
 | `annotations` | Annotation presets | no |
 | `content` | `error_content()`, `processing_error_content()`, `file_link()`, `png_block()`, `audio_block()` | yes |
+| `output_commit` | `OutputCommitter(link=os.link, copy=copy_exclusive)`: `commit(target, write)` and `commit_bytes(target, data)` publish an output file exclusively (see [Output files](#output-files)); `copy_exclusive()` is the fallback for file systems without hard links | no |
 | `paths` | Output root (`default_output_root()`: the per-user data folder), read roots, `confine_read_path()`, `confine_output_path()`, `new_output_path()`, `PathPolicyError` (see [Score References](#score-references)) | no |
 | `scores` | `read_score_file()` (`.musicxml`, `.xml`, `.mxl`), `check_score_text()` (inline text), `parse_score()`, `describe_score()`, `score_summary()`, `first_pitches()`, `ScoreFormatError`; parses with `defusedxml`, not music21 | no |
 | `sounding` | `sounding_pitches(element) -> list[Pitch]`: new music21 pitches a note (one), chord (each) or rest (none) sounds, after the `<transpose>` in force at it (music21 keeps one `Instrument.transposition` per change, found through the element's context); nothing is applied when the enclosing part is already `atSoundingPitch`, and the input is never changed. `transposition_at(element)` returns that written-to-sounding interval or `None`. An octave clef alone needs no shift: MusicXML writes those notes at sounding octave. music21 objects are duck-typed, not imported | no |
@@ -525,7 +543,7 @@ code every server needs, so it is written and tested once.
 | `ui` | MCP Apps UI resources: `UI_MIME`, `UI_EXTENSION`, `UiResource(uri, asset, name, description=None, permissions=None, csp=None)` (with `tool_meta(app_only=False)` and `resource_meta()`), `UiRegistry` (`meta_for(resource, app_only=False)`, `list_resources()`, `read()`), `is_app_only(tool)`, the `AssetSource` protocol with `PackageAssetSource` (built HTML under `<package>/ui/assets/`) and `InMemoryAssetSource` (tests), `UiAssetMissing`, `UiResourceNotFound`, `client_supports_ui()`. An app whose HTML is not packaged is hidden: `meta_for()` returns `None` and it is not listed. `app_only=True` adds `visibility: ["app"]` for tools only an app calls (proposal §6.5); without the HTML such a tool keeps the visibility but loses the link, so the model never sees it. `permissions` (`microphone`, `camera`, `geolocation`, `clipboardWrite`) and `csp` (`connectDomains`, `resourceDomains`, `frameDomains`, `baseUriDomains`) follow the ext-apps `McpUiResourceMeta`: pass the SDK's `mcp.server.apps.ResourcePermissions` / `ResourceCsp` or the same JSON as a mapping (unknown keys are a `ValueError`). The registry sends them as `_meta.ui` on both the `resources/list` entry and the `resources/read` contents; an app that declares neither gets no `_meta` | yes |
 | `testing` | Test support, not for runtime code: `score_digest(score, *, enharmonic=False, ignore_part_names=False, round_places=6)` (a music21 score or a path to a plain JSON-compatible digest), `diff_digests(expected, actual, *, limit=5)` (readable differences) and `assert_same_content(expected, actual, **options)` (raises `ScoreDigestMismatch`). See [Test Support](#test-support) | no |
 
-- Engines may import only the modules without `mcp` (`errors`, `parts`, `params`, `annotations`, `paths`, `scores`, `measures`, `measure_index`, `sounding`, `tempos`, `artifacts`, `expiring`, `health`). This keeps `engine.py` free of MCP imports.
+- Engines may import only the modules without `mcp` (`errors`, `parts`, `params`, `annotations`, `paths`, `output_commit`, `scores`, `measures`, `measure_index`, `sounding`, `tempos`, `artifacts`, `expiring`, `health`). This keeps `engine.py` free of MCP imports.
 - Servers depend on `sheet-music-mcp-core>=X.Y,<X.(Y+1)` while the core is 0.x. For development,
   they point uv at the local copy, which `uv build` leaves out of published wheels:
 

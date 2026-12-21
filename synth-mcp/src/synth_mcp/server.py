@@ -2,7 +2,6 @@ import asyncio
 import json
 import logging
 import os
-import tempfile
 from pathlib import Path
 
 import mcp.server.stdio
@@ -13,6 +12,7 @@ from sheet_music_mcp_core.artifacts import MAX_CHUNK_BYTES, FileArtifactStore, c
 from sheet_music_mcp_core.content import audio_block, error_content, file_link, processing_error_content
 from sheet_music_mcp_core.health import HEALTH_OUTPUT_SCHEMA, setup_doctor_resource
 from sheet_music_mcp_core.measures import MEASURES_PROPERTY, select_measures
+from sheet_music_mcp_core.output_commit import OutputCommitter
 from sheet_music_mcp_core.params import aliased
 from sheet_music_mcp_core.references import (
     DESCRIBE_SCORE_TOOL,
@@ -362,24 +362,19 @@ async def _get_parts(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content(f"Unexpected error: {e}", "PROCESSING_FAILED"))
 
 
-def _render_to_new_file(midi_bytes: bytes, target: str) -> float:
-    """Render into a temporary file beside ``target`` and ``os.replace`` it onto the target.
+_COMMITTER = OutputCommitter()
 
-    Every render then has a new inode, so an artifact id stored for an earlier WAV at the same path
-    reads as unavailable (FileArtifactStore compares inodes) instead of serving the new bytes.
-    The temporary file is created exclusively (no symlink followed) in the target's folder, which
-    ``confine_output_path`` already placed inside the output root.
+
+def _render_to_new_file(midi_bytes: bytes, target: str) -> float:
+    """Render into a temporary file beside ``target``, then publish it there with the core's
+    ``OutputCommitter``, which never replaces a file nor follows a symlink at ``target``.
+
+    A file or symlink that appeared at ``target`` since ``confine_output_path`` checked it (another
+    call with the same ``output_path``) makes this call fail with INVALID_PARAMETER instead of
+    overwriting it. Each WAV is a new file, so an artifact id stored for an earlier WAV never reads
+    new bytes (FileArtifactStore compares inodes).
     """
-    folder = Path(target).parent
-    folder.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=".synth-", suffix=".wav", dir=folder)
-    os.close(fd)
-    try:
-        duration = synthesize_midi(midi_bytes, temporary)
-        os.replace(temporary, target)
-        return duration
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+    return _COMMITTER.commit(target, lambda temporary: synthesize_midi(midi_bytes, str(temporary)))
 
 
 async def _synthesize(arguments: dict, ctx) -> CallToolResult:

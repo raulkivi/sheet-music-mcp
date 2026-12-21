@@ -382,8 +382,11 @@ a per-user data folder such as `~/.local/share/sheet-music-mcp`), because the ar
 <output root>/audio/output-YYYYmmdd-HHMMSS-ffffff.wav
 ```
 
-The folder is created (mode 0700) if needed; an existing name gets a counter, so a stored WAV is never
-overwritten.
+The folder is created (mode 0700) if needed; an existing name, or one already handed out in this
+process, gets a counter. Every WAV (`synthesize` and the starting-pitches clip) is written to a
+temporary file beside the target and published with the core's `OutputCommitter`, which fails
+(`INVALID_PARAMETER`) instead of replacing a file or following a symlink at the target, so a stored
+WAV is never overwritten.
 
 ---
 

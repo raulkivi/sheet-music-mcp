@@ -48,7 +48,7 @@ The server MUST accept a `tempo_factor` parameter and scale the score tempo acco
 
 The server MUST write the WAV file to the specified output path. If no path is provided, the server MUST auto-generate a new, unused path `audio/output-<timestamp>.wav` inside the output root (the artifact store only accepts files there).
 
-**Behavior change (MCP Apps):** the default output moved from `/tmp/synth-mcp-<uid>/output_*.wav` to `<output root>/audio/output-<timestamp>.wav`, where the output root is `SHEET_MUSIC_OUTPUT_ROOT` (default: a per-user data folder such as `~/.local/share/sheet-music-mcp`). Callers that read the default location must use the `audio_path` in the result. Each render is written to a temporary file beside the target and renamed onto it, so a path always gets a new inode and an `audio_id` of an earlier WAV there can never read the new bytes.
+**Behavior change (MCP Apps):** the default output moved from `/tmp/synth-mcp-<uid>/output_*.wav` to `<output root>/audio/output-<timestamp>.wav`, where the output root is `SHEET_MUSIC_OUTPUT_ROOT` (default: a per-user data folder such as `~/.local/share/sheet-music-mcp`). Callers that read the default location must use the `audio_path` in the result. Each render is written to a temporary file beside the target and published there only if the name is still free (core `OutputCommitter`); a file or symlink that appeared at the target in the meantime is never replaced or followed, and the call fails with `INVALID_PARAMETER`. A stored WAV, and so an `audio_id`, therefore never changes.
 
 The response MUST include the final output path.
 

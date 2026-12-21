@@ -140,8 +140,8 @@ Input validation and path helpers.
 | `validate_dpi(dpi)` | Check 72 ≤ dpi ≤ 600 |
 | `validate_page(page)` | Check page ≥ 1 (upper bound validated against actual page count in engine) |
 | `validate_image_format(fmt)` | Check fmt ∈ `{"png", "svg"}` |
-| `generate_pdf_path()` | Auto-generate timestamped path in `/tmp/render-mcp/` |
-| `generate_image_path(fmt)` | Auto-generate timestamped path with correct extension |
+| `generate_pdf_path()` | Confine a given path, or a new `<output root>/render/score-<timestamp>.pdf` (core `new_output_path`) |
+| `generate_image_path(fmt)` | The same with the image extension |
 | `confine_output_path(path, suffixes)` | Re-export of `sheet_music_mcp_core.paths.confine_output_path` (raises `PathPolicyError`, a `ValueError`) |
 
 ---
@@ -414,12 +414,18 @@ Render-tool errors are `isError` results; their `content` is the error JSON and 
 
 ## Output Files
 
-Auto-generated paths use timestamps:
+Auto-generated paths come from the core's `new_output_path` (unique even for two calls in the same
+instant), inside the output root:
 
 ```
-/tmp/render-mcp/score_YYYYMMDD_HHMMSS_ffffff.pdf
-/tmp/render-mcp/score_YYYYMMDD_HHMMSS_ffffff.png
+<output root>/render/score-YYYYmmdd-HHMMSS-ffffff.pdf
+<output root>/render/score-YYYYmmdd-HHMMSS-ffffff.png
 ```
+
+`render_to_pdf` and `render_to_image` let the backend write a temporary file beside the target and
+publish it with the core's `OutputCommitter`: the file is created only if the name is still free,
+never replacing a file or following a symlink that appeared there since the path was checked. The
+loser of two calls with one `output_path` gets `INVALID_PARAMETER`. Files are mode 0600.
 
 ---
 

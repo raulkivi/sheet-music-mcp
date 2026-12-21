@@ -18,6 +18,7 @@ def test_mcp_free_modules_do_not_import_mcp_or_music21():
         "import sheet_music_mcp_core.expiring, sheet_music_mcp_core.health\n"
         "import sheet_music_mcp_core.sounding, sheet_music_mcp_core.tempos\n"
         "import sheet_music_mcp_core.measure_index\n"
+        "import sheet_music_mcp_core.output_commit\n"
         "print(sorted(m for m in sys.modules if m.split('.')[0] in ('mcp', 'music21')))\n"
     )
 

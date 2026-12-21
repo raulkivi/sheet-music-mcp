@@ -74,6 +74,7 @@ MXL fixtures: `../tests/fixtures/scores/` (12 SATB files, original, generated).
 
 - `render_to_pdf` and `render_to_image` link `ui://render/score-viewer` (`_meta.ui.resourceUri`) when the HTML is packaged, declare an `output_schema` and return `structuredContent`. Their `content` is unchanged (`tests/test_content_golden.py`).
 - Both take the score as `musicxml` (inline) or `musicxml_path` (`.musicxml`, `.xml`, `.mxl`; exactly one). Paths are read via `sheet_music_mcp_core.references.load_score()`, confined to the output root, the client's roots and `SHEET_MUSIC_INPUT_ROOTS` (UX Wave 2).
+- Output files are published with the core's `OutputCommitter` (temporary file, then a no-replace link): backends write the temporary path they are given, never `output_path` itself. Default names are `<output root>/render/score-<timestamp>.<ext>` from `new_output_path` (no longer `/tmp/render-mcp-<uid>/`); `tests/conftest.py` points `SHEET_MUSIC_OUTPUT_ROOT` at `tmp_path` for every test.
 - Both take an optional `measures: [start, end]` (printed bar numbers, inclusive; UX Wave 3). The engine cuts the score with `sheet_music_mcp_core.measures.select_measures()` before backend dispatch, so MuseScore and Verovio render the same bars.
 
 ---

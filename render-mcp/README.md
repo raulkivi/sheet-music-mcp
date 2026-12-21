@@ -72,7 +72,7 @@ No environment variables required.
   "tool": "render_to_pdf",
   "arguments": {
     "musicxml_path": "/path/to/score.mxl",
-    "output_path": "/tmp/score.pdf"
+    "output_path": "score.pdf"
   }
 }
 
@@ -81,7 +81,7 @@ No environment variables required.
   "tool": "render_to_image",
   "arguments": {
     "musicxml_path": "/path/to/score.mxl",
-    "output_path": "/tmp/page1.png",
+    "output_path": "page1.png",
     "page": 1,
     "dpi": 150
   }
@@ -106,7 +106,8 @@ The cut score keeps the key, time and clef in force at `start`. A reversed or ou
 Give the score as `musicxml_path` (`.musicxml`, `.xml` or `.mxl`) or inline as `musicxml`, not both.
 A path must lie inside `SHEET_MUSIC_OUTPUT_ROOT` (default: a per-user data folder such as `~/.local/share/sheet-music-mcp`), one of the
 client's roots, or a folder listed in `SHEET_MUSIC_INPUT_ROOTS`; `output_path` must lie inside
-`SHEET_MUSIC_OUTPUT_ROOT`. `describe_score` returns a score's parts (IDs `P1` …), key, time,
+`SHEET_MUSIC_OUTPUT_ROOT` (a relative path lands there) and must not exist. Without `output_path`,
+files go to `<output root>/render/score-<timestamp>.<ext>`. `describe_score` returns a score's parts (IDs `P1` ...), key, time,
 tempo and length without rendering it.
 
 ## Testing

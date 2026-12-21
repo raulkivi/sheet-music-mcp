@@ -10,7 +10,9 @@ Pipeline:
 
 Both first cut the score to an optional ``measures=[start, end]`` with the core's
 ``select_measures`` and only then dispatch to MuseScore or Verovio, so the backends see the
-same cut score and know nothing of ranges.
+same cut score and know nothing of ranges. The backends write to a temporary file that the core's
+``OutputCommitter`` then publishes at ``output_path``, failing instead of replacing a file or
+following a symlink that appeared there in the meantime.
 
     MusicXML string + page, width, zoom
         → SvgPageRenderer.render() → one page's SVG for the Score Viewer (Verovio only)
@@ -28,6 +30,7 @@ from typing import Callable, Optional, Sequence
 
 from sheet_music_mcp_core.errors import ProcessingError  # re-exported for server.py
 from sheet_music_mcp_core.measures import select_measures
+from sheet_music_mcp_core.output_commit import OutputCommitter
 
 from .smufl_text import to_system_text
 
@@ -123,26 +126,36 @@ def get_health_status() -> dict:
     }
 
 
+# Every output file goes through it: written to a temporary file, then published without
+# replacing anything (core remediation C2).
+_COMMITTER = OutputCommitter()
+
 # ---------------------------------------------------------------------------
 # render_to_pdf
 # ---------------------------------------------------------------------------
 
 def render_to_pdf(
-    musicxml_str: str, output_path: str, measures: Optional[Sequence[int]] = None
+    musicxml_str: str,
+    output_path: str,
+    measures: Optional[Sequence[int]] = None,
+    *,
+    committer: Optional[OutputCommitter] = None,
 ) -> tuple[str, int]:
     """Render a MusicXML score to a PDF file.
 
     Args:
         musicxml_str: MusicXML document as a string.
-        output_path: Destination path for the PDF file.
+        output_path: Destination path for the PDF file; it must not exist.
         measures: Optional inclusive [start, end] printed measure numbers; only those bars
             are rendered (docs/conventions.md, Measure Ranges).
+        committer: Publishes the file exclusively; the module default when omitted.
 
     Returns:
         (output_path, page_count) tuple.
 
     Raises:
         ProcessingError: if no backend is available, the measure range is invalid
+            (INVALID_PARAMETER), output_path exists by the time the file is published
             (INVALID_PARAMETER) or rendering fails.
     """
     musicxml_str = select_measures(musicxml_str, measures)
@@ -154,10 +167,11 @@ def render_to_pdf(
             "PROCESSING_FAILED",
         )
 
-    if backend == "musescore":
-        return _render_pdf_musescore(musicxml_str, output_path)
-    else:
-        return _render_pdf_verovio(musicxml_str, output_path)
+    render = _render_pdf_musescore if backend == "musescore" else _render_pdf_verovio
+    _, page_count = (committer or _COMMITTER).commit(
+        output_path, lambda temporary: render(musicxml_str, str(temporary))
+    )
+    return output_path, page_count
 
 
 def _render_pdf_musescore(musicxml_str: str, output_path: str) -> tuple[str, int]:
@@ -180,7 +194,8 @@ def _render_pdf_musescore(musicxml_str: str, output_path: str) -> tuple[str, int
                 f"{result.stderr.strip()}",
                 "PROCESSING_FAILED",
             )
-        if not Path(output_path).exists():
+        # The committer's temporary file exists (empty) before MuseScore runs.
+        if not Path(output_path).exists() or Path(output_path).stat().st_size == 0:
             raise ProcessingError(
                 "MuseScore completed but did not produce a PDF file.",
                 "PROCESSING_FAILED",
@@ -248,6 +263,8 @@ def render_to_image(
     dpi: int,
     output_path: str,
     measures: Optional[Sequence[int]] = None,
+    *,
+    committer: Optional[OutputCommitter] = None,
 ) -> dict:
     """Render a single page of a MusicXML score to PNG or SVG.
 
@@ -256,17 +273,18 @@ def render_to_image(
         page: Page number to render (1-indexed).
         fmt: Output format — "png" or "svg".
         dpi: Resolution for PNG output (ignored for SVG).
-        output_path: Destination path for the image file.
+        output_path: Destination path for the image file; it must not exist.
         measures: Optional inclusive [start, end] printed measure numbers; only those bars
             are rendered, and ``page`` counts pages of the cut score.
+        committer: Publishes the file exclusively; the module default when omitted.
 
     Returns:
         dict with keys: image_path, format, page, total_pages, backend,
                         width_px, height_px (PNG only).
 
     Raises:
-        ProcessingError: on backend unavailability, invalid measure range or page, or
-            render failure.
+        ProcessingError: on backend unavailability, invalid measure range or page, an
+            output_path that exists by the time the file is published, or render failure.
     """
     musicxml_str = select_measures(musicxml_str, measures)
     backend = detect_backend()
@@ -277,10 +295,12 @@ def render_to_image(
             "PROCESSING_FAILED",
         )
 
-    if backend == "musescore":
-        return _render_image_musescore(musicxml_str, page, fmt, dpi, output_path)
-    else:
-        return _render_image_verovio(musicxml_str, page, fmt, dpi, output_path)
+    render = _render_image_musescore if backend == "musescore" else _render_image_verovio
+    result = (committer or _COMMITTER).commit(
+        output_path, lambda temporary: render(musicxml_str, page, fmt, dpi, str(temporary))
+    )
+    result["image_path"] = output_path
+    return result
 
 
 def _render_image_musescore(

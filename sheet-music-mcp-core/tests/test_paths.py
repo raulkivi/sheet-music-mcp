@@ -2,6 +2,7 @@
 
 import os
 import re
+import threading
 from pathlib import Path
 
 import pytest
@@ -411,6 +412,31 @@ class TestNewOutputPath:
         assert first.name == "score-20261027-120000-000001.musicxml"
         assert second.name == "score-20261027-120000-000001-1.musicxml"
         assert third.name == "score-20261027-120000-000001-2.musicxml"
+
+    def test_two_names_in_the_same_instant_differ_before_either_file_exists(self, root, monkeypatch):
+        # Callers create the file later (OutputCommitter), so the name alone must be unique.
+        monkeypatch.setattr(paths, "_timestamp", lambda: "20261027-120000-000001")
+
+        first = new_output_path("score", ".pdf", subdir="render")
+        second = new_output_path("score", ".pdf", subdir="render")
+
+        assert first != second
+        assert not first.exists() and not second.exists()
+
+    def test_two_names_from_concurrent_threads_differ(self, root, monkeypatch):
+        monkeypatch.setattr(paths, "_timestamp", lambda: "20261027-120000-000001")
+        names = []
+
+        def request():
+            names.append(new_output_path("score", ".wav", subdir="audio"))
+
+        threads = [threading.Thread(target=request) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        assert len(set(names)) == 8
 
     def test_stem_cannot_leave_the_folder(self, root):
         path = new_output_path("../../evil name/x", ".musicxml")

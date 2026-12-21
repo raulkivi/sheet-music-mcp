@@ -31,7 +31,7 @@ The server MUST render a single page of a score to a PNG or SVG file.
 
 ### FR-3 — Output path
 
-The server MUST write the output file to the specified path. If no path is provided, the server MUST auto-generate a path in the system temporary directory.
+The server MUST write the output file to the specified path. If no path is provided, the server MUST auto-generate a new, unique path `<output root>/render/score-<timestamp>.<ext>`. The file MUST be created exclusively: a file or symlink that appears at the path before the file is published makes the call fail with `INVALID_PARAMETER`, and is never replaced or followed.
 
 The response MUST include the final output path.
 
@@ -269,7 +269,7 @@ Output:
 | Code | Condition |
 |------|-----------|
 | `INVALID_INPUT` | MusicXML cannot be parsed or declares entities or external references (inline or read from `musicxml_path`) |
-| `INVALID_PARAMETER` | Page out of range; unsupported format; DPI out of range; `measures` reversed, outside the score or holding no bar (with `hint`); both or neither of `musicxml` / `musicxml_path`; `musicxml_path` outside the read roots or with another suffix; `output_path` outside the output root |
+| `INVALID_PARAMETER` | Page out of range; unsupported format; DPI out of range; `measures` reversed, outside the score or holding no bar (with `hint`); both or neither of `musicxml` / `musicxml_path`; `musicxml_path` outside the read roots or with another suffix; `output_path` outside the output root, or existing by the time the file is written |
 | `FILE_NOT_FOUND` | `musicxml_path` inside the roots does not exist |
 | `FILE_TOO_LARGE` | `musicxml` (UTF-8 bytes) or `musicxml_path` larger than `SHEET_MUSIC_MAX_SCORE_BYTES` (default 16 MiB), in every tool that takes a score |
 | `PROCESSING_FAILED` | No backend available; rendering error |

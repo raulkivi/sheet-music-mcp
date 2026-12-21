@@ -17,10 +17,13 @@ from typing import Optional, Sequence
 
 from sheet_music_mcp_core.errors import ProcessingError
 from sheet_music_mcp_core.parts import PartInfo, resolve_parts
+from sheet_music_mcp_core.output_commit import OutputCommitter
 from sheet_music_mcp_core.paths import new_output_path
 from sheet_music_mcp_core.scores import first_pitches
 
 from .engine import synthesize_midi
+
+_COMMITTER = OutputCommitter()
 
 CLIP_RATE = 16000  # Hz, mono 16-bit: about 32 KB per second
 NOTE_SECONDS = 1.0
@@ -97,15 +100,19 @@ def render_clip(
 
     Written to ``output_path`` (already confined by the caller) or to a new
     ``<output root>/audio/starting-pitches-<timestamp>.wav``, which is only created once the
-    rendering worked. Returns (path, duration in seconds). Raises ProcessingError when there is
-    no soundfont or FluidSynth, or rendering fails.
+    rendering worked, through the core's ``OutputCommitter`` (never replacing a file or following
+    a symlink there). Returns (path, duration in seconds). Raises ProcessingError when there is
+    no soundfont or FluidSynth, rendering fails, or the target exists by then (INVALID_PARAMETER).
     """
     with tempfile.TemporaryDirectory() as tmp:
         rendered = str(Path(tmp) / "clip.wav")
         synthesize_midi(midi_bytes, rendered)
         target = output_path or str(new_output_path("starting-pitches", ".wav", subdir="audio"))
         max_seconds = seconds + RELEASE_SECONDS if seconds is not None else None
-        return target, downmix_wav(rendered, target, max_seconds=max_seconds)
+        duration = _COMMITTER.commit(
+            target, lambda temporary: downmix_wav(rendered, str(temporary), max_seconds=max_seconds)
+        )
+        return target, duration
 
 
 def downmix_wav(

@@ -1,9 +1,9 @@
 """Shared helpers for the sheet-music MCP servers.
 
 Import submodules directly. ``errors``, ``parts``, ``params``, ``annotations``, ``paths``,
-``scores``, ``measures``, ``measure_index``, ``sounding``, ``tempos``, ``artifacts``, ``expiring``
-and ``health`` do not import ``mcp`` (nor music21), so engines may use them; ``content``,
-``references``, ``ui`` and
+``output_commit``, ``scores``, ``measures``, ``measure_index``, ``sounding``, ``tempos``,
+``artifacts``, ``expiring`` and ``health`` do not import ``mcp`` (nor music21), so engines may use
+them; ``content``, ``references``, ``ui`` and
 ``wiring`` do.
 """
 

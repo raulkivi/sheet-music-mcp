@@ -9,6 +9,8 @@ from __future__ import annotations
 import os
 import re
 import sys
+import threading
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable, Mapping, Sequence
@@ -181,8 +183,11 @@ def confine_output_path(output_path: str, suffixes: tuple[str, ...]) -> str:
 def new_output_path(stem: str, suffix: str, *, subdir: str = "scores") -> Path:
     """A new file name ``<output root>/<subdir>/<stem>-<YYYYmmdd-HHMMSS-ffffff><suffix>``.
 
-    The folder is created with mode 0700. An existing name gets a counter (``-1``, ``-2`` …), so
-    nothing is overwritten. The stem is reduced to letters, digits, ``.``, ``_`` and ``-``.
+    The single source of default output names. The folder is created with mode 0700. A name that
+    exists, or that this process already handed out (the file may not be written yet), gets a
+    counter (``-1``, ``-2`` ...). The stem is reduced to letters, digits, ``.``, ``_`` and ``-``.
+    Create the file with ``OutputCommitter`` (or ``O_EXCL``): another process may pick the same
+    name, and then the later one fails instead of replacing the file.
     """
     root = output_root()
     folder = (root / subdir).resolve()
@@ -192,12 +197,21 @@ def new_output_path(stem: str, suffix: str, *, subdir: str = "scores") -> Path:
 
     safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip(".-") or "score"
     base = f"{safe_stem}-{_timestamp()}"
-    path = folder / f"{base}{suffix}"
-    counter = 0
-    while path.exists():
-        counter += 1
-        path = folder / f"{base}-{counter}{suffix}"
+    with _issued_lock:
+        counter = 0
+        path = folder / f"{base}{suffix}"
+        while path in _issued or path.exists():
+            counter += 1
+            path = folder / f"{base}-{counter}{suffix}"
+        _issued.append(path)
     return path
+
+
+# Names handed out recently: two calls in one clock tick must not get the same name before either
+# file exists. Bounded; an old name that is reused is still caught by the exists() check once its
+# file is written.
+_issued: deque[Path] = deque(maxlen=1024)
+_issued_lock = threading.Lock()
 
 
 def _timestamp() -> str:

@@ -393,21 +393,22 @@ class TestReusedOutputPath:
 
         monkeypatch.setattr(server, "synthesize_midi", fake)
 
-    async def test_old_id_never_serves_the_new_bytes(self, monkeypatch, output_root, same_size_renders):
+    async def test_losing_a_race_for_the_name_keeps_the_first_file(
+        self, monkeypatch, output_root, same_size_renders
+    ):
         use_store(monkeypatch, FileArtifactStore())
         out = str(output_root / "take.wav")
         # confine_output_path refuses an existing file; this simulates losing a race for the name.
         monkeypatch.setattr(server, "generate_output_path", lambda path: out)
 
         first = (await _synthesize(output_path=out)).structured_content
-        second = (await _synthesize(output_path=out)).structured_content
+        second = await call_tool_result("synthesize", {"musicxml": VALID_MUSICXML, "output_path": out})
 
-        assert first["byte_length"] == second["byte_length"]
+        # The later call fails instead of replacing the file (core OutputCommitter, C2).
+        assert second.is_error and _error_code(second) == "INVALID_PARAMETER"
         old = await call_tool_result("read_audio_chunk", {"audio_id": first["audio_id"], "offset": 0, "length": 900})
-        new = await call_tool_result("read_audio_chunk", {"audio_id": second["audio_id"], "offset": 0, "length": 900})
-        assert old.is_error and _error_code(old) == "INVALID_PARAMETER"
-        assert base64.b64decode(new.structured_content["data_b64"]) == (output_root / "take.wav").read_bytes()
-        assert (output_root / "take.wav").read_bytes()[-1] == 2
+        assert base64.b64decode(old.structured_content["data_b64"]) == (output_root / "take.wav").read_bytes()
+        assert (output_root / "take.wav").read_bytes()[-1] == 1
 
     async def test_no_temporary_files_are_left_behind(self, output_root, same_size_renders):
         await _synthesize(output_path=str(output_root / "take.wav"))

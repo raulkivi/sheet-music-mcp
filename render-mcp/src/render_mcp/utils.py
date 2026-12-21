@@ -1,40 +1,18 @@
-import os
 import logging
-import stat
-from datetime import datetime
-from pathlib import Path
 
 # Shared with the other servers; PathPolicyError is a ValueError, so callers keep working.
-from sheet_music_mcp_core.paths import confine_output_path  # noqa: F401
+from sheet_music_mcp_core.paths import confine_output_path, new_output_path  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
-# Per-user path; ensure_private_dir() rejects one that another user pre-created.
-RENDER_OUTPUT_DIR = f"/tmp/render-mcp-{os.getuid()}"
+# Default output files go to <output root>/render/, readable back by the other servers.
+DEFAULT_OUTPUT_SUBDIR = "render"
 
 VALID_IMAGE_FORMATS = ("png", "svg")
 DPI_MIN = 72
 DPI_MAX = 600
 DPI_DEFAULT = 150
 PAGE_DEFAULT = 1
-
-
-def ensure_private_dir(path: str | Path) -> Path:
-    """Create *path* as a private directory, or accept it only if it already is one.
-
-    Raises PermissionError if the path is a symlink, is not a directory, is
-    owned by another user, or is accessible to group or others.
-    """
-    p = Path(path)
-    p.mkdir(mode=0o700, parents=True, exist_ok=True)
-    st = os.lstat(p)
-    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
-        raise PermissionError(f"{p} is not a real directory")
-    if st.st_uid != os.getuid():
-        raise PermissionError(f"{p} is owned by another user")
-    if st.st_mode & 0o077:
-        raise PermissionError(f"{p} is accessible to other users")
-    return p
 
 
 def validate_image_format(fmt: str) -> tuple[bool, str]:
@@ -80,18 +58,16 @@ def validate_page(page: int) -> tuple[bool, str]:
 
 
 def generate_pdf_path(output_path: str | None) -> str:
-    """Return output_path if provided, otherwise generate one in RENDER_OUTPUT_DIR."""
+    """Return output_path confined to the output root, else a new
+    ``<output root>/render/score-<timestamp>.pdf`` (core ``new_output_path``)."""
     if output_path:
         return confine_output_path(output_path, (".pdf",))
-    output_dir = ensure_private_dir(RENDER_OUTPUT_DIR)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    return str(output_dir / f"score_{timestamp}.pdf")
+    return str(new_output_path("score", ".pdf", subdir=DEFAULT_OUTPUT_SUBDIR))
 
 
 def generate_image_path(output_path: str | None, fmt: str) -> str:
-    """Return output_path if provided, otherwise generate one in RENDER_OUTPUT_DIR."""
+    """Return output_path confined to the output root, else a new
+    ``<output root>/render/score-<timestamp>.<fmt>`` (core ``new_output_path``)."""
     if output_path:
         return confine_output_path(output_path, (f".{fmt}",))
-    output_dir = ensure_private_dir(RENDER_OUTPUT_DIR)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    return str(output_dir / f"score_{timestamp}.{fmt}")
+    return str(new_output_path("score", f".{fmt}", subdir=DEFAULT_OUTPUT_SUBDIR))
