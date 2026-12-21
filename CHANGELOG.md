@@ -6,7 +6,7 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 
 ## Unreleased
 
-Versions: `sheet-music-mcp-core` 0.3.4; `musicxml-abc-mcp` 0.4.0. The other servers pick the core
+Versions: `sheet-music-mcp-core` 0.3.4; `musicxml-abc-mcp` 0.4.0; `omr-mcp` 0.4.0. The other servers pick the core
 up through their existing bound.
 
 ### Added
@@ -41,6 +41,41 @@ per item are in `musicxml-abc-mcp/docs/remediation-plan.md`.
 - **Warnings.** Markings ABC export does not write yet (dynamics, hairpins, lyrics, slurs,
   articulations, ornaments, text directions) are named once per kind with the first measure.
 - **`health_check`** reports `degraded` when its own round trip changes notes.
+
+### omr-mcp 0.4.0 (OMR-1 to OMR-14)
+
+All fixes were tested against fake engines and hand-built pages; no real oemer or Audiveris run
+was made. Details per item are in `omr-mcp/docs/remediation-plan.md`.
+
+- **Multi-page merge (`recognize_sheets`).** Parts are matched across pages by name, else by
+  order. A part that is missing, late or short on a page is filled with whole-bar rests and
+  reported as `MEASURE_COUNT_MISMATCH`; before, music could land in the wrong bars or a part could
+  vanish. Measures are numbered by position (from 0 when the score opens with a pickup); labels
+  such as `X1` no longer crash the merge. A page with no parts fails the call, or shows as
+  `PAGE_RECOGNITION_FAILED` in a job.
+- **Jobs.** A job expires one hour after it finishes, not one hour after it starts. When all 16
+  slots hold queued or running jobs, `start_recognition` answers `PROCESSING_FAILED` with a hint
+  where it used to evict a running job. A finished job keeps its score for as long as the job exists.
+- **`partial` state.** A job is `partial` only when at least one page failed; warnings alone no
+  longer make it partial. The message is "Recognition completed; some pages could not be
+  recognized."
+- **Errors.** `recognize_sheets` reports the failing page's own code (`FILE_NOT_FOUND`,
+  `UNSUPPORTED_FORMAT`, ...) and a reason per page without paths. An unknown engine is
+  `INVALID_PARAMETER` with `choices`. A failed page no longer adds a `LOW_RESOLUTION` warning.
+- **Input checks before any engine runs.** A folder named like an image is `FILE_NOT_FOUND`; a
+  file over 50 MB is `FILE_TOO_LARGE`; a GIF (renamed or base64) is `UNSUPPORTED_FORMAT`; an image
+  that cannot be read is `INVALID_INPUT`. Text counts as base64 only when it decodes to image or
+  PDF bytes; otherwise it is treated as a path.
+- **`.mxl` output.** An `output_path` ending in `.mxl` receives a real compressed archive; it used
+  to receive plain XML.
+- **Cleanup and timeouts.** Engine work folders are removed after each recognition. On an
+  Audiveris timeout the whole process group is stopped, and the error no longer contains the
+  command line or log.
+- **Reporting.** `list_capabilities` reports whether oemer can really be imported.
+  `PARTS_FEWER_THAN_STAVES` no longer fires for a one-part grand-staff score. Job warnings keep
+  `part` and the `Page N:` prefix.
+- **Known limits.** Pages with the same number of unnamed parts in a different order are matched
+  by order without a warning. A single-page result is returned as the engine wrote it.
 
 ### Changed
 
