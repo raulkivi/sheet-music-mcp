@@ -273,6 +273,16 @@ class TestLoadScore:
         assert info.value.error_code == "INVALID_INPUT"
         assert "secret" not in str(info.value) and "html" not in str(info.value)
 
+    async def test_file_with_a_hostile_declared_encoding_gives_the_shared_error(self, root):
+        (root / "puny.musicxml").write_bytes(b'<?xml version="1.0" encoding="punycode"?><score-partwise/>')
+
+        with pytest.raises(ProcessingError) as info:
+            await load_score({"musicxml_path": "puny.musicxml"}, None)
+
+        payload = info.value.to_payload()
+        assert payload["error_code"] == "INVALID_INPUT"
+        assert payload["error"].startswith("musicxml_path: ")
+
     async def test_path_must_be_a_string(self, root):
         with pytest.raises(ProcessingError) as info:
             await load_score({"musicxml_path": 5}, None)

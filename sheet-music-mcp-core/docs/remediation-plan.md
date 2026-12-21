@@ -32,7 +32,7 @@ servers then adopt. Priorities and working rules are defined in the index.
 |----|---------|--------|--------------------|
 | C6 | Blocking work runs on the event loop. `load_score` reads, unzips and parses inline; synth, pitch and abc never use a thread (`references.py:129-158`). | Add `run_blocking()` in the wiring and use it for score loading and engine calls; document it in `docs/conventions.md`. | A ticker keeps running while a slow fake handler body executes. |
 | C7 | Security hardening item. Details are tracked privately until a fix is released. | Tracked privately. | Tracked privately. |
-| C8 | Security hardening item. Details are tracked privately until a fix is released. | Tracked privately. | Tracked privately. |
+| C8 | Fixed: `scores.py` decoded a score with any declared codec, so `punycode` took about 20 s on 600 KB and `undefined` raised an uncaught `UnicodeError`. | Declared encodings are allow-listed by canonical codec name (UTF-8/16/32, ASCII, ISO-8859-x, windows-125x); decode errors are caught. | `punycode`, `idna`, `utf-7`, `unicode_escape` and `undefined` return `INVALID_INPUT` in under 1 s; allowed encodings keep non-ASCII lyrics. |
 | C9 | `confine_output_path` lets `RuntimeError` and `OSError` escape for `~nosuchuser`, a very long name or a NUL byte (`paths.py:128-129`). | Wrap as `confine_read_path` does. | All three return `INVALID_PARAMETER`. |
 | C10 | An unknown tool name returns `PROCESSING_FAILED`; a non-string part request raises `AttributeError`. | Return `INVALID_PARAMETER` for both. | Both cases return the documented envelope. |
 
