@@ -22,6 +22,7 @@ from typing import Optional
 from sheet_music_mcp_core.errors import ProcessingError  # re-exported for server.py
 from sheet_music_mcp_core.measures import select_measures
 from sheet_music_mcp_core.parts import music21_part_infos, resolve_parts
+from sheet_music_mcp_core.sounding import sounding_pitches
 
 from .practice import (
     add_clicks,
@@ -181,6 +182,8 @@ def extract_midi(
     new_score = music21.stream.Score()
     for part in selected:
         new_score.append(copy.deepcopy(part))
+    for part in new_score.parts:
+        to_sounding_pitch(part)
 
     # MusicXML usually carries the tempo only in the top part; borrow it so a
     # lower part exported alone doesn't fall back to MIDI's 120 BPM default.
@@ -223,6 +226,31 @@ def extract_midi(
             Path(tmp_path).unlink(missing_ok=True)
     except Exception as e:
         raise ProcessingError(f"Failed to export MIDI: {e}", "PROCESSING_FAILED")
+
+
+def to_sounding_pitch(part) -> None:
+    """Rewrite a (copied) part at sounding pitch, in place, with the core's ``sounding_pitches``.
+
+    music21's MIDI export plays written pitches, so a tenor written an octave up (treble clef,
+    octave-change -1) would sound an octave high. Every note and chord gets the pitches the
+    transposition in force at it gives; then the part is marked as at sounding pitch and its
+    instruments stop transposing, so nothing applies the interval a second time.
+    """
+    if part.atSoundingPitch is True:
+        return
+    notes = list(part.recurse().notes)
+    sounding = [sounding_pitches(element) for element in notes]
+    for element, pitches in zip(notes, sounding):
+        if not pitches:
+            continue
+        if element.isChord:
+            for member, pitch in zip(element.notes, pitches):
+                member.pitch = pitch
+        else:
+            element.pitch = pitches[0]
+    for instrument in part.recurse().getElementsByClass("Instrument"):
+        instrument.transposition = None
+    part.atSoundingPitch = True
 
 
 def _carry_over_tempo_marks(source_score, target_score) -> None:

@@ -1,0 +1,76 @@
+"""Remediation results on real audio (SYN-1 to SYN-13): what FluidSynth actually renders.
+
+Needs libfluidsynth and a soundfont, so everything here is an integration test. The soundfont is
+resolved at import (see test_starting_pitches.py). Scores are a few short notes, so each render
+takes about a second.
+"""
+
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from synth_mcp.engine import extract_midi, synthesize_midi
+
+from .audio_features import read_wav
+from .score_builder import Part, Score, note, transpose
+
+DEFAULT_SOUNDFONT = "/usr/share/sounds/sf2/TimGM6mb.sf2"
+
+
+def _soundfont():
+    for candidate in (os.environ.get("SYNTH_SOUNDFONT_PATH"), DEFAULT_SOUNDFONT):
+        if candidate and Path(candidate).is_file():
+            return candidate
+    return None
+
+
+SOUNDFONT = _soundfont()
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(SOUNDFONT is None, reason="No soundfont: set SYNTH_SOUNDFONT_PATH"),
+]
+
+
+@pytest.fixture
+def render(tmp_path, monkeypatch):
+    monkeypatch.setenv("SYNTH_SOUNDFONT_PATH", SOUNDFONT)
+    counter = iter(range(1000))
+
+    def _render(text, parts=None, tempo_factor=1.0, **practice):
+        path = tmp_path / f"render-{next(counter)}.wav"
+        duration = synthesize_midi(extract_midi(text, parts, tempo_factor, **practice), str(path))
+        return path, duration
+
+    return _render
+
+
+def fundamental_hz(path, start_s: float, end_s: float) -> float:
+    """The strongest fundamental between ``start_s`` and ``end_s`` (harmonic product spectrum)."""
+    samples, rate, _ = read_wav(path)
+    mono = samples.mean(axis=1)[int(start_s * rate):int(end_s * rate)]
+    spectrum = np.abs(np.fft.rfft(mono * np.hanning(len(mono)), n=8 * len(mono)))
+    product = spectrum.copy()
+    for k in (2, 3):
+        decimated = spectrum[::k]
+        product[: len(decimated)] *= decimated
+        product[len(decimated):] = 0
+    freqs = np.fft.rfftfreq(8 * len(mono), 1 / rate)
+    band = (freqs > 50) & (freqs < 1500)
+    return float(freqs[band][np.argmax(product[band])])
+
+
+def semitones(f: float, midi: int) -> float:
+    return 12 * np.log2(f / (440.0 * 2 ** ((midi - 69) / 12)))
+
+
+class TestTranspositionOnAudio:
+    """SYN-1: the octave tenor sounds an octave below its written pitch."""
+
+    def test_octave_tenor_fundamental(self, render):
+        tenor = Part("P1", "Tenor", [note("A4")], extra=transpose(0, 0, -1))
+        path, _ = render(Score([tenor]).xml(), timbre="piano")
+        found = fundamental_hz(path, 0.2, 1.2)  # 120 BPM: the whole note lasts 2 s
+        assert abs(semitones(found, 57)) < 0.5, found  # A3 = 220 Hz, not A4 = 440 Hz
