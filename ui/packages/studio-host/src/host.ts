@@ -30,7 +30,7 @@ import {
   type ServerErrorCode,
   type ServerId,
 } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
-import { isAllowedTool, isKnownServer } from "./allowlist.ts";
+import { isAllowedTool, isKnownServer, isPageCallable } from "./allowlist.ts";
 import { CallLimiter, CallRefused, type CallLimits } from "./callLimiter.ts";
 import { stdioConnector, type Connector, type ServerConnection, type StdioConnectorOptions, type ToolCallResult } from "./connection.ts";
 import { launchSpec, type HostConfig } from "./launchConfig.ts";
@@ -154,7 +154,7 @@ export class LocalStudioHost implements StudioHost {
     if (typeof call.server !== "string" || typeof call.tool !== "string" || !isKnownServer(call.server)) {
       return failed(studioError("TOOL_UNAVAILABLE", "The Studio host does not know this server."));
     }
-    if (!isAllowedTool(call.server, call.tool)) {
+    if (!isPageCallable(call.server, call.tool)) {
       return failed(studioError("TOOL_UNAVAILABLE", `The Studio host does not call this tool on ${call.server}.`));
     }
     if (call.refs !== undefined || call.parent !== undefined) {

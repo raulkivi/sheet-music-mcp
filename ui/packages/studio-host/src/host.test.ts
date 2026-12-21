@@ -126,7 +126,7 @@ describe("LocalStudioHost.invoke", () => {
   it("refuses a tool outside the allow-list without calling the server", async () => {
     const connection = stubConnection({ structuredContent: {} });
     const callTool = vi.spyOn(connection, "callTool");
-    for (const tool of ["render_page_svg", "shutdown", "__proto__"]) {
+    for (const tool of ["render_to_pdf", "shutdown", "__proto__", "read_pdf_chunk"]) {
       const outcome = await hostWith(connection).invoke({ server: "render-mcp", tool });
       expect(outcome).toMatchObject({ ok: false, state: "failed", error: { code: "TOOL_UNAVAILABLE" } });
     }
