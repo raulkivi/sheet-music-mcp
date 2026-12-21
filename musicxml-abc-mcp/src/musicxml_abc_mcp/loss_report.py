@@ -13,6 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Iterable
 
+from .abc_clef import clef_name
+
 __all__ = ["DETECTORS", "LossReport", "Detector"]
 
 
@@ -21,8 +23,9 @@ class Detector:
     """One kind of loss: ``find`` yields the elements of a part that show it."""
 
     kind: str
-    message: str  # "{measure}" is replaced by the first measure number
+    message: str  # "{measure}" is replaced by the first measure number, "{what}" by ``describe``
     find: Callable[[object], Iterable]
+    describe: Callable[[object], str] = str  # the first element found, in words
 
 
 def _classes(*names: str) -> Callable[[object], Iterable]:
@@ -49,6 +52,44 @@ def _first_elements(spanners: Iterable) -> Iterable:
         first = spanner.getFirst()
         if first is not None:
             yield first
+
+
+def _unwritable_clefs(part) -> Iterable:
+    return (
+        found for found in part.recurse().getElementsByClass("Clef")
+        if clef_name(found.sign, found.line, found.octaveChange) is None
+    )
+
+
+def _clefs_inside_bars(part) -> Iterable:
+    for measure in part.getElementsByClass("Measure"):
+        for found in measure.recurse().getElementsByClass("Clef"):
+            if found.getOffsetInHierarchy(measure) != 0:
+                yield found
+
+
+def _transpositions(part) -> list:
+    return [
+        found.transposition for found in part.recurse().getElementsByClass("Instrument")
+        if found.transposition is not None
+    ]
+
+
+def _respelled_transpositions(part) -> Iterable:
+    """Transpositions that ABC's ``transpose=`` (semitones) reads back with another spelling."""
+    return (
+        found for found in _transpositions(part)
+        if type(found)(found.semitones).directedName != found.directedName
+    )
+
+
+def _transposition_changes(part) -> Iterable:
+    found = _transpositions(part)
+    return found[1:] if len({item.directedName for item in found}) > 1 else []
+
+
+def _interval_text(found) -> str:
+    return f"{found.directedName} ({found.semitones} semitones)"
 
 
 DETECTORS: tuple[Detector, ...] = (
@@ -87,6 +128,29 @@ DETECTORS: tuple[Detector, ...] = (
         "Text directions and rehearsal marks were dropped (first in measure {measure}).",
         _classes("TextExpression", "RehearsalMark"),
     ),
+    Detector(
+        "clefs",
+        "Clefs ABC cannot write ({what}) were dropped (first in measure {measure}).",
+        _unwritable_clefs,
+        lambda found: f"{found.sign} on line {found.line}" if found.line else str(found.sign),
+    ),
+    Detector(
+        "clef-changes",
+        "Clef changes inside a bar are written at the start of the bar (first in measure {measure}).",
+        _clefs_inside_bars,
+    ),
+    Detector(
+        "transposition-spelling",
+        "Transposition {what} is written in ABC as semitones only and reads back with the "
+        "default spelling of that interval.",
+        _respelled_transpositions,
+        _interval_text,
+    ),
+    Detector(
+        "transposition-changes",
+        "Transposition changes inside a part were dropped; ABC keeps the first one.",
+        _transposition_changes,
+    ),
 )
 
 
@@ -95,20 +159,20 @@ class LossReport:
     """Collects the first measure of each kind of loss over the exported parts."""
 
     detectors: tuple[Detector, ...] = DETECTORS
-    first: dict[str, int | str] = field(default_factory=dict)
+    first: dict[str, tuple[int | str, str]] = field(default_factory=dict)  # kind -> (measure, what)
 
     def scan(self, part) -> None:
         for detector in self.detectors:
             if detector.kind in self.first:
                 continue
             for element in detector.find(part):
-                self.first[detector.kind] = _measure_number(element)
+                self.first[detector.kind] = (_measure_number(element), detector.describe(element))
                 break
 
     def warnings(self) -> list[str]:
         """One warning per kind found, in ``detectors`` order."""
         return [
-            detector.message.format(measure=self.first[detector.kind])
+            detector.message.format(measure=self.first[detector.kind][0], what=self.first[detector.kind][1])
             for detector in self.detectors
             if detector.kind in self.first
         ]

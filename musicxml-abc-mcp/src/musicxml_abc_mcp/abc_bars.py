@@ -14,6 +14,7 @@ import re
 
 from sheet_music_mcp_core.errors import ProcessingError
 
+from .abc_clef import split_key_field
 from .abc_prepare import default_unit_length
 
 __all__ = ["FREE_METER", "split_bars"]
@@ -84,6 +85,7 @@ def _split_header(lines: list[str]) -> tuple[dict[str, str], list[str]]:
         if field.group(1) in ("L", "K", "M"):
             state[field.group(1)] = field.group(2).strip()
         if field.group(1) == "K":
+            state["K"] = split_key_field(state["K"])[0] or "C"  # the score keeps its own clef
             meter = state.pop("M", "")
             state.setdefault("L", default_unit_length(meter))
             return state, lines[index + 1 :]
@@ -112,8 +114,12 @@ class _Scanner:
             raise ProcessingError("The ABC holds several tunes; give the bars of one part.", "INVALID_INPUT", hint=_HINT)
         if name == "V":
             raise ProcessingError("The ABC holds voices (V:); give the bars of one part.", "INVALID_INPUT", hint=_HINT)
-        if name in ("L", "K"):
+        if name == "L":
             self.state[name] = value
+        elif name == "K":
+            # A K: field with only a clef (``K:clef=bass``) keeps the key; the score keeps its
+            # own clefs, so the clef is not carried.
+            self.state[name] = split_key_field(value)[0] or self.state.get("K", "C")
 
     def music(self, line: str) -> None:
         index = 0

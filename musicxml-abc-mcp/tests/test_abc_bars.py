@@ -141,3 +141,37 @@ def test_an_edit_without_unit_length_reads_the_meters_default():
     result = apply_abc_edit(score, "P1", [1, 1], "X:1\nM:2/4\nK:C\nC4 D4 |]")
     assert result["warnings"] == []
     assert result["musicxml"].count("<type>quarter</type>") == 2
+
+
+@pytest.mark.parametrize("change", ["[K:clef=bass] ", "\nK:clef=bass\n"])
+def test_a_clef_only_key_field_keeps_the_key(change):
+    # musicxml_to_abc writes a clef change as [K:clef=bass] (review: clefs and transposition).
+    bars = split_bars(f"X:1\nM:4/4\nL:1/8\nK:D clef=treble\nf8 |{change}F,8 | G,8 |]")
+    assert bars[2].splitlines()[3] == "K:D"
+
+
+def test_an_edit_after_a_clef_change_keeps_the_key():
+    from musicxml_abc_mcp.abc_edit import apply_abc_edit
+    from musicxml_abc_mcp.engine import musicxml_to_abc
+
+    def bar(number, octave, attributes=""):
+        return (
+            f'<measure number="{number}">{attributes}<note><pitch><step>F</step><alter>1</alter>'
+            f"<octave>{octave}</octave></pitch><duration>4</duration><type>whole</type></note></measure>"
+        )
+
+    first = (
+        "<attributes><divisions>1</divisions><key><fifths>2</fifths></key><time><beats>4</beats>"
+        "<beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>"
+    )
+    bass = "<attributes><clef><sign>F</sign><line>4</line></clef></attributes>"
+    score = (
+        '<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1">'
+        f'<part-name>S</part-name></score-part></part-list><part id="P1">{bar(1, 5, first)}'
+        f"{bar(2, 3, bass)}{bar(3, 3)}</part></score-partwise>"
+    )
+    abc = musicxml_to_abc(score)["abc"]
+    assert "[K:clef=bass]" in abc
+    result = apply_abc_edit(score, "P1", [1, 3], abc)
+    assert result["warnings"] == []
+    assert result["musicxml"].count("<alter>1</alter>") == 3

@@ -32,6 +32,7 @@ from sheet_music_mcp_core.parts import PartSelectionError, music21_part_infos, r
 from sheet_music_mcp_core.tempos import DEFAULT_QUARTER_BPM, quarter_bpm
 
 from .abc_check import check_abc
+from .abc_clef import clef_name
 from .abc_prepare import prepare_abc
 from .abc_staff import STAFF_ID
 from .loss_report import LossReport
@@ -314,6 +315,55 @@ def _apply_marks(stream, marks) -> None:
     _hide_spacers(stream, marks.spacers)
     _tie_chords(stream, marks.chord_ties)
     _apply_fields(stream, marks.fields)
+    _apply_clefs(stream, marks.clefs)
+    _apply_transposition(stream, marks.transpose)
+
+
+def _apply_clefs(stream, clefs: list) -> None:
+    """Put each clef of the K: fields at the start of its bar, in place of music21's guess."""
+    if not clefs:
+        return
+    part = _first_part(stream)
+    # One bar without bar lines stays unbarred: barring it here would pad it to its meter.
+    unbarred = not part.getElementsByClass("Measure") and all(bar == 0 for bar, _ in clefs)
+    measures = [part] if unbarred else _measures(part)
+    for bar, spec in clefs:
+        if bar >= len(measures):
+            continue
+        measure = measures[bar]
+        for found in list(measure.recurse().getElementsByClass("Clef")):
+            if found.getOffsetInHierarchy(measure) == 0:
+                found.activeSite.remove(found)
+        measure.insert(0, _music21_clef(spec))
+
+
+def _music21_clef(spec):
+    from music21 import clef
+
+    if spec.sign == "percussion":
+        return clef.PercussionClef()
+    if spec.sign == "none":
+        return clef.NoClef()
+    return clef.clefFromString(f"{spec.sign}{spec.line}", octaveShift=spec.octave)
+
+
+def _apply_transposition(stream, semitones) -> None:
+    """``transpose=N`` of the header: the part's written pitches sound N semitones away."""
+    if not semitones:
+        return
+    import music21.instrument
+    from music21 import interval
+
+    part = _first_part(stream)
+    instruments = list(part.recurse().getElementsByClass("Instrument"))
+    if not instruments:
+        instruments = [music21.instrument.Instrument()]
+        part.insert(0, instruments[0])
+    instruments[0].transposition = interval.Interval(semitones)
+
+
+def _first_part(stream):
+    return stream.parts[0] if hasattr(stream, "parts") and stream.parts else stream
 
 
 def _apply_fields(stream, fields: list) -> None:
@@ -742,6 +792,11 @@ def _part_to_abc_tune(part, tune_num: int, score, part_name: str) -> tuple[str, 
     q_field = _tempo_field(tempo_mark) or f"1/4={int(DEFAULT_QUARTER_BPM)}"
     bpm = (quarter_bpm(tempo_mark) if tempo_mark is not None else None) or DEFAULT_QUARTER_BPM
 
+    # Clef and transposition, on the K: line (ABC 2.1 section 4.6)
+    measures = list(part.getElementsByClass("Measure"))
+    clef_text = _clef_text(_bar_start_clef(measures[0]) if measures else _first_element(part, "Clef"))
+    k_line = " ".join(filter(None, [k_field, f"clef={clef_text}" if clef_text else "", _transpose_text(part)]))
+
     # --- Build header ---
     lines = [
         f"X:{tune_num}",
@@ -749,11 +804,10 @@ def _part_to_abc_tune(part, tune_num: int, score, part_name: str) -> tuple[str, 
         f"M:{m_field}",
         "L:1/8",
         f"Q:{q_field}",
-        f"K:{k_field}",
+        f"K:{k_line}",
     ]
 
     # --- Walk measures ---
-    measures = list(part.getElementsByClass("Measure"))
     if not measures:
         # Try flat notes if no measures
         flat_notes = list(part.flatten().notesAndRests)
@@ -766,7 +820,7 @@ def _part_to_abc_tune(part, tune_num: int, score, part_name: str) -> tuple[str, 
             lines.append("z4 |]")  # empty part
     else:
         bar_lines: list[str] = []
-        changes = _Changes(time_sig, key_sig, bpm)
+        changes = _Changes(time_sig, key_sig, bpm, clef_text)
         for index, measure in enumerate(measures):
             accidentals.new_bar()
             fields = changes.fields(measure, accidentals) if index else []
@@ -856,11 +910,12 @@ class _Changes:
     """Meter, key and tempo in force while a part is written; ``fields`` gives the inline fields
     (``[M:3/4]``, ``[K:D]``, ``[Q:1/4=60]``) for what a measure changes."""
 
-    def __init__(self, time_sig, key_sig, bpm):
+    def __init__(self, time_sig, key_sig, bpm, clef_text: Optional[str] = None):
         self.meter = time_sig.ratioString if time_sig is not None else "4/4"
         self.bar_quarters = time_sig.barDuration.quarterLength if time_sig is not None else 4.0
         self.key = _key_to_abc(key_sig) if key_sig is not None else "C"
         self.bpm = bpm
+        self.clef = clef_text
 
     def fields(self, measure, accidentals: "_Accidentals") -> list[str]:
         found = []
@@ -879,7 +934,37 @@ class _Changes:
             if bpm and bpm != self.bpm and (field := _tempo_field(mark)):
                 self.bpm = bpm
                 found.append(f"[Q:{field}]")
+        # The last clef of the bar, written at its start (LossReport names a change inside a bar)
+        clefs = list(measure.recurse().getElementsByClass("Clef"))
+        text = _clef_text(clefs[-1]) if clefs else None
+        if text and text != self.clef:
+            self.clef = text
+            found.append(f"[K:clef={text}]")
         return found
+
+
+def _bar_start_clef(measure):
+    """The clef at the start of a measure, or None."""
+    for found in measure.recurse().getElementsByClass("Clef"):
+        if found.getOffsetInHierarchy(measure) == 0:
+            return found
+    return None
+
+
+def _clef_text(found) -> Optional[str]:
+    """The ABC name of a music21 clef (``treble-8``); None for no clef or one ABC cannot write."""
+    if found is None:
+        return None
+    return clef_name(found.sign, found.line, found.octaveChange)
+
+
+def _transpose_text(part) -> str:
+    """``transpose=N`` (semitones) for the part's first transposing instrument, else ""."""
+    for found in part.recurse().getElementsByClass("Instrument"):
+        if found.transposition is not None:
+            semitones = found.transposition.semitones
+            return f"transpose={semitones}" if semitones else ""
+    return ""
 
 
 def _bar_lines(measures: list, part) -> tuple[str, list[str]]:

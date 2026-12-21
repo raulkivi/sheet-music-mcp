@@ -20,6 +20,11 @@ music21 reads a tie after a single note but not on a chord (``[CE]4-`` or ``[C-E
 position of each tied chord among the chords of its tune or overlay is returned (``chord_ties``)
 with the indexes of its tied notes, and the engine ties them after parsing.
 
+music21 reads only the treble and bass clefs of a K: field, and reads a bass-clef tune two octaves
+too low; it ignores ``transpose=``. Clefs and transpositions are taken out of every K: field
+(``abc_clef.split_key_field``) and returned with their bar (``clefs``, ``transpose``); a K: field
+that held only a clef is removed.
+
 No MCP imports, no music21: plain text handling.
 """
 
@@ -28,6 +33,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from fractions import Fraction
+
+from .abc_clef import ClefSpec, split_key_field
 
 __all__ = ["Marks", "Overlay", "Prepared", "default_unit_length", "prepare_abc"]
 
@@ -53,11 +60,13 @@ class Marks:
     spacers: list[int] = field(default_factory=list)  # rests (in order) that were ``x``
     chord_ties: dict[int, tuple[int, ...]] = field(default_factory=dict)  # chord -> tied notes
     fields: list[tuple[int, str, str]] = field(default_factory=list)  # (bar, "K"|"M"|"Q", value)
+    clefs: list[tuple[int, ClefSpec]] = field(default_factory=list)  # (bar, clef) from K: fields
+    transpose: int | None = None  # semitones, from the header's K: field
     rests: int = 0
     chords: int = 0
 
     def __bool__(self) -> bool:
-        return bool(self.spacers or self.chord_ties or self.fields)
+        return bool(self.spacers or self.chord_ties or self.fields or self.clefs or self.transpose)
 
 
 @dataclass(frozen=True)
@@ -128,8 +137,8 @@ class _Scanner:
         stripped = code.strip()
         field = _FIELD.match(stripped) if stripped else None
         if field and not self.layers:
-            self._field(field.group(1), field.group(2).strip())
-            return line
+            replaced = self._field(field.group(1), field.group(2).strip())
+            return line if replaced is None else replaced + comment
         if self.in_header or not stripped:
             return line
         music = self._music(code)
@@ -138,20 +147,40 @@ class _Scanner:
         pieces = [piece for piece in music.split(_FIELD_BREAK) if piece.strip()]
         return "\n".join(pieces) + comment
 
-    def _field(self, name: str, value: str) -> None:
+    def _field(self, name: str, value: str) -> str | None:
+        """Track a field; for K:, return the field line music21 gets instead (``%`` when a body
+        K: field held only a clef)."""
         if name == "X":
             self.close_bar()
             self.tune += 1
             self.state = {}
             self.in_header = True
             self.bar = 0
-            return
+            return None
+        replaced = None
+        if name == "K":
+            value = self._key_without_clef(value)
+            if not value and not self.in_header:
+                return "%"  # a blank line would end the tune
+            value = value or "C"
+            replaced = f"K:{value}"
         if name in _CHANGES and not self.in_header:
             self.marks.setdefault(max(self.tune, 0), Marks()).fields.append((self.bar, name, value))
         if name in ("L", "K", "M"):
             self.state[name] = value
         if name == "K":
             self.in_header = False
+        return replaced
+
+    def _key_without_clef(self, value: str) -> str:
+        """The K: value without its clef and transposition, which are recorded."""
+        key, clef, transpose = split_key_field(value)
+        marks = self.marks.setdefault(max(self.tune, 0), Marks())
+        if clef is not None:
+            marks.clefs.append((self.bar, clef))
+        if transpose is not None and self.in_header:
+            marks.transpose = transpose
+        return key
 
     # -- music --
 
@@ -172,10 +201,11 @@ class _Scanner:
                     name, value = inline.group(1), inline.group(2).strip()
                     if not self.layers and name in _CHANGES + ("L",):
                         # music21 reads key and tempo only from field lines
-                        self._field(name, value)
-                        token = f"{_FIELD_BREAK}{name}:{value}{_FIELD_BREAK}"
+                        replaced = self._field(name, value)
+                        line = replaced if replaced is not None else f"{name}:{value}"
+                        token = f"{_FIELD_BREAK}{line}{_FIELD_BREAK}" if line != "%" else ""
                     elif name in ("L", "K", "M"):
-                        self.state[name] = value
+                        self.state[name] = split_key_field(value)[0] if name == "K" else value
                 else:
                     self._mark_music()
                     self._chord(token, code, end + 1)

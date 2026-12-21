@@ -15,6 +15,8 @@ from sheet_music_mcp_core.testing import assert_same_content
 
 from musicxml_abc_mcp.engine import abc_to_musicxml, musicxml_to_abc
 
+from .staff_setup import staff_setup
+
 CORPUS = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "scores"
 SCORES = sorted(CORPUS.glob("*.musicxml"))
 
@@ -33,6 +35,8 @@ def test_round_trip_keeps_the_music(path):
     abc = musicxml_to_abc(original)["abc"]
     back = abc_to_musicxml(abc)["musicxml"]
     assert_same_content(_parse(original), _parse(back))
+    # The digest compares notes only: clefs and transpositions are compared here.
+    assert staff_setup(back) == staff_setup(original)
 
 
 

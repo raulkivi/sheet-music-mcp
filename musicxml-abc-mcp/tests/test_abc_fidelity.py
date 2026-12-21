@@ -324,7 +324,7 @@ class TestModalKeys:
     def test_locrian_is_written_by_its_signature(self):
         # music21 reads B locrian ("K:B" plus "loc") as five sharps, so the signature is written as its major key.
         xml = _modal_xml(0, "locrian", "BCDE")
-        assert "K:C\n" in musicxml_to_abc(xml)["abc"]
+        assert "K:C clef=treble\n" in musicxml_to_abc(xml)["abc"]
         assert _names(_round_trip(xml)) == ["B4", "C4", "D4", "E4"]
 
 
