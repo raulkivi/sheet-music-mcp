@@ -327,7 +327,8 @@ class SoundDeviceSource:
     The PortAudio callback only queues a copy of each block: no analysis, no locks. A daemon
     worker hands the blocks to the sink, where the pitch analysis runs. The queue is bounded
     (``max_queued_blocks``); an exception in the sink is logged and kept as ``error``, and the
-    worker stops instead of dying silently.
+    worker stops instead of dying silently. A device that does not offer the tracker's rate is
+    opened at its own default rate and the worker resamples each block (PIT-14).
     """
 
     def __init__(
@@ -345,6 +346,13 @@ class SoundDeviceSource:
         self._stop_event = threading.Event()
         self._dropped = 0
         self.error: Optional[Exception] = None
+        self._device_rate = sample_rate  # the rate the stream opened at
+        self._resampler = None
+
+    @property
+    def device_rate(self) -> int:
+        """The rate the microphone delivers; blocks are resampled to the tracker's rate."""
+        return self._device_rate
 
     @property
     def queued_blocks(self) -> int:
@@ -379,24 +387,56 @@ class SoundDeviceSource:
             except queue.Full:
                 self._dropped += 1
 
-        try:
-            self._stream = sd.InputStream(
-                samplerate=self._sample_rate,
-                channels=1,
-                dtype="float32",
-                blocksize=self._block_size,
-                callback=_audio_callback,
-            )
-            self._stream.start()
-        except Exception as e:
-            # A stream that opened but failed to start would otherwise hold the device.
+        last_error: Optional[Exception] = None
+        for rate in self._rates(sd):
+            try:
+                self._stream = sd.InputStream(
+                    samplerate=rate,
+                    channels=1,
+                    dtype="float32",
+                    blocksize=self._block_size if rate == self._sample_rate else self._block_for(rate),
+                    callback=_audio_callback,
+                )
+                self._stream.start()
+            except Exception as e:
+                # A stream that opened but failed to start would otherwise hold the device.
+                self._close_stream()
+                last_error = e
+                continue
+            self._device_rate = rate
+            break
+        else:
             self.close()
             raise ProcessingError(
-                f"Failed to open microphone: {e}", "PROCESSING_FAILED"
+                f"Failed to open microphone: {last_error}", "PROCESSING_FAILED"
             )
 
+        self._resampler = _LinearResampler(self._sample_rate)
         self._worker = threading.Thread(target=self._pump, args=(sink,), daemon=True)
         self._worker.start()
+
+    def _rates(self, sd) -> list[int]:
+        """The tracker's rate, then the input device's own rate if it differs (PIT-14)."""
+        rates = [self._sample_rate]
+        try:
+            default = int(round(float(sd.query_devices(kind="input")["default_samplerate"])))
+        except Exception:
+            default = None
+        if default and default not in rates:
+            rates.append(default)
+        return rates
+
+    def _block_for(self, rate: int) -> int:
+        """A block at ``rate`` as long as a tracker block (about 23 ms)."""
+        return max(1, round(self._block_size * rate / self._sample_rate))
+
+    def _close_stream(self) -> None:
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            try:
+                stream.close()
+            except Exception as e:
+                logger.warning("Error closing a stream that failed to start: %s", e)
 
     def _pump(self, sink: AudioSink) -> None:
         reported = 0
@@ -408,6 +448,8 @@ class SoundDeviceSource:
             if self._dropped > reported:
                 logger.warning("Analysis fell behind; dropped %d audio blocks.", self._dropped - reported)
                 reported = self._dropped
+            if self._device_rate != self._sample_rate:
+                chunk = self._resampler(chunk, self._device_rate)
             try:
                 sink(chunk)
             except Exception as e:
