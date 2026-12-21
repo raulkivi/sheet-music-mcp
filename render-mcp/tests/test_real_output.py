@@ -9,9 +9,10 @@ from pathlib import Path
 
 import pypdf
 import pytest
+from PIL import Image
 from sheet_music_mcp_core import paths as core_paths
 
-from render_mcp.engine import render_to_pdf
+from render_mcp.engine import render_to_image, render_to_pdf
 from render_mcp.server import call_tool_result
 
 pytestmark = pytest.mark.integration
@@ -69,3 +70,22 @@ class TestDefaultOutput:
         path = Path(result.structured_content["image_path"])
         assert path.parent == (root / "render").resolve()
         assert path.read_bytes().startswith(b"\x89PNG")
+
+
+class TestPngBackground:
+    """REN-5: a rendered page is printed on white, not on a transparent sheet."""
+
+    def test_corner_pixel_is_opaque_white(self, tmp_path):
+        out = tmp_path / "page.png"
+        render_to_image(fixture("satb01_c_major_44.musicxml"), 1, "png", 72, str(out))
+        with Image.open(out) as image:
+            assert image.convert("RGBA").getpixel((0, 0)) == (255, 255, 255, 255)
+
+    async def test_transparent_background_on_request(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("SHEET_MUSIC_OUTPUT_ROOT", str(tmp_path))
+        result = await call_tool_result(
+            "render_to_image",
+            {"musicxml": fixture("satb01_c_major_44.musicxml"), "dpi": 72, "background": "transparent"},
+        )
+        with Image.open(result.structured_content["image_path"]) as image:
+            assert image.convert("RGBA").getpixel((0, 0))[3] == 0

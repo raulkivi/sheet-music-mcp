@@ -244,3 +244,11 @@ class TestMisc:
     async def test_unknown_tool_raises(self):
         with pytest.raises(ValueError, match="Unknown tool"):
             await call_tool("nonexistent_tool", {})
+
+
+class TestBackgroundParameter:
+    async def test_unknown_background_is_invalid_parameter(self):
+        result = await call_tool("render_to_image", {"musicxml": VALID_MUSICXML, "background": "pink"})
+        data = json.loads(result[0].text)
+        assert data["error_code"] == "INVALID_PARAMETER"
+        assert "transparent" in data["error"]

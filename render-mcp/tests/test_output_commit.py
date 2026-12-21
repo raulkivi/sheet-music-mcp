@@ -51,7 +51,7 @@ def _fake_pdf(backend, data=b"%PDF-fake", before_return=None):
 
 
 def _fake_image(backend, data=b"<svg/>"):
-    def render(text, page, fmt, dpi, path):
+    def render(text, page, fmt, dpi, path, **options):
         Path(path).write_bytes(data)
         return {"image_path": path, "format": fmt, "page": page, "total_pages": 1, "backend": backend}
 

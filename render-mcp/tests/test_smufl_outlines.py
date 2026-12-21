@@ -94,3 +94,18 @@ class TestCairoOutput:
         text = pypdf.PdfReader(io.BytesIO(pdf)).pages[0].extract_text()
         assert "AB" in text and "X" in text
         assert QUARTER not in text
+
+
+class TestPngBackground:
+    """REN-5: PNG pages are opaque white unless a transparent background is asked for."""
+
+    def _corner(self, png: bytes):
+        with Image.open(io.BytesIO(png)) as image:
+            return image.convert("RGBA").getpixel((0, 0))
+
+    def test_default_background_is_opaque_white(self):
+        assert self._corner(cairo_output.svg_to_png(tempo_svg(""))) == (255, 255, 255, 255)
+
+    def test_transparent_background_on_request(self):
+        png = cairo_output.svg_to_png(tempo_svg(""), background=cairo_output.TRANSPARENT)
+        assert self._corner(png)[3] == 0

@@ -13,6 +13,9 @@ import cairosvg.surface
 
 from .smufl_outlines import PEN_ADVANCE, outline_text_glyphs
 
+WHITE = "white"
+TRANSPARENT = "transparent"
+
 
 class _PenAnchored:
     """Draws a ``PEN_ADVANCE`` group at the text cursor and advances the cursor by its width.
@@ -52,6 +55,14 @@ def svg_to_pdf(svg: str) -> bytes:
     return _PdfSurface.convert(bytestring=outline_text_glyphs(svg).encode("utf-8"))
 
 
-def svg_to_png(svg: str, scale: float = 1.0) -> bytes:
-    """A PNG of one SVG page, ``scale`` times its pixel size."""
-    return _PngSurface.convert(bytestring=outline_text_glyphs(svg).encode("utf-8"), scale=scale)
+def svg_to_png(svg: str, scale: float = 1.0, background: str = WHITE) -> bytes:
+    """A PNG of one SVG page, ``scale`` times its pixel size, on ``background`` (REN-5).
+
+    Verovio draws no page background, so without one the page is transparent and shows as black
+    in viewers that render transparency on black.
+    """
+    return _PngSurface.convert(
+        bytestring=outline_text_glyphs(svg).encode("utf-8"),
+        scale=scale,
+        background_color=None if background == TRANSPARENT else background,
+    )

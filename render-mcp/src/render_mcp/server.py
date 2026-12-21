@@ -54,10 +54,12 @@ from .presenter import (
     present_pdf_handle,
 )
 from .utils import (
+    BACKGROUNDS,
     DPI_DEFAULT,
     PAGE_DEFAULT,
     generate_image_path,
     generate_pdf_path,
+    validate_background,
     validate_dpi,
     validate_image_format,
     validate_page,
@@ -177,6 +179,11 @@ async def list_tools():
                             "Resolution for PNG output in dots per inch "
                             "(default: 150, range: 72–600)"
                         ),
+                    },
+                    "background": {
+                        "type": "string",
+                        "enum": list(BACKGROUNDS),
+                        "description": "PNG page background: 'white' (default) or 'transparent'",
                     },
                     "output_path": {
                         "type": "string",
@@ -347,7 +354,11 @@ async def _render_image(arguments: dict, ctx) -> CallToolResult:
     dpi = arguments.get("dpi", DPI_DEFAULT)
     output_path = arguments.get("output_path")
 
-    for ok, err in (validate_page(page), validate_image_format(fmt), validate_dpi(dpi)):
+    options = {"background": arguments["background"]} if "background" in arguments else {}
+    checks = [validate_page(page), validate_image_format(fmt), validate_dpi(dpi)]
+    if options:
+        checks.append(validate_background(options["background"]))
+    for ok, err in checks:
         if not ok:
             return _error(error_content(err, "INVALID_PARAMETER"))
 
@@ -358,7 +369,7 @@ async def _render_image(arguments: dict, ctx) -> CallToolResult:
 
     try:
         result = await _run_render(
-            render_to_image, musicxml, page, fmt, dpi, resolved_output, **_measures_argument(arguments)
+            render_to_image, musicxml, page, fmt, dpi, resolved_output, **_measures_argument(arguments), **options
         )
     except ProcessingError as e:
         return _error(processing_error_content(e))

@@ -80,7 +80,7 @@ def _image_spy(backend: str):
     """Patch the backend's image renderer with a spy that returns minimal metadata."""
     return patch(
         f"render_mcp.engine._render_image_{backend}",
-        side_effect=lambda text, page, fmt, dpi, path: {
+        side_effect=lambda text, page, fmt, dpi, path, **options: {
             "image_path": path, "format": fmt, "page": page, "total_pages": 1, "backend": backend,
         },
     )

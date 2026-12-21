@@ -279,6 +279,7 @@ def render_to_image(
     output_path: str,
     measures: Optional[Sequence[int]] = None,
     *,
+    background: str = "white",
     committer: Optional[OutputCommitter] = None,
 ) -> dict:
     """Render a single page of a MusicXML score to PNG or SVG.
@@ -291,6 +292,7 @@ def render_to_image(
         output_path: Destination path for the image file; it must not exist.
         measures: Optional inclusive [start, end] printed measure numbers; only those bars
             are rendered, and ``page`` counts pages of the cut score.
+        background: PNG page background, ``"white"`` (default) or ``"transparent"``.
         committer: Publishes the file exclusively; the module default when omitted.
 
     Returns:
@@ -313,14 +315,15 @@ def render_to_image(
 
     render = _render_image_musescore if backend == "musescore" else _render_image_verovio
     result = (committer or _COMMITTER).commit(
-        output_path, lambda temporary: render(musicxml_str, page, fmt, dpi, str(temporary))
+        output_path,
+        lambda temporary: render(musicxml_str, page, fmt, dpi, str(temporary), background=background),
     )
     result["image_path"] = output_path
     return result
 
 
 def _render_image_musescore(
-    musicxml_str: str, page: int, fmt: str, dpi: int, output_path: str
+    musicxml_str: str, page: int, fmt: str, dpi: int, output_path: str, background: str = "white"
 ) -> dict:
     """Render image via MuseScore CLI."""
     if fmt not in ("png", "svg"):
@@ -393,7 +396,7 @@ def _render_image_musescore(
 
 
 def _render_image_verovio(
-    musicxml_str: str, page: int, fmt: str, dpi: int, output_path: str
+    musicxml_str: str, page: int, fmt: str, dpi: int, output_path: str, background: str = "white"
 ) -> dict:
     """Render image via Verovio → SVG (→ PNG if requested)."""
     if fmt not in ("png", "svg"):
@@ -442,7 +445,7 @@ def _render_image_verovio(
 
         # Verovio SVGs use fixed pixel dimensions; scale by dpi/96 to honor the
         # caller's resolution request (96 px/in is the CSS/screen reference).
-        png_bytes = cairo_output.svg_to_png(svg, scale=dpi / 96.0)
+        png_bytes = cairo_output.svg_to_png(svg, scale=dpi / 96.0, background=background)
         Path(output_path).write_bytes(png_bytes)
         w, h = _get_image_dimensions(output_path)
         result_dict["width_px"] = w
