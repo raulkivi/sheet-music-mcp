@@ -188,6 +188,7 @@ Releases: [publish.yml](.github/workflows/publish.yml) publishes each tag to PyP
 - [docs/sources.md](docs/sources.md) — references and sources
 - [docs/SETUP_UX_PLAN.md](docs/SETUP_UX_PLAN.md) — completed historical record of the packaging/setup initiative
 - Each server has its own `docs/` folder with `PLAN.md`, `HANDOVER.md` (both local, gitignored), `requirements.md` and `architecture.md`
+- [docs/mcp-tools.md](docs/mcp-tools.md) — every server's tools and the MCP Apps page each opens
 - [ui/README.md](ui/README.md) — the MCP Apps pages
 
 ## License
