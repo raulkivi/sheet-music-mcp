@@ -323,3 +323,55 @@ class TestModalKeys:
         xml = _modal_xml(0, "locrian", "BCDE")
         assert "K:C\n" in musicxml_to_abc(xml)["abc"]
         assert _names(_round_trip(xml)) == ["B4", "C4", "D4", "E4"]
+
+
+def _lyric(number: int, text: str) -> str:
+    return f'<lyric number="{number}"><syllabic>single</syllabic><text>{text}</text></lyric>'
+
+
+_DYNAMIC_P = '<direction placement="below"><direction-type><dynamics><p/></dynamics></direction-type></direction>'
+
+
+class TestLossWarnings:
+    """ABC-7: the promised lossy-conversion warnings were never produced."""
+
+    def test_dynamic_and_two_verses(self):
+        xml = _bars_xml(_DYNAMIC_P + _n("C", 5, 4, "whole", pre="").replace("</type>", "</type>" + _lyric(1, "Ky") + _lyric(2, "Glo")))
+        warnings = musicxml_to_abc(xml)["warnings"]
+        assert any(w.startswith("Dynamics") for w in warnings)
+        assert any(w.startswith("Lyrics") for w in warnings)
+        assert len(warnings) == 2
+
+    def test_one_warning_per_class_across_parts_and_bars(self):
+        bar = _DYNAMIC_P + _n("C", 5, 4, "whole")
+        xml = _bars_xml(bar, bar, bar)
+        warnings = musicxml_to_abc(xml)["warnings"]
+        assert len(warnings) == 1 and "measure 1" in warnings[0]
+
+    def test_plain_score_has_no_warnings(self):
+        assert musicxml_to_abc(_bars_xml(_n("C", 5, 4, "whole")))["warnings"] == []
+
+    def test_slurs_and_hairpins_are_named(self):
+        slur = _n("C", 5, 2, "half", "") .replace("</type>", '</type><notations><slur type="start" number="1"/></notations>')
+        slur_end = _n("D", 5, 2, "half").replace("</type>", '</type><notations><slur type="stop" number="1"/></notations>')
+        wedge = '<direction><direction-type><wedge type="crescendo"/></direction-type></direction>'
+        wedge_end = '<direction><direction-type><wedge type="stop"/></direction-type></direction>'
+        xml = _bars_xml(wedge + slur + slur_end + wedge_end)
+        warnings = musicxml_to_abc(xml)["warnings"]
+        assert any(w.startswith("Slurs") for w in warnings)
+        assert any(w.startswith("Hairpins") for w in warnings)
+
+    def test_articulations_and_fermatas_are_named(self):
+        accent = _n("C", 5, 4, "whole").replace("</type>", "</type><notations><articulations><accent/></articulations><fermata/></notations>")
+        warnings = musicxml_to_abc(_bars_xml(accent))["warnings"]
+        assert any(w.startswith("Articulations") for w in warnings)
+
+    def test_tempo_change_is_named(self):
+        tempo = '<direction><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>{}</per-minute></metronome></direction-type><sound tempo="{}"/></direction>'
+        xml = _bars_xml(tempo.format(80, 80) + _n("C", 5, 4, "whole"), tempo.format(60, 60) + _n("C", 5, 4, "whole"))
+        assert any(w.startswith("Tempo changes") for w in musicxml_to_abc(xml)["warnings"])
+
+    def test_text_directions_are_named(self):
+        words = '<direction><direction-type><words>dolce</words></direction-type></direction>'
+        xml = _bars_xml(words + _n("C", 5, 4, "whole"))
+        assert any(w.startswith("Text directions") for w in musicxml_to_abc(xml)["warnings"])

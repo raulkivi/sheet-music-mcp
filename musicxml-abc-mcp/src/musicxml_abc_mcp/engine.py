@@ -31,6 +31,7 @@ from sheet_music_mcp_core.measures import select_measures
 from sheet_music_mcp_core.parts import music21_part_infos, resolve_part
 
 from .abc_overlay import split_overlays
+from .loss_report import LossReport
 
 logger = logging.getLogger(__name__)
 
@@ -100,11 +101,14 @@ def musicxml_to_abc(
 
     warnings: list[str] = []
     abc_tunes: list[str] = []
+    losses = LossReport()
 
     for tune_num, (part, info) in enumerate(selected, start=1):
         tune, part_warnings = _part_to_abc_tune(part, tune_num, score, info.name or info.id)
         abc_tunes.append(tune)
         warnings.extend(part_warnings)
+        losses.scan(part)
+    warnings = losses.warnings() + warnings
 
     abc_text = ABC_VERSION_LINE + "\n" + "\n\n".join(abc_tunes)
     return {
@@ -501,7 +505,6 @@ def _part_to_abc_tune(part, tune_num: int, score, part_name: str) -> tuple[str, 
     import music21.stream
 
     warnings: list[str] = []
-    has_dynamics = False
 
     # --- Extract metadata from the part (or score if missing from part) ---
     title = _find_title(part, score)
@@ -541,9 +544,6 @@ def _part_to_abc_tune(part, tune_num: int, score, part_name: str) -> tuple[str, 
         if flat_notes:
             bar_tokens: list[str] = []
             for elem in flat_notes:
-                if _is_dynamic(elem):
-                    has_dynamics = True
-                    continue
                 bar_tokens.append(_note_to_abc_token(elem, accidentals))
             lines.append(" ".join(bar_tokens) + " |]")
         else:
@@ -567,11 +567,6 @@ def _part_to_abc_tune(part, tune_num: int, score, part_name: str) -> tuple[str, 
         # Join with bar lines, wrap at 80 chars, end with final barline
         body = _wrap_bars(bar_lines)
         lines.append(body)
-
-    if has_dynamics:
-        warnings.append(
-            "Dynamic markings (pp, mf, ff, etc.) have no ABC equivalent and were dropped."
-        )
 
     return "\n".join(lines), warnings
 
@@ -702,15 +697,6 @@ def _first_element(stream, class_names):
         except Exception:
             pass
     return None
-
-
-def _is_dynamic(elem) -> bool:
-    """Return True if elem is a dynamics object."""
-    try:
-        import music21.dynamics
-        return isinstance(elem, music21.dynamics.Dynamic)
-    except Exception:
-        return False
 
 
 def health_check() -> dict:
