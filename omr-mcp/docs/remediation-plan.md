@@ -93,4 +93,4 @@ release evidence is still open). Default suite: 517 passed, 152 skipped.
 | OMR-14 | Fixed: real oemer import status; staves counted per part `<staves>`; job warnings keep `part` and the `Page N: ` prefix. | omr: real oemer status, staves not parts, job warnings keep part and page (OMR-14) |
 | P3: `os.killpg` only where it exists | Done within OMR-13; pinned by a test. | omr: pin the divisions hand-back and stopping without process groups |
 | P3: other improvements | Not started: image-path confinement (W2-3) needs an owner decision; FR-1 timing and an oemer timeout, the remaining warning codes and the multi-page Review (APP-12) are separate work. | - |
-
+| Follow-up: engine output size cap | Open: the Audiveris `.mxl` member is read with no limit on its uncompressed size; hardening only, found by the security review of the 0.4.0 pull request | - |

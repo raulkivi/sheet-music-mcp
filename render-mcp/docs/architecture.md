@@ -180,7 +180,7 @@ Input validation and path helpers.
 
 ```mermaid
 flowchart TD
-  call["call_tool render_to_pdf<br/>musicxml or musicxml_path, measures?, parts?, page_size?"]
+  request["call_tool render_to_pdf<br/>musicxml or musicxml_path, measures?, parts?, page_size?"]
   load["references.load_score<br/>size limit, safe parse"]
   path["utils.generate_pdf_path"]
   prep["renderable_score -> keep_parts -> select_measures"]
@@ -189,14 +189,14 @@ flowchart TD
   pdf["cairo_output.svg_to_pdf, units_per_inch = 254"]
   merge["pypdf merge, OutputCommitter publishes"]
   retain["_retain when the name was generated"]
-  call --> load --> path --> prep --> tk --> pagesvg --> pdf --> merge --> retain
+  request --> load --> path --> prep --> tk --> pagesvg --> pdf --> merge --> retain
 ```
 
 ### Image rendering
 
 ```mermaid
 flowchart TD
-  call["call_tool render_to_image<br/>page, format, dpi, background?, measures?, parts?, page_size?"]
+  request["call_tool render_to_image<br/>page, format, dpi, background?, measures?, parts?, page_size?"]
   check["utils: validate_dpi, validate_page,<br/>validate_image_format, validate_background"]
   prep["renderable_score -> keep_parts -> select_measures"]
   tk["Verovio toolkit, page in range?"]
@@ -205,7 +205,7 @@ flowchart TD
   svg["write the SVG"]
   png["cairo_output.svg_to_png<br/>scale = dpi / 254, white or transparent"]
   out["OutputCommitter publishes, _retain when generated"]
-  call --> check --> prep --> tk --> pagesvg --> fmt
+  request --> check --> prep --> tk --> pagesvg --> fmt
   fmt -->|svg| svg --> out
   fmt -->|png| png --> out
 ```

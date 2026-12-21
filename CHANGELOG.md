@@ -6,7 +6,8 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 
 ## Unreleased
 
-Versions: `sheet-music-mcp-core` 0.3.4; `musicxml-abc-mcp` 0.4.0; `omr-mcp` 0.4.0. The other servers pick the core
+Versions: `sheet-music-mcp-core` 0.3.5; `musicxml-abc-mcp` 0.4.0; `omr-mcp` 0.4.0;
+`render-mcp` 0.4.0 (needs core 0.3.5). The other servers pick the core
 up through their existing bound.
 
 ### Added
@@ -77,6 +78,35 @@ was made. Details per item are in `omr-mcp/docs/remediation-plan.md`.
 - **Known limits.** Pages with the same number of unnamed parts in a different order are matched
   by order without a warning. A single-page result is returned as the engine wrote it.
 
+### render-mcp 0.4.0 (REN-1 to REN-13)
+
+Checked on real rendered output (PDF text and page boxes, PNG pixels, SVG). Details per item are
+in `render-mcp/docs/remediation-plan.md`.
+
+- **Tempo mark.** The note symbol of a tempo mark is drawn in PDF and PNG; it used to be an
+  empty box.
+- **Paper.** PDFs are A4 by default or Letter with `page_size`; before, pages were about
+  476 x 630 mm with varying height. The page carries title, lyricist, composer and arranger when
+  the score has no credits of its own. A system taller than the paper is scaled down to fit.
+- **PNG.** The background is white by default; `background: "transparent"` keeps the old look.
+  Pixel size follows the paper (A4 at 150 dpi is 1240 x 1754 px), so dimensions differ from
+  before. 600 dpi on a very tall page now succeeds.
+- **Scores that used to render blank.** Timewise scores are converted and render. A namespaced
+  root, an empty part list, an undeclared part or a part without measures is `INVALID_INPUT` with
+  a hint; a page with no measure drawn is `PROCESSING_FAILED`.
+- **New parameters.** `parts` and `page_size` on `render_to_pdf` and `render_to_image`;
+  `background` on `render_to_image`.
+- **MuseScore removed.** Verovio is the only backend; a MuseScore binary on `PATH` is no longer
+  used, and `musescore_available` is gone from `list_capabilities`.
+- **`list_capabilities`.** Lists every tool, the app-only tools, the render parameters and the
+  paper sizes.
+- **Responsiveness.** Renders run off the event loop, one at a time.
+- **Files.** Repeated `get_pdf` for one score returns the same `pdf_id` and file. Default-named
+  outputs join the retention sweep (default 30 days).
+- **More tempo units.** Breve and 16th to 128th notes in tempo marks.
+- **Known limits.** A score with its own partial credits (a title only) gets no added composer.
+  A shrunk system is not reported. `get_pdf` is always A4 and takes no `parts` or `measures`.
+
 ### Changed
 
 - **Rehearsal Studio (STU-1, STU-2).** The six server wheels no longer contain the Rehearsal
@@ -87,6 +117,8 @@ was made. Details per item are in `omr-mcp/docs/remediation-plan.md`.
 
 ### Fixed
 
+- core 0.3.5: an inline score with a leading byte order mark or blank lines is accepted, the same
+  as a file (REN-11). `scores.check_score_text` now returns the normalized text.
 - omr: `recognize_sheet_to_file` decodes the engine output before publishing it, so output that
   is not UTF-8 leaves no file behind.
 

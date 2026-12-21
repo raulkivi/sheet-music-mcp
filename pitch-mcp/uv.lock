@@ -1697,7 +1697,7 @@ wheels = [
 
 [[package]]
 name = "sheet-music-mcp-core"
-version = "0.3.4"
+version = "0.3.5"
 source = { editable = "../sheet-music-mcp-core" }
 dependencies = [
     { name = "defusedxml" },
