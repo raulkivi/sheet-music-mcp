@@ -369,6 +369,12 @@ async def list_tools():
     ]
 
 
+async def _off_loop(call, *args, **kwargs):
+    """Run blocking engine work (pitch analysis, music21 parsing, closing a stream) in a worker
+    thread, so other requests are served meanwhile (PIT-7). One place to change the policy."""
+    return await asyncio.to_thread(call, *args, **kwargs)
+
+
 async def _reference_score(arguments: dict, ctx) -> str:
     """The score from `musicxml` or `musicxml_path`, checked like inline MusicXML always was.
 
@@ -452,7 +458,7 @@ async def _analyze_recording(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content("part is required.", "INVALID_INPUT"))
 
     try:
-        result = analyze_recording(audio_path, musicxml, part_id, **_measures(arguments))
+        result = await _off_loop(analyze_recording, audio_path, musicxml, part_id, **_measures(arguments))
         return _result(present_analysis(result))
     except ProcessingError as e:
         return _error(processing_error_content(e))
@@ -471,7 +477,7 @@ async def _load_score(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content("part is required.", "INVALID_INPUT"))
 
     try:
-        result = load_score(musicxml, part_id, **_measures(arguments))
+        result = await _off_loop(load_score, musicxml, part_id, **_measures(arguments))
         return _result(present_session(result, describe_session(result["session_id"])))
     except ProcessingError as e:
         return _error(processing_error_content(e))
@@ -490,8 +496,8 @@ async def _start_practice(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content("part is required.", "INVALID_INPUT"))
 
     try:
-        result = start_practice(
-            musicxml, part_id, tempo_bpm=arguments.get("tempo_bpm"), **_measures(arguments)
+        result = await _off_loop(
+            start_practice, musicxml, part_id, tempo_bpm=arguments.get("tempo_bpm"), **_measures(arguments)
         )
         return _result(present_session(result, describe_session(result["session_id"])))
     except ProcessingError as e:
@@ -567,7 +573,7 @@ async def _stop_monitoring(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content(err, "INVALID_INPUT"))
 
     try:
-        return _result(present_stop(stop_monitoring(session_id)))
+        return _result(present_stop(await _off_loop(stop_monitoring, session_id)))
     except ProcessingError as e:
         return _error(processing_error_content(e))
     except Exception as e:
@@ -603,7 +609,9 @@ async def _push_audio_chunk(arguments: dict, ctx) -> CallToolResult:
         return _error(error_content(err, "INVALID_INPUT"))
 
     try:
-        position = push_audio_chunk(session_id, arguments.get("pcm_b64", ""), arguments.get("sample_rate"))
+        position = await _off_loop(
+            push_audio_chunk, session_id, arguments.get("pcm_b64", ""), arguments.get("sample_rate")
+        )
         return _result(present_pushed_position(position))
     except ProcessingError as e:
         return _error(processing_error_content(e))
