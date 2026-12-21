@@ -1,8 +1,10 @@
-// Phases 2 to 4 of the local Studio host (ui/docs/rehearsal-studio-host-design.md): the built page
+// Phases 2 to 5 of the local Studio host (ui/docs/rehearsal-studio-host-design.md): the built page
 // is opened from the real host's loopback listener, not from the mock host. Its Setup tab lists the
 // servers the host started; a score picked in the browser is uploaded to the host, shown in View
 // and exported as a PDF download; Practice plays the track the host copied from synth-mcp; the
 // Coach listens through the browser's (fake) microphone and pushes its audio through the host.
+// Phase 5: a page image is uploaded and recognized as a long job (repeat, re-run and cancel), an
+// ABC edit becomes the next score version, and two scores are compared; no path crosses the wire.
 // The servers are the Node fake MCP server of the studio-host tests, so no Python is needed. Run
 // `npm run build` first, as for every spec.
 
@@ -10,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { chromium, expect, test, type Page } from "@playwright/test";
 import type { ServerId } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
@@ -24,9 +27,13 @@ import { fakeSpec } from "../../../packages/studio-host/src/testing.ts";
 const RENDER_MCP = fileURLToPath(new URL("../../../../render-mcp", import.meta.url));
 const SCORE = fileURLToPath(new URL("../../../test/fixtures/satb-4bars.musicxml", import.meta.url));
 const PAGE = fileURLToPath(new URL("../../../dist/rehearsal-studio.html", import.meta.url));
+const PHOTO = fileURLToPath(new URL("../../../test/fixtures/recognition-photo.png", import.meta.url));
+const SECOND_SCORE = fileURLToPath(new URL("../../../test/fixtures/repeat-3bars.musicxml", import.meta.url));
 const FAKES: Partial<Record<ServerId, LaunchSpec>> = {
+  "omr-mcp": fakeSpec("omr"),
   "render-mcp": fakeSpec("ok"),
   "synth-mcp": fakeSpec("synth"),
+  "musicxml-abc-mcp": fakeSpec("abc"),
   "pitch-mcp": fakeSpec("pitch"),
   "comparer-mcp": fakeSpec("crash"),
 };
@@ -65,7 +72,7 @@ test("the local host serves the page and its Setup tab shows the servers it star
   await expect(reports.locator('[data-server="synth-mcp"]')).toHaveAttribute("data-status", "ready");
   await expect(reports.locator('[data-server="pitch-mcp"]')).toHaveAttribute("data-status", "ready");
   await expect(reports.locator('[data-server="comparer-mcp"]')).toHaveAttribute("data-status", "unavailable");
-  await expect(reports.locator('[data-server="omr-mcp"]')).toContainText("not configured");
+  await expect(reports.locator('[data-server="omr-mcp"]')).toHaveAttribute("data-status", "ready");
   await expect(reports.locator(".setup-report")).toHaveCount(6);
   await expect(page.locator("#connection-status")).not.toHaveText("Studio is not connected. Open Setup for details.");
   expect(violations).toEqual([]);
@@ -122,11 +129,13 @@ test("a score picked in the browser is uploaded, shown in View and exported as a
 });
 
 /** The tool calls the page sends on its live socket. */
-function liveCalls(page: Page): Array<{ server: string; tool: string; args?: Record<string, unknown> }> {
-  const calls: Array<{ server: string; tool: string; args?: Record<string, unknown> }> = [];
+type LiveCall = { server: string; tool: string; args?: Record<string, unknown>; refs?: Record<string, unknown> };
+
+function liveCalls(page: Page): LiveCall[] {
+  const calls: LiveCall[] = [];
   page.on("websocket", (socket) => {
     socket.on("framesent", ({ payload }) => {
-      const message = JSON.parse(String(payload)) as { type?: string; call?: { server: string; tool: string; args?: Record<string, unknown> } };
+      const message = JSON.parse(String(payload)) as { type?: string; call?: LiveCall };
       if (message.type === "invoke" && message.call !== undefined) calls.push(message.call);
     });
   });
@@ -219,6 +228,172 @@ test("a page from another origin can neither read the API nor open the live sock
     return { api, live };
   }, server.url);
   expect(outcome).toEqual({ api: "blocked", live: "closed" });
+});
+
+// Phase 5 with fake omr-mcp, render-mcp, musicxml-abc-mcp and comparer-mcp: Import through
+// recognition, Edit and Compare in the page, through the host.
+test.describe("Import, Edit and Compare through the host (phase 5)", () => {
+  // Each fake recognition runs for 4 seconds, long enough for the page to cancel it.
+  const WORKFLOW_FAKES: Partial<Record<ServerId, LaunchSpec>> = {
+    "omr-mcp": { ...fakeSpec("omr"), env: { FAKE_RECOGNITION_MS: "4000" } },
+    "render-mcp": fakeSpec("ok"),
+    "musicxml-abc-mcp": fakeSpec("abc"),
+    "comparer-mcp": fakeSpec("comparer"),
+  };
+  let workflowHost: LocalStudioHost;
+  let workflowServer: StudioServer;
+  let workflowRun: string;
+  let serverLog: string[];
+
+  test.beforeAll(async () => {
+    workflowRun = mkdtempSync(join(tmpdir(), "studio-host-e2e-phase5-"));
+    serverLog = [];
+    const logs = new PassThrough();
+    logs.on("data", (chunk) => serverLog.push(...String(chunk).split("\n")));
+    const pool = new ServerPool({
+      resolve: (id) => WORKFLOW_FAKES[id],
+      connect: stdioConnector({ startTimeoutMs: 10_000, serverLogs: logs }),
+    });
+    workflowHost = new LocalStudioHost({ pool, store: ReferenceStore.create(workflowRun) });
+    workflowServer = await startStudioServer({ host: workflowHost, page: readFileSync(PAGE, "utf8") });
+  });
+
+  test.afterAll(async () => { // codespell:ignore afterall
+    await workflowServer?.close();
+    await workflowHost?.stop();
+    if (workflowRun !== undefined) rmSync(workflowRun, { recursive: true, force: true });
+  });
+
+  /** Every text frame the page sends on its live socket. */
+  function sentFrames(page: Page): string[] {
+    const frames: string[] = [];
+    page.on("websocket", (socket) => socket.on("framesent", ({ payload }) => frames.push(String(payload))));
+    return frames;
+  }
+
+  /** Every request body and answer of the HTTP API, as text. */
+  function apiTraffic(page: Page): string[] {
+    const traffic: string[] = [];
+    page.on("response", async (response) => {
+      if (!response.url().includes("/api/")) return;
+      const request = response.request();
+      if (request.postData() !== null && !response.url().includes("/api/import")) traffic.push(request.postData() ?? "");
+      traffic.push(await response.text().catch(() => ""));
+    });
+    page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => traffic.push(String(payload))));
+    return traffic;
+  }
+
+  function expectPathFree(texts: readonly string[]): void {
+    for (const text of texts) {
+      expect(text).not.toMatch(/"\/(?:home|tmp|root|Users|var|srv)\//);
+      expect(text).not.toContain("file:");
+      expect(text).not.toMatch(/data:image|data:application/);
+      expect(text).not.toMatch(/fake-job-|fake-diff-|fake-abc-|fake-preview-/);
+    }
+  }
+
+  async function choosePages(page: Page): Promise<void> {
+    await page.getByRole("tab", { name: "Import" }).click();
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Choose page images" }).click();
+    await (await chooser).setFiles(PHOTO);
+    await expect(page.locator("#recognition-sources")).toContainText("recognition-photo.png");
+  }
+
+  test("a page image is uploaded and recognized as a job, repeated, re-run with Audiveris and accepted, with no path on the wire", async ({ page }) => {
+    test.setTimeout(90_000);
+    const violations = cspViolations(page);
+    const calls = liveCalls(page);
+    const frames = sentFrames(page);
+    const traffic = apiTraffic(page);
+    await page.goto(workflowServer.url);
+    await choosePages(page);
+
+    await page.getByRole("button", { name: "Recognize pages" }).click();
+    await expect(page.locator("#recognition-status")).toContainText("Recognition completed", { timeout: 30_000 });
+    // Repeat: the same pages again start a new job.
+    await page.getByRole("button", { name: "Recognize pages" }).click();
+    await expect(page.locator("#recognition-status")).toContainText("Recognition completed", { timeout: 30_000 });
+    // Re-run: the same pages with the other engine.
+    await page.getByRole("tab", { name: "Review", exact: true }).click();
+    await expect(page.locator("#recognition-photo")).toBeVisible();
+    await page.getByRole("button", { name: "Recognize with Audiveris" }).click();
+    await expect(page.locator("#recognition-status")).toContainText("Recognition completed", { timeout: 30_000 });
+    await page.getByRole("button", { name: "Accept and practice" }).click();
+    await expect(page.getByRole("tab", { name: "Practice" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#active-score")).toContainText("version 1");
+
+    const starts = calls.filter((call) => call.tool === "start_recognition");
+    expect(starts.map((call) => call.args?.engine)).toEqual(["oemer", "oemer", "audiveris"]);
+    for (const start of starts) {
+      expect(start.args).not.toHaveProperty("images");
+      expect(start.refs?.images).toHaveLength(1);
+    }
+    expect(calls.map((call) => call.tool)).toEqual(expect.arrayContaining(["get_recognition_job", "get_recognized_score", "get_source_preview"]));
+    // Job ids the page held are the host's own.
+    for (const call of calls.filter((call) => typeof call.args?.job_id === "string")) expect(call.args?.job_id).toMatch(/^job-[0-9a-f]{32}$/);
+    expectPathFree(frames);
+    expectPathFree(traffic);
+    expect(violations).toEqual([]);
+  });
+
+  test("canceling a recognition cancels the job on omr-mcp, and closing the page cancels a running one", async ({ page }) => {
+    test.setTimeout(60_000);
+    const calls = liveCalls(page);
+    await page.goto(workflowServer.url);
+    await choosePages(page);
+    await page.getByRole("button", { name: "Recognize pages" }).click();
+    await expect(page.locator("#recognition-cancel")).toBeEnabled();
+    await page.getByRole("button", { name: "Cancel recognition" }).click();
+    await expect(page.locator("#recognition-status")).toContainText("canceled");
+    expect(calls.map((call) => call.tool)).toContain("cancel_recognition");
+    await expect.poll(() => serverLog.filter((line) => line.startsWith("canceled=")).length).toBeGreaterThan(0);
+
+    const before = serverLog.filter((line) => line.startsWith("canceled=")).length;
+    await page.getByRole("button", { name: "Recognize pages" }).click();
+    await expect(page.locator("#recognition-cancel")).toBeEnabled();
+    await page.close();
+    await expect.poll(() => serverLog.filter((line) => line.startsWith("canceled=")).length, { timeout: 10_000 }).toBeGreaterThan(before);
+  });
+
+  test("an ABC edit becomes the next version of the score, and two scores are compared", async ({ page }) => {
+    test.setTimeout(90_000);
+    const violations = cspViolations(page);
+    const calls = liveCalls(page);
+    const frames = sentFrames(page);
+    const traffic = apiTraffic(page);
+    await page.goto(workflowServer.url);
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Add scores" }).click();
+    await (await chooser).setFiles([SCORE, SECOND_SCORE]);
+    await chooseScore(page, /satb-4bars|Practice SATB/);
+    await page.locator("#context-part").selectOption("P1");
+
+    await page.getByRole("tab", { name: "Edit" }).click();
+    await page.getByRole("button", { name: "Load ABC" }).click();
+    await page.getByRole("button", { name: "Full text" }).click();
+    const abc = page.locator("#edit-abc");
+    await expect(abc).not.toHaveValue("");
+    await abc.fill((await abc.inputValue()).replace("d2", "f2"));
+    await expect(page.locator("#edit-validation")).toHaveText("Valid ABC");
+    await page.getByRole("button", { name: "Accept selected hunks" }).click();
+    await expect(page.locator("#edit-status")).toContainText("Accepted 1 of 1");
+    await expect(page.locator("#active-score")).toContainText("version 2");
+    const apply = calls.find((call) => call.tool === "apply_abc_edit");
+    expect(apply?.args?.return).toBe("inline");
+
+    await page.getByRole("tab", { name: "Compare" }).click();
+    await page.locator("#compare-counterpart").selectOption({ label: "repeat-3bars" });
+    await page.getByRole("button", { name: "Compare editions" }).click();
+    await expect(page.locator("#compare-differences > li")).toHaveCount(1, { timeout: 30_000 });
+    const tools = calls.map((call) => call.tool);
+    expect(tools).toEqual(expect.arrayContaining(["musicxml_to_abc", "validate_abc", "apply_abc_edit", "compare_scores", "get_diff_scores"]));
+    for (const call of calls.filter((call) => call.tool === "get_diff_scores")) expect(call.args?.diff_id).toMatch(/^ref-[0-9a-f]{32}$/);
+    expectPathFree(frames);
+    expect(traffic.join("\n")).not.toMatch(/fake-diff-|fake-abc-|\/fake\/output/);
+    expect(violations).toEqual([]);
+  });
 });
 
 // The phase 3 exit check with the real render-mcp from this checkout. Skipped unless uv is on PATH

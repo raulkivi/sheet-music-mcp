@@ -19,6 +19,14 @@
 //               pushed audio only, push_audio_chunk answers a position at once, list_sessions and
 //               stop_monitoring; prints "stopped=<session>" on stderr for each stopped session.
 //               Pushed audio is never written anywhere.
+//   omr         stands in for omr-mcp: start_recognition takes data URLs only (a path is refused),
+//               a job runs for about a second (RECOGNITION_MS), then get_recognized_score answers a
+//               one-part score and get_source_preview a small JPEG; cancel_recognition prints
+//               "canceled=<job>" on stderr. health_check reports the Audiveris and PDF rows ok.
+//   abc         stands in for musicxml-abc-mcp: musicxml_to_abc, validate_abc (an ABC with "?" is
+//               invalid) and apply_abc_edit, which answers the edited score inline only
+//   comparer    stands in for comparer-mcp: compare_scores answers one change and a diff_id, and
+//               get_diff_scores the two scores it compared
 
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -205,9 +213,153 @@ function pitchToolResult(id, name, args) {
   return false;
 }
 
+// A one-part score, as a recognition would produce it.
+const RECOGNIZED = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <work><work-title>Recognized page</work-title></work>
+  <part-list><score-part id="P1"><part-name>Soprano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><type>half</type></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><type>half</type></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>
+`;
+// A 1 x 1 JPEG.
+const PREVIEW = Buffer.from(
+  "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=",
+  "base64",
+);
+const RECOGNITION_MS = Number(process.env.FAKE_RECOGNITION_MS ?? 1000);
+const jobs = new Map();
+let jobCount = 0;
+
+function jobStatus(jobId, job) {
+  const done = job.state === "running" && Date.now() - job.started >= RECOGNITION_MS;
+  if (done) job.state = "succeeded";
+  const body = { job_id: jobId, state: job.state, progress: job.state === "succeeded" ? job.total : 0, total: job.total, message: job.state === "succeeded" ? "Recognition completed." : job.state === "canceled" ? "Recognition canceled; its result cannot be published." : "Recognition started." };
+  if (job.state === "succeeded") {
+    Object.assign(body, {
+      metadata: { engine: job.engine, staves_detected: 1, page_count: job.total, staff_systems_estimate: 1 },
+      pages: Array.from({ length: job.total }, (_, index) => ({ index: index + 1, status: "ok", has_preview: true })),
+      warnings: [],
+    });
+  }
+  return body;
+}
+
+function omrToolResult(id, name, args) {
+  if (name === "start_recognition") {
+    const images = args?.images;
+    if (!Array.isArray(images) || images.length === 0 || !images.every((image) => typeof image === "string" && image.startsWith("data:"))) {
+      toolError(id, "The fake omr server takes data URLs only.", "INVALID_INPUT");
+      return true;
+    }
+    jobCount += 1;
+    const jobId = `fake-job-${jobCount}`;
+    jobs.set(jobId, { state: "running", started: Date.now(), total: images.length, engine: args.engine ?? "oemer" });
+    structured(id, { job_id: jobId, state: "queued" });
+    return true;
+  }
+  if (!TOOLS.omr.includes(name)) return false;
+  const job = jobs.get(args?.job_id);
+  if (job === undefined) {
+    toolError(id, "Unknown or expired recognition job_id", "INVALID_PARAMETER");
+    return true;
+  }
+  if (name === "get_recognition_job") {
+    structured(id, jobStatus(args.job_id, job));
+    return true;
+  }
+  if (name === "cancel_recognition") {
+    if (job.state === "running") job.state = "canceled";
+    process.stderr.write(`canceled=${args.job_id}\n`);
+    structured(id, jobStatus(args.job_id, job));
+    return true;
+  }
+  jobStatus(args.job_id, job);
+  if (job.state !== "succeeded") {
+    toolError(id, `Recognition job is ${job.state}.`, "PROCESSING_FAILED");
+    return true;
+  }
+  if (name === "get_recognized_score") {
+    structured(id, { job_id: args.job_id, musicxml: RECOGNIZED });
+    return true;
+  }
+  if (name === "get_source_preview") {
+    chunk(id, `fake-preview-${args.job_id}`, PREVIEW, args);
+    return true;
+  }
+  return false;
+}
+
+const ABC = "X:1\nT:Recognized page\nM:4/4\nL:1/4\nK:C\nc2 d2 | e4 |]\n";
+
+function abcToolResult(id, name, args) {
+  if (name === "musicxml_to_abc") {
+    structured(id, { abc: ABC, abc_id: "fake-abc-1", applies_to_score: true, parts_included: [String(args?.part ?? "P1")], warnings: [] });
+    return true;
+  }
+  if (name === "validate_abc") {
+    const valid = !String(args?.abc ?? "").includes("?");
+    structured(id, { valid, errors: valid ? [] : [{ line: 1, column: 1, message: 'unexpected "?"' }], warnings: [] });
+    return true;
+  }
+  if (name === "apply_abc_edit") {
+    if (args?.return !== "inline") {
+      textResult(id, { musicxml_path: "/fake/output/scores/abc-edit.musicxml", score_summary: {} });
+      return true;
+    }
+    const edited = String(args?.musicxml ?? "").replace("</score-partwise>", "<!-- edited --></score-partwise>");
+    textResult(id, { musicxml: edited, part: args.part, measures: args.measures, measures_replaced: 1, warnings: [] });
+    return true;
+  }
+  return false;
+}
+
+const diffs = new Map();
+
+function comparerToolResult(id, name, args) {
+  if (name === "compare_scores") {
+    const diffId = `fake-diff-${diffs.size + 1}`;
+    diffs.set(diffId, { reference: String(args?.reference_xml ?? ""), target: String(args?.target_xml ?? "") });
+    const changes = [{
+      part_id: "P1",
+      part_name: "Soprano",
+      measure_number: 1,
+      beat: 1,
+      voice: 1,
+      operation: "PITCH_CHANGE",
+      reference: { pitch: "D5", duration: 1, is_rest: false },
+      target: { pitch: "E5", duration: 1, is_rest: false },
+    }];
+    const summary = { parts_matched: 1, total_notes_compared: 3, notes_identical: 2, notes_pitch_changed: 1 };
+    structured(id, { detail: args?.detail ?? "summary", diff_id: diffId, similarity_score: 0.9, summary, changes, count: 1, total_changes: 1, truncated: false, warnings: [] });
+    return true;
+  }
+  if (name === "get_diff_scores") {
+    const diff = diffs.get(args?.diff_id);
+    if (diff === undefined) {
+      toolError(id, "Unknown diff_id", "INVALID_PARAMETER");
+      return true;
+    }
+    structured(id, { diff_id: args.diff_id, legend: { PITCH_CHANGE: "#d62728" }, reference_musicxml: diff.reference, target_musicxml: diff.target });
+    return true;
+  }
+  return false;
+}
+
 function appToolResult(id, name, args) {
   if (mode === "synth") return synthToolResult(id, name, args);
   if (mode === "pitch") return pitchToolResult(id, name, args);
+  if (mode === "omr") return omrToolResult(id, name, args);
+  if (mode === "abc") return abcToolResult(id, name, args);
+  if (mode === "comparer") return comparerToolResult(id, name, args);
   if (name === "render_page_svg") {
     structured(id, { page: 1, page_count: 1, svg: SVG });
     return true;
@@ -248,7 +400,10 @@ function toolResult(id, name, args) {
     });
     return;
   }
-  const report = { status: "ready", checks: [{ name: "fake engine", status: "ok" }] };
+  const report =
+    mode === "omr"
+      ? { status: "ready", checks: [{ name: "oemer", status: "ok" }, { name: "Audiveris (optional)", status: "ok" }, { name: "PDF pages (optional)", status: "ok" }] }
+      : { status: "ready", checks: [{ name: "fake engine", status: "ok" }] };
   send({
     jsonrpc: "2.0",
     id,
@@ -260,6 +415,9 @@ const TOOLS = {
   ok: ["render_page_svg", "get_pdf", "read_pdf_chunk"],
   synth: ["synthesize", "read_audio_chunk", "get_score_xml"],
   pitch: ["load_score", "start_monitoring", "push_audio_chunk", "list_sessions", "stop_monitoring", "get_score_for_session"],
+  omr: ["start_recognition", "get_recognition_job", "cancel_recognition", "get_recognized_score", "get_source_preview"],
+  abc: ["musicxml_to_abc", "validate_abc", "apply_abc_edit"],
+  comparer: ["compare_scores", "get_diff_scores"],
 };
 
 const APPS_EXTENSION = "io.modelcontextprotocol/ui";
