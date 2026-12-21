@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Approved by the owner on 2026-12-21 (option C). Phase 0 in progress.
+**Status:** Approved by the owner on 2026-12-21 (option C). Phase 0 is done; phase 1 has not started.
 
 This document closes the design part of STU-6 in the
 [Rehearsal Studio remediation plan](rehearsal-studio-remediation-plan.md). It proposes how to

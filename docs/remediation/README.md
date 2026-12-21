@@ -2,7 +2,7 @@
 
 **Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
-**Status:** Proposed. No item is implemented yet.
+**Status:** In progress. Done so far: Core C1 to C5, C7 and C8; omr OMR-6; render REN-8; release Q1 and Q2; Studio STU-1 and STU-2. See [CHANGELOG.md](../../CHANGELOG.md).
 
 ## Purpose
 
