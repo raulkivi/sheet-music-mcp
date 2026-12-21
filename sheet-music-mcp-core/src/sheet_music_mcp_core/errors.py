@@ -14,8 +14,17 @@ _logger = logging.getLogger(__name__)
 # A quoted string that starts like a path, then an unquoted absolute path, home path, Windows path
 # or file URI. "4/4", "and/or" and the path of an http URL are not preceded by a separator.
 _QUOTED_PATH = re.compile(r"""(['"])(?:file://|[A-Za-z]:[\\/]|\\\\|~[\\/]|/)[^'"\n]*\1""")
+# A bare path may hold spaces. After its first word it runs on over each following word that
+# holds a separator (a folder such as "My Scores/"), and then over up to three plain words when
+# the last one ends like a score, audio or image file ("Ave Maria.musicxml").
+_WORD = r"""[^\s'"<>|,;()\[\]]"""
+_PLAIN = r"""[^\s'"<>|,;()\[\]\\/]"""
+_FILE_END = r"(?:musicxml|mxl|xml|abc|mid|midi|wav|mp3|flac|ogg|sf2|pdf|png|jpe?g|svg|json|txt)\b"
 _BARE_PATH = re.compile(
-    r"""file://\S*|(?<![\w.:/\\~-])(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|/(?=[\w.~-]))[^\s'"<>|,;()\[\]]*"""
+    r"""file://\S*|(?<![\w.:/\\~-])(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|/(?=[\w.~-]))"""
+    + _WORD + "*"
+    + "(?: " + _WORD + r"*[\\/]" + _WORD + "*)*"
+    + "(?:(?: " + _PLAIN + "+){0,2} " + _PLAIN + r"*\." + _FILE_END + ")?"
 )
 
 

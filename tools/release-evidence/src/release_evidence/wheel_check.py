@@ -72,6 +72,10 @@ _LIST = textwrap.dedent(
 )
 
 
+# Creating the environment and installing may download packages; a hung step must not run on.
+_STEP_TIMEOUT_S = 600
+
+
 def smoke_installed(wheel: Path, server: str, pages: list[str], extra: list[Path] = ()) -> list[str]:
     """Install into a clean environment and look at what the running server offers.
 
@@ -86,10 +90,18 @@ def smoke_installed(wheel: Path, server: str, pages: list[str], extra: list[Path
         python = scripts / ("python.exe" if sys.platform == "win32" else "python")
         # cwd is the empty temp folder: no pyproject, no uv sources, so the core comes from PyPI.
         for command in (["uv", "venv", "--quiet", str(env)], ["uv", "pip", "install", "--quiet", "--python", str(python), str(wheel), *map(str, extra)]):
-            done = subprocess.run(command, cwd=tmp, capture_output=True, text=True)
+            try:
+                done = subprocess.run(command, cwd=tmp, capture_output=True, text=True, timeout=_STEP_TIMEOUT_S)
+            except subprocess.TimeoutExpired:
+                return [f"{' '.join(command[:3])} did not finish within {_STEP_TIMEOUT_S} s"]
             if done.returncode != 0:
                 return [f"{' '.join(command[:3])} failed: {done.stderr.strip()[-600:]}"]
-        imported = subprocess.run([str(python), "-I", "-c", f"import {package}.server"], cwd=tmp, capture_output=True, text=True)
+        try:
+            imported = subprocess.run(
+                [str(python), "-I", "-c", f"import {package}.server"], cwd=tmp, capture_output=True, text=True, timeout=120
+            )
+        except subprocess.TimeoutExpired:
+            return [f"import {package}.server did not finish within 120 s"]
         if imported.returncode != 0:
             return [f"import {package}.server failed: {imported.stderr.strip()[-600:]}"]
         listed = subprocess.run(
