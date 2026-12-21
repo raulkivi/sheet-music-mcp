@@ -28,7 +28,7 @@ flowchart TD
   assets["<b>render_mcp/ui/assets/</b><br/>score-viewer.html, setup-doctor.html<br/>built in ui/, gitignored, packaged by hatch"]
   presenter["<b>presenter.py</b><br/>present_pdf()<br/>present_image()<br/>present_page_svg()<br/>*_OUTPUT_SCHEMA"]
   engine["<b>engine.py</b><br/>render_to_pdf()<br/>render_to_image()<br/>print_options()<br/>page_layout()<br/>SvgPageRenderer"]
-  prep["<b>score_check.py, part_filter.py, score_header.py</b><br/>renderable_score(), keep_parts(), with_header_credits()"]
+  prep["<b>score_check.py, part_filter.py, score_ids.py, score_header.py</b><br/>renderable_score(), keep_parts(), with_safe_ids(), with_header_credits()"]
   page["<b>paper.py, smufl_outlines.py</b><br/>fit_to_paper(), outline_text_glyphs()"]
   cairo["<b>cairo_output.py</b><br/>svg_to_pdf(), svg_to_png()"]
   reuse["<b>pdf_reuse.py</b><br/>ReusedPdfs"]
@@ -116,10 +116,10 @@ All rendering logic. No MCP imports.
 | `detect_backend()` | `"verovio"` when Verovio imports, else `None` (the only backend; MuseScore was removed, REN-12) |
 | `verovio_available()` | True if verovio importable |
 | `print_options(page_size)` | Verovio options for PDF and PNG: the paper in 0.1 mm units (`PAGE_SIZES`: A4 2100 x 2970, Letter 2159 x 2794), `adjustPageHeight`, `header: "auto"`, `footer: "none"` |
-| `render_to_pdf(musicxml, output_path, measures=None, *, parts, page_size, committer)` | `renderable_score` -> `keep_parts` -> `select_measures`, then Verovio -> one PDF page per SVG -> pypdf merge |
+| `render_to_pdf(musicxml, output_path, measures=None, *, parts, page_size, committer)` | `renderable_score` -> `keep_parts` -> `select_measures` -> `with_safe_ids` (`prepared_score`), then Verovio -> one PDF page per SVG -> pypdf merge |
 | `render_to_image(musicxml, page, fmt, dpi, output_path, measures=None, *, background, parts, page_size, committer)` | The same preparation, then one page as SVG or PNG |
 | `page_layout(container_width, zoom)` | Verovio `scale`, `pageWidth`, `pageHeight` for a viewer width and zoom; mirrors `ui/packages/kit/src/score/paging.ts` `layoutFor()` (JavaScript rounding) |
-| `SvgPageRenderer.render(musicxml, page, width_px, zoom, text_font="embedded")` | One page as SVG for the Score Viewer; keeps the last score parsed (see below); `text_font="system"` runs the SVG through `smufl_text` |
+| `SvgPageRenderer.render(musicxml, page, width_px, zoom, text_font="embedded")` | One page as SVG for the Score Viewer; reads the score through `renderable_score` and `with_safe_ids`; keeps the last score parsed (see below); `text_font="system"` runs the SVG through `smufl_text` |
 | `_drawn_page(tk, page, page_size)` | One page's SVG fitted to the paper; `PROCESSING_FAILED` when Verovio drew no measure |
 | `_get_image_dimensions(image_path)` | Get width/height via PIL Image.size |
 
@@ -129,6 +129,7 @@ The helpers below are pure (no `mcp`; Verovio only where named):
 |--------|----------|-------------|
 | `score_check.py` | `renderable_score(text)` | Timewise -> partwise; `INVALID_INPUT` with a hint for a namespaced root, an empty part list, an undeclared part or a part without measures (REN-3) |
 | `part_filter.py` | `keep_parts(text, parts)` | Keeps the parts the core resolver picks (`PartSelectionError`, `INVALID_PARAMETER`, for no match); `None` returns the text |
+| `score_ids.py` | `with_safe_ids(text)`, `rewrite_ids(root)` | Drawn ids become `mx-` plus `[A-Za-z0-9_-]` (bounded, unique); unsafe part and instrument ids are rewritten alike wherever named, safe ones kept; returns the text unchanged when nothing changes. `rewrite_ids` returns `{score id: new id}`. Verovio copies drawn ids into SVG `id` and `class`, and aborts on quotes in part or tie ids (FR-3d) |
 | `score_header.py` | `with_header_credits(text)` | Adds `<credit>` elements for title, lyricist, composer and arranger when the score has none, so Verovio's header shows them (REN-6) |
 | `paper.py` | `fit_to_paper(svg, w, h)` | Wraps a page in a paper-sized SVG, centered, scaled down when a system is taller than the paper (REN-6, REN-10) |
 | `smufl_outlines.py` | `outline_text_glyphs(svg)` | Replaces each Leipzig text-font glyph with its outline path from Verovio's `data/Leipzig/` (REN-1); `MissingGlyphError` (`PROCESSING_FAILED`) for a glyph without one |
@@ -183,7 +184,7 @@ flowchart TD
   request["call_tool render_to_pdf<br/>musicxml or musicxml_path, measures?, parts?, page_size?"]
   load["references.load_score<br/>size limit, safe parse"]
   path["utils.generate_pdf_path"]
-  prep["renderable_score -> keep_parts -> select_measures"]
+  prep["renderable_score -> keep_parts -> select_measures -> with_safe_ids"]
   tk["Verovio toolkit<br/>print_options(page_size), with_header_credits"]
   pagesvg["per page: renderToSVG -> fit_to_paper -> outline_text_glyphs"]
   pdf["cairo_output.svg_to_pdf, units_per_inch = 254"]
@@ -198,7 +199,7 @@ flowchart TD
 flowchart TD
   request["call_tool render_to_image<br/>page, format, dpi, background?, measures?, parts?, page_size?"]
   check["utils: validate_dpi, validate_page,<br/>validate_image_format, validate_background"]
-  prep["renderable_score -> keep_parts -> select_measures"]
+  prep["renderable_score -> keep_parts -> select_measures -> with_safe_ids"]
   tk["Verovio toolkit, page in range?"]
   pagesvg["renderToSVG(page) -> fit_to_paper -> outline_text_glyphs"]
   fmt{"format"}
@@ -413,7 +414,7 @@ render-mcp/
 │       ├── presenter.py  ← content + structuredContent, output schemas
 │       ├── health.py     ← health checks mapped to the shared report
 │       ├── engine.py     ← Rendering logic (Verovio, cairosvg, pypdf, viewer pages)
-│       ├── score_check.py, part_filter.py, score_header.py  ← score preparation (pure)
+│       ├── score_check.py, part_filter.py, score_ids.py, score_header.py  ← score preparation (pure)
 │       ├── paper.py, smufl_outlines.py, cairo_output.py      ← page fitting, glyph outlines, cairosvg
 │       ├── smufl_text.py, smufl-text-map.json                ← viewer text_font="system"
 │       ├── pdf_reuse.py  ← get_pdf reuse by score hash
@@ -436,7 +437,7 @@ render-mcp/
     ├── test_health_report.py      ← engine status → health report
     ├── test_health_mapping.py     ← health_check structuredContent, schema, Setup Doctor link
     ├── test_mcp_protocol.py, test_result_content.py, test_tool_metadata.py, test_server_json.py
-    ├── test_score_check.py, test_part_filter.py, test_score_header.py, test_paper.py
+    ├── test_score_check.py, test_part_filter.py, test_score_ids.py, test_score_header.py, test_paper.py
     ├── test_smufl_outlines.py     ← outlines on real Verovio SVG, cairosvg pen hook
     ├── test_event_loop.py         ← renders leave the event loop free (REN-4)
     ├── test_output_retention.py   ← default outputs ledgered, output_path never (REN-9)

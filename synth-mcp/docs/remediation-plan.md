@@ -82,6 +82,7 @@ rendered audio (`tests/test_remediation_audio.py`, integration).
 | SYN-11 | Fixed. music21 exported chord symbols as full chords, not zero-length notes; they are removed. | synth: do not play chord symbols (SYN-11) |
 | SYN-12 | Fixed. Version through the binding's `fluid_version`. | synth: read the FluidSynth version from the library binding (SYN-12) |
 | SYN-13 | Not reproduced: the core artifact store (C3) already deletes generated WAVs after the retention age and never a caller's file; expiry of an `audio_id` alone deletes nothing, by the core's design, so this plan row's test does not apply. Pinned with tests. | synth: pin the retention of generated WAVs (SYN-13, not reproduced) |
+| Follow-up: `_store_clip` | Fixed. It caught every exception; now only the store's `ArtifactError` and `OSError` degrade to a clip offered by path (logged), anything else propagates and the core wiring returns `PROCESSING_FAILED`. Added tests that an `output_path` outside the root, a symlinked file and a symlinked folder leading out are refused and never stored (already refused before). | synth: degrade only on store errors when offering the clip by id |
 
 Improvements done: real-audio clipping check (four parts at gain 2.0: peak about 0.90 with
 TimGM6mb, 0.97 to 0.98 with FluidR3_GM, no clipping; no limiter added), the CC7 curve documented
