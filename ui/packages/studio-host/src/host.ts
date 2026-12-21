@@ -39,6 +39,7 @@ import { checkCoachCall, CoachScope, CoachSessionCap, LISTING_TOOL, needsScope, 
 import { MAX_ARGS_BYTES, planCall, type CallPlan } from "./callPlan.ts";
 import { stdioConnector, type Connector, type ServerConnection, type StdioConnectorOptions, type ToolCallResult } from "./connection.ts";
 import { launchSpec, type HostConfig } from "./launchConfig.ts";
+import { keepAll } from "./keepScores.ts";
 import type { ScoreLibrary } from "./library.ts";
 import { ServerPool } from "./pool.ts";
 import { publicMessage } from "./publicMessage.ts";
@@ -218,18 +219,9 @@ export class LocalStudioHost implements StudioHost, StudioUploads, StudioLibrary
   #keep(references: readonly StudioReference[], contents: readonly Uint8Array[]): StudioError | undefined {
     const library = this.#library;
     if (library === undefined) return undefined;
-    const kept: string[] = [];
-    for (const [index, reference] of references.entries()) {
-      try {
-        library.add(reference, contents[index]!, this.#clock());
-        kept.push(reference.id);
-      } catch (error) {
-        for (const id of kept) library.remove(id);
-        for (const forgotten of references) this.#store.forget(forgotten.id);
-        return error instanceof Error && error.name === "LibraryFull" ? libraryFull(library) : NOT_KEPT;
-      }
-    }
-    return undefined;
+    const outcome = keepAll(library, references, contents, this.#clock(), (id) => this.#store.forget(id));
+    if (outcome === "kept") return undefined;
+    return outcome === "full" ? libraryFull(library) : NOT_KEPT;
   }
 
   /** One tool call through the limiter. Rejects with CallRefused or the call's own error. */
