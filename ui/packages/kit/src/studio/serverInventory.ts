@@ -485,7 +485,6 @@ export const SERVER_INVENTORY: Readonly<Record<ServerId, ServerContract>> = {
           "part_name",
         ],
         delivery: STRUCTURED,
-        ui: "ui://pitch/practice-coach",
         alternatives: [PART_ALTERNATIVE, SCORE_ALTERNATIVE],
       },
       {
@@ -597,7 +596,6 @@ export const SERVER_INVENTORY: Readonly<Record<ServerId, ServerContract>> = {
         optional: ["reference_xml", "reference_path", "target_xml", "target_path", "options"],
         results: ["part_diffs", "similarity_score", "summary"],
         delivery: STRUCTURED,
-        ui: "ui://comparer/diff-viewer",
         deprecated: true,
         alternatives: COMPARISON_ALTERNATIVES,
       },
@@ -608,7 +606,6 @@ export const SERVER_INVENTORY: Readonly<Record<ServerId, ServerContract>> = {
         optional: ["options"],
         results: ["part_diffs", "similarity_score", "summary"],
         delivery: STRUCTURED,
-        ui: "ui://comparer/diff-viewer",
         deprecated: true,
       },
       {
@@ -638,7 +635,6 @@ export const SERVER_INVENTORY: Readonly<Record<ServerId, ServerContract>> = {
         optional: ["reference_xml", "reference_path", "target_xml", "target_path", "options"],
         results: ["report", "similarity_score"],
         delivery: STRUCTURED,
-        ui: "ui://comparer/diff-viewer",
         deprecated: true,
         alternatives: COMPARISON_ALTERNATIVES,
       },
