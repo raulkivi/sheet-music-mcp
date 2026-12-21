@@ -100,16 +100,12 @@ describe("Studio recognition workflow", () => {
     );
     expect(starts).toHaveLength(2);
     expect(starts.map((call) => call.args?.engine)).toEqual(["oemer", "audiveris"]);
-    expect(starts.map((call) => call.args?.images)).toEqual([
-      [
-        "data:image/png;base64,cGFnZS1pbWFnZTE=",
-        "data:image/jpeg;base64,cGFnZS1pbWFnZTI=",
-      ],
-      [
-        "data:image/png;base64,cGFnZS1pbWFnZTE=",
-        "data:image/jpeg;base64,cGFnZS1pbWFnZTI=",
-      ],
+    // The pages go by reference; the host supplies their bytes, so the page never re-sends them.
+    expect(starts.map((call) => call.refs?.images)).toEqual([
+      [first.id, second.id],
+      [first.id, second.id],
     ]);
+    expect(starts.every((call) => call.args?.images === undefined)).toBe(true);
     expect(ui.sources).toBe(2);
   });
 
@@ -137,7 +133,7 @@ describe("Studio recognition workflow", () => {
     ).toContain("omr-mcp/get_recognized_score");
   });
 
-  it("sends short image bytes as an explicit inline form", async () => {
+  it("names the pages by reference, never by their bytes, and never reads them back", async () => {
     const host = new FakeStudioHost();
     const source = host.seed("source-image", "tiny.png", {
       encoding: "base64",
@@ -150,7 +146,48 @@ describe("Studio recognition workflow", () => {
     const start = host.calls.find(
       (call) => call.target === "omr-mcp/start_recognition",
     );
-    expect(start?.args?.images).toEqual(["data:image/png;base64,/w=="]);
+    expect(start?.refs).toEqual({ images: [source.id] });
+    expect(start?.args).toEqual({ engine: "oemer" });
+    expect(host.calls.some((call) => call.method === "read" && call.target === source.id)).toBe(false);
+  });
+
+  it("shows the page preview the host answers as an image reference", async () => {
+    const host = new FakeStudioHost({
+      answers: {
+        "omr-mcp/get_source_preview": {
+          id: "preview-reference",
+          server: "omr-mcp",
+          tool: "get_source_preview",
+          data: { job_id: "job-1", page: 1 },
+          produces: [{ kind: "source-image", mediaType: "image/jpeg", content: { encoding: "base64", base64: "/9j/4AAQ" } }],
+        },
+      },
+    });
+    const source = host.seed("source-image", "page.png", { encoding: "base64", base64: "/w==" }, "image/png");
+    const { recognition, ui } = controller(host);
+
+    await recognition.start([source], "oemer");
+
+    expect(ui.photo).toMatch(/^data:image\/jpeg;base64,/);
+    expect(host.calls.filter((call) => call.target === "omr-mcp/get_source_preview")).toHaveLength(1);
+  });
+
+  it("forgets a saved job the host no longer knows, after a reload", async () => {
+    const host = new FakeStudioHost({
+      answers: {
+        "omr-mcp/get_recognition_job": {
+          failure: { code: "RESOURCE_NOT_FOUND", error: "This recognition is not known on this page's connection." },
+        },
+      },
+    });
+    const source = host.seed("source-image", "page.png", { encoding: "base64", base64: "/w==" }, "image/png");
+    const { recognition, store, ui } = controller(host);
+    store.save({ jobId: "job-old", sources: [source], engine: "oemer" });
+
+    await recognition.restore();
+
+    expect(store.value).toBeUndefined();
+    expect(ui.status.at(-1)).toContain("not known");
   });
 
   it("does not accept a result whose score has no recognized parts", async () => {
@@ -319,14 +356,15 @@ describe("Studio recognition workflow", () => {
       expect(host.calls.some((call) => call.target === "omr-mcp/start_recognition")).toBe(false);
     });
 
-    it("sends a PDF as a base64 data URL like a page image", async () => {
+    it("sends a PDF by reference like a page image", async () => {
       const host = pdfHost();
       const { recognition } = controller(host);
+      const pdf = handout(host);
 
-      await recognition.start([handout(host)], "oemer");
+      await recognition.start([pdf], "oemer");
 
       const start = host.calls.find((call) => call.target === "omr-mcp/start_recognition");
-      expect(start?.args?.images).toEqual(["data:application/pdf;base64,JVBERi0xLjQK"]);
+      expect(start?.refs).toEqual({ images: [pdf.id] });
     });
 
     it("reads the page being recognized from page_sources while the job runs", async () => {

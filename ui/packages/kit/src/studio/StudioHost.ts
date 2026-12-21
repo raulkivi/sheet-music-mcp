@@ -91,12 +91,13 @@ export interface InvokeOptions extends RequestOptions {
 /**
  * One tool call. `args` holds plain values; `refs` names inputs whose content the host supplies
  * from a reference (a score's MusicXML as "musicxml"), so no path or artifact id reaches the Studio.
+ * An input that takes several files, such as the page images of a recognition, takes a list.
  */
 export interface ToolCall {
   server: ServerId;
   tool: string;
   args?: Readonly<Record<string, unknown>>;
-  refs?: Readonly<Record<string, StudioReference>>;
+  refs?: Readonly<Record<string, StudioReference | readonly StudioReference[]>>;
   /**
    * The edition this call derives from. A product of the same kind continues its lineage at the
    * next version; the call fails with STALE_REFERENCE when a newer version already exists.

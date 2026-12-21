@@ -316,14 +316,23 @@ export class PlaywrightStudioHost implements StudioHost {
     }
 
     const args: Record<string, unknown> = { ...request.args };
-    for (const [name, reference] of Object.entries(request.refs ?? {})) {
-      const stored = this.#known(reference);
-      if (stored === undefined) {
-        return failure(studioError("RESOURCE_NOT_FOUND", `${reference.id} was not issued by this host.`));
+    for (const [name, given] of Object.entries(request.refs ?? {})) {
+      // A list (the page images of a recognition) goes to the server as data URLs, as the local
+      // host sends them.
+      const list = Array.isArray(given);
+      const values: string[] = [];
+      for (const reference of (list ? given : [given]) as readonly StudioReference[]) {
+        const stored = this.#known(reference);
+        if (stored === undefined) {
+          return failure(studioError("RESOURCE_NOT_FOUND", `${reference.id} was not issued by this host.`));
+        }
+        values.push(stored.content.encoding === "text"
+          ? stored.content.text
+          : list
+            ? `data:${stored.reference.mediaType};base64,${stored.content.base64}`
+            : stored.content.base64);
       }
-      args[name] = stored.content.encoding === "text"
-        ? stored.content.text
-        : stored.content.base64;
+      args[name] = list ? values : values[0];
     }
     let result;
     try {

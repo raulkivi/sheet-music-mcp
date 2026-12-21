@@ -76,6 +76,8 @@ export type LiveSocketConstructor = new (url: string, protocols: string[]) => Li
 /** A file the browser's picker returned; a DOM File is one. */
 export interface PickedFile {
   readonly name: string;
+  /** The browser's media type for the file, when it knows one. */
+  readonly type?: string;
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
@@ -108,6 +110,7 @@ const NO_FILES = "This page cannot open files or offer downloads.";
 const DISMISSED = studioError("CANCELED", "The file picker was dismissed.");
 const NOT_OFFERED = "The browser did not offer the download.";
 const SCORE_NAME = /\.(musicxml|xml|mxl)$/i;
+const PDF_NAME = /\.pdf$/i;
 
 /** Read through a function, so a check after an await is not narrowed away. */
 function isAborted(signal: AbortSignal | undefined): boolean {
@@ -157,10 +160,15 @@ function unreachableSnapshot(): CapabilitySnapshot {
   };
 }
 
-/** The reference kind a picked file is uploaded as: a score by its name, else the first other kind asked for. */
-function kindFor(name: string, accept: readonly ReferenceKind[]): ReferenceKind {
+/**
+ * The reference kind a picked file is uploaded as: a score by its name, a PDF by its name or type
+ * when PDFs are asked for, else the first other kind asked for. The host checks the content.
+ */
+function kindFor(file: PickedFile, accept: readonly ReferenceKind[]): ReferenceKind {
+  const name = file.name;
   if (accept.includes("score") && (accept.length === 1 || SCORE_NAME.test(name))) return "score";
-  return accept.find((kind) => kind !== "score") ?? accept[0] ?? "score";
+  if (accept.includes("pdf") && (PDF_NAME.test(name) || file.type === "application/pdf")) return "pdf";
+  return accept.find((kind) => kind !== "score" && kind !== "pdf") ?? accept.find((kind) => kind !== "score") ?? accept[0] ?? "score";
 }
 
 /** The bytes of a reference's content. */
@@ -251,7 +259,7 @@ export class HttpStudioHost implements StudioHost {
     if (chosen.length === 0) return { ok: false, error: DISMISSED };
     const references: StudioReference[] = [];
     for (const file of multiple ? chosen : chosen.slice(0, 1)) {
-      const uploaded = await this.#upload(file, kindFor(file.name, request.accept), options?.signal);
+      const uploaded = await this.#upload(file, kindFor(file, request.accept), options?.signal);
       if (!uploaded.ok) return uploaded;
       references.push(...uploaded.references);
     }

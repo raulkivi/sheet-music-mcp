@@ -343,24 +343,10 @@ export class StudioRecognition {
     }
     if (generation !== this.generation) return;
     this.status(preparing(sources));
-    const images: string[] = [];
-    for (const source of sources) {
-      const read = await this.host.read(source);
-      if (!read.ok || read.content.encoding !== "base64") {
-        if (generation === this.generation) {
-          this.status(
-            read.ok
-              ? "The host did not provide image bytes for a selected page."
-              : `${read.error.error} (${read.error.code}).`,
-          );
-        }
-        return;
-      }
-      images.push(`data:${read.mediaType};base64,${read.content.base64}`);
-    }
-    if (generation !== this.generation) return;
+    // The pages go by reference: the host sends their bytes to omr-mcp, so the page never reads
+    // them back or names a file.
     const outcome = await this.host.invoke(
-      { server: "omr-mcp", tool: "start_recognition", args: { images, engine } },
+      { server: "omr-mcp", tool: "start_recognition", args: { engine }, refs: { images: [...sources] } },
       {
         onProgress: (event) => {
           if (generation === this.generation) {
@@ -395,6 +381,9 @@ export class StudioRecognition {
       });
       if (generation !== this.generation) return;
       if (!outcome.ok) {
+        // A host that no longer knows the job (the local host ends a page's jobs when the page
+        // reloads) will never know it again: forget it.
+        if (outcome.error.code === "RESOURCE_NOT_FOUND") this.options.store.clear();
         this.status(`${outcome.error.error} (${outcome.error.code}).`);
         return;
       }
@@ -526,6 +515,9 @@ export class StudioRecognition {
         args: { job_id: jobId, page: 1, offset, length: 524_288 },
       });
       if (!outcome.ok) return undefined;
+      // The local host reads the preview whole and answers an image reference instead of chunks.
+      const image = outcome.references.find((reference) => reference.kind === "source-image");
+      if (image !== undefined) return this.readPhoto(image);
       const encoded = outcome.data.data_b64;
       const length = outcome.data.length;
       const eof = outcome.data.eof;
@@ -549,6 +541,12 @@ export class StudioRecognition {
       at += part.length;
     }
     return toDataUrl(joined);
+  }
+
+  private async readPhoto(reference: StudioReference): Promise<string | undefined> {
+    const read = await this.host.read(reference);
+    if (!read.ok || read.content.encoding !== "base64" || !read.mediaType.startsWith("image/")) return undefined;
+    return `data:${read.mediaType};base64,${read.content.base64}`;
   }
 
   private pdfSupported(): boolean {
