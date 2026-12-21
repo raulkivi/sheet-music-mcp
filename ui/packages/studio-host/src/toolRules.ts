@@ -51,6 +51,17 @@ export function scoreFields(server: ServerId, tool: string): readonly string[] {
   return SCORE_FIELDS.get(`${server}/${tool}`) ?? [];
 }
 
+/**
+ * Tools whose structured content is only a summary: the delivered score is in the first text
+ * block's JSON, which the host reads too (musicxml-abc-mcp's apply_abc_edit).
+ */
+const SCORE_IN_TEXT: ReadonlySet<string> = new Set(["musicxml-abc-mcp/apply_abc_edit"]);
+
+/** True when the score of this tool's result is in its text block, not its structured content. */
+export function scoreInText(server: ServerId, tool: string): boolean {
+  return SCORE_IN_TEXT.has(`${server}/${tool}`);
+}
+
 /** Score fields the page still receives as text besides the references (the comparison panes). */
 const SCORE_TEXT_KEPT: ReadonlySet<string> = new Set(["comparer-mcp/get_diff_scores"]);
 

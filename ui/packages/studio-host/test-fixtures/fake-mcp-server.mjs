@@ -24,7 +24,8 @@
 //               one-part score and get_source_preview a small JPEG; cancel_recognition prints
 //               "canceled=<job>" on stderr. health_check reports the Audiveris and PDF rows ok.
 //   abc         stands in for musicxml-abc-mcp: musicxml_to_abc, validate_abc (an ABC with "?" is
-//               invalid) and apply_abc_edit, which answers the edited score inline only
+//               invalid) and apply_abc_edit, which answers the edited score inline only, in its
+//               text block, with a summary as structured content, as musicxml-abc-mcp does
 //   comparer    stands in for comparer-mcp: compare_scores answers one change and a diff_id, and
 //               get_diff_scores the two scores it compared
 
@@ -311,12 +312,12 @@ function abcToolResult(id, name, args) {
     return true;
   }
   if (name === "apply_abc_edit") {
-    if (args?.return !== "inline") {
-      textResult(id, { musicxml_path: "/fake/output/scores/abc-edit.musicxml", score_summary: {} });
-      return true;
-    }
+    // As musicxml-abc-mcp answers: a summary as structured content, the score in the text only.
     const edited = String(args?.musicxml ?? "").replace("</score-partwise>", "<!-- edited --></score-partwise>");
-    textResult(id, { musicxml: edited, part: args.part, measures: args.measures, measures_replaced: 1, warnings: [] });
+    const summary = { part: args?.part, measures: args?.measures, measures_replaced: 1, warnings: [], musicxml_bytes: edited.length };
+    const delivered = args?.return === "inline" ? { musicxml: edited, ...summary } : { musicxml_path: "/fake/output/scores/abc-edit.musicxml", score_summary: {} };
+    const delivery = args?.return === "inline" ? "inline" : "path";
+    send({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(delivered) }], structuredContent: { ...summary, delivery } } });
     return true;
   }
   return false;

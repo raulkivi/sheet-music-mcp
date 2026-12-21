@@ -73,10 +73,14 @@ function abcTools(edited = EDITED): Record<string, Answer> {
       structuredContent: { abc: ABC, abc_id: "server-abc-9", applies_to_score: true, parts_included: ["P1"], warnings: [] },
     }),
     validate_abc: () => ({ structuredContent: { valid: true, errors: [], warnings: [] } }),
-    apply_abc_edit: (args) =>
-      args.return === "inline"
-        ? inline({ musicxml: edited, part: "P1", measures: [1, 2], measures_replaced: 2, warnings: [] })
-        : inline({ musicxml_path: "/srv/out/scores/abc-edit.musicxml", score_summary: {}, part: "P1" }),
+    // As musicxml-abc-mcp answers: the change summary as structured content, and the delivered
+    // score (inline text, or a path) only in the text block.
+    apply_abc_edit: (args) => {
+      const summary = { part: "P1", measures: [1, 2], measures_replaced: 2, warnings: [], musicxml_bytes: edited.length };
+      return args.return === "inline"
+        ? { ...inline({ musicxml: edited, ...summary }), structuredContent: { ...summary, delivery: "inline" } }
+        : { ...inline({ musicxml_path: "/srv/out/scores/abc-edit.musicxml", score_summary: {}, part: "P1" }), structuredContent: { ...summary, delivery: "path" } };
+    },
   };
 }
 
@@ -263,6 +267,24 @@ describe("Compare (phase 5)", () => {
       expect(await host.invoke({ server: "comparer-mcp", tool: "export_diff_scores", args: { diff_id: outcome.data.diff_id } })).toMatchObject({ ok: false, error: { code: "TOOL_UNAVAILABLE" } });
     }
     expect(calls.length).toBe(before);
+  });
+
+  it("passes on a comparison without a diff_id as data only, as comparer-mcp answers from a checkout without its Diff Viewer page", async () => {
+    const tools = comparerTools();
+    const full = tools.compare_scores!;
+    const { host } = hostFor("comparer-mcp", {
+      ...tools,
+      compare_scores: async (args) => {
+        const answered = await full(args);
+        const { diff_id: _dropped, ...rest } = answered.structuredContent as Record<string, unknown>;
+        return { structuredContent: rest };
+      },
+    });
+    const reference = await upload(host, "Ave 1.musicxml");
+    const target = await upload(host, "Ave 2.musicxml", EDITED);
+    const outcome = await host.invoke({ server: "comparer-mcp", tool: "compare_scores", args: { detail: "full" }, refs: { reference_xml: reference, target_xml: target }, parent: target });
+    expect(outcome).toMatchObject({ ok: true, data: { similarity_score: 0.9, count: 1 }, references: [] });
+    expect(outcome.ok && outcome.data).not.toHaveProperty("diff_id");
   });
 
   it("refuses a target whose lineage moved on, before the server is called", async () => {

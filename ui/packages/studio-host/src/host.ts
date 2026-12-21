@@ -39,7 +39,7 @@ import { ServerPool } from "./pool.ts";
 import { publicMessage } from "./publicMessage.ts";
 import { ReferenceStore } from "./referenceStore.ts";
 import { sizeText } from "./sizeText.ts";
-import { resultData, resultError } from "./toolResults.ts";
+import { resultData, resultError, textData } from "./toolResults.ts";
 import {
   endedStatus,
   namesJob,
@@ -52,7 +52,7 @@ import {
   TERMINAL_STATES,
   type RecognitionJob,
 } from "./recognitionJobs.ts";
-import { droppedResults, idResult, keepsScoreText, scoreFields } from "./toolRules.ts";
+import { droppedResults, idResult, keepsScoreText, scoreFields, scoreInText } from "./toolRules.ts";
 import { checkScoreText, checkUpload, DEFAULT_MAX_UPLOAD_BYTES, sourceMediaType, uploadLabel, type StudioUploads, type UploadedFile } from "./uploads.ts";
 
 export { DEFAULT_MAX_UPLOAD_BYTES, MAX_ARGS_BYTES, type StudioUploads, type UploadedFile };
@@ -309,7 +309,8 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
       // opens one runs to its end; a session nobody waits for is stopped below.
       const opening = coach && tool === OPENING_TOOL;
       const result = await this.#call(acquired.connection, tool, plan.args, opening ? undefined : signal);
-      const data = resultData(result);
+      // A summary in the structured content, the score in the text block: the host reads both.
+      const data = scoreInText(plan.server, tool) ? { ...textData(result), ...resultData(result) } : resultData(result);
       const error = resultError(result, data);
       if (error !== undefined) return failed(error);
       // Only a stop the server confirmed is forgotten; otherwise closing the socket stops it.
@@ -560,10 +561,13 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
   /** A server id that names a stored result (comparer-mcp's diff_id) becomes a reference holding the result. */
   #idProduct(plan: CallPlan, data: Record<string, unknown>, idKey: string, kind: ReferenceKind, signal?: AbortSignal): InvokeOutcome {
     if (isAborted(signal)) return CANCELED;
-    const serverId = data[idKey];
-    if (typeof serverId !== "string") return failed(studioError("PROCESSING_FAILED", "The server's result could not be read."));
     const stale = this.#staleParent(plan);
     if (stale !== undefined) return stale;
+    // comparer-mcp names no diff_id when its Diff Viewer page is not packaged (a source checkout
+    // without copy-assets): the comparison is then data only, with no annotated scores to fetch.
+    if (!Object.hasOwn(data, idKey)) return { ok: true, state: "succeeded", data, references: [] };
+    const serverId = data[idKey];
+    if (typeof serverId !== "string") return failed(studioError("PROCESSING_FAILED", "The server's result could not be read."));
     const { [idKey]: _dropped, ...kept } = data;
     const bytes = Buffer.from(JSON.stringify(kept), "utf8");
     if (!this.#store.hasRoomFor(bytes.length)) return failed(STORAGE_FULL);
