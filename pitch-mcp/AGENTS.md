@@ -44,7 +44,7 @@ Project-wide rules are in [../AGENTS.md](../AGENTS.md).
 
 ```bash
 # From this directory
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # 653 unit tests (integration/manual skipped by default)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # unit tests (integration/manual skipped by default)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration   # offline analysis + synth round trip (round trip needs SYNTH_SOUNDFONT_PATH=/usr/share/sounds/sf2/TimGM6mb.sf2)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m manual        # real mic tests; skip in CI
 ```
