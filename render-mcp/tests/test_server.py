@@ -97,6 +97,21 @@ class TestListCapabilities:
         data = json.loads(result[0].text)
         assert data["verovio_available"] is True
 
+    async def test_every_registered_tool_is_listed(self):
+        # P3: health_check and the app-only tools were missing from the advertised list.
+        result = await call_tool("list_capabilities", {})
+        data = json.loads(result[0].text)
+        registered = {t.name for t in await list_tools()}
+        assert set(data["tools"]) == registered
+        assert set(data["app_only_tools"]) == {"render_page_svg", "get_pdf", "read_pdf_chunk"}
+
+    async def test_every_render_parameter_is_listed(self):
+        result = await call_tool("list_capabilities", {})
+        data = json.loads(result[0].text)
+        for name in ("measures", "parts", "page_size", "background"):
+            assert name in data["input_parameters"]
+        assert data["page_sizes"] == ["A4", "Letter"]
+
     async def test_backend_field_present(self):
         result = await call_tool("list_capabilities", {})
         data = json.loads(result[0].text)

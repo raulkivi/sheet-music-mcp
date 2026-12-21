@@ -183,6 +183,10 @@ def _measures_argument(arguments: dict) -> dict:
     return {"measures": arguments["measures"]} if arguments.get("measures") is not None else {}
 
 
+# Called by the Score Viewer only; hidden from the model when the host supports app visibility.
+APP_ONLY_TOOLS = ("render_page_svg", "get_pdf", "read_pdf_chunk")
+
+
 async def list_tools():
     return [
         Tool(
@@ -589,14 +593,14 @@ async def _plain_tool(name: str, arguments: dict, ctx) -> list:
                         "server": "render-mcp",
                         "version": __version__,
                         "input_formats": ["musicxml", "mxl"],
-                        "input_parameters": ["musicxml", "musicxml_path", "measures"],
-                        "output_formats": ["pdf", "png", "svg"],
-                        "tools": [
-                            "render_to_pdf",
-                            "render_to_image",
-                            "describe_score",
-                            "list_capabilities",
+                        "input_parameters": [
+                            "musicxml", "musicxml_path", "measures", "parts", "page_size",
+                            "background",
                         ],
+                        "page_sizes": list(PAGE_SIZES),
+                        "output_formats": ["pdf", "png", "svg"],
+                        "tools": [tool.name for tool in await list_tools()],
+                        "app_only_tools": list(APP_ONLY_TOOLS),
                         "backend": backend,
                         "backend_version": backend_version,
                         "verovio_available": vr_available,
