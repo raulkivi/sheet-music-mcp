@@ -208,15 +208,12 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
       // A session opens on the server whether or not the page still waits, so the call that
       // opens one runs to its end; a session nobody waits for is stopped below.
       const opening = coach && tool === OPENING_TOOL;
-      let result: ToolCallResult;
-      try {
-        result = await this.#call(acquired.connection, tool, plan.args, opening ? undefined : signal);
-      } finally {
-        if (coach && tool === "stop_monitoring") scope?.stopped(plan.args.session_id as string);
-      }
+      const result = await this.#call(acquired.connection, tool, plan.args, opening ? undefined : signal);
       const data = resultData(result);
       const error = resultError(result, data);
       if (error !== undefined) return failed(error);
+      // Only a stop the server confirmed is forgotten; otherwise closing the socket stops it.
+      if (coach && tool === "stop_monitoring") scope?.stopped(plan.args.session_id as string);
       if (opening && scope !== undefined && typeof data?.session_id === "string") {
         if (!scope.opened(data.session_id) || isAborted(signal)) {
           scope.stopped(data.session_id);
@@ -254,6 +251,7 @@ export class LocalStudioHost implements StudioHost, StudioUploads, LiveScopes {
     if (typeof artifactId !== "string" || kind === undefined || !isAllowedTool(plan.server, delivery.chunkTool)) {
       return failed(studioError("PROCESSING_FAILED", "The server's result could not be read."));
     }
+    if (typeof data.byte_length === "number" && !this.#store.hasRoomFor(data.byte_length)) return failed(STORAGE_FULL);
     const copied = await copyArtifact({
       readChunk: (args) => this.#call(connection, delivery.chunkTool, args, signal),
       idKey: delivery.idKey,

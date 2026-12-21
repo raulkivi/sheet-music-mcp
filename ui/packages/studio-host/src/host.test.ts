@@ -481,7 +481,7 @@ describe("LocalStudioHost.invoke with references (phase 3)", () => {
     const folder = mkdtempSync(join(tmpdir(), "studio-host-test-"));
     folders.push(folder);
     const store = ReferenceStore.create(folder, undefined, SCORE_TEXT.length + PDF_BYTES.length - 1);
-    const { connection } = scripted(pdfTools());
+    const { connection, calls } = scripted(pdfTools());
     const host = hostWith(connection, "render-mcp", store);
     const score = await uploadedScore(host);
     expect(await host.invoke({ server: "render-mcp", tool: "get_pdf", parent: score, refs: { musicxml: score } })).toMatchObject({
@@ -489,6 +489,8 @@ describe("LocalStudioHost.invoke with references (phase 3)", () => {
       state: "failed",
       error: { code: "FILE_TOO_LARGE", error: expect.stringMatching(/storage .* full/) },
     });
+    // The server said how large the file is, so the host does not read it first.
+    expect(calls.map((call) => call.name)).toEqual(["get_pdf"]);
     expect(readdirSync(store.folder)).toEqual([score.id]);
   });
 
@@ -709,6 +711,24 @@ describe("LocalStudioHost Coach (phase 4)", () => {
     answer!();
     expect(await opening).toMatchObject({ ok: false, state: "canceled" });
     expect(calls.map((call) => call.name)).toEqual(["load_score", "stop_monitoring"]);
+  });
+
+  it("keeps a session whose stop failed, so closing the socket stops it", async () => {
+    let stops = 0;
+    const tools = pitchTools();
+    const { host, calls, score } = await coachHost({
+      ...tools,
+      stop_monitoring: (args) => {
+        stops += 1;
+        if (stops === 1) throw new Error("the server did not answer");
+        return tools.stop_monitoring(args);
+      },
+    });
+    const live = host.openLiveScope();
+    await live.invoke({ server: "pitch-mcp", tool: "load_score", args: { part: "P1" }, refs: { musicxml: score } });
+    expect(await live.invoke({ server: "pitch-mcp", tool: "stop_monitoring", args: { session_id: "pitch-s1" } })).toMatchObject({ ok: false });
+    await live.close();
+    expect(calls.map((call) => call.name)).toEqual(["load_score", "stop_monitoring", "stop_monitoring"]);
   });
 
   it("refuses a malformed push and forgets a session the page stopped, without calling the server for either", async () => {
