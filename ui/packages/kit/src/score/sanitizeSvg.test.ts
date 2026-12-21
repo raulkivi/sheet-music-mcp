@@ -27,7 +27,7 @@ describe("sanitizeSvg", () => {
   it("keeps internal references and inline images but drops any other link target", () => {
     const out = sanitizeSvg(
       wrap(
-        '<use xlink:href="#glyph1"/><use href="#g2"/><image xlink:href="data:image/png;base64,AAA="/><a xlink:href="javascript:alert(1)"><text>x</text></a><a href="  JaVa&#x73;cript:alert(2)">y</a><image href="https://evil.example/x.png"/><image href="data:text/html,hi"/>',
+        '<use xlink:href="#glyph1"/><use href="#g2"/><image xlink:href="data:image/png;base64,AAA="/><a xlink:href="javascript:alert(1)"><text>x</text></a><a href="  JaVaScr&#x69;pt:alert(2)">y</a><image href="https://evil.example/x.png"/><image href="data:text/html,hi"/>',
       ),
     );
     expect(out).toContain('xlink:href="#glyph1"');

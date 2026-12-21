@@ -752,7 +752,7 @@ describe("the host closes or cancels the page", () => {
     const h = await open({ toolInput: { arguments: { part: "Alto" } } });
     h.bridge.cancelTool("user action");
     expect(h.ui.mode).toBe("empty");
-    expect(h.ui.notice).toBe(NOTICES.cancelled);
+    expect(h.ui.notice).toBe(NOTICES.canceled);
     expect(h.bridge.calls).toEqual([]);
   });
 

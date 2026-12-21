@@ -55,7 +55,7 @@ export type SummaryRead = { kind: "summary"; report: SummaryReport } | { kind: "
 
 export const NOTICES = {
   openFailed: (code: string) => `Practice could not start (${code}). Ask Claude to try again.`,
-  cancelled: "The practice was canceled before it started. Ask Claude to start it again.",
+  canceled: "The practice was canceled before it started. Ask Claude to start it again.",
   noSession: "No practice session is open. Ask Claude to start one: name the score and your part.",
   sessionClosed: "This practice session has closed. Showing the summary kept when it did.",
   serverLost: "Lost contact with the server. Still trying.",
