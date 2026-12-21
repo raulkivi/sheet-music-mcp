@@ -89,6 +89,22 @@ describe("sanitizeSvg", () => {
     expect(out).toContain(".e&gt;.f{fill:blue}");
   });
 
+  it("lets no attribute value end an HTML raw-text element and start a live tag", () => {
+    const inputs = [
+      '<svg></svg><style><a title="</style><img src=x onerror=alert(1)>"></a></style>',
+      '<svg></svg><textarea><a title="</textarea><img src=x onerror=alert(1)>"></a></textarea>',
+      '<svg><p><style><a title="</style><img src=x onerror=alert(1)>">x</a></style></svg>',
+      "<svg><title><a title='</title><img src=x onerror=alert(1)>'></a></title></svg>",
+    ];
+    for (const input of inputs) {
+      const out = sanitizeSvg(input);
+      for (const value of out.match(/="[^"]*"/g) ?? []) expect(value).not.toMatch(/[<>]/);
+      expect(out).not.toMatch(/<img/i);
+      expect(out).not.toMatch(/<textarea/i);
+    }
+    expect(sanitizeSvg(wrap('<text aria-label="a &lt; b > c">t</text>'))).toContain('aria-label="a &lt; b &gt; c"');
+  });
+
   it("keeps text, escapes it again, and drops comments, CDATA wrappers and doctypes", () => {
     const out = sanitizeSvg('<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x "y">]>' + wrap('<!-- <script>1</script> --><text>a &amp; b &lt; c <![CDATA[<tag> & more]]></text>'));
     expect(out).not.toMatch(/DOCTYPE|ENTITY|<!--|CDATA|<script|<tag>/i);

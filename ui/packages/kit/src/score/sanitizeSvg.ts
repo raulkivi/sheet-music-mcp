@@ -8,6 +8,8 @@
 
 const DENIED_ELEMENTS = new Set([
   "script", "foreignobject", "iframe", "object", "embed", "set", "animate", "handler", "listener", "audio", "video", "canvas",
+  // HTML elements whose content the browser does not parse as markup; none belongs in a score.
+  "textarea", "xmp", "noscript", "noembed", "noframes", "plaintext", "template",
 ]);
 const LINK_ATTRIBUTES = new Set(["href", "src", "action", "formaction", "poster"]);
 const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", colon: ":", tab: "\t", newline: "\n" };
@@ -70,7 +72,9 @@ function attributeAllowed(name: string, value: string): boolean {
 }
 
 const escapeCdata = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const quote = (value: string): string => `"${value.replace(/"/g, "&quot;")}"`;
+// `<` and `>` are escaped too: outside the SVG namespace the browser reads style, title, textarea and
+// similar elements as raw text that ends at the first matching end tag, even inside a quoted value.
+const quote = (value: string): string => `"${value.replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}"`;
 const localName = (name: string): string => name.slice(name.lastIndexOf(":") + 1).toLowerCase();
 
 /**
