@@ -7,24 +7,47 @@ import { STUDIO_WIRE } from "@sheet-music-mcp/ui-kit/studio/HttpStudioHost";
 
 export const SESSION_META_NAME = STUDIO_WIRE.sessionMeta;
 
-const HEAD = /<head(\s[^>]*)?>/i;
-const INLINE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+// The page is scanned with indexOf, not regular expressions: one pass, no backtracking.
+
+const TAG_NAME_END = /[\s/>]/;
+
+/** Index of the next `<name` (or `</name`) that is a whole tag name, or -1. `lower` is lower case. */
+function findTag(lower: string, opening: string, from: number): number {
+  for (let at = lower.indexOf(opening, from); at !== -1; at = lower.indexOf(opening, at + 1)) {
+    const next = lower.charAt(at + opening.length);
+    if (next !== "" && TAG_NAME_END.test(next)) return at;
+  }
+  return -1;
+}
 
 /** The page with `<meta name="sheet-music-studio-session" content="<token>">` first in its head. */
 export function withSessionToken(html: string, token: string): string {
   if (!/^[A-Za-z0-9_-]+$/.test(token)) throw new Error("The session token must be URL-safe base64.");
-  const head = HEAD.exec(html);
-  if (head === null) throw new Error("The Studio page has no head element.");
-  const at = head.index + head[0].length;
+  const lower = html.toLowerCase();
+  const start = findTag(lower, "<head", 0);
+  const close = start === -1 ? -1 : lower.indexOf(">", start);
+  if (close === -1) throw new Error("The Studio page has no head element.");
+  const at = close + 1;
   return `${html.slice(0, at)}<meta name="${SESSION_META_NAME}" content="${token}">${html.slice(at)}`;
 }
 
 /** CSP source expressions ('sha256-...') for every inline script of the page. */
 export function inlineScriptHashes(html: string): string[] {
   const hashes: string[] = [];
-  for (const match of html.matchAll(INLINE_SCRIPT)) {
-    if (/\ssrc\s*=/i.test(match[1] ?? "")) continue;
-    hashes.push(`'sha256-${createHash("sha256").update(match[2] ?? "", "utf8").digest("base64")}'`);
+  const lower = html.toLowerCase();
+  let from = 0;
+  for (;;) {
+    const start = findTag(lower, "<script", from);
+    if (start === -1) break;
+    const openEnd = lower.indexOf(">", start);
+    if (openEnd === -1) break;
+    const endTag = findTag(lower, "</script", openEnd + 1);
+    if (endTag === -1) break;
+    const endClose = lower.indexOf(">", endTag);
+    if (endClose === -1) break;
+    from = endClose + 1;
+    if (/\ssrc\s*=/i.test(html.slice(start + "<script".length, openEnd))) continue;
+    hashes.push(`'sha256-${createHash("sha256").update(html.slice(openEnd + 1, endTag), "utf8").digest("base64")}'`);
   }
   return hashes;
 }

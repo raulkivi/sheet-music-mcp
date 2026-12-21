@@ -22,3 +22,23 @@ describe("inlineScriptHashes", () => {
     expect(inlineScriptHashes(PAGE)).toEqual([sha('console.log("a")'), sha("1")]);
   });
 });
+
+describe("page scanning without regular-expression backtracking", () => {
+  const sha = (text: string) => `'sha256-${createHash("sha256").update(text, "utf8").digest("base64")}'`;
+
+  it("hashes a script whose end tag carries whitespace and stray attributes", () => {
+    expect(inlineScriptHashes("<script>a()</script\t\n bar><script>b()</SCRIPT >")).toEqual([sha("a()"), sha("b()")]);
+  });
+
+  it("does not take a longer tag name for a script or a head", () => {
+    expect(inlineScriptHashes("<scripts>a()</scripts>")).toEqual([]);
+    expect(() => withSessionToken("<header></header>", "abc")).toThrow(/no head element/);
+  });
+
+  it("stays fast on many repeated unclosed head and script openings", () => {
+    const started = performance.now();
+    expect(() => withSessionToken("<head ".repeat(200_000), "abc")).toThrow(/no head element/);
+    expect(inlineScriptHashes("<script ".repeat(200_000))).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+});
