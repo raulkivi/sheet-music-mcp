@@ -601,6 +601,9 @@ class ScoreSession:
         self._history: list[dict] = []  # one graded entry per voiced frame (and skipped note)
         self._tempo_bpm: Optional[int] = None  # set by start(); overrides score tempo
         self._octave_shift = octave_shift  # None: detected at the start of each take (PIT-9)
+        # Called from the audio worker when a chunk holds singing; the registry counts it as
+        # activity. Never called from the PortAudio callback itself.
+        self.on_singing: Callable[[], None] = lambda: None
         self._follower = NoteFollower(self.note_sequence, octave_shift=octave_shift)
 
     @property
@@ -666,9 +669,17 @@ class ScoreSession:
         return 1.0
 
     def _feed(self, chunk: np.ndarray) -> None:
-        """The sink every source delivers to: analyse the chunk and update the position."""
+        """The sink every source delivers to: analyse the chunk and update the position.
+
+        A chunk with a voiced frame is singing: it counts as session activity (``on_singing``,
+        set by the registry), so a take is not closed for want of polls (PIT-11).
+        """
+        heard = False
         for freq, confidence, elapsed_sec in self._frames.feed(chunk):
             self._process_pitch_frame(freq, confidence, elapsed_sec)
+            heard = heard or freq > 0
+        if heard:
+            self.on_singing()
 
     def _process_pitch_frame(self, freq_hz: float, confidence: float, elapsed_sec: float) -> None:
         """Update current position/history from one detected pitch frame."""
@@ -884,9 +895,12 @@ class SessionRegistry:
         return self._clock
 
     def add(self, session: ScoreSession) -> None:
+        """Hold a session; its singing counts as activity from now on (PIT-11)."""
+        session_id = session.session_id
         with self._lock:
-            self._sessions[session.session_id] = session
-            self._last_active[session.session_id] = self._clock()
+            self._sessions[session_id] = session
+            self._last_active[session_id] = self._clock()
+        session.on_singing = lambda: self.touch(session_id)
 
     def get(self, session_id: str) -> Optional[ScoreSession]:
         """Look a session up without counting it as activity."""
