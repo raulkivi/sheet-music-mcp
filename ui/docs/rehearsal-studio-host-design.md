@@ -669,8 +669,11 @@ The Studio library (follow-up after phase 5):
   so and asks to delete scores. Kept scores are also added to the page's own score list.
 - Known limits: one Studio host per library folder at a time (two hosts over one folder can lose
   each other's index changes); only the library folder itself is checked, not the folders above
-  it; a file the index no longer names (left by a host killed between writing the file and the
-  index) is not removed; when a score cannot be written to the library it is refused, not kept for
+  it; a file the index does not name (left by a host killed between writing the file and the
+  index) and a leftover index temporary are removed when the library opens, only if they are
+  regular files directly in the folder with the host's own name formats and the index could be
+  read (an unreadable index removes no score file); kept scores are stored unencrypted and
+  outlive the run, so anyone who can read the user's files can read them; when a score cannot be written to the library it is refused, not kept for
   the run only; the page uses the same reference ids across runs, so anyone who learns an id from
   an earlier run's page can use it in a later run of the same host (it still needs the run's
   token).

@@ -163,6 +163,62 @@ describe("ScoreLibrary", () => {
     expect(existsSync(join(folder, LIBRARY_INDEX))).toBe(false);
   });
 
+  describe("leftovers of a host that stopped between its writes", () => {
+    const stray = () => `${hex(77)}.musicxml`;
+    const tmp = () => `.index-${hex(78)}.tmp`;
+
+    it("removes a stray index temporary and an unindexed score file when it opens, and keeps indexed files", () => {
+      const folder = temporary();
+      const first = opened(folder);
+      const kept = first.add(score(1), Buffer.from(SCORE), CREATED);
+      writeFileSync(join(folder, stray()), SCORE);
+      writeFileSync(join(folder, tmp()), "{}");
+      const again = opened(folder);
+      expect(readdirSync(folder).sort()).toEqual([kept.file, LIBRARY_INDEX].sort());
+      expect(again.read(score(1).id)?.toString()).toBe(SCORE);
+    });
+
+    it("leaves links, folders and files with other names alone", () => {
+      const folder = temporary();
+      opened(folder);
+      const outside = join(temporary(), "victim.txt");
+      writeFileSync(outside, "keep me");
+      symlinkSync(outside, join(folder, stray()));
+      symlinkSync(outside, join(folder, tmp()));
+      mkdirSync(join(folder, `${hex(79)}.musicxml`));
+      mkdirSync(join(folder, `.index-${hex(80)}.tmp`));
+      const others = ["notes.txt", `${hex(81)}.MUSICXML`, `${hex(82)}.musicxml.bak`, `.index-${hex(83)}.tmp.old`, "short.musicxml"];
+      for (const name of others) writeFileSync(join(folder, name), "mine");
+      opened(folder);
+      expect(readFileSync(outside, "utf8")).toBe("keep me");
+      expect(lstatSync(join(folder, stray())).isSymbolicLink()).toBe(true);
+      expect(lstatSync(join(folder, tmp())).isSymbolicLink()).toBe(true);
+      for (const name of [`${hex(79)}.musicxml`, `.index-${hex(80)}.tmp`, ...others]) expect(existsSync(join(folder, name)), name).toBe(true);
+    });
+
+    it("removes no score file when the index cannot be trusted, but still removes temporaries", () => {
+      const folder = temporary();
+      writeFileSync(join(folder, LIBRARY_INDEX), "{ not json", { mode: 0o600 });
+      writeFileSync(join(folder, stray()), SCORE);
+      writeFileSync(join(folder, tmp()), "{}");
+      expect(open(folder).library).toBeDefined();
+      expect(existsSync(join(folder, stray()))).toBe(true);
+      expect(existsSync(join(folder, tmp()))).toBe(false);
+    });
+
+    it("keeps a file that an entry of the index names even when that entry was left out", () => {
+      const folder = temporary();
+      const first = opened(folder);
+      const kept = first.add(score(1), Buffer.from(SCORE), CREATED);
+      const entries = index(folder).entries;
+      entries[0]!.label = "bad\u0001label";
+      writeIndex(folder, entries);
+      const { library } = open(folder);
+      expect(library?.records()).toEqual([]);
+      expect(existsSync(join(folder, kept.file))).toBe(true);
+    });
+  });
+
   it("enforces the total cap and the per-score cap before writing anything", () => {
     const folder = temporary();
     const library = opened(folder, { maxTotalBytes: SCORE.length * 2, maxItemBytes: SCORE.length + 10 });
