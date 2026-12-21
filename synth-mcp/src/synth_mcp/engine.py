@@ -26,6 +26,7 @@ from sheet_music_mcp_core.sounding import sounding_pitches
 
 from .practice import (
     add_clicks,
+    ensure_start_tempo,
     expand_repeats,
     is_percussion,
     repeat_music,
@@ -193,6 +194,7 @@ def extract_midi(
     # MusicXML usually carries the tempo only in the top part; borrow it so a
     # lower part exported alone doesn't fall back to MIDI's 120 BPM default.
     _carry_over_tempo_marks(score, new_score)
+    ensure_start_tempo(new_score)
 
     # Practice steps (practice.py); each is a no-op at its default.
     # Clicks follow the bars as played, and repeat copies the bars as played: copies of

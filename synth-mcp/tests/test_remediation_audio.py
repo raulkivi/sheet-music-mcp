@@ -86,3 +86,13 @@ class TestMeasureCutOnAudio:
         _, two_bars = render(repeated_score(), measures=[3, 4])
         _, one_bar = render(repeated_score(), measures=[4, 4])
         assert two_bars - one_bar == pytest.approx(2.0, abs=0.05)  # one 4/4 bar at 120 BPM
+
+
+class TestTempoOnAudio:
+    def test_factor_applies_before_the_first_mark(self, render):
+        """SYN-3: bar 1 (no mark) at factor 2 lasts 1 s (240 BPM), not 2 s (unscaled 120)."""
+        from .test_tempo_marks import late_mark_score
+
+        _, whole = render(late_mark_score(), tempo_factor=2.0)
+        _, from_bar_two = render(late_mark_score(), tempo_factor=2.0, measures=[2, 3])
+        assert whole - from_bar_two == pytest.approx(1.0, abs=0.05)

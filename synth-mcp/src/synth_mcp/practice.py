@@ -7,6 +7,7 @@ in engine.py runs them in order:
     validate_options()        → repeat, count_in_bars, metronome, timbre checked; timbre → program
     resolve_gains()           → one gain per selected part, or None (no CC7 at all)
     written_order()           → repeat marks of a measures cut removed: bars play once, as written
+    ensure_start_tempo()      → a default mark at the start when the first mark comes later
     expand_repeats()          → written repeats played out, before bars are counted for clicks
     repeat_music()            → the selected bars appended repeat − 1 more times
     add_clicks()              → count-in bars before the music, metronome clicks through it
@@ -18,6 +19,7 @@ from typing import Optional, Sequence
 
 from sheet_music_mcp_core.errors import ProcessingError
 from sheet_music_mcp_core.parts import PartInfo, resolve_part, resolve_parts
+from sheet_music_mcp_core.tempos import DEFAULT_QUARTER_BPM
 
 PRESETS = ("learning", "karaoke", "equal")
 # (focus part gain, other parts' gain) per preset (decision W3-2).
@@ -229,6 +231,25 @@ def _drop_tie_side(element, side: str, *, keep: str) -> None:
             note.tie = music21.tie.Tie(keep)
 
 
+def ensure_start_tempo(score) -> None:
+    """Put a quarter = 120 mark (core ``DEFAULT_QUARTER_BPM``) at the start of the first part
+    when the score has tempo marks but none at its start, in place.
+
+    MIDI plays 120 until the first mark anyway, but only a real mark is scaled by
+    ``scale_tempo``, heard by the count-in and copied by repeats: without it, bars before the
+    first mark ignored ``tempo_factor``, and a repeat back to the start kept the last tempo.
+    A score without any mark is left alone (``scale_tempo`` handles it).
+    """
+    import music21.tempo
+
+    marks = list(score.recurse().getElementsByClass(music21.tempo.MetronomeMark))
+    if not marks or any(mark.getOffsetInHierarchy(score) == 0 for mark in marks):
+        return
+    bars = list(score.parts[0].getElementsByClass("Measure"))
+    if bars:
+        bars[0].insert(0, music21.tempo.MetronomeMark(number=DEFAULT_QUARTER_BPM))
+
+
 def scale_tempo(score, tempo_factor: float) -> None:
     """Multiply every MetronomeMark by ``tempo_factor``, in place.
 
@@ -251,7 +272,7 @@ def scale_tempo(score, tempo_factor: float) -> None:
     else:
         bars = list(score.parts[0].getElementsByClass("Measure"))
         if bars:
-            bars[0].insert(0, music21.tempo.MetronomeMark(number=120.0 * tempo_factor))
+            bars[0].insert(0, music21.tempo.MetronomeMark(number=DEFAULT_QUARTER_BPM * tempo_factor))
 
 
 def add_clicks(score, count_in_bars: int, metronome: bool) -> bool:
