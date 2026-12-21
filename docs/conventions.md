@@ -421,7 +421,7 @@ it lies inside one of the **read roots**:
 | Suffix not allowed | `INVALID_PARAMETER` |
 | Missing or not a file | `FILE_NOT_FOUND` |
 | Larger than `SHEET_MUSIC_MAX_SCORE_BYTES` (default 16 MiB), or an `.mxl` member that would decompress beyond it | `FILE_TOO_LARGE` |
-| Not well-formed XML, not MusicXML, a bad `.mxl`, or a declared encoding other than UTF-8/16/32, ASCII, ISO-8859-x or windows-125x | `INVALID_INPUT` |
+| Not well-formed XML, not MusicXML (including a root element in an XML namespace), a bad `.mxl`, or a declared encoding other than UTF-8/16/32, ASCII, ISO-8859-x or windows-125x | `INVALID_INPUT` |
 
 The root check comes first, so a path outside the roots never reveals whether it exists. Error
 messages give a line and column at most and **never echo file contents**, so a misdirected read

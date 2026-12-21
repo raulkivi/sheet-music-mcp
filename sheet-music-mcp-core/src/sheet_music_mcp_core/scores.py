@@ -260,8 +260,9 @@ def parse_score(text: str | bytes) -> Element:
     """Parse MusicXML safely and return the root element (``score-partwise`` or ``score-timewise``).
 
     Entity declarations and external references are refused, so entity-expansion and XXE attacks
-    fail. Bytes are decoded like files (BOM, then declared encoding, then UTF-8). Raises
-    ScoreFormatError (INVALID_INPUT) without echoing document text.
+    fail. Bytes are decoded like files (BOM, then declared encoding, then UTF-8). A root element in
+    an XML namespace is not MusicXML (core C13). Raises ScoreFormatError (INVALID_INPUT) without
+    echoing document text.
     """
     if isinstance(text, bytes):
         text = _decode(text)
@@ -279,6 +280,15 @@ def parse_score(text: str | bytes) -> Element:
         raise ScoreFormatError("The score text could not be decoded") from None
     if _local(root.tag) not in SCORE_ROOTS:
         raise ScoreFormatError("Not a MusicXML score: the root element must be score-partwise or score-timewise")
+    if root.tag.startswith("{"):
+        # MusicXML elements have no namespace; music21 and the describers would find nothing (C13).
+        raise ScoreFormatError(
+            "Not a MusicXML score: its elements are in an XML namespace",
+            hint=(
+                "Remove the xmlns declaration (and any element prefix) from the score-partwise or "
+                "score-timewise element."
+            ),
+        )
     return root
 
 

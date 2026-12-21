@@ -337,6 +337,27 @@ class TestParseScore:
         assert "secret-root-name" not in str(info.value)
         assert "score-partwise" in str(info.value)
 
+    @pytest.mark.parametrize(
+        "namespaced",
+        [
+            SATB.replace("<score-partwise ", '<score-partwise xmlns="http://www.musicxml.org/ns/secret" ', 1),
+            SATB.replace("<score-partwise ", '<mx:score-partwise xmlns:mx="http://example.org/secret" ', 1)
+            .replace("</score-partwise>", "</mx:score-partwise>"),
+        ],
+        ids=["default-namespace", "prefixed"],
+    )
+    def test_a_namespaced_score_is_invalid_input(self, namespaced):
+        """Core C13: MusicXML has no namespace; a namespaced score used to describe as empty."""
+        with pytest.raises(ScoreFormatError) as info:
+            parse_score(namespaced)
+        with pytest.raises(ScoreFormatError):
+            describe_score(namespaced)
+
+        assert info.value.error_code == "INVALID_INPUT"
+        assert "namespace" in str(info.value)
+        assert "secret" not in str(info.value)
+        assert info.value.hint
+
     def test_is_a_processing_error(self):
         assert issubclass(ScoreFormatError, ProcessingError)
 
