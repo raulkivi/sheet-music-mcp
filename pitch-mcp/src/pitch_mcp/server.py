@@ -13,7 +13,7 @@ from sheet_music_mcp_core.errors import public_message
 from sheet_music_mcp_core.health import HEALTH_OUTPUT_SCHEMA, setup_doctor_resource
 from sheet_music_mcp_core.measures import MEASURES_PROPERTY
 from sheet_music_mcp_core.params import aliased
-from sheet_music_mcp_core.paths import PathPolicyError, confine_input_path, read_roots
+from sheet_music_mcp_core.paths import PathPolicyError, open_confined_input, read_roots
 from sheet_music_mcp_core.references import (
     DESCRIBE_SCORE_TOOL,
     client_roots,
@@ -65,7 +65,15 @@ from .presenter import (
     present_session,
     present_stop,
 )
-from .utils import validate_audio_path, validate_musicxml, validate_session_id
+from .utils import (
+    AUDIO_NOT_FOUND,
+    AUDIO_UNREADABLE,
+    check_audio_limits,
+    validate_audio_path,
+    validate_audio_source,
+    validate_musicxml,
+    validate_session_id,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -469,29 +477,58 @@ def _result(presented: tuple[list, dict]) -> CallToolResult:
     return CallToolResult(content=content, structured_content=structured)
 
 
-def _confine_audio(audio_path: str, roots) -> str:
-    """The caller's audio path resolved inside the read roots (owner decision W2-3).
+def _open_audio(audio_path: str, roots):
+    """The caller's recording, opened once inside the read roots (owner decision W2-3).
 
-    The core root check alone, before the file is opened: ``validate_audio_path`` keeps its own
-    existence and format checks and codes. Raises PathPolicyError INVALID_PARAMETER outside every
-    root, the same whether or not the file exists.
+    The core ``open_confined_input``: the root check and the open as one step, so a symlink
+    swapped in after the check is not followed. Outside every root (or a swap) is PathPolicyError
+    INVALID_PARAMETER, the same whether or not the file exists; a missing or unreadable file is
+    FILE_NOT_FOUND "audio_path: file not found", the detail only in the log. The caller closes the
+    file; every later check and the analysis read it, never the name.
     """
-    return str(confine_input_path(audio_path, roots=read_roots(roots), param="audio_path"))
+    try:
+        return open_confined_input(
+            audio_path, roots=read_roots(roots), param="audio_path", missing_message=AUDIO_NOT_FOUND
+        )
+    except PathPolicyError as e:
+        if e.error_code == "FILE_NOT_FOUND":
+            logger.warning("Audio file not found or not readable: %s", audio_path)
+        raise
+
+
+def _check_audio(audio) -> None:
+    """The header check, then the size and duration limits, on the open recording.
+
+    Raises ProcessingError with the documented code (UNSUPPORTED_FORMAT, FILE_TOO_LARGE).
+    """
+    ok, err = validate_audio_source(audio)
+    if not ok:
+        raise ProcessingError(err, "UNSUPPORTED_FORMAT")
+    try:
+        check_audio_limits(audio)
+    except (OSError, EOFError) as e:
+        logger.warning("Audio file %s could not be read: %s", audio.name, e)
+        raise ProcessingError(AUDIO_UNREADABLE, "UNSUPPORTED_FORMAT") from None
 
 
 async def _analyze_recording(arguments: dict, ctx) -> CallToolResult:
     audio_path = arguments.get("audio_path", "")
-    if isinstance(audio_path, str) and audio_path.strip():
-        try:
-            audio_path = await run_blocking(_confine_audio, audio_path, await client_roots(ctx))
-        except PathPolicyError as e:
-            return _error(processing_error_content(e))
-    ok, err = validate_audio_path(audio_path)
-    if not ok:
-        code = "FILE_NOT_FOUND" if "not found" in err else "UNSUPPORTED_FORMAT"
-        return _error(error_content(err, code))
-
+    if not isinstance(audio_path, str) or not audio_path.strip():
+        ok, err = validate_audio_path(audio_path if isinstance(audio_path, str) else "")
+        return _error(error_content(err, "UNSUPPORTED_FORMAT"))
     try:
+        audio = await run_blocking(_open_audio, audio_path, await client_roots(ctx))
+    except PathPolicyError as e:
+        return _error(processing_error_content(e))
+    try:
+        return await _analyze_open_recording(audio, arguments, ctx)
+    finally:
+        audio.close()
+
+
+async def _analyze_open_recording(audio, arguments: dict, ctx) -> CallToolResult:
+    try:
+        await run_blocking(_check_audio, audio)
         musicxml = await _reference_score(arguments, ctx)
         part_id = aliased(arguments, "part", "part_id")
     except ProcessingError as e:
@@ -501,7 +538,7 @@ async def _analyze_recording(arguments: dict, ctx) -> CallToolResult:
 
     try:
         options = {**_measures(arguments), **_octave_shift(arguments)}
-        result = await run_blocking(analyze_recording, audio_path, musicxml, part_id, **options)
+        result = await run_blocking(analyze_recording, audio, musicxml, part_id, **options)
         return _result(present_analysis(result))
     except ProcessingError as e:
         return _error(processing_error_content(e))

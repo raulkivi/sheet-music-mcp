@@ -22,7 +22,7 @@ from sheet_music_mcp_core.output_commit import OutputCommitter
 from .onnx_compat import fix_negative_convtranspose_pads
 from .page_merge import MergedScore, PageMerger
 from .score_output import encode_score, output_target
-from .utils import RESOLUTION_HINT, ResolutionCheck, check_image_file, check_resolution
+from .utils import RESOLUTION_HINT, RefusedInput, ResolutionCheck, check_image_file, check_resolution
 
 logger = logging.getLogger(__name__)
 
@@ -438,8 +438,14 @@ def _audiveris_precheck(image_path: str, engine: str) -> Optional[ResolutionChec
         return None
 
 
-def _input_error(path: Path) -> Optional[dict[str, Any]]:
-    """The FR-5 checks before any engine runs (OMR-11): an error payload, or None."""
+def _input_error(image_path) -> Optional[dict[str, Any]]:
+    """The FR-5 checks before any engine runs (OMR-11): an error payload, or None.
+
+    A ``RefusedInput`` (a page the server already refused) gives its own error unchecked.
+    """
+    if isinstance(image_path, RefusedInput):
+        return image_path.error.to_payload()
+    path = Path(image_path)
     if path.suffix.lower() == ".pdf":
         # PDFs are rasterized by the server first; the engines take PNG or JPEG pages only.
         return error_payload(f"Unsupported format: {path.suffix}. Supported formats: PNG, JPEG", "UNSUPPORTED_FORMAT")
@@ -477,7 +483,7 @@ def recognize_image(
             download and requiring 300+ DPI source images.
     """
     path = Path(image_path)
-    input_error = _input_error(path)
+    input_error = _input_error(image_path)
     if input_error is not None:
         return input_error
 
@@ -762,7 +768,7 @@ def recognize_image_to_file(
         committer: publishes the file exclusively (core ``OutputCommitter``); injectable for tests.
     """
     path = Path(input_path)
-    input_error = _input_error(path)
+    input_error = _input_error(input_path)
     if input_error is not None:
         return input_error
 

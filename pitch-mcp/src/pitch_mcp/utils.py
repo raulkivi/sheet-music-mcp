@@ -9,10 +9,11 @@ import logging
 import math
 import os
 import wave
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional
+from typing import BinaryIO, Mapping, Optional, Union
 
-from sheet_music_mcp_core.errors import public_message
+from sheet_music_mcp_core.errors import ProcessingError, public_message
 from sheet_music_mcp_core.parts import PartInfo, music21_part_infos, resolve_part
 from sheet_music_mcp_core.sounding import sounding_pitches
 from sheet_music_mcp_core.tempos import tempo_map
@@ -24,35 +25,164 @@ logger = logging.getLogger(__name__)
 # Input validation
 # ---------------------------------------------------------------------------
 
+AUDIO_NOT_FOUND = "audio_path: file not found"
+AUDIO_UNREADABLE = "audio_path: the file could not be read"
+
+# A recording: its path, or the file already open in binary mode.
+AudioSource = Union[str, "os.PathLike[str]", BinaryIO]
+
+
 def validate_audio_path(path: str) -> tuple[bool, str]:
     """Return (True, '') if path is a readable 16-bit PCM WAV file, else (False, reason).
 
     The format is read from the file's header, not its extension: a renamed MP3
     or a 24-bit WAV is rejected here rather than failing or misreading later.
+    The reason names the parameter only, never the path or the operating system's text; that
+    detail is logged at warning level. The server checks the file it opened with
+    ``validate_audio_source`` instead, so the name is not opened twice.
     """
     if not path or not path.strip():
         return False, "audio_path is empty."
     p = Path(path)
     if not p.is_file():
-        return False, f"Audio file not found: {path!r}"
-    problem = _wav_format_problem(p)
+        logger.warning("Audio file not found: %s", path)
+        return False, AUDIO_NOT_FOUND
+    return validate_audio_source(p)
+
+
+def validate_audio_source(source: AudioSource) -> tuple[bool, str]:
+    """``validate_audio_path`` for a path or an open binary file: the WAV header check alone.
+
+    An open file is read from its start and left at its start.
+    """
+    try:
+        problem = _wav_format_problem(source)
+    except OSError as exc:
+        logger.warning("Audio file %s could not be read: %s", getattr(source, "name", source), exc)
+        return False, AUDIO_UNREADABLE
     if problem:
         return False, f"Unsupported audio format: {problem}. Only WAV (16-bit PCM) is supported."
     return True, ""
 
 
-def _wav_format_problem(path: Path) -> str:
-    """Describe why the file is not 16-bit PCM WAV, or return '' when it is."""
+def _wav_format_problem(source: AudioSource) -> str:
+    """Describe why the file is not 16-bit PCM WAV, or return '' when it is.
+
+    Raises OSError when the file cannot be read at all.
+    """
     try:
-        with wave.open(str(path), "rb") as wav:
+        with _rewound(source) as opened, wave.open(opened, "rb") as wav:
             width = wav.getsampwidth()
     except (wave.Error, EOFError) as exc:
         return f"not a PCM WAV file ({exc})"
-    except OSError as exc:
-        return f"cannot read the file ({exc})"
     if width != 2:
         return f"{8 * width}-bit PCM"
     return ""
+
+
+@contextmanager
+def _rewound(source: AudioSource):
+    """A path as a string, or an open file at its start that is rewound again afterwards."""
+    if not hasattr(source, "read"):
+        yield os.fspath(source)
+        return
+    source.seek(0)
+    try:
+        yield source
+    finally:
+        source.seek(0)
+
+
+MAX_AUDIO_BYTES_ENV = "PITCH_MAX_AUDIO_BYTES"
+MAX_AUDIO_SECONDS_ENV = "PITCH_MAX_AUDIO_SECONDS"
+DEFAULT_MAX_AUDIO_BYTES = 200 * 1024 * 1024
+DEFAULT_MAX_AUDIO_SECONDS = 30 * 60
+
+
+def max_audio_bytes(environ: Optional[Mapping[str, str]] = None) -> int:
+    """``PITCH_MAX_AUDIO_BYTES``: the largest recording ``analyze_recording`` reads, in bytes.
+
+    200 MiB when unset or empty. Anything that is not a whole number above 0 logs a warning and
+    gives the default too, so a typo never lifts the limit.
+    """
+    raw = _limit_text(MAX_AUDIO_BYTES_ENV, environ)
+    if not raw:
+        return DEFAULT_MAX_AUDIO_BYTES
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value <= 0:
+        logger.warning(
+            "%s=%r is not a whole number of bytes above 0; using the default %d.",
+            MAX_AUDIO_BYTES_ENV, raw, DEFAULT_MAX_AUDIO_BYTES,
+        )
+        return DEFAULT_MAX_AUDIO_BYTES
+    return value
+
+
+def max_audio_seconds(environ: Optional[Mapping[str, str]] = None) -> float:
+    """``PITCH_MAX_AUDIO_SECONDS``: the longest recording ``analyze_recording`` reads.
+
+    30 minutes when unset or empty; fractions are allowed. Anything that is not a finite number
+    above 0 logs a warning and gives the default too.
+    """
+    raw = _limit_text(MAX_AUDIO_SECONDS_ENV, environ)
+    if not raw:
+        return DEFAULT_MAX_AUDIO_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value <= 0:
+        logger.warning(
+            "%s=%r is not a number of seconds above 0; using the default %d.",
+            MAX_AUDIO_SECONDS_ENV, raw, DEFAULT_MAX_AUDIO_SECONDS,
+        )
+        return DEFAULT_MAX_AUDIO_SECONDS
+    return value
+
+
+def _limit_text(name: str, environ: Optional[Mapping[str, str]]) -> str:
+    environ = os.environ if environ is None else environ
+    return environ.get(name, "").strip()
+
+
+def check_audio_limits(source: AudioSource, environ: Optional[Mapping[str, str]] = None) -> None:
+    """Refuse a recording over ``max_audio_bytes()`` or ``max_audio_seconds()``.
+
+    ``source`` is a path or an open binary file of a 16-bit PCM WAV (already checked by
+    ``validate_audio_path``). The size comes from ``stat``, the duration from the WAV header; no
+    sample is read. Raises ProcessingError FILE_TOO_LARGE with the limit and the variable that
+    sets it, never the path. An open file is left at its start.
+    """
+    limit = max_audio_bytes(environ)
+    if _audio_size(source) > limit:
+        raise ProcessingError(
+            f"audio_path is larger than the limit of {limit} bytes",
+            "FILE_TOO_LARGE",
+            hint=f"Use a shorter recording, or raise {MAX_AUDIO_BYTES_ENV} in the server configuration.",
+        )
+    seconds = max_audio_seconds(environ)
+    if _audio_seconds(source) > seconds:
+        raise ProcessingError(
+            f"audio_path is longer than the limit of {seconds:g} seconds",
+            "FILE_TOO_LARGE",
+            hint=f"Use a shorter recording, or raise {MAX_AUDIO_SECONDS_ENV} in the server configuration.",
+        )
+
+
+def _audio_size(source: AudioSource) -> int:
+    if hasattr(source, "fileno"):
+        return os.fstat(source.fileno()).st_size
+    return os.stat(source).st_size
+
+
+def _audio_seconds(source: AudioSource) -> float:
+    with _rewound(source) as opened, wave.open(opened, "rb") as wav:
+        rate = wav.getframerate()
+        frames = wav.getnframes()
+    return frames / rate if rate > 0 else 0.0
 
 
 def validate_musicxml(musicxml: str) -> tuple[bool, str]:

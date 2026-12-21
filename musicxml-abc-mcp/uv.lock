@@ -920,7 +920,7 @@ wheels = [
 
 [[package]]
 name = "musicxml-abc-mcp"
-version = "0.5.1"
+version = "0.5.2"
 source = { editable = "." }
 dependencies = [
     { name = "mcp" },
@@ -1610,7 +1610,7 @@ wheels = [
 
 [[package]]
 name = "sheet-music-mcp-core"
-version = "0.3.9"
+version = "0.3.10"
 source = { editable = "../sheet-music-mcp-core" }
 dependencies = [
     { name = "defusedxml" },

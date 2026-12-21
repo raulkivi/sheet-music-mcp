@@ -8,12 +8,12 @@
     "source": "github",
     "subfolder": "pitch-mcp"
   },
-  "version": "0.6.0",
+  "version": "0.6.1",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "pitch-mcp",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -29,6 +29,20 @@
             "librosa",
             "crepe"
           ]
+        },
+        {
+          "name": "PITCH_MAX_AUDIO_BYTES",
+          "description": "Largest recording analyze_recording reads, in bytes",
+          "isRequired": false,
+          "isSecret": false,
+          "default": "209715200"
+        },
+        {
+          "name": "PITCH_MAX_AUDIO_SECONDS",
+          "description": "Longest recording analyze_recording reads, in seconds",
+          "isRequired": false,
+          "isSecret": false,
+          "default": "1800"
         },
         {
           "name": "PITCH_SESSION_IDLE_MINUTES",

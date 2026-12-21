@@ -206,8 +206,8 @@ Score parsing, time conversion, and validation.
 ```mermaid
 flowchart TD
   start["analyze_recording(audio_path, musicxml, part, measures, octave_shift)"]
-  confine["server._confine_audio: core confine_input_path<br/>(read roots, before the file is opened)"]
-  check["validate_audio_path: exists, 16-bit PCM WAV header"]
+  confine["server._open_audio: core open_confined_input<br/>(read roots, opened once, no symlink followed)"]
+  check["validate_audio_source: 16-bit PCM WAV header<br/>check_audio_limits: size and duration"]
   select["_select: core select_measures (bars start..end)"]
   extract["utils.extract_part_notes: repeats expanded, one voice,<br/>ties merged, sounding pitch, core tempo map"]
   detect["pitch_detector.detect_pitches: librosa pYIN C2..C7, hop 512"]
@@ -218,10 +218,14 @@ flowchart TD
   start --> confine --> check --> select --> extract --> detect --> shift --> assign --> grade --> summary
 ```
 
-`server._confine_audio` resolves `audio_path` inside the read roots (output root, client MCP roots,
-`SHEET_MUSIC_INPUT_ROOTS`) at the tool boundary and passes the resolved path on; outside is
-`INVALID_PARAMETER`. The engine (`analyze_recording`, `detect_pitches`) does not confine: call it
-only with a confined path.
+`server._open_audio` opens `audio_path` inside the read roots (output root, client MCP roots,
+`SHEET_MUSIC_INPUT_ROOTS`) at the tool boundary with the core `open_confined_input`, and every later
+step reads that one open file: the header check (`utils.validate_audio_source`), the limits
+(`utils.check_audio_limits`) and the analysis (`engine.analyze_recording` and
+`pitch_detector.detect_pitches` accept a binary file object as well as a path; librosa and the
+`wave` module read it from its start). Outside the roots, or a symlink swapped in after the check,
+is `INVALID_PARAMETER`. The engine does not confine: call it only with a confined path or a file
+opened by the server.
 
 A note whose frames fall outside its window (max(0.15 s, 75% of its length) either side, in warped
 time) is `no_signal`; a note with weak detections that slipped an octave is `uncertain`.
@@ -467,8 +471,9 @@ queues chunks. The reaper takes the registry lock briefly and stops sessions out
 
 | Scenario | Code |
 |----------|------|
-| Audio file not found | `FILE_NOT_FOUND` |
-| Audio that is not 16-bit PCM WAV (by header) | `UNSUPPORTED_FORMAT` |
+| Audio file not found ("audio_path: file not found"; the path only in the server log) | `FILE_NOT_FOUND` |
+| Audio that is not 16-bit PCM WAV (by header), or cannot be read ("audio_path: the file could not be read") | `UNSUPPORTED_FORMAT` |
+| Recording over `PITCH_MAX_AUDIO_BYTES` (size by `stat`) or `PITCH_MAX_AUDIO_SECONDS` (WAV header), checked before any sample is read (`utils.check_audio_limits`) | `FILE_TOO_LARGE` |
 | `tempo_bpm` outside 20..400, bad `octave_shift` | `INVALID_PARAMETER` |
 | Audio processing failed in a live session | `PROCESSING_FAILED` |
 | MusicXML parse failure | `INVALID_INPUT` |

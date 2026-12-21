@@ -1,6 +1,6 @@
 [project]
 name = "musicxml-abc-mcp"
-version = "0.5.1"
+version = "0.5.2"
 description = "MCP server that converts between MusicXML and ABC notation for LLM-assisted score editing"
 readme = "README.md"
 authors = [
@@ -21,7 +21,7 @@ classifiers = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "sheet-music-mcp-core>=0.3.8,<0.4.0",
+    "sheet-music-mcp-core>=0.3.10,<0.4.0",
     "mcp>=2.3.0,<3.0.0",
     "music21>=9.0.0",
 ]

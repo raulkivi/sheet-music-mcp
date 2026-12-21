@@ -436,9 +436,25 @@ The root check comes first, so a path outside the roots never reveals whether it
 messages give a line and column at most and **never echo file contents**, so a misdirected read
 cannot leak another file into the conversation.
 
-Other inputs read by path use the same read roots through `paths.confine_input_path()`, the root
-check alone, and then their own type and size checks: omr-mcp's image and PDF paths and pitch-mcp's
-`audio_path` do.
+Every file read by path is opened once, and everything is read from that open file. Score paths
+go through `paths.open_confined_read()` (`load_score()` calls it): the checks above, in the same
+order and with the same codes and messages, then the open below; the size is taken from the open
+file and enforced again while reading, so a file that grows after the open is `FILE_TOO_LARGE`
+without being read past the limit. The size, encoding and parse checks and `.mxl` unpacking read
+that one file (`read_score_file()` takes it open). Other inputs read by path use the same read
+roots and are opened once through `paths.open_confined_input()`, then get their own type and size
+checks: omr-mcp's image and PDF paths and pitch-mcp's `audio_path` do. The open runs
+`confine_input_path()` (the root check alone) and opens the resolved file read-only without
+following a symlink (`O_NOFOLLOW`, walking from the root one folder at a time where the platform
+allows), then requires a regular file that is still the one the path names (device and inode) and
+still resolves inside the roots. A symlink swapped in after the check, or any mismatch, is the same
+`INVALID_PARAMETER` as an outside path. For other inputs a missing or unreadable file is
+`FILE_NOT_FOUND` without the path; for scores it keeps the score messages above. Read the input
+through the returned file only: never reopen its name. An engine that needs a path gets a private
+copy made from that file (omr-mcp). On Windows (no `O_NOFOLLOW`) the last component is checked with
+`lstat` before the open and the identity after it, which leaves a short window for a swap that is
+undone in between. The read roots themselves are trusted: whoever can replace a root, or a folder
+above it, is not stopped.
 
 ### Outputs
 
@@ -563,8 +579,8 @@ code every server needs, so it is written and tested once.
 | `blocking` | `run_blocking(function, *args, **kwargs)` (await it: the call on the shared bounded pool), `submit_background(function, *args, **kwargs) -> Future`, `DEFAULT_MAX_WORKERS`, `THREAD_NAME_PREFIX` (see [Blocking work](#blocking-work)); `wiring` re-exports `run_blocking` | no |
 | `content` | `error_content()`, `processing_error_content()`, `file_link()`, `png_block()`, `audio_block()` | yes |
 | `output_commit` | `OutputCommitter(link=os.link, copy=copy_exclusive)`: `commit(target, write)` and `commit_bytes(target, data)` publish an output file exclusively (see [Output files](#output-files)); `copy_exclusive()` is the fallback for file systems without hard links | no |
-| `paths` | Output root (`default_output_root()`: the per-user data folder), read roots, `confine_read_path()` (scores), `confine_input_path()` (the root check alone, for images and other non-score inputs that keep their own type and size checks), `confine_output_path()`, `new_output_path()`, `make_private_folders()` (each missing level 0700), `is_generated_output()` (whether `new_output_path` minted a path in this process; the artifact store owns only those), `output_retention_seconds()` (`SHEET_MUSIC_OUTPUT_RETENTION_DAYS` in seconds, default 30 days, None when 0 or less), `PathPolicyError` (see [Score References](#score-references)) | no |
-| `scores` | `read_score_file()` (`.musicxml`, `.xml`, `.mxl`), `check_score_text()` (inline text), `parse_score()`, `describe_score()`, `score_summary()`, `first_pitches()`, `ScoreFormatError`; parses with `defusedxml`, not music21 | no |
+| `paths` | Output root (`default_output_root()`: the per-user data folder), read roots, `confine_read_path()` (the score checks alone), `open_confined_read(path, *, roots, suffixes, max_bytes, param)` (the score checks and the same single open as `open_confined_input`, with the size limit enforced while reading; how score paths are read), `confine_input_path()` (the root check alone), `open_confined_input(path, *, roots, param, missing_message=None)` (the root check and a read-only open that follows no symlink and verifies the open file is the checked one, for images, PDFs, audio and other non-score inputs that keep their own type and size checks; see [Read policy](#read-policy)), `confine_output_path()`, `new_output_path()`, `make_private_folders()` (each missing level 0700), `is_generated_output()` (whether `new_output_path` minted a path in this process; the artifact store owns only those), `output_retention_seconds()` (`SHEET_MUSIC_OUTPUT_RETENTION_DAYS` in seconds, default 30 days, None when 0 or less), `PathPolicyError` (see [Score References](#score-references)) | no |
+| `scores` | `read_score_file()` (`.musicxml`, `.xml`, `.mxl`; a file name or an open binary file), `check_score_text()` (inline text), `parse_score()`, `describe_score()`, `score_summary()`, `first_pitches()`, `ScoreFormatError`; parses with `defusedxml`, not music21 | no |
 | `sounding` | `sounding_pitches(element) -> list[Pitch]`: new music21 pitches a note (one), chord (each) or rest (none) sounds, after the `<transpose>` in force at it (music21 keeps one `Instrument.transposition` per change, found through the element's context); nothing is applied when the enclosing part is already `atSoundingPitch`, and the input is never changed. `transposition_at(element)` returns that written-to-sounding interval or `None`. An octave clef alone needs no shift: MusicXML writes those notes at sounding octave. music21 objects are duck-typed, not imported | no |
 | `tempos` | `tempo_map(score_or_part) -> [(offset_ql, quarter_bpm), ...]`: tempo changes in offset order, starting at 0.0 with `DEFAULT_QUARTER_BPM` (120) until the first mark; marks repeated across parts count once and a mark that does not change the tempo adds no entry. `quarter_bpm(mark)` converts one `MetronomeMark`: `numberSounding` as is, else `number` times the referent's quarter length (dotted quarter = 60 is 90); a number music21 implies from text only ("Allegro") is ignored, so the tempo in force continues. music21 objects are duck-typed, not imported | no |
 | `measures` | `MEASURES_PROPERTY`, `parse_range()`, `printed_numbers()`, `select_measures(text, measures, *, run=None)`, `MeasureRangeError` (see [Measure Ranges](#measure-ranges)) | no |

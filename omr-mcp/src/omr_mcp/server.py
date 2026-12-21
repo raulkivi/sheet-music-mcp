@@ -7,7 +7,13 @@ from sheet_music_mcp_core.blocking import run_blocking
 from sheet_music_mcp_core.content import error_content, file_link, processing_error_content
 from sheet_music_mcp_core.errors import ProcessingError, public_message
 from sheet_music_mcp_core.health import HEALTH_OUTPUT_SCHEMA, setup_doctor_resource
-from sheet_music_mcp_core.paths import PathPolicyError, confine_input_path, max_score_bytes, read_roots
+from sheet_music_mcp_core.paths import (
+    PathPolicyError,
+    confine_input_path,
+    max_score_bytes,
+    open_confined_input,
+    read_roots,
+)
 from sheet_music_mcp_core.references import RETURN_PROPERTY, SCORE_MIME_TYPE, client_roots, deliver_score
 from sheet_music_mcp_core.scores import read_score_file, score_summary
 from sheet_music_mcp_core.ui import (
@@ -21,6 +27,7 @@ import asyncio
 import json
 import logging
 import os
+import tempfile
 import time
 
 from . import __version__
@@ -41,7 +48,11 @@ from .previews import ReviewJobs, write_source_preview
 from .recognition_jobs import RecognitionJobs
 from .staff_estimate import estimate_staves
 from .utils import (
+    IMAGE_NOT_FOUND,
     SUPPORTED_IMAGE_FORMATS,
+    RefusedInput,
+    check_source_suffix,
+    copy_to_private_file,
     decode_base64_to_file,
     is_base64_image_data,
     inline_pdf_bytes,
@@ -49,6 +60,7 @@ from .utils import (
     pdf_support_available,
     rasterize_pdf,
     rasterize_pdf_bytes,
+    require_pdf_support,
 )
 
 # Set up logging
@@ -369,11 +381,13 @@ def _detect_input_format(image: str, format_hint: str | None) -> str:
 
 
 class _ResolvedImages(list[str]):
-    def __init__(self, paths=(), owned_paths=()):
+    def __init__(self, paths=(), owned_paths=(), originals=None):
         super().__init__(paths)
         self.owned_paths = list(owned_paths)
         # {"file", "page"} per path; filled only when an input was a PDF.
         self.page_sources: list[dict] = []
+        # Private copy -> the caller's resolved path, for the result's metadata.source.
+        self.originals: dict[str, str] = dict(originals or {})
 
 
 def _cleanup_owned_paths(paths) -> None:
@@ -399,6 +413,70 @@ def _confine_image(image: str, roots, param: str) -> str:
     return str(confine_input_path(image, roots=read_roots(roots), param=param))
 
 
+def _private_copy(image: str, roots, param: str, *, pdf_pages: bool = True) -> tuple[str, str]:
+    """Read the caller's image or PDF once and return (private copy, resolved original path).
+
+    The core ``open_confined_input`` opens it inside the read roots without following a symlink
+    swapped in after the check (outside or swapped: INVALID_PARAMETER; missing: FILE_NOT_FOUND
+    "Image file not found"). The suffix is checked first (UNSUPPORTED_FORMAT; a PDF needs the
+    ``pdf`` extra, PDF_SUPPORT_MISSING), then the bytes are copied from the open file into a
+    private temporary folder, stopping at ``MAX_IMAGE_SIZE`` (FILE_TOO_LARGE). The engines and
+    the rasterizer read only the copy, never the caller's name. The caller owns the copy and its
+    folder. With ``pdf_pages`` False (``recognize_sheet_to_file``) a PDF is copied as it is, and
+    the engine refuses it as before.
+    """
+    with open_confined_input(
+        image, roots=read_roots(roots), param=param, missing_message=IMAGE_NOT_FOUND
+    ) as source:
+        name = os.path.basename(source.name)
+        pdf = is_pdf_path(name)
+        if pdf and pdf_pages:
+            require_pdf_support()
+        elif not pdf:
+            check_source_suffix(name, SUPPORTED_IMAGE_FORMATS)
+        copy = copy_to_private_file(source, name, kind="PDF" if pdf and pdf_pages else "File")
+        return str(copy), source.name
+
+
+# A page's own errors, reported by the engine for that page as before (recognize_sheets names the
+# page, start_recognition keeps the other pages); any other error refuses the whole call.
+_PAGE_ERRORS = {"FILE_NOT_FOUND", "UNSUPPORTED_FORMAT", "FILE_TOO_LARGE"}
+
+
+def _page_input(image: str, roots, param: str, *, pdf_pages: bool = True) -> tuple[str, list[str], str | None]:
+    """(path for the engine, paths it owns, the caller's resolved path or None) for one path input.
+
+    The private copy from ``_private_copy``; for a page error (missing, wrong type, an image over
+    the size limit) a ``RefusedInput`` that the engine reports as that page's error. A PDF over
+    the limit, a path outside the roots and a missing PDF extra raise ProcessingError, as before.
+    """
+    try:
+        copy, original = _private_copy(image, roots, param, pdf_pages=pdf_pages)
+    except ProcessingError as e:  # PathPolicyError included: outside the roots is not a page error
+        pdf_too_large = e.error_code == "FILE_TOO_LARGE" and is_pdf_path(image) and pdf_pages
+        if e.error_code not in _PAGE_ERRORS or pdf_too_large:
+            raise
+        error = e
+    else:
+        return copy, _owned_copy(copy), original
+    folder = tempfile.mkdtemp(prefix="omr-src-")
+    placeholder = os.path.join(folder, os.path.basename(image) or "input")  # never created
+    return RefusedInput(placeholder, ProcessingError(str(error), error.error_code, hint=error.hint)), [folder], None
+
+
+def _owned_copy(copy: str) -> list[str]:
+    """A private copy and its folder, in the order ``_cleanup_owned_paths`` removes them."""
+    return [copy, os.path.dirname(copy)]
+
+
+def _with_original_source(result: dict, originals: dict[str, str]) -> dict:
+    """``result`` with ``metadata.source`` naming the caller's file again, not its private copy."""
+    metadata = result.get("metadata") if isinstance(result, dict) else None
+    if isinstance(metadata, dict) and metadata.get("source") in originals:
+        return {**result, "metadata": {**metadata, "source": originals[metadata["source"]]}}
+    return result
+
+
 def _resolve_images(
     images,
     format_hint: str | None = None,
@@ -407,12 +485,14 @@ def _resolve_images(
     roots=(),
     param: str | None = None,
 ):
-    """Paths for the engines: caller paths confined to the read roots, inline data decoded.
+    """Paths for the engines: private copies of caller paths read inside the read roots, inline
+    data decoded.
 
     ``roots`` are the client's MCP roots (the output root and ``SHEET_MUSIC_INPUT_ROOTS`` are
     always added); ``param`` names a single input in errors, else ``images[<index>]`` is used.
-    Every path is checked before anything is rasterized or decoded, so an outside page fails fast
-    and leaves nothing behind.
+    Every path is checked before anything is copied, rasterized or decoded, so an outside page
+    fails fast and leaves nothing behind. Each path is then read once (``_private_copy``); the
+    engines and the rasterizer get the copy, and ``page_sources`` keeps the caller's file name.
     """
     if not isinstance(images, list) or (not allow_empty and not images) or any(
         not isinstance(image, str) or not image for image in images
@@ -433,6 +513,7 @@ def _resolve_images(
             return None, _error(processing_error_content(e))
     paths: list[str] = []
     owned_paths: list[str] = []
+    originals: dict[str, str] = {}
     sources: list[dict] = []
     has_pdf = False
     # Inline PDFs are decoded once up front: their label is numbered only when there are several.
@@ -459,17 +540,30 @@ def _resolve_images(
             sources.extend({"file": label, "page": n} for n in range(1, len(pages) + 1))
             continue
         if index in confined:
-            path = confined[index]
-            if not (is_pdf_path(path) and os.path.isfile(path)):
-                paths.append(path)
+            try:
+                copy, owned, original = _page_input(image, roots, param or f"images[{index}]")
+            except ProcessingError as e:
+                _cleanup_owned_paths(owned_paths)
+                return None, _error(processing_error_content(e))
+            except OSError as e:  # the private copy could not be written (full disk)
+                _cleanup_owned_paths(owned_paths)
+                message = public_message(e, "Failed to read the image", logger=logger)
+                return None, _error(error_content(message, "PROCESSING_FAILED"))
+            if original is None or not is_pdf_path(copy):
+                paths.append(copy)
+                owned_paths.extend(owned)
+                if original is not None:
+                    originals[copy] = original
                 sources.append({"file": os.path.basename(image), "page": 1})
                 continue
             has_pdf = True
             try:
-                pages = rasterize_pdf(path)
+                pages = rasterize_pdf(copy)
             except ProcessingError as e:
                 _cleanup_owned_paths(owned_paths)
                 return None, _error(processing_error_content(e))
+            finally:
+                _cleanup_owned_paths(_owned_copy(copy))
             # The files first, then their folder, so cleanup removes both.
             paths.extend(str(page) for page in pages)
             owned_paths.extend(str(page) for page in pages)
@@ -484,7 +578,7 @@ def _resolve_images(
         paths.append(decoded)
         owned_paths.append(decoded)
         sources.append({"file": "inline image", "page": 1})
-    resolved = _ResolvedImages(paths, owned_paths)
+    resolved = _ResolvedImages(paths, owned_paths, originals)
     if has_pdf:
         resolved.page_sources = sources
     return resolved, None
@@ -649,6 +743,7 @@ async def _recognize_sheet(arguments: dict, ctx) -> CallToolResult:
         result = await _run_with_progress(
             recognize_image, image_path, engine=engine, ctx=ctx, message_prefix="Running OMR recognition"
         )
+        result = _with_original_source(result, resolved.originals)
         return await _present_recognition(
             result, arguments.get("return"), [image_path], ctx, resolved.page_sources
         )
@@ -665,11 +760,23 @@ async def _recognize_sheet_to_file(arguments: dict, ctx) -> CallToolResult:
     output_path = arguments.get("output_path")
     engine = arguments.get("engine", "oemer")
 
+    roots = await client_roots(ctx)
     try:
-        input_path = await run_blocking(_confine_image, input_path, await client_roots(ctx), "input_path")
-    except PathPolicyError as e:
+        await run_blocking(_confine_image, input_path, roots, "input_path")
+        copy, owned, original = await run_blocking(_page_input, input_path, roots, "input_path", pdf_pages=False)
+    except ProcessingError as e:
         return _error(processing_error_content(e))
-    logger.info(f"Processing sheet music to file: {input_path} (engine: {engine})")
+    except OSError as e:  # the private copy could not be written (full disk)
+        return _error(error_content(public_message(e, "Failed to read the image", logger=logger), "PROCESSING_FAILED"))
+    try:
+        return await _recognize_copy_to_file(copy, original, output_path, engine, ctx)
+    finally:
+        await run_blocking(_cleanup_owned_paths, owned)
+
+
+async def _recognize_copy_to_file(input_path: str, original: str | None, output_path, engine: str, ctx) -> CallToolResult:
+    """recognize_sheet_to_file on the private copy ``input_path`` of the caller's ``original``."""
+    logger.info(f"Processing sheet music to file: {original} (engine: {engine})")
 
     try:
         result = await _run_with_progress(
@@ -680,6 +787,8 @@ async def _recognize_sheet_to_file(arguments: dict, ctx) -> CallToolResult:
             ctx=ctx,
             message_prefix="Running OMR recognition",
         )
+        if original is not None:
+            result = _with_original_source(result, {input_path: original})
         # docs/conventions.md, Result Content. The engine returns (not raises) error dicts.
         failed = "error" in result
         written = None if failed else result.get("output_path")
