@@ -38,9 +38,10 @@ UI build the tools carry no `_meta.ui`):
 
 Two app-only tools serve the Practice Player and Studio adapters and are hidden from clients
 without MCP Apps:
-`read_audio_chunk` (a base64 slice of the synthesized WAV, by `audio_id`) and `get_score_xml` (the
-MusicXML the track was made from). Neither takes or returns a path. `synthesize` also returns the
-`audio_id` in `structuredContent`; ids last one hour and are lost on restart.
+`read_audio_chunk` (a base64 slice of the synthesized WAV or starting-pitches clip, by `audio_id`)
+and `get_score_xml` (the MusicXML the track was made from). Neither takes or returns a path.
+`synthesize` and `starting_pitches` also return the `audio_id` in `structuredContent`; ids last one
+hour and are lost on restart.
 
 ## Installation
 
@@ -187,7 +188,9 @@ Practice options on `synthesize` (all optional; leaving them out gives the plain
 | `part_gains` | part → 0.0–2.0 | Per-part volume, overrides the preset |
 
 `starting_pitches` returns the text always; the clip (mono 16 kHz WAV, inline when ≤ 200 KB) needs
-the soundfont and FluidSynth. Without them the result says why in `audio_unavailable`.
+the soundfont and FluidSynth. Without them the result says why in `audio_unavailable`. With a clip
+the result also has `audio_id` and `byte_length`, so an app can read the clip with
+`read_audio_chunk` instead of opening `audio_path`.
 
 ## Testing
 
