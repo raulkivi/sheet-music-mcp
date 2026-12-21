@@ -102,16 +102,25 @@ text and style rules afterwards.
   `rotate`, `matrix`, `skewX`, `skewY` and `url(#id)`. Style elements are kept, because Verovio's
   rules give paths their stroke color (staff lines, stems and bar lines carry only a stroke width)
   and text its weight and style; they keep plain rules whose selectors use only listed characters,
-  and `@font-face` only with a font inline as data (render-mcp's default text font). Other at-rules,
+  and `@font-face` only with a font inline as data (render-mcp's default text font). A rule is kept
+  only when every selector in its list starts with `#<id>` of a root `svg` of the same document,
+  followed by whitespace or the end, as Verovio writes them (the ids are collected over the whole
+  document, so a style element before the svg works; only plain CSS names count). A sibling
+  combinator right after the id is refused. Each kept selector is written as `svg#<id> ...`, so it
+  matches only inside an svg with that id, never a page element that shares the id. Other at-rules,
   comments and text with a backslash are dropped. Tags inside a style element are dropped with their
   content; the rules keep their order.
 - **Kept from before**: `<` and `>` escaped in every attribute value, values re-quoted, comments,
   doctypes and processing instructions dropped, CDATA kept as escaped text, character references
   decoded before any check.
 
-Known limits: kept style rules are not scoped to the score, so a hostile score can restyle the page
-with the allowed properties (colors, fonts, `display`, `visibility`), though it cannot run anything
-or fetch; `id` values are kept as they are, so a score could reuse an id the page itself uses. Under
+Known limits: a scoped rule can still reach another svg on the page with the same id (another score
+page); `id` values are kept as they are, so a score could reuse an id the page itself uses; and the
+root svg keeps Verovio's `overflow="visible"` and may carry a transform, so score content can be
+drawn beyond its own box. Every page that shows a score clips its container (`overflow: auto`, or
+`overflow-x: auto`, which makes the other axis `auto` too): Score Viewer and Practice Player on
+`#score`, Practice Coach on `.score-wrap`, Diff Viewer and Recognition Review on `.pane-body`, and
+the Rehearsal Studio on `.studio-score`. Under
 the MCP Apps default policy (no server declares `_meta.ui.csp`: `default-src 'none'`, `img-src 'self'
 data:`, `connect-src 'none'`, no `font-src`) and the Studio host's policy, a fetch from CSS to another
 origin would be blocked anyway; the allow-list does not rely on it.

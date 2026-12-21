@@ -169,7 +169,8 @@ folder), the host plays the model and runs `render_to_pdf` there, and the view's
 - **Score SVG goes through `setSvg` / `sanitizeSvg`** (kit, `score/sanitizeSvg.ts`) before `innerHTML`
   sees it. It keeps only what is on its allow-lists (`score/svgAllowList.ts`, `score/cssAllowList.ts`):
   the SVG elements and attributes score output uses, links to `#id` (and inline raster data on
-  `image`), and CSS whose properties, characters and functions are listed; everything else is dropped.
+  `image`), and CSS whose properties, characters and functions are listed, with style rules only when
+  scoped to the score's root svg id (written back as `svg#<id>`); everything else is dropped.
   `test/sanitize-svg-fixtures.test.ts` checks that it loses nothing from the Verovio output of every
   MusicXML fixture; `apps/score-viewer/e2e/sanitize-svg-browser.spec.ts` checks attack inputs and a real
   page in the browser.
