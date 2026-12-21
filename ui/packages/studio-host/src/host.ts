@@ -161,7 +161,10 @@ export class LocalStudioHost implements StudioHost, StudioUploads {
   async #products(plan: CallPlan, connection: ServerConnection, data: Record<string, unknown>, signal?: AbortSignal): Promise<InvokeOutcome> {
     const delivery = plan.tool.delivery;
     if (delivery.kind !== "artifact" || !Object.hasOwn(data, delivery.idKey)) {
-      return { ok: true, state: "succeeded", data, references: [] };
+      // A result that names the artifact it was asked about gets the page's id back.
+      const named = { ...data };
+      for (const { input, referenceId, serverId } of plan.artifacts) if (named[input] === serverId) named[input] = referenceId;
+      return { ok: true, state: "succeeded", data: named, references: [] };
     }
     const artifactId = data[delivery.idKey];
     const kind = ARTIFACT_KINDS[delivery.mediaType];
@@ -187,6 +190,7 @@ export class LocalStudioHost implements StudioHost, StudioUploads {
       mediaType: REFERENCE_MEDIA_TYPES[kind],
       bytes: copied.bytes,
       provenance: { origin: plan.server, tool: plan.tool.name, ...(plan.parent === undefined ? {} : { parent: plan.parent.id }) },
+      artifact: { server: plan.server, id: artifactId },
       ...(label === undefined ? {} : { label }),
       ...(plan.parent === undefined ? {} : { continues: plan.parent }),
     });

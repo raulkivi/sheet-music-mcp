@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { outcomeOf } from "@sheet-music-mcp/ui-kit/studio/capabilityMap";
 import { findTool, requiresPath, SERVER_IDS } from "@sheet-music-mcp/ui-kit/studio/serverInventory";
-import { HOST_TOOL_ALLOWLIST, HOST_WORKFLOWS, isAllowedTool, isKnownServer, isPageCallable } from "./allowlist.ts";
+import { ADAPTER_TOOLS, HOST_TOOL_ALLOWLIST, HOST_WORKFLOWS, isAllowedTool, isKnownServer, isPageCallable } from "./allowlist.ts";
 
 describe("allowlist", () => {
   it("knows exactly the six servers", () => {
@@ -11,9 +13,10 @@ describe("allowlist", () => {
     }
   });
 
-  it("allows health_check on every server and the View and PDF export tools on render-mcp (phase 3)", () => {
+  it("allows health_check on every server, View and PDF export on render-mcp, and Practice on synth-mcp", () => {
     expect([...HOST_TOOL_ALLOWLIST["render-mcp"]].sort()).toEqual(["get_pdf", "health_check", "read_pdf_chunk", "render_page_svg"]);
-    for (const server of SERVER_IDS.filter((server) => server !== "render-mcp")) {
+    expect([...HOST_TOOL_ALLOWLIST["synth-mcp"]].sort()).toEqual(["get_score_xml", "health_check", "read_audio_chunk", "synthesize"]);
+    for (const server of SERVER_IDS.filter((server) => !["render-mcp", "synth-mcp"].includes(server))) {
       expect([...HOST_TOOL_ALLOWLIST[server]], server).toEqual(["health_check"]);
     }
     for (const server of SERVER_IDS) {
@@ -23,16 +26,33 @@ describe("allowlist", () => {
     }
   });
 
-  it("takes its tools from the Studio's action map, for the workflows this phase carries", () => {
-    expect(HOST_WORKFLOWS).toEqual([{ action: "save_score" }, { action: "prepare_export", variant: "pdf" }]);
+  it("leaves out the tools that write a file or read a path (phase 4)", () => {
+    // starting_pitches writes a WAV on the server and returns its path.
+    expect(isAllowedTool("synth-mcp", "starting_pitches")).toBe(false);
+  });
+
+  it("takes its tools from the Studio's action map, plus the few the Practice and Coach adapters call besides", () => {
+    expect(HOST_WORKFLOWS).toEqual([
+      { action: "save_score" },
+      { action: "prepare_export", variant: "pdf" },
+      { action: "set_playing", variant: "unprepared" },
+    ]);
     const fromMap = new Set<string>();
     for (const { action, variant } of HOST_WORKFLOWS) {
       const outcome = outcomeOf(action, variant);
       const steps = outcome?.kind === "compound" ? outcome.steps : outcome === undefined ? [] : [outcome];
       for (const step of steps) if (step.kind === "tool") for (const tool of step.steps) fromMap.add(`${tool.server}/${tool.tool}`);
     }
+    for (const { server, tool } of ADAPTER_TOOLS) fromMap.add(`${server}/${tool}`);
     const allowed = SERVER_IDS.flatMap((server) => [...HOST_TOOL_ALLOWLIST[server]].filter((tool) => tool !== "health_check").map((tool) => `${server}/${tool}`));
     expect(allowed.sort()).toEqual([...fromMap].sort());
+  });
+
+  it("lists, for each adapter tool, the page source that calls it", () => {
+    for (const entry of ADAPTER_TOOLS) {
+      const source = readFileSync(fileURLToPath(new URL(`../../../apps/${entry.calledFrom}`, import.meta.url)), "utf8");
+      expect(source, `${entry.calledFrom} calls ${entry.tool}`).toContain(`"${entry.tool}"`);
+    }
   });
 
   it("allows no tool that writes a server file, returns a path or cannot run without one", () => {
@@ -50,6 +70,8 @@ describe("allowlist", () => {
     expect(isPageCallable("render-mcp", "render_page_svg")).toBe(true);
     expect(isPageCallable("render-mcp", "get_pdf")).toBe(true);
     expect(isPageCallable("render-mcp", "read_pdf_chunk")).toBe(false);
+    expect(isPageCallable("synth-mcp", "synthesize")).toBe(true);
+    expect(isPageCallable("synth-mcp", "read_audio_chunk")).toBe(false);
     expect(isPageCallable("render-mcp", "render_to_pdf")).toBe(false);
     expect(isPageCallable("evil-mcp", "health_check")).toBe(false);
   });

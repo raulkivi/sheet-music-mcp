@@ -95,3 +95,31 @@ describe("planCall: references and parents", () => {
     expect(stale).toMatchObject({ ok: false, error: { code: "STALE_REFERENCE", recoverable: true } });
   });
 });
+
+describe("planCall: server artifacts (phase 4)", () => {
+  it("takes an artifact input only as a reference this host issued for that server's artifact, and sends the server's own id", () => {
+    const audio = store.add({
+      kind: "audio",
+      mediaType: "audio/wav",
+      bytes: Buffer.from("RIFF"),
+      provenance: { origin: "synth-mcp", tool: "synthesize" },
+      artifact: { server: "synth-mcp", id: "server-audio-1" },
+    });
+    const plan = planCall({ server: "synth-mcp", tool: "get_score_xml", args: { audio_id: audio.id } }, store);
+    expect(plan).toMatchObject({ ok: true, args: { audio_id: "server-audio-1" }, artifacts: [{ input: "audio_id", referenceId: audio.id, serverId: "server-audio-1" }] });
+  });
+
+  it("refuses a server's own artifact id, another kind of reference and another server's artifact", () => {
+    const pdf = store.add({
+      kind: "pdf",
+      mediaType: "application/pdf",
+      bytes: Buffer.from("%PDF"),
+      provenance: { origin: "render-mcp", tool: "get_pdf" },
+      artifact: { server: "render-mcp", id: "server-pdf-1" },
+    });
+    for (const audio_id of ["server-audio-1", score.id, pdf.id, "server-pdf-1"]) {
+      expect(code({ server: "synth-mcp", tool: "get_score_xml", args: { audio_id } }), audio_id).toBe("RESOURCE_NOT_FOUND");
+    }
+    expect(code({ server: "synth-mcp", tool: "get_score_xml", args: { audio_id: 7 } })).toBe("INVALID_PARAMETER");
+  });
+});

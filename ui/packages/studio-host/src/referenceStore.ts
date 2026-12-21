@@ -24,6 +24,14 @@ export interface NewReference {
   label?: string;
   /** The reference this product derives from; a product of the same kind continues its lineage. */
   continues?: StudioReference;
+  /** The server artifact the content was copied from; kept in memory, never shown to the page. */
+  artifact?: ServerArtifact;
+}
+
+/** A server's own artifact id, which a later call to the same server may need (get_score_xml). */
+export interface ServerArtifact {
+  server: string;
+  id: string;
 }
 
 function newReferenceId(): string {
@@ -39,6 +47,7 @@ export class ReferenceStore {
   readonly #newId: () => string;
   readonly #issued = new Map<string, StudioReference>();
   readonly #latest = new Map<string, number>();
+  readonly #artifacts = new Map<string, ServerArtifact>();
 
   private constructor(folder: string, newId: () => string) {
     this.folder = folder;
@@ -71,6 +80,7 @@ export class ReferenceStore {
     // "wx": never through a file or link that is already there.
     writeFileSync(join(this.folder, id), item.bytes, { mode: 0o600, flag: "wx" });
     this.#issued.set(id, reference);
+    if (item.artifact !== undefined) this.#artifacts.set(id, { ...item.artifact });
     this.#latest.set(lineage, Math.max(reference.version, this.#latest.get(lineage) ?? 0));
     return reference;
   }
@@ -81,6 +91,14 @@ export class ReferenceStore {
     const issued = this.#issued.get(value.id);
     if (issued === undefined) return undefined;
     return issued.lineage === value.lineage && issued.version === value.version && issued.kind === value.kind ? issued : undefined;
+  }
+
+  /** The issued reference with this id, when its content came from an artifact of this server. */
+  artifactReference(id: string, server: string): { reference: StudioReference; artifact: ServerArtifact } | undefined {
+    const artifact = this.#artifacts.get(id);
+    const reference = this.#issued.get(id);
+    if (artifact === undefined || reference === undefined || artifact.server !== server) return undefined;
+    return { reference, artifact: { ...artifact } };
   }
 
   /** True when a newer version of the reference's lineage exists. */

@@ -328,6 +328,44 @@ function pdfTools(bytes: Buffer = PDF_BYTES) {
   };
 }
 
+const WAV_BYTES = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(2500, 3)]);
+
+/** synth-mcp's synthesize, read_audio_chunk (1000 bytes per chunk) and get_score_xml over WAV_BYTES. */
+function synthTools(bytes: Buffer = WAV_BYTES) {
+  return {
+    synthesize: () => ({
+      structuredContent: {
+        audio_id: "server-audio-3",
+        byte_length: bytes.length,
+        channels: 1,
+        count_in_seconds: 0,
+        duration_seconds: 1,
+        parts: [{ id: "P1", name: "Soprano", gain: 1 }],
+        sample_rate: 44100,
+        tempo_factor: 1,
+      },
+    }),
+    read_audio_chunk: (args: Record<string, unknown>) => {
+      const offset = args.offset as number;
+      const slice = bytes.subarray(offset, offset + 1000);
+      return {
+        structuredContent: {
+          artifact_id: args.audio_id,
+          offset,
+          length: slice.length,
+          byte_length: bytes.length,
+          eof: offset + slice.length >= bytes.length,
+          data_b64: slice.toString("base64"),
+        },
+      };
+    },
+    get_score_xml: (args: Record<string, unknown>) =>
+      args.audio_id === "server-audio-3"
+        ? { structuredContent: { audio_id: args.audio_id, musicxml: SCORE_TEXT } }
+        : { isError: true, structuredContent: { error: "Unknown or expired artifact id", error_code: "INVALID_PARAMETER" } },
+  };
+}
+
 async function uploadedScore(host: LocalStudioHost, name = "Ave verum.musicxml", text = SCORE_TEXT): Promise<StudioReference> {
   const outcome = await host.importUpload({ kind: "score", name, bytes: Buffer.from(text) });
   if (!outcome.ok) throw new Error(outcome.error.error);
@@ -443,6 +481,67 @@ describe("LocalStudioHost.invoke with references (phase 3)", () => {
     const outcome = await host.invoke({ server: "render-mcp", tool: "get_pdf", refs: { musicxml: score } }, { signal: controller.signal });
     expect(outcome).toMatchObject({ ok: false, state: "canceled", error: { code: "CANCELED" } });
     expect(readdirSync(store.folder)).toEqual([score.id]);
+  });
+});
+
+describe("LocalStudioHost Practice (phase 4)", () => {
+  it("copies synthesize's WAV through read_audio_chunk and hands the page an audio reference in place of the server's id", async () => {
+    const { connection, calls } = scripted(synthTools());
+    const host = hostWith(connection, "synth-mcp");
+    const score = await uploadedScore(host);
+    const outcome = await host.invoke({ server: "synth-mcp", tool: "synthesize", args: { preset: "learning", focus_part: "P1" }, parent: score, refs: { musicxml: score } });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    const [audio] = outcome.references;
+    expect(outcome.references).toHaveLength(1);
+    expect(audio).toMatchObject({ kind: "audio", mediaType: "audio/wav", version: 1, label: "Ave verum", provenance: { origin: "synth-mcp", tool: "synthesize", parent: score.id } });
+    expect(outcome.data).toMatchObject({ audio_id: audio!.id, byte_length: WAV_BYTES.length, sample_rate: 44100 });
+    expect(JSON.stringify(outcome)).not.toContain("server-audio-3");
+    expect(calls.map((call) => call.name)).toEqual(["synthesize", "read_audio_chunk", "read_audio_chunk", "read_audio_chunk"]);
+    expect(calls[0]!.args).toEqual({ preset: "learning", focus_part: "P1", musicxml: SCORE_TEXT });
+    expect(await host.read(audio!)).toEqual({
+      ok: true,
+      reference: audio,
+      mediaType: "audio/wav",
+      content: { encoding: "base64", base64: WAV_BYTES.toString("base64") },
+    });
+  });
+
+  it("answers get_score_xml for an audio reference it issued, sending the server its own id and never returning it", async () => {
+    const { connection, calls } = scripted(synthTools());
+    const host = hostWith(connection, "synth-mcp");
+    const score = await uploadedScore(host);
+    const made = await host.invoke({ server: "synth-mcp", tool: "synthesize", refs: { musicxml: score } });
+    if (!made.ok) throw new Error(made.error.error);
+    const audio = made.references[0]!;
+    const outcome = await host.invoke({ server: "synth-mcp", tool: "get_score_xml", args: { audio_id: audio.id } });
+    expect(outcome).toEqual({ ok: true, state: "succeeded", data: { audio_id: audio.id, musicxml: SCORE_TEXT }, references: [] });
+    expect(calls.at(-1)).toEqual({ name: "get_score_xml", args: { audio_id: "server-audio-3" } });
+  });
+
+  it("refuses get_score_xml for an id it did not issue, without calling the server", async () => {
+    const { connection, calls } = scripted(synthTools());
+    const host = hostWith(connection, "synth-mcp");
+    const score = await uploadedScore(host);
+    for (const audio_id of ["server-audio-3", score.id, "ref-00000000000000000000000000000000"]) {
+      expect(await host.invoke({ server: "synth-mcp", tool: "get_score_xml", args: { audio_id } }), audio_id).toMatchObject({
+        ok: false,
+        error: { code: "RESOURCE_NOT_FOUND" },
+      });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses the page a chunk read and starting_pitches, which writes a file", async () => {
+    const { connection, calls } = scripted(synthTools());
+    const host = hostWith(connection, "synth-mcp");
+    expect(await host.invoke({ server: "synth-mcp", tool: "read_audio_chunk", args: { audio_id: "server-audio-3", offset: 0, length: 10 } })).toMatchObject({
+      error: { code: "TOOL_UNAVAILABLE" },
+    });
+    expect(await host.invoke({ server: "synth-mcp", tool: "starting_pitches", args: { musicxml: SCORE_TEXT } })).toMatchObject({
+      error: { code: "TOOL_UNAVAILABLE" },
+    });
+    expect(calls).toEqual([]);
   });
 });
 

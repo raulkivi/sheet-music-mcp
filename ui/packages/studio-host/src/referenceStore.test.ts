@@ -36,6 +36,22 @@ describe("ReferenceStore", () => {
     expect(store.content(reference).toString("utf8")).toBe("<score-partwise/>");
   });
 
+  it("remembers a server's artifact id for that server only, and never puts it in the reference", () => {
+    const store = ReferenceStore.create(runFolder());
+    const audio = store.add({
+      kind: "audio",
+      mediaType: "audio/wav",
+      bytes: Buffer.from("RIFF"),
+      provenance: { origin: "synth-mcp", tool: "synthesize" },
+      artifact: { server: "synth-mcp", id: "server-audio-9" },
+    });
+    expect(JSON.stringify(audio)).not.toContain("server-audio-9");
+    expect(store.artifactReference(audio.id, "synth-mcp")).toEqual({ reference: audio, artifact: { server: "synth-mcp", id: "server-audio-9" } });
+    expect(store.artifactReference(audio.id, "render-mcp")).toBeUndefined();
+    expect(store.artifactReference("server-audio-9", "synth-mcp")).toBeUndefined();
+    expect(store.artifactReference(addScore(store).id, "synth-mcp")).toBeUndefined();
+  });
+
   it("hands out opaque, unguessable ids that are never paths", () => {
     const store = ReferenceStore.create(runFolder());
     const first = addScore(store, "<a/>", { label: "Ave verum" });
