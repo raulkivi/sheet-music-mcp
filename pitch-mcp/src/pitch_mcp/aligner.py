@@ -1,16 +1,22 @@
 """
 Score alignment for pitch-mcp.
 
-Maps a sequence of detected pitches to a reference note sequence using
-Dynamic Time Warping (DTW). Returns per-note pitch accuracy data.
+Maps a sequence of detected pitches to a reference note sequence and returns per-note pitch
+accuracy data.
 
 Algorithm:
-    1. Convert both sequences to MIDI note numbers (continuous float for detected,
-       integer for reference), placed on a pitch helix (one turn per octave).
-    2. Run DTW (windowed) to find the best temporal alignment; re-split runs of
-       same-pitch notes by time.
-    3. For each reference note, take the aligned frames inside its own time
-       and compute the median frequency deviation in cents.
+    1. Convert both sequences to MIDI note numbers (continuous float for detected, integer for
+       reference).
+    2. Assign every frame to a note, left to right (``monotonic_assignment``): a dynamic
+       program in which a frame costs its pitch distance to the note, capped at one semitone,
+       and skipping a note costs extra. Every frame within ``MATCH_CENTS`` of its note's pitch
+       anchors a map from recording time to score time (``time_warp``): a lead-in, a breath or
+       a tempo drift is learned, not assumed away.
+    3. Frames that do not match their note (a wrong note, an octave slip, a scoop) go to the note
+       whose time they fall in on that warped clock; runs of same-pitch notes are re-split by
+       warped time.
+    4. For each reference note, take its frames inside its own warped time and compute the
+       median frequency deviation of their stable middle in cents.
 """
 
 import logging
@@ -20,20 +26,20 @@ from typing import Optional
 
 import numpy as np
 
+from .warping import assign_frames
+
 logger = logging.getLogger(__name__)
 
 
 def align(
     detected: list[tuple[float, float, float]],
     note_sequence: list[dict],
-    window: int = 50,
 ) -> list[dict]:
-    """Align detected pitches to a reference note sequence using DTW.
+    """Align detected pitches to a reference note sequence.
 
     Args:
         detected: List of (time_sec, freq_hz, confidence) from pitch_detector.
         note_sequence: List of note dicts from utils.extract_note_sequence.
-        window: DTW warping window in frames. Larger = more flexible alignment.
 
     Returns:
         List of per-note accuracy dicts:
@@ -55,7 +61,7 @@ def align(
         # No audio — every note is "no_signal"
         return [_no_signal_result(n) for n in note_sequence]
 
-    # --- Step 1: Build query and reference sequences on the pitch helix ---
+    # --- Step 1: Build query and reference sequences in MIDI numbers ---
     query_times = np.array([t for t, f, c in detected], dtype=np.float64)
     query_hz = np.array([f for t, f, c in detected], dtype=np.float64)
     query_confidence = np.array([c for t, f, c in detected], dtype=np.float64)
@@ -63,32 +69,22 @@ def align(
 
     ref_midis = np.array([n["midi"] for n in note_sequence], dtype=np.float64)
 
-    # --- Step 2: DTW alignment ---
-    # dtaidistance finds the pitch-optimal monotonic mapping between the
-    # reference note sequence and every detected frame, banded by `window`
-    # frames. Unlike a fixed per-note time window, this lets a frame near a
-    # note boundary go to whichever neighbor it actually matches in pitch,
-    # so real tempo drift (rubato, hesitation) no longer misattributes
-    # frames to the wrong note.
-    from dtaidistance import dtw_ndim
-
-    path = dtw_ndim.warping_path(_pitch_helix(ref_midis), _pitch_helix(query_midi), window=window)
-
-    frame_indices_by_note: list[list[int]] = [[] for _ in note_sequence]
-    for ref_idx, query_idx in path:
-        frame_indices_by_note[ref_idx].append(query_idx)
-    frame_indices_by_note = _share_repeated_pitches(frame_indices_by_note, note_sequence, query_times)
+    # --- Step 2: Monotonic assignment, then placement in warped time ---
+    # The assignment is trusted only for frames that match their note's pitch; from those it
+    # learns how the recording's time maps onto the score's (a lead-in, a breath, a slower or
+    # faster tempo). Every other frame (a wrong note, an octave slip, a scoop) goes to the note
+    # whose time it falls in on that warped clock, so a wrong note is graded against its own
+    # note, never silently dropped (PIT-1).
+    frame_indices_by_note, warped = assign_frames(query_times, query_midi, note_sequence)
 
     # --- Step 3: Per-note accuracy, gated by temporal plausibility ---
-    # DTW always assigns every reference note at least one frame (it's a
-    # full-coverage alignment), even when the singer never actually
-    # attempted that note, and it gives every frame before the score's start
-    # or after its end to the first or last note. Only frames inside a
-    # note's own time (with a margin) count; a note with none is not a real
-    # signal — report it as such rather than a spurious pitch reading.
+    # The assignment gives every frame before the score's start or after its end to the first or
+    # last note. Only frames inside a note's own time on the warped clock (with a margin) count;
+    # a note with none is not a real signal: report it as such rather than a spurious pitch
+    # reading.
     results: list[dict] = []
     for note, frame_idxs in zip(note_sequence, frame_indices_by_note):
-        frame_idxs = _frames_in_time(frame_idxs, query_times, note)
+        frame_idxs = _frames_in_time(frame_idxs, warped, note)
         if not frame_idxs:
             results.append(_no_signal_result(note))
             continue
@@ -116,12 +112,6 @@ def align(
     return results
 
 
-# One helix turn per octave: an octave slip lies nearer its own note than any neighbour, while
-# a small deviation still costs about one unit per semitone, as on the plain MIDI line.
-HELIX_RADIUS = 12 / (2 * math.pi)
-HELIX_RISE = 0.1  # per semitone; keeps octaves apart (an octave costs about one semitone)
-
-
 # A note's onset (a scoop into the pitch) is this share of its readings, skipped before the median.
 # A note with fewer than four readings keeps them all: there is too little to drop.
 ONSET_FRACTION = 0.25
@@ -139,50 +129,12 @@ def stable_median(cents: list[float]) -> Optional[float]:
     return statistics.median(middle) if middle else None
 
 
-def _pitch_helix(midi: np.ndarray) -> np.ndarray:
-    """(n, 3) points: pitch class on a circle, register as a small height."""
-    midi = np.asarray(midi, dtype=np.float64)
-    angle = 2 * math.pi * midi / 12
-    return np.column_stack([HELIX_RADIUS * np.cos(angle), HELIX_RADIUS * np.sin(angle), HELIX_RISE * midi])
-
-
-def _share_repeated_pitches(
-    frames_by_note: list[list[int]], note_sequence: list[dict], query_times: np.ndarray
-) -> list[list[int]]:
-    """Frames of each run of consecutive same-pitch notes, re-split by time.
-
-    DTW has no pitch evidence to split such a run and may give one note a single frame. Each
-    frame goes to the note whose time contains it; frames before or after the run go to its
-    first or last note.
-    """
-    shared = [list(frames) for frames in frames_by_note]
-    run_start = 0
-    for i in range(1, len(note_sequence) + 1):
-        if i < len(note_sequence) and note_sequence[i]["midi"] == note_sequence[run_start]["midi"]:
-            continue
-        if i - run_start > 1:
-            run = range(run_start, i)
-            pooled = sorted(f for n in run for f in frames_by_note[n])
-            for n in run:
-                shared[n] = []
-            for frame in pooled:
-                shared[_note_at(query_times[frame], note_sequence, run)].append(frame)
-        run_start = i
-    return shared
-
-
-def _note_at(time: float, note_sequence: list[dict], run: range) -> int:
-    for n in run:
-        if time < note_sequence[n]["end_sec"]:
-            return n
-    return run[-1]
-
-
-def _frames_in_time(frame_idxs: list[int], query_times: np.ndarray, note: dict) -> list[int]:
-    """The frames within the note's time, widened by max(0.15 s, 75% of its length)."""
+def _frames_in_time(frame_idxs: list[int], warped: np.ndarray, note: dict) -> list[int]:
+    """The frames whose warped time is within the note's time, widened by max(0.15 s, 75% of
+    its length)."""
     start, end = note["start_sec"], note["end_sec"]
     margin = max(0.15, (end - start) * 0.75)
-    return [f for f in frame_idxs if start - margin <= query_times[f] <= end + margin]
+    return [f for f in frame_idxs if start - margin <= warped[f] <= end + margin]
 
 
 def _note_status(cents: int, confidence: float) -> str:
