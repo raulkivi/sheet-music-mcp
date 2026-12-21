@@ -657,7 +657,7 @@ The Studio library (follow-up after phase 5):
   not 1 to 255 plain visible ASCII characters). A second host over the same folder, whether the default folder
   or one `--library` names, starts and serves everything but has no library: it never sweeps,
   writes the index or writes a score there, keeps nothing after the run, prints `Library: in use
-  by another Studio on this computer; scores are not kept after this run.` and exits as usual
+  by another Studio; scores are not kept after this run.` and exits as usual
   (this is not an error; an unusable folder still stops a `--library` start with exit code 2).
   A pid means something only on the computer (and pid namespace) that wrote it, so a lock that
   names another host name is held whatever its pid: it is never stale and never moved aside, and
@@ -699,7 +699,7 @@ The Studio library (follow-up after phase 5):
   every delete asks for confirmation. It shows the space used and, when the library is full, says
   so and asks to delete scores. Kept scores are also added to the page's own score list. When
   another Studio holds the library the list shows "not kept this run" and a short notice that
-  another Studio on this computer is using the library and scores from this session are not kept;
+  another Studio is using the library and scores from this session are not kept;
   with `--no-library` it stays hidden.
 - Known limits: one Studio host per library folder at a time, held by the lock above. A pid
   reused by an unrelated process can make a stale lock look held; that only makes the next host

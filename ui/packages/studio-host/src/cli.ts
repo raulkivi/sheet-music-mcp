@@ -196,7 +196,7 @@ export function defaultDeps(): MainDeps {
 }
 
 /** The console line of a run whose library another Studio holds: not an error, the run goes on. */
-export const LIBRARY_IN_USE_LINE = "Library: in use by another Studio on this computer; scores are not kept after this run.";
+export const LIBRARY_IN_USE_LINE = "Library: in use by another Studio; scores are not kept after this run.";
 const LIBRARY_OFF_LINE = "Library: off (scores are not kept after this run)";
 
 /** The run's library, or why the launch's library is not used (the page is told the reason). */

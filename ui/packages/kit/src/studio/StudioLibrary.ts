@@ -15,7 +15,7 @@ export interface LibraryItem {
 }
 
 /**
- * Why a run that would keep scores keeps nothing: "in_use" when another Studio on this computer
+ * Why a run that would keep scores keeps nothing: "in_use" when another Studio
  * holds the library. A run with no library at all gives no reason.
  */
 export const LIBRARY_UNAVAILABLE_REASONS = ["in_use"] as const;

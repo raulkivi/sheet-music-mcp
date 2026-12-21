@@ -50,9 +50,9 @@ export interface KeptScoresShell {
 
 const UNREADABLE = "The Studio library could not be read. Try again.";
 const UNREACHABLE = "The Studio library could not be changed. Try again.";
-/** Shown when another Studio on this computer holds the library (the host's reason "in_use"). */
+/** Shown when another Studio holds the library (the host's reason "in_use"). */
 export const IN_USE_NOTICE =
-  "Another Studio on this computer is using the library, so scores from this session are not kept. To keep scores, close the other Studio and start this one again.";
+  "Another Studio is using the library, so scores from this session are not kept. To keep scores, close the other Studio and start this one again.";
 
 /** A size as the list shows it. */
 export function byteText(bytes: number): string {

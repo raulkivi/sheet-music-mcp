@@ -285,7 +285,7 @@ describe("main, serving the page", () => {
       })();
       return { out, exit, listening, stop: async () => (signals.emit("SIGINT"), exit) };
     };
-    const IN_USE = "Library: in use by another Studio on this computer; scores are not kept after this run.";
+    const IN_USE = "Library: in use by another Studio; scores are not kept after this run.";
     const library = join(folder("studio-host-cli-library-"), "kept");
     const unused = join(folder("studio-host-cli-default-"), "unused");
 

@@ -123,7 +123,7 @@ describe("KeptScores", () => {
     expect(view.hidden).toBe(false);
     expect(view.shown).toBeUndefined();
     expect(view.notices).toEqual([
-      "Another Studio on this computer is using the library, so scores from this session are not kept. To keep scores, close the other Studio and start this one again.",
+      "Another Studio is using the library, so scores from this session are not kept. To keep scores, close the other Studio and start this one again.",
     ]);
     expect(shell.added).toEqual([]);
   });

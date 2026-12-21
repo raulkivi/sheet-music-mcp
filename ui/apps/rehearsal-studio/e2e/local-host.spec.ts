@@ -412,7 +412,7 @@ test("a second host over a library another host holds says so, keeps nothing, an
       await expect(library).toBeVisible();
       await expect(library.locator("summary")).toContainText("not kept this run");
       await library.locator("summary").click();
-      await expect(page.locator("#kept-scores-notice")).toHaveText(/Another Studio on this computer is using the library, so scores from this session are not kept\./);
+      await expect(page.locator("#kept-scores-notice")).toHaveText(/Another Studio is using the library, so scores from this session are not kept\./);
       await expect(page.locator("#kept-scores-list")).toBeHidden();
       // The second host works, but its upload stays in this run.
       const chooser = page.waitForEvent("filechooser");
