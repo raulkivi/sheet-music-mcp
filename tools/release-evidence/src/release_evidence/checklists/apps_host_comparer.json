@@ -1,0 +1,9 @@
+{
+  "source": "docs/remediation/release-and-quality-plan.md Q7; ui/README.md. Ids are stable: never renumber a row; retire it and add a new id.",
+  "setup": "Build the UI (cd ui && npm ci && npm run build && npm run copy-assets) and add this checkout's comparer-mcp to a real MCP Apps host (Claude Desktop, for example): \"command\": \"uv\", \"args\": [\"--directory\", \"<checkout>/comparer-mcp\", \"run\", \"comparer-mcp\"]. Restart the host.",
+  "rows": [
+    {"id": "H1", "text": "compare_scores on two committed fixtures shows the Diff Viewer inline and the model still answers from the text result (note the host and version)", "required": true},
+    {"id": "H2", "text": "The Diff Viewer lists the differences, jumps between them and follows the light and dark host theme", "required": true},
+    {"id": "H3", "text": "health_check shows the Setup Doctor page with this server's checks only", "required": true}
+  ]
+}

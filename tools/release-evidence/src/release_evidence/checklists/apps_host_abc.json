@@ -1,0 +1,9 @@
+{
+  "source": "docs/remediation/release-and-quality-plan.md Q7; ui/README.md. Ids are stable: never renumber a row; retire it and add a new id.",
+  "setup": "Build the UI (cd ui && npm ci && npm run build && npm run copy-assets) and add this checkout's musicxml-abc-mcp to a real MCP Apps host (Claude Desktop, for example): \"command\": \"uv\", \"args\": [\"--directory\", \"<checkout>/musicxml-abc-mcp\", \"run\", \"musicxml-abc-mcp\"]. Restart the host.",
+  "rows": [
+    {"id": "H1", "text": "The ABC Workbench opens inline for a fixture score, shows its ABC and follows the light and dark host theme (note the host and version)", "required": true},
+    {"id": "H2", "text": "An edit made in the Workbench reaches the server and the converted MusicXML keeps every other note", "required": true},
+    {"id": "H3", "text": "health_check shows the Setup Doctor page with this server's checks only", "required": true}
+  ]
+}

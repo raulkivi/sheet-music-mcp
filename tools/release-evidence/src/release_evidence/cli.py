@@ -6,7 +6,8 @@
     release-evidence check-wheel WHEEL SERVER      fail unless the wheel holds its pages and imports (--install)
     release-evidence core-bound PACKAGE            fail unless the package's core minimum is on PyPI
     release-evidence record --suite S --tests F    write a pytest run's record (pitch-mcp conftest)
-    release-evidence host-checklist                walk the Claude Desktop checklist and record it
+    release-evidence checklist SUITE               walk a suite's checklist (host, engines, by ear) and record it
+    release-evidence host-checklist                the same for claude-desktop-host
 
 Recording writes a git note under refs/notes/release-evidence and prints the verdict and the push
 command. Nothing here pushes.
@@ -26,7 +27,7 @@ from .gitnotes import PUSH_COMMAND, GitError, SubprocessGit, is_dirty, read_note
 from .judge import evaluate, judge, render_verdict, Verdict
 from .note import merge_note
 from .record import INPUT_DEVICES, Evidence
-from .suites import SUITES, suite_for_package
+from .suites import SUITES, suites_for_package
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -62,6 +63,10 @@ def _parser() -> argparse.ArgumentParser:
     record.add_argument("--input-device", choices=INPUT_DEVICES)
     record.add_argument("--notes", default="")
 
+    walked = sorted(name for name, suite in SUITES.items() if suite.checklist)
+    walk_parser = commands.add_parser("checklist", help="walk a suite's checklist and record it")
+    walk_parser.add_argument("suite", choices=walked)
+    walk_parser.add_argument("--version", action="append", default=[], metavar="NAME=VERSION", help="answers a version question up front")
     host = commands.add_parser("host-checklist", help="walk the Claude Desktop host checklist")
     host.add_argument("--claude-version", help="Claude Desktop's version (asked when left out)")
     return parser
@@ -81,8 +86,8 @@ def main(
             say(json.dumps({"commit": resolve_commit(git, "HEAD"), "dirty": is_dirty(git)}))
             return 0
         if args.command == "suite-for":
-            suite = suite_for_package(args.package)
-            say(suite.name if suite else "")
+            for suite in suites_for_package(args.package):
+                say(suite.name)
             return 0
         if args.command == "check":
             return _check(git, args, say)
@@ -92,7 +97,10 @@ def main(
             return _core_bound(git, args, say)
         if args.command == "record":
             return _record(git, args, say, now)
-        return _host_checklist(git, args, ask, say, now)
+        if args.command == "checklist":
+            return _checklist(git, args.suite, args.version, ask, say, now)
+        versions = [f"claude-desktop={args.claude_version}"] if args.claude_version else []
+        return _checklist(git, "claude-desktop-host", versions, ask, say, now)
     except (GitError, ValueError, OSError) as error:
         say(f"error: {error}")
         return 2
@@ -149,16 +157,18 @@ def _record(git, args, say, now) -> int:
     return 0
 
 
-def _host_checklist(git, args, ask, say, now) -> int:
-    suite = SUITES["claude-desktop-host"]
+def _checklist(git, suite_name, given, ask, say, now) -> int:
+    suite = SUITES[suite_name]
     commit = resolve_commit(git, "HEAD")
     dirty_at_start = is_dirty(git)
-    say(f"Claude Desktop host checklist on {commit}{' (working tree has changes: the gate will refuse it)' if dirty_at_start else ''}.")
-    if setup_text():
-        say(f"Setup: {setup_text()}")
-    claude = args.claude_version or ask("Claude Desktop version (Claude menu, About): ").strip()
-    versions = {"render-mcp": _package_version(toplevel(git), "render-mcp"), "claude-desktop": claude or "unknown"}
-    tests, notes = walk(load_rows(), ask=ask, say=say)
+    say(f"{suite.name} checklist on {commit}{' (working tree has changes: the gate will refuse it)' if dirty_at_start else ''}.")
+    if setup_text(name=suite.checklist):
+        say(f"Setup: {setup_text(name=suite.checklist)}")
+    versions = {suite.package: _package_version(toplevel(git), suite.package)}
+    answered = parse_versions(given)
+    for key, question in suite.asks:
+        versions[key] = answered.get(key) or ask(question).strip() or "unknown"
+    tests, notes = walk(load_rows(name=suite.checklist), ask=ask, say=say)
     evidence = build_evidence(
         suite=suite,
         commit=commit,

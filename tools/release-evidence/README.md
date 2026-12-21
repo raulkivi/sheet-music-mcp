@@ -9,7 +9,17 @@ that uses only the standard library. It is not published to PyPI.
 |---|---|---|
 | `pitch-mcp/v*` | `pitch-mic` | pitch-mcp's real-microphone tests (`-m manual`), required ids PM1, PM2 |
 | `render-mcp/v*` | `claude-desktop-host` | the Claude Desktop host checklist, rows M0 to M7 ([data file](src/release_evidence/checklists/claude_desktop_host.json)) |
-| anything else | none | not gated |
+| `omr-mcp/v*` | `omr-real-engines` | oemer and Audiveris on a multi-page score, rows O1 to O5 ([data file](src/release_evidence/checklists/omr_real_engines.json)) |
+| `synth-mcp/v*` | `synth-by-ear` | FluidSynth and a soundfont, listened to, rows S1 to S5 ([data file](src/release_evidence/checklists/synth_by_ear.json)) |
+| `comparer-mcp/v*` | `apps-host-comparer` | the Diff Viewer and Setup Doctor in a real MCP Apps host, rows H1 to H3 |
+| `musicxml-abc-mcp/v*` | `apps-host-abc` | the ABC Workbench and Setup Doctor in a real MCP Apps host, rows H1 to H3 |
+| `sheet-music-mcp-core/v*` | none | not gated |
+
+A package may need several suites (`release-evidence suite-for PACKAGE` lists them, one per line); `publish.yml`
+checks each. Walk any checklist suite with `release-evidence checklist SUITE` (it asks the engine or host versions,
+then each row, and writes the note); `host-checklist` is the same for `claude-desktop-host`. Not yet covered: a real-host
+pass of pitch-mcp's Practice Coach, synth-mcp's Practice Player and omr-mcp's Recognition Review (the omr and synth
+suites carry no page rows for them yet).
 
 Separately, `release-evidence core-bound PACKAGE` (job `core-bound` in `publish.yml`) fails a server tag while the
 server's `sheet-music-mcp-core>=X` minimum is not on PyPI, so the core is always tagged first.
