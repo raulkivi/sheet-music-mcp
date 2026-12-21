@@ -218,3 +218,64 @@ describe("rejecting and revising", () => {
     expect(ui.view.outcome.status).toBe("idle");
   });
 });
+
+describe("the proposal's own export (APP-10)", () => {
+  const SECOND = ["X:1", "T:Other", "K:C", "ggg|"].join("\n");
+  const exportOf = (id: string, abc: string, applies: boolean): ToolResult => ({
+    content: [],
+    structuredContent: { abc_id: id, abc, parts_included: ["P2"], warnings: [], applies_to_score: applies },
+  });
+  const editResult: ToolResult = {
+    content: [{ type: "text", text: JSON.stringify({ musicxml_path: "/out/abc-edit.musicxml", warnings: [] }) }],
+    structuredContent: { part: "P2", measures: [2, 3], measures_replaced: 2, warnings: [], delivery: "path", musicxml_bytes: 999 },
+  };
+  const byId = (applies: boolean): FakeScript => ({
+    toolInput: { arguments: { abc: PROPOSED, abc_id: "first" } },
+    toolResult: inlineConversion,
+    toolAnswers: {
+      // A second export ran after the model's; the latest is no longer the proposal's original.
+      get_abc: (args) => (args.abc_id === "first" ? exportOf("first", ORIGINAL, applies) : exportOf("second", SECOND, true)),
+      validate_abc: validResult,
+      abc_to_musicxml: inlineConversion,
+      apply_abc_edit: editResult,
+    },
+  });
+
+  it("diffs against the export the proposal names, not the latest", async () => {
+    const { bridge, ui } = await opened(byId(true));
+    expect(toolCalls(bridge, "get_abc")).toEqual([{ abc_id: "first" }]);
+    expect(ui.view.summary).toBe("1 change, 1 kept");
+  });
+
+  it("accepts into the whole score with apply_abc_edit when the export applies", async () => {
+    const { bridge, ui, workbench } = await opened(byId(true));
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    await workbench.acceptAll();
+    expect(toolCalls(bridge, "apply_abc_edit")).toEqual([{ abc_id: "first", abc: PROPOSED, return: "auto" }]);
+    expect(toolCalls(bridge, "abc_to_musicxml")).toEqual([]);
+    expect(ui.view.outcome).toMatchObject({ status: "accepted", file: "/out/abc-edit.musicxml" });
+    const context = bridge.calls.find((c) => c.method === "ui/update-model-context");
+    expect(JSON.stringify(context)).toContain("applied them to the score");
+  });
+
+  it("converts the ABC alone when the export cannot be applied, and says it is converted from the ABC alone", async () => {
+    const { bridge, ui, workbench } = await opened(byId(false));
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    await workbench.acceptAll();
+    expect(toolCalls(bridge, "apply_abc_edit")).toEqual([]);
+    expect(toolCalls(bridge, "abc_to_musicxml")).toEqual([{ abc: PROPOSED, return: "auto" }]);
+    expect(ui.view.outcome.text).toContain("from this ABC alone");
+  });
+
+  it("an export opened in Edit mode is applied back by its own id", async () => {
+    const { bridge, workbench } = await opened({
+      toolResult: exportOf("first", ORIGINAL, true),
+      toolAnswers: { validate_abc: validResult, apply_abc_edit: editResult },
+    });
+    workbench.setMode("edit");
+    workbench.edit(PROPOSED);
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    await workbench.acceptAll();
+    expect(toolCalls(bridge, "apply_abc_edit")).toEqual([{ abc_id: "first", abc: PROPOSED, return: "auto" }]);
+  });
+});

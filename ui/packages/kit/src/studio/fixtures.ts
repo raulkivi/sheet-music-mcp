@@ -293,6 +293,7 @@ const ANSWERS: readonly Answer[] = [
     data: {
       abc: "X:1\nK:C\nL:1/4\nA B c d|\n",
       abc_id: "abc-fixture-1",
+      applies_to_score: true,
       parts_included: ["P2"],
       warnings: [],
     },

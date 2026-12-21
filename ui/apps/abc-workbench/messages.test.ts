@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { ToolResult } from "@sheet-music-mcp/ui-kit/host/HostBridge";
-import { acceptContext, readConversion, readProposal, readStoredAbc, reviseMessage, rejectContext } from "./messages.ts";
+import { acceptContext, readConversion, readExportId, readProposal, readStoredAbc, reviseMessage, rejectContext } from "./messages.ts";
 
 const text = (value: unknown): ToolResult["content"] => [{ type: "text", text: JSON.stringify(value) }];
+
+describe("readExportId", () => {
+  it("takes the export's abc_id from the tool input, when the model passed one", () => {
+    expect(readExportId({ abc: "X:1", abc_id: "e1" })).toBe("e1");
+    expect(readExportId({ abc: "X:1" })).toBeUndefined();
+    expect(readExportId({ abc: "X:1", abc_id: 3 })).toBeUndefined();
+  });
+});
 
 describe("readProposal", () => {
   it("takes the model's ABC from the tool input", () => {
@@ -17,7 +25,11 @@ describe("readProposal", () => {
 describe("readStoredAbc", () => {
   it("reads abc, abc_id and warnings from structuredContent", () => {
     const result: ToolResult = { structuredContent: { abc_id: "id1", abc: "X:1", parts_included: ["P1"], warnings: ["w"] } };
-    expect(readStoredAbc(result)).toEqual({ abc: "X:1", abcId: "id1", warnings: ["w"] });
+    expect(readStoredAbc(result)).toEqual({ abc: "X:1", abcId: "id1", warnings: ["w"], appliesToScore: false });
+  });
+  it("reads whether the export applies to its score (APP-10)", () => {
+    const result: ToolResult = { structuredContent: { abc_id: "id1", abc: "X:1", parts_included: ["P2"], warnings: [], applies_to_score: true } };
+    expect(readStoredAbc(result)?.appliesToScore).toBe(true);
   });
   it("is undefined for a result without ABC, such as abc_to_musicxml's", () => {
     expect(readStoredAbc({ structuredContent: { warnings: [], delivery: "inline", musicxml_bytes: 3 } })).toBeUndefined();
@@ -54,6 +66,11 @@ describe("texts for the model", () => {
       "ABC Workbench: the user accepted 2 of 3 proposed changes and converted the result to MusicXML, saved at `/out/a.musicxml`.",
     );
     expect(acceptContext({ accepted: 1, total: 1 })).toBe("ABC Workbench: the user accepted 1 of 1 proposed changes and converted the result to MusicXML.");
+  });
+  it("says the edit went back into the score when it was applied", () => {
+    expect(acceptContext({ accepted: 1, total: 2, applied: true })).toBe(
+      "ABC Workbench: the user accepted 1 of 2 proposed changes and applied them to the score the ABC was exported from.",
+    );
   });
   it("strips control characters and backticks from the path", () => {
     expect(acceptContext({ accepted: 1, total: 1, path: "/o/`a`\n.musicxml" })).toContain("`/o/a.musicxml`");
