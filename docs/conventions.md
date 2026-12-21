@@ -272,12 +272,15 @@ Every parameter that names a voice part uses the shared resolver in `sheet_music
 `part.id`. music21 replaces `part.id` with the part name, repeats it for same-named parts, and
 gives unnamed parts a new integer on every parse. Build the part list with
 `music21_part_infos(score.parts)` and select parts **by position** against that list. Staves of one
-multi-staff part (a piano) keep music21's staff IDs (`P3-Staff1`, `P3-Staff2`). Report the same IDs
-from tools that list parts (`get_parts`).
+multi-staff part (a piano) keep music21's staff IDs (`P3-Staff1`, `P3-Staff2`) and carry the part's
+score-part ID as `PartInfo.score_part` (`P3`), so the ID and name `describe_score` reports for the
+part (`P3`, `Piano`) select every staff of it. Report the same IDs from tools that list parts
+(`get_parts`).
 
 A requested string is matched in tiers, and the first tier that matches wins:
 
-1. **Exact part ID**, case-sensitive (`P2`).
+1. **Exact part ID**, case-sensitive (`P2`), else the exact score-part ID of a multi-staff part
+   (`P3` selects `P3-Staff1` and `P3-Staff2`).
 2. **Part name, abbreviation or ID** after normalising: casefold, strip punctuation, collapse
    spaces, and turn Roman numerals `I`/`II`/`III`/`IV` into `1`/`2`/`3`/`4`. So `"alto ii"`
    matches `Alto 2`, `"q"` matches a part abbreviated `Q.` and `"p2"` matches `P2`.
@@ -300,7 +303,8 @@ A requested string is matched in tiers, and the first tier that matches wins:
   number (`Alto`) matches every division (`Alto 1`, `Alto 2`).
 - Tools that take several parts call `resolve_parts` and get the IDs in request order, without
   duplicates. Tools that take one part call `resolve_part`, which rejects a request matching
-  more than one part.
+  more than one part, or `resolve_one_part`, which returns every staff of the one part matched
+  (a piano's two staves) and rejects a request matching more than one part.
 - No match, or an ambiguous single-part match, returns `INVALID_PARAMETER` with `choices` listing
   `"<name> (<id>)"` for the candidate parts.
 
@@ -530,7 +534,7 @@ code every server needs, so it is written and tested once.
 | Module | Purpose | Imports `mcp`? |
 |--------|---------|----------------|
 | `errors` | `ProcessingError` (with optional `hint` and `choices`), `error_payload()` dict | no |
-| `parts` | `PartInfo`, `music21_part_infos()`, `resolve_parts()`, `resolve_part()`, `PartSelectionError` (music21 objects are duck-typed, not imported) | no |
+| `parts` | `PartInfo` (`id`, `name`, `abbreviation`, `score_part`), `music21_part_infos()`, `resolve_parts()`, `resolve_part()`, `resolve_one_part()`, `PartSelectionError` (music21 objects are duck-typed, not imported) | no |
 | `params` | `aliased()` for deprecated parameter names | no |
 | `annotations` | Annotation presets | no |
 | `content` | `error_content()`, `processing_error_content()`, `file_link()`, `png_block()`, `audio_block()` | yes |

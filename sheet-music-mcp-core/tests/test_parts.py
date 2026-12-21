@@ -7,6 +7,7 @@ from sheet_music_mcp_core.parts import (
     PartInfo,
     PartSelectionError,
     music21_part_infos,
+    resolve_one_part,
     resolve_part,
     resolve_parts,
     voice_label,
@@ -275,6 +276,45 @@ class TestMusic21PartInfos:
         ids = [i.id for i in music21_part_infos(parts)]
 
         assert len(set(ids)) == 2
+
+
+class TestMultiStaffParts:
+    """A two-staff part is listed by describe_score as one part ("P3", "Piano"); music21 gives one
+    PartStaff per staff. The part's ID and name select every staff of it."""
+
+    PARTS = [
+        _FakePart("P1", "Soprano", "P1"),
+        _FakePart("P3-Staff1", "Piano", "P3"),
+        _FakePart("P3-Staff2", "Piano", "P3"),
+    ]
+
+    def test_staves_know_their_score_part(self):
+        infos = music21_part_infos(self.PARTS)
+
+        assert [i.score_part for i in infos] == ["", "P3", "P3"]
+
+    def test_single_staff_infos_are_unchanged(self):
+        assert music21_part_infos(self.PARTS)[0] == PartInfo("P1", "Soprano")
+
+    @pytest.mark.parametrize("request_", ["P3", "p3", "Piano"])
+    def test_part_id_or_name_selects_every_staff(self, request_):
+        assert resolve_parts([request_], music21_part_infos(self.PARTS)) == ["P3-Staff1", "P3-Staff2"]
+
+    def test_one_staff_can_still_be_selected(self):
+        assert resolve_parts(["P3-Staff2"], music21_part_infos(self.PARTS)) == ["P3-Staff2"]
+
+    @pytest.mark.parametrize("request_", ["P3", "Piano"])
+    def test_resolve_one_part_returns_the_staves_of_that_part(self, request_):
+        assert resolve_one_part(request_, music21_part_infos(self.PARTS)) == ["P3-Staff1", "P3-Staff2"]
+
+    def test_resolve_one_part_of_a_single_staff_part(self):
+        assert resolve_one_part("S", music21_part_infos(self.PARTS)) == ["P1"]
+
+    def test_resolve_one_part_rejects_two_parts(self):
+        infos = [PartInfo("P1", "Alto 1"), PartInfo("P2", "Alto 2")]
+
+        with pytest.raises(PartSelectionError):
+            resolve_one_part("Alto", infos)
 
 
 class TestVoiceLabel:
