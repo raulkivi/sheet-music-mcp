@@ -5,7 +5,7 @@ from pathlib import Path
 
 WORKFLOW = Path(__file__).resolve().parents[3] / ".github" / "workflows" / "publish.yml"
 # Steps that fetch and run code from npm or PyPI.
-RUNS_THIRD_PARTY_CODE = ("uv build", "npm ci", "npm run", "--install", "uv sync", "uv run")
+RUNS_THIRD_PARTY_CODE = ("uv build", "uv sync", "uv run", "uv pip", "uv tool", "uvx", "pip install", "pipx", "npm ", "npx", "--install", "setup-uv", "setup-node")
 
 
 def _jobs() -> dict[str, str]:
@@ -44,3 +44,21 @@ def test_the_install_check_and_the_upload_use_the_built_artifact():
 def test_every_action_is_pinned_to_a_commit():
     uses = re.findall(r"uses: (\S+)", WORKFLOW.read_text(encoding="utf-8"))
     assert uses and all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", use) for use in uses)
+
+
+def test_the_built_files_are_checked_before_they_are_installed_or_uploaded():
+    jobs = _jobs()
+    assert re.search(r"^    outputs:\n      sums: ", jobs["build"], flags=re.MULTILINE)
+    assert jobs["build"].index("sums=") < jobs["build"].index("actions/upload-artifact@")
+    # Only the two distributions are uploaded: `uv build` also writes a .gitignore into dist/.
+    assert re.search(r"path: \|\n.+/dist/\*\.whl\n.+/dist/\*\.tar\.gz\n", jobs["build"])
+    check = "tools/release-evidence/check-dist.sh dist"
+    for name, after in (("wheel-install", "check-wheel"), ("publish", "pypa/gh-action-pypi-publish@")):
+        job = jobs[name]
+        assert "SUMS: ${{ needs.build.outputs.sums }}" in job, name
+        assert job.index("actions/download-artifact@") < job.index(check) < job.index(after), name
+
+
+def test_the_tool_tests_run_when_the_publish_workflow_changes():
+    triggers = (WORKFLOW.parent / "release-evidence.yml").read_text(encoding="utf-8")
+    assert triggers.count("- .github/workflows/publish.yml") == 2

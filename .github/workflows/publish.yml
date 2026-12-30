@@ -6,7 +6,8 @@
 #
 # JOBS: `evidence` and `core-bound` gate the release. `build` makes the distributions once and
 # `wheel-install` tests that wheel; neither can publish. `publish` uploads those same files and is
-# the only job with publishing rights, so it builds and installs nothing
+# the only job with publishing rights, so it builds and installs nothing, and it refuses any file
+# that is not one of the two the build job made
 # (tools/release-evidence/tests/test_publish_workflow.py).
 #
 # ONE-TIME SETUP (per server, on PyPI):
@@ -119,13 +120,17 @@ jobs:
 
   # Builds the distributions once. Building runs third-party code (the npm packages of ui/ and the
   # Python build backend), so this job has no id-token and no pypi environment. The two jobs after it
-  # take the files from here: wheel-install tests them and publish uploads the same files.
+  # take the files from here: wheel-install tests the wheel and publish uploads the wheel and the
+  # sdist. The checksums go out as a job output, which a later job cannot change, so both jobs can
+  # tell that what they downloaded is what was built here (tools/release-evidence/check-dist.sh).
   build:
     name: Build ${{ github.ref_name }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -180,10 +185,17 @@ jobs:
             for page in $(node ui/scripts/server-pages.mjs "$SERVER"); do pages+=(--page "$page"); done
             uv run --project tools/release-evidence --frozen --no-dev release-evidence check-wheel "$SERVER"/dist/*.whl "$SERVER" "${pages[@]}"
           fi
+      - name: Record the checksums
+        id: sums
+        working-directory: ${{ steps.tag.outputs.server }}/dist
+        run: echo "sums=$(sha256sum -- *.whl *.tar.gz | base64 -w0)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
-          path: ${{ steps.tag.outputs.server }}/dist/
+          # The two distributions only; the build also leaves a .gitignore in dist/.
+          path: |
+            ${{ steps.tag.outputs.server }}/dist/*.whl
+            ${{ steps.tag.outputs.server }}/dist/*.tar.gz
           if-no-files-found: error
           retention-days: 7
 
@@ -208,6 +220,11 @@ jobs:
         with:
           name: dist
           path: dist
+      - name: Check these are the built files
+        env:
+          SERVER: ${{ steps.tag.outputs.server }}
+          SUMS: ${{ needs.build.outputs.sums }}
+        run: tools/release-evidence/check-dist.sh dist "$SERVER" "${GITHUB_REF_NAME##*/v}"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Check the wheel installs from a clean environment
         env:
@@ -252,6 +269,12 @@ jobs:
         with:
           name: dist
           path: dist
+      # Only the wheel and the sdist of this tag, unchanged since the build job, go to PyPI.
+      - name: Check these are the built files
+        env:
+          SERVER: ${{ steps.tag.outputs.server }}
+          SUMS: ${{ needs.build.outputs.sums }}
+        run: tools/release-evidence/check-dist.sh dist "$SERVER" "${GITHUB_REF_NAME##*/v}"
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
