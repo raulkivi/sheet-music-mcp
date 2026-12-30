@@ -96,7 +96,8 @@ export function preflight(config: HostConfig, deps: PreflightDeps): Preflight {
 
   if (startable.has("synth-mcp")) {
     const soundfont = deps.env.SYNTH_SOUNDFONT_PATH;
-    const why = soundfont === undefined || soundfont === "" ? "SYNTH_SOUNDFONT_PATH is not set" : deps.isFile(soundfont) ? undefined : "SYNTH_SOUNDFONT_PATH names no file";
+    const why =
+      soundfont === undefined || soundfont === "" ? "SYNTH_SOUNDFONT_PATH is not set" : deps.isFile(expandHome(soundfont, deps.env)) ? undefined : "SYNTH_SOUNDFONT_PATH names no file";
     if (why !== undefined) {
       notes.push(
         `Practice is unavailable: ${why}. Set it to an SF2 soundfont file (for example TimGM6mb.sf2) and start the Studio again; everything else works without it.`,
@@ -104,4 +105,11 @@ export function preflight(config: HostConfig, deps: PreflightDeps): Preflight {
     }
   }
   return { problems, notes };
+}
+
+/** A leading ``~`` replaced by the home folder, as synth-mcp reads SYNTH_SOUNDFONT_PATH. */
+function expandHome(path: string, env: PreflightDeps["env"]): string {
+  const home = env.HOME ?? env.USERPROFILE;
+  if (home === undefined || home === "" || !(path === "~" || path.startsWith("~/") || path.startsWith("~\\"))) return path;
+  return home + path.slice(1);
 }

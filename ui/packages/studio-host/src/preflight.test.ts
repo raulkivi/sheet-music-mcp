@@ -82,6 +82,13 @@ describe("preflight (before the Studio host starts)", () => {
     expect(missing.notes).toEqual([expect.stringMatching(/Practice is unavailable: SYNTH_SOUNDFONT_PATH names no file/)]);
   });
 
+  it("finds a soundfont given with a leading ~, as synth-mcp does", () => {
+    const env = { PATH: "/usr/bin", HOME: "/sf", SYNTH_SOUNDFONT_PATH: "~/TimGM6mb.sf2" };
+    expect(preflight(checkoutConfig(REPO), ready({ env }))).toEqual({ problems: [], notes: [] });
+    const gone = preflight(checkoutConfig(REPO), ready({ env: { ...env, SYNTH_SOUNDFONT_PATH: "~/gone.sf2" } }));
+    expect(gone.notes).toEqual([expect.stringMatching(/SYNTH_SOUNDFONT_PATH names no file/)]);
+  });
+
   it("does not mention the soundfont when synth-mcp is not configured", () => {
     const config: HostConfig = { servers: { "render-mcp": { kind: "checkout", directory: join(REPO, "render-mcp") } } };
     expect(preflight(config, ready({ env: { PATH: "/usr/bin" } }))).toEqual({ problems: [], notes: [] });

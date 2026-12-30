@@ -14,6 +14,8 @@ from dataclasses import dataclass
 
 from sheet_music_mcp_core.health import HealthCheck, health_report
 
+from .engine import configured_soundfont
+
 __all__ = [
     "DOC", "Probe", "build_health_report", "fluidsynth_version", "health_checks", "health_text",
     "load_fluidsynth", "probe",
@@ -59,7 +61,7 @@ def fluidsynth_version(binding) -> str:
 
 
 def probe() -> Probe:
-    soundfont_path = os.environ.get("SYNTH_SOUNDFONT_PATH", "")
+    soundfont_path = configured_soundfont()
     soundfont_ok = bool(soundfont_path) and os.path.exists(soundfont_path)
 
     # Imported here, not at module load: tests replace the module in sys.modules or make
