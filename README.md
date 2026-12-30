@@ -111,7 +111,7 @@ The project started as a choir assistant: help singers digitize, practice with, 
 3. Play sheet music in individual voices (Soprano, Alto, Tenor, Bass) or combined
 4. Show the current position in the score while singing (tempo tracking)
 5. Show pitch accuracy in real time (too high / too low / on pitch)
-6. Identify where in a score a singer currently is based on a hummed or sung melody
+6. Identify where in a score a singer currently is based on a hummed or sung melody (so far: pitch-mcp follows a singer from the start of a part or of the chosen bars; it cannot yet find the place of an arbitrary phrase)
 7. Compare two scores (editions, arrangements, OMR output vs. reference) and report structured diffs
 
 ### Delivery phases

@@ -418,7 +418,7 @@ Output:
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `SYNTH_SOUNDFONT_PATH` | Yes | Absolute path to an SF2 soundfont file |
+| `SYNTH_SOUNDFONT_PATH` | Yes | Path to an SF2 soundfont file; a leading `~` is expanded to the home folder |
 | `SHEET_MUSIC_OUTPUT_ROOT` | No | Folder `output_path` must be inside, and the first read root for `musicxml_path` (default: a per-user data folder such as `~/.local/share/sheet-music-mcp`) |
 | `SHEET_MUSIC_INPUT_ROOTS` | No | Extra folders `musicxml_path` may read from (`:`-separated; `;` on Windows) |
 | `SHEET_MUSIC_MAX_SCORE_BYTES` | No | Largest score file read, including an `.mxl` member uncompressed (default 16 MiB) |

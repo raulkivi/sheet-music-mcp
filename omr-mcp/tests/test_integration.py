@@ -4,7 +4,7 @@ Run with:
     uv run pytest tests/ -v -m integration
 
 These tests invoke real oemer OMR on fixture PNGs and are intentionally excluded
-from the default ``pytest`` run because they are slow (3-5 min per page on CPU).
+from the default ``pytest`` run because they are slow (about 90 to 100 s per page on CPU as measured, minutes on a slow machine).
 """
 
 import zipfile

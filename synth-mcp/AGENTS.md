@@ -137,7 +137,7 @@ Synthesis tests **skip automatically** when `SYNTH_SOUNDFONT_PATH` is unset.
   `"A"`); `part_ids` is a deprecated alias.
 - **pyfluidsynth, not CLI.** Use `fluidsynth.Synth` with `audio.driver=file` +
   `fluid_player_join()`. The `fluidsynth` CLI binary is not required.
-- **`SYNTH_SOUNDFONT_PATH` must be set for synthesis.** Warn at startup if missing; don't crash. Synthesis calls then fail with a clear error.
+- **`SYNTH_SOUNDFONT_PATH` must be set for synthesis.** Read it only through `engine.configured_soundfont()`, which expands a leading `~`. Warn at startup if missing; don't crash. Synthesis calls then fail with a clear error.
 - **Score paths go through the core.** `call_tool(name, arguments, ctx=None)` calls
   `load_score(arguments, ctx)` first, then the unchanged inline validation and engine calls, so a
   path call gives the same `content[0]` as the inline call. `make_handlers(..., pass_context=True)`

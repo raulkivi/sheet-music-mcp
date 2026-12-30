@@ -443,6 +443,19 @@ EFFECT_SETTINGS: dict[str, int | float] = {
 }
 
 
+SOUNDFONT_ENV = "SYNTH_SOUNDFONT_PATH"
+
+
+def configured_soundfont() -> str:
+    """The soundfont path from SYNTH_SOUNDFONT_PATH, or "" when it is not set.
+
+    A leading ``~`` is expanded to the home folder: client configs are JSON, where no shell
+    expands it.
+    """
+    value = os.environ.get(SOUNDFONT_ENV, "")
+    return os.path.expanduser(value) if value else ""
+
+
 def synthesize_midi(midi_bytes: bytes, output_path: str) -> float:
     """Render MIDI bytes to a WAV file using the FluidSynth CLI.
 
@@ -459,7 +472,7 @@ def synthesize_midi(midi_bytes: bytes, output_path: str) -> float:
         ProcessingError: if the soundfont is missing, FluidSynth is unavailable,
                          or rendering fails.
     """
-    soundfont_path = os.environ.get("SYNTH_SOUNDFONT_PATH", "")
+    soundfont_path = configured_soundfont()
     if not soundfont_path:
         raise ProcessingError(
             "Soundfont not configured. Set SYNTH_SOUNDFONT_PATH to an SF2 file path. "

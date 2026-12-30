@@ -31,7 +31,7 @@ That's it. No other steps are needed before connecting your AI client.
 > **First-run notice**
 >
 > The first time you ask omr-mcp to process a score, it automatically downloads
-> approximately **100 MB of AI model files**. This takes **about 5 minutes**
+> approximately **100 MB of AI model files**. This takes **5 to 10 minutes**
 > depending on your internet connection. The server will appear unresponsive
 > during this time — this is normal. The download happens only once; all future
 > runs use the cached files.

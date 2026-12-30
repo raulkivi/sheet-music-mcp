@@ -59,7 +59,7 @@ Install dependencies: `uv sync --frozen --extra dev`
 ```
 pitch-mcp/
 ├── pyproject.toml
-├── .python-version          # "llm311"
+├── .python-version          # "3.12"
 ├── src/pitch_mcp/
 │   ├── server.py            # MCP tool definitions and async handlers
 │   ├── presenter.py         # content + structuredContent, output schemas

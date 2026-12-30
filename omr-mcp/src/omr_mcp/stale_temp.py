@@ -32,8 +32,8 @@ TEMP_PREFIXES = ("omr-src-", "omr-pdf-src-", "omr-pdf-", "omr-engine-")
 
 # A folder is stale only once it is older than this (modification time). Jobs have no overall
 # time limit: a queued or running job never expires (recognition_jobs.py), an Audiveris page may
-# take up to 300 s (_AUDIVERIS_TIMEOUT_SECONDS), oemer has no timeout (about 3 to 5 minutes a
-# page), and a PDF may have 50 pages. One day covers a long job with a margin, and the process id
+# take up to 300 s (_AUDIVERIS_TIMEOUT_SECONDS), oemer has no timeout (about 90 to 100 s a
+# page as measured, minutes on a slow machine), and a PDF may have 50 pages. One day covers a long job with a margin, and the process id
 # in the folder name protects the folders of any server that is still running, however long its
 # queue. 0 or less turns the sweep off.
 STALE_AFTER_SECONDS = 24 * 3600

@@ -13,6 +13,13 @@ published yet.
 
 ### Fixed
 
+- synth: `SYNTH_SOUNDFONT_PATH` may start with `~` (the home folder). Client configs are JSON,
+  where no shell expands it, so the example config's `~/.local/share/...` path was not found. The
+  Studio host's start check reads the path the same way.
+- pitch: `.python-version` names Python 3.12, the version the package needs, not a local
+  environment.
+- Documents: one figure for oemer's time per page and first download; goal 6 (find the place of a
+  hummed phrase) is marked as done in part only.
 - **Documents checked against the code (2026-12-30).** Root, UI and server documents now say what
   the code does: the Rehearsal Studio is served by no server and its local host carries import,
   editing, comparing, starting pitches, `.mxl` uploads and a library; tool lists and app-only

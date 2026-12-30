@@ -37,6 +37,7 @@ from .health import build_health_report, fluidsynth_version, health_text, probe
 from .engine import (
     ProcessingError,
     check_length,
+    configured_soundfont,
     count_in_seconds,
     describe_mix,
     extract_midi,
@@ -650,7 +651,7 @@ async def call_tool_result(name: str, arguments: dict, ctx=None) -> CallToolResu
 
 async def _plain_tool(name: str, arguments: dict, ctx):
     if name == "list_capabilities":
-        soundfont_path = os.environ.get("SYNTH_SOUNDFONT_PATH", "")
+        soundfont_path = configured_soundfont()
         soundfont_loaded = bool(soundfont_path) and os.path.exists(soundfont_path)
 
         # The version comes from the loaded library, never a subprocess (SYN-12).
@@ -716,7 +717,7 @@ def main():
     """Entry point for synth-mcp."""
     # Pages are built from ui/ and packaged; a source or git install has none (UIP-9).
     ui_registry.log_missing(logger)
-    soundfont_path = os.environ.get("SYNTH_SOUNDFONT_PATH", "")
+    soundfont_path = configured_soundfont()
     if not soundfont_path:
         logger.warning(
             "SYNTH_SOUNDFONT_PATH is not set — synthesis will fail.\n"
