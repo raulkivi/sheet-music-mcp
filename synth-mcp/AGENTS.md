@@ -1,6 +1,6 @@
 # synth-mcp — Agent Instructions
 
-**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## What This Server Does
 
@@ -12,9 +12,9 @@ or any combination) and an optional tempo factor. Returns a path to a rendered W
 presets; new `starting_pitches` tool) complete. MCP Apps pages built: Practice Player
 (`structuredContent`, app-only `read_audio_chunk` and `get_score_xml`; page in `ui/apps/practice-player/`, see requirements IR-3d)
 and Setup Doctor (`health_check`); the Rehearsal Studio page is not served here (STU-1).
-Remediation SYN-1 to SYN-13 done (`docs/remediation-plan.md`, outcome table). 602 unit + 29
-integration tests (they need a soundfont and libfluidsynth; 8 of them in
-`tests/test_remediation_audio.py` check the remediation results on real audio).
+Remediation SYN-1 to SYN-13 done (`docs/remediation-plan.md`, outcome table). The integration
+tests (`-m integration`) need a soundfont and libfluidsynth; `tests/test_remediation_audio.py`
+checks the remediation results on real audio.
 
 ---
 
@@ -121,7 +121,7 @@ VIRTUAL_ENV= SYNTH_SOUNDFONT_PATH=/usr/share/sounds/sf2/TimGM6mb.sf2 \
   .venv/bin/pytest tests/ -v -m integration
 
 # Install dependencies
-uv sync --extra dev
+uv sync --frozen --extra dev
 ```
 
 Synthesis tests **skip automatically** when `SYNTH_SOUNDFONT_PATH` is unset.
@@ -176,7 +176,8 @@ Synthesis tests **skip automatically** when `SYNTH_SOUNDFONT_PATH` is unset.
   click part; the click part is appended last so it is the last MIDI track.
 - **Expand written repeats before `repeat_music`.** Copies of unexpanded volta endings confuse
   music21's own expansion at export (later passes replayed the first ending), so `extract_midi`
-  calls `expand_repeats` whenever clicks or `repeat > 1` are asked for
+  calls `expand_repeats` whenever clicks or `repeat > 1` are asked for, or the score has written
+  repeats
   (`tests/test_practice_timing.py`, which also checks click onsets in seconds).
 - **A bare `<sound tempo>` is `numberSounding`, not `number`.** `select_measures` carries the tempo
   that way; music21's MIDI export prefers `numberSounding`, so `scale_tempo` scales both.
@@ -244,4 +245,4 @@ Update these documents so the next session starts with accurate information:
 - **`docs/PLAN.md`**, when present — check off phase items, note changed decisions
 - **`docs/requirements.md`** — update if behavior or interfaces changed
 - **`docs/architecture.md`** — update if implementation structure changed
-- **`AGENTS.md`** — update status markers here (and the status table in `../AGENTS.md`)
+- **`AGENTS.md`** — update status markers here

@@ -1,6 +1,6 @@
 # pitch-mcp — Agent Instructions
 
-**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## What This Server Does
 
@@ -23,9 +23,10 @@ complete, plus:
   grading in warped time, a pitch-driven live follower, core tempo map and sounding pitches,
   `octave_shift`, a -50 dBFS gate, bounded per-note take history, WAV header check.
 
-Tests: 653 unit; 16 integration (`-m integration`: 4 offline analysis, 12 synth-to-pitch
-round trip that need a soundfont and synth-mcp's venv); 2 manual mic tests (`-m manual`) need real
-hardware.
+Tests: unit tests by default; integration tests (`-m integration`: offline analysis, and
+synth-to-pitch round trips that need a soundfont and synth-mcp's venv); manual mic tests
+(`-m manual`) need real hardware. At most 32 sessions are open at once; a further `load_score` or
+`start_practice` answers `PROCESSING_FAILED`.
 
 ---
 
@@ -34,7 +35,7 @@ hardware.
 Read these documents in order:
 1. `docs/requirements.md`: functional and non-functional requirements, error codes
 2. `docs/architecture.md`: component diagram, data flow, module responsibilities
-3. `docs/HANDOVER.md`, `docs/PLAN.md` and `docs/todo.md`, when present: local status, rationale and open work; these files are gitignored
+3. `docs/todo.md`: open work. `docs/HANDOVER.md` and `docs/PLAN.md`, when present: local status and rationale; these two are gitignored
 
 Project-wide rules are in [../AGENTS.md](../AGENTS.md).
 
@@ -49,7 +50,7 @@ VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration   # offline analysis + sy
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m manual        # real mic tests; skip in CI
 ```
 
-Install dependencies: `uv sync`
+Install dependencies: `uv sync --frozen --extra dev`
 
 ---
 
@@ -134,7 +135,7 @@ MXL test fixtures are in `../tests/fixtures/scores/` (12 SATB files, original, g
 | `describe_score` | W2 | Shared core tool: title, key, tempo, parts with IDs and ranges, without loading a session |
 | `start_monitoring` | B | Open mic stream for a session (JSON text only, no `structuredContent`); `source: "pushed"` takes Practice Coach browser audio instead (option B) |
 | `get_current_position` | B | Current measure/beat/pitch/accuracy from active session |
-| `stop_monitoring` | B | Stop stream, return summary (with `highlights` and per-note `notes`), clean up session (`timed_out: true` if the idle timeout closed it); JSON text only, no `structuredContent` |
+| `stop_monitoring` | B | Stop stream, return summary (with `highlights` and per-note `notes`), clean up session (`timed_out: true` if the idle timeout closed it); JSON text plus matching `structuredContent` |
 | `list_sessions` | B | Open sessions: part, state (`loaded`/`monitoring`/`failed`), idle seconds; JSON text only, no `structuredContent` |
 | `get_score_for_session` | Apps | App-only (`visibility: ["app"]`): the session's MusicXML for the Practice Coach (`session_id` only, no paths) |
 | `push_audio_chunk` | Apps | App-only: `{session_id, pcm_b64, sample_rate}` (16-bit LE mono PCM) for a pushed session → position snapshot |
@@ -186,7 +187,7 @@ MXL test fixtures are in `../tests/fixtures/scores/` (12 SATB files, original, g
   `sheet_music_mcp_core.references.load_score()` (read roots: `SHEET_MUSIC_OUTPUT_ROOT`, client
   MCP roots, `SHEET_MUSIC_INPUT_ROOTS`), then the same `validate_musicxml()` inline text gets.
   Never open a score path yourself. The core function is imported as `read_score` because
-  `engine.load_score` (the session tool) has the same name. The schemas carry both `anyOf` (`part` / `part_id`) and
+  `engine.load_score` (the session tool) has the same name. The schemas of `analyze_recording` and `load_score` carry both `anyOf` (`part` / `part_id`; `start_practice` takes `part` only) and
   `oneOf` (`musicxml` / `musicxml_path`) at the top level.
 - **`audio_path` is confined to the read roots (W2-3, owner decision 2026-12-21).** Output root,
   client MCP roots and `SHEET_MUSIC_INPUT_ROOTS`, through the core `paths.open_confined_input` in

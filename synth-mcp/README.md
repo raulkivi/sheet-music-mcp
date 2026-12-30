@@ -1,6 +1,6 @@
 # synth-mcp
 
-**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 <!-- mcp-name: io.github.raulkivi/synth-mcp -->
 
@@ -23,7 +23,7 @@ Takes a MusicXML score, optionally filters to one or more voice parts, and rende
 
 ### MCP Apps pages
 
-Hosts that support MCP Apps show three pages, built in `ui/` and packaged with the server (without a
+Hosts that support MCP Apps show two pages, built in `ui/` and packaged with the server (without a
 UI build the tools carry no `_meta.ui`):
 
 - **Practice Player** (`ui://synth/practice-player`, linked from `synthesize`): plays the track with a
@@ -120,7 +120,7 @@ SYNTH_SOUNDFONT_PATH=/usr/share/sounds/sf2/TimGM6mb.sf2 uv run synth-mcp
   "tool": "synthesize",
   "arguments": {
     "musicxml": "<score-partwise>...</score-partwise>",
-    "output_path": "/tmp/full.wav"
+    "output_path": "audio/full.wav"
   }
 }
 
@@ -129,7 +129,7 @@ SYNTH_SOUNDFONT_PATH=/usr/share/sounds/sf2/TimGM6mb.sf2 uv run synth-mcp
   "tool": "synthesize",
   "arguments": {
     "musicxml": "<score-partwise>...</score-partwise>",
-    "output_path": "/tmp/soprano.wav",
+    "output_path": "audio/soprano.wav",
     "parts": ["Soprano"],
     "tempo_factor": 0.8
   }

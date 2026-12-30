@@ -1,6 +1,6 @@
 # musicxml-abc-mcp — Agent Instructions
 
-**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## What This Server Does
 
@@ -43,7 +43,7 @@ musicxml-abc-mcp/
 |   |-- abc_carry.py         # apply_abc_edit: keep notations of unchanged notes, count what is dropped
 |   |-- abc_staff.py         # apply_abc_edit: edit one staff of a multi-staff part (P2-Staff1)
 │   ├── abc_bars.py          # split ABC at its bar lines, one tune per bar — NO mcp imports
-│   ├── health.py            # health_check round-trip self-test
+│   ├── health.py            # health_check raw dict -> Setup Doctor report (the self-test is in engine.py)
 │   └── utils.py             # Input validation helpers
 ├── tests/
 │   ├── test_server.py       # protocol tests
@@ -213,4 +213,4 @@ Update these so the next session starts with accurate information:
 - `docs/PLAN.md`, when present — check off phase items, note changed decisions
 - `docs/requirements.md` — update if behavior or interfaces changed
 - `docs/architecture.md` — update if implementation structure changed
-- `AGENTS.md` — update status and counts if they changed
+- `AGENTS.md` — update status, tools and gotchas if they changed

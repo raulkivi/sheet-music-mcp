@@ -10,7 +10,7 @@ It also lets you slow down or speed up the tempo — useful when you're learning
 
 - **Operating system:** Ubuntu, Debian, or Linux Mint 20.04 or later
 - **Internet access:** needed during installation to download a soundfont (a small audio file, ~6 MB)
-- No other software needs to be installed beforehand — `install.sh` handles everything
+- [uv](https://docs.astral.sh/uv/) must be installed beforehand; `install.sh` handles the rest
 
 ---
 
@@ -36,7 +36,7 @@ At the end you will see a block of text labelled with your LLM client name. Copy
 
 A soundfont is a file that tells the synthesiser what each instrument sounds like.
 Think of it as a collection of recorded piano, strings, and choir samples packaged into one file.
-`install.sh` downloads **TimGM6mb.sf2** (~6 MB) automatically and stores it in `~/.local/share/sounds/sf2/`.
+`install.sh` uses a soundfont already on the system, else installs the `timgm6mb-soundfont` package, else downloads **TimGM6mb.sf2** (~6 MB) to `~/.local/share/sounds/sf2/`. It prints the path it chose.
 
 If you want higher-quality audio or a different set of sounds, see [docs/soundfonts.md](docs/soundfonts.md).
 
@@ -46,7 +46,7 @@ If you want higher-quality audio or a different set of sounds, see [docs/soundfo
 
 After running `install.sh`, paste the config snippet it printed into the correct file for your client, then restart the client.
 
-> **Note:** Replace `~/.local/share/sounds/sf2/TimGM6mb.sf2` in the snippets below with the soundfont path that `install.sh` printed for you, if it differs.
+> **Note:** Replace `~/.local/share/sounds/sf2/TimGM6mb.sf2` in the snippets below with the absolute soundfont path that `install.sh` printed for you. The server does not expand `~`, so a path that starts with it is not found.
 
 ---
 

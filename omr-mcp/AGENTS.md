@@ -1,6 +1,6 @@
 # omr-mcp — Agent Instructions
 
-**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## What This Server Does
 
@@ -11,7 +11,7 @@ Converts sheet music images (PNG/JPEG) to MusicXML. Two selectable OMR backends:
 
 Entry point of the choir pipeline: all other servers consume the MusicXML produced here.
 
-**Status:** Phases 1–4 code complete, including the Audiveris backend option (shipped 2026-08-16). UX Wave 2 (score references) and the Rehearsal Studio recognition job workflow are done. The package serves the shared Rehearsal Studio as `ui://omr/rehearsal-studio`. The default run passes with integration, manual and non-root-only checks skipped; the default suite mocks real oemer/Audiveris invocation (its golden path runs the real page merge on a fixture).
+**Status:** Phases 1–4 code complete, including the Audiveris backend option (shipped 2026-08-16). UX Wave 2 (score references) and the Rehearsal Studio recognition job workflow are done. The Rehearsal Studio page is not served here (STU-1); the local Studio host serves it and calls this server's recognition job tools. The default run passes with integration, manual and non-root-only checks skipped; the default suite mocks real oemer/Audiveris invocation (its golden path runs the real page merge on a fixture).
 
 - Remediation OMR-1 to OMR-14 is done (2026-12-21; outcomes in `docs/remediation-plan.md`): the
   multi-page merge keeps parts aligned (`page_merge.py`), jobs live until one hour after they
@@ -19,10 +19,10 @@ Entry point of the choir pipeline: all other servers consume the MusicXML produc
   engines only; real oemer and Audiveris multi-page runs are still to be recorded.
 - MCP Apps Recognition Review server side done: `structuredContent`, app-only `get_recognized_score` and `get_source_preview`, `staff_systems_estimate` (staves per system, checked on 60 real sample pages). The page is built (`ui/apps/recognition-review/`).
 - Rehearsal Studio Task 4 is implemented: `start_recognition`, `get_recognition_job` and
-  `cancel_recognition` own durable `queued` / `running` / `partial` / `failed` / `canceled`
+  `cancel_recognition` own durable `queued` / `running` / `succeeded` / `partial` / `failed` / `canceled`
   jobs. Raw and data-URL base64 inputs are tracked and cleaned. One bounded queue serializes
-  oemer, Audiveris uses bounded concurrency, and late or evicted work cannot publish.
-- Integration tests ran against real oemer for the first time on 2026-08-15. Fixing a 100%-blocking API bug and pinning `onnxruntime` and `opencv-python-headless` took the suite from 0/41 to 20/41 passing.
+  oemer, Audiveris runs at most 2 at once, and late or evicted work cannot publish.
+- Integration tests ran against real oemer for the first time on 2026-08-15. Fixing a 100%-blocking API bug and pinning `onnxruntime` and `opencv-python-headless` let the integration suite run against real oemer.
 - **oemer's default output is not usable for SATB scores.** It reads multi-staff systems sequentially instead of simultaneously, so a 4-voice score comes out as one part with the clef alternating instead of 4 parts sounding together. Root-caused 2026-08-16 as an architectural limitation (`build_system.py` hard-asserts at most 2 simultaneous staff tracks).
 - **Fixed via `engine="audiveris"`**, validated against real Audiveris on both oemer failure modes (crash case and silent-flattening case): separate SATB parts are recovered. Not yet the default engine; see `docs/HANDOVER.md` "Audiveris engine option".
 - 2/4 CPDL images also hit further oemer-internal crashes on this input, root-caused 2026-08-16 (one is the SATB bug itself as a hard crash). Full writeup in `docs/HANDOVER.md`.
@@ -53,7 +53,10 @@ omr-mcp/
 │   ├── presenter.py             # structuredContent + output schemas (Recognition Review)
 │   ├── previews.py              # source-preview JPEG and job table (score + previews)
 │   ├── recognition_jobs.py      # bounded thread-safe Studio recognition lifecycle
+│   ├── recognition_metadata.py  # allowlisted metadata published for results and jobs
 │   ├── recognition_warnings.py  # structured warnings[] (LOW_RESOLUTION, PARTS_FEWER_THAN_STAVES at severity info)
+│   ├── score_output.py          # publishing recognized scores to files
+│   ├── stale_temp.py            # sweep of temporary folders left by a stopped server
 │   ├── staff_estimate.py        # staves per system from the image; evidence in docs/staff-estimate-evidence.md
 │   ├── onnx_compat.py           # fixes negative ConvTranspose pads in the cached unet_big model
 │   ├── health.py                # health_check report
@@ -64,12 +67,12 @@ omr-mcp/
 │   ├── test_integration.py, test_satb_samples.py, test_staff_estimate_samples.py   # integration
 │   ├── golden/                  # omr_content.json
 │   └── fixtures/
-├── test_samples/
+├── test_samples/                # local, gitignored: not in a fresh checkout
 │   └── pdmx_satb_samples/       # 10 SATB PNG + MXL ground-truth fixtures — use these in tests
 │       ├── png/
 │       └── mxl/
 ├── examples/                    # client configs
-└── docs/                        # HANDOVER.md, PLAN.md, requirements.md, architecture.md
+└── docs/                        # requirements.md, architecture.md, remediation-plan.md, staff-estimate-evidence.md (HANDOVER.md, PLAN.md: local, gitignored)
 ```
 
 ---
@@ -100,7 +103,7 @@ VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # unit tests (fast; subp
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration  # real oemer (~3–5 min/page; first run downloads ~100 MB)
 ```
 
-Install dependencies: `uv sync`. For PDF handouts and their tests add the extra: `uv sync --extra dev --extra pdf` (the `dev` extra also carries pypdfium2 so CI runs the PDF tests; the no-extra path is tested by blocking the import).
+Install dependencies: `uv sync --frozen --extra dev` (the `dev` extra carries pytest and also pypdfium2, so the PDF tests run; the no-extra path is tested by blocking the import). A non-dev install that reads PDFs needs `--extra pdf`.
 
 ---
 
@@ -161,4 +164,4 @@ Update, so the next session starts accurate:
 2. `docs/PLAN.md`, when present — check off phase items, note changed decisions
 3. `docs/requirements.md` — update if behavior or interfaces changed
 4. `docs/architecture.md` — update if implementation structure changed
-5. `AGENTS.md` (this file) — update status and counts
+5. `AGENTS.md` (this file) — update status

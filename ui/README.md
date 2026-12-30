@@ -1,6 +1,6 @@
 # ui/ — MCP Apps pages
 
-**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 TypeScript workspace for the [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) UIs that the
 servers serve as `ui://` resources. Each app builds to one self-contained HTML file (JS, CSS and the
@@ -36,13 +36,14 @@ Opened anywhere else, `main.ts` uses `UnavailableStudioHost`, whose methods sett
 outcomes (STU-2). Playwright fixtures and the test host are not bundled into the production entry
 and do not imply release readiness.
 
-The local Studio host in `packages/studio-host/` is being built in phases; it is not released yet.
+The local Studio host in `packages/studio-host/` is built up to phase 5 of its design; phase 6 (the assistant) has not started and it is not released yet.
 To run it on your computer, follow [docs/run-rehearsal-studio.md](docs/run-rehearsal-studio.md).
 Phases 1 to 5: it
 starts the six servers from a checkout or with `uvx`, serves the built Studio page on
 `http://127.0.0.1` only, behind Host, Origin and per-run session token checks, and the page's Setup
 tab shows each server's health. A score picked in the browser is uploaded to the host (MusicXML,
-at most 16 MiB), shown in View and exported as a PDF download. A page image (PNG or JPEG) or a PDF
+uncompressed or `.mxl`, at most 16 MiB), kept in the library between runs, shown in View and
+exported as a PDF download. A page image (PNG or JPEG) or a PDF
 is uploaded the same way and recognized by omr-mcp as a job that belongs to the page's live socket
 (progress, cancel, at most 2 jobs host-wide, canceled on omr-mcp when the page closes); the host
 sends omr-mcp the pages as data URLs and the recognized score comes back as a score reference.
@@ -64,7 +65,7 @@ version, installed packages, built page, `uv` on `PATH`; notes for a server with
 and a missing soundfont), and the release waits on one complete workflow in a real browser that the
 owner records as release evidence (suite `studio-host` in `tools/release-evidence`).
 
-Node 20 or later. Dependency versions are exact and locked in `package-lock.json`.
+Node 20 or later (the Studio host needs Node 22.18 or later). Dependency versions are exact and locked in `package-lock.json`.
 
 Visual identity and UX rules (Kannel): [docs/design/design-system.md](../docs/design/design-system.md).
 The tokens in `packages/kit/src/tokens.css` are tested by `test/theme/brand-tokens.test.ts`.

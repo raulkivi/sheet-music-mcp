@@ -1,12 +1,14 @@
 # Rehearsal Studio remediation plan
 
-**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 **Status:** In progress: STU-1 and STU-2 done (2026-12-21); STU-6 host design approved, and its phase 1
 (host core: server launch and discovery, `ui/packages/studio-host`) and phase 2 (the loopback page
 server, `HttpStudioHost`, the session token and the Host and Origin checks) and phase 3 (View and
 PDF export through the host: tool allow-list, reference store, upload, read and download) and
-phase 4 (Practice and the Coach through the host, browser microphone only) done (2026-12-21).
+phase 4 (Practice and the Coach through the host, browser microphone only) and phase 5 (import
+from scans, Edit and Compare), with the follow-ups (starting pitches, compressed `.mxl` uploads,
+the library), done (2026-12-21). Phase 6 (the assistant) has not started.
 Phase 7 (release) is in progress: the start command, the user guide
 ([run-rehearsal-studio.md](run-rehearsal-studio.md)) and the `studio-host` release-evidence suite
 are done; the recorded run that closes STU-6 waits on the owner. STU-3 is done for the page the local host serves; the mock host part remains. STU-4

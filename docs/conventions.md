@@ -56,14 +56,14 @@ version = "0.1.0"
 description = "<One sentence description>"
 requires-python = ">=3.11"
 dependencies = [
-    "jsonschema>=4.20.0",
-    "mcp>=2.2.0,<3.0.0",
+    "sheet-music-mcp-core>=0.3.11,<0.4.0",
+    "mcp>=2.3.0,<3.0.0",
     # add server-specific dependencies here
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.0.0",
+    "pytest>=8.4.0",
     "pytest-asyncio>=0.23.0",
 ]
 

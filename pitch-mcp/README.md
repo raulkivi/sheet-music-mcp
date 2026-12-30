@@ -1,6 +1,6 @@
 # pitch-mcp
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 <!-- mcp-name: io.github.raulkivi/pitch-mcp -->
 
@@ -32,11 +32,10 @@ Supports both offline analysis of pre-recorded audio and real-time microphone in
 
 ### MCP Apps pages
 
-Hosts that support MCP Apps show three pages, built in `ui/` and packaged with the server (without a
+Hosts that support MCP Apps show two pages, built in `ui/` and packaged with the server (without a
 UI build the tools carry no `_meta.ui`):
 
-- **Practice Coach** (`ui://pitch/practice-coach`, linked from `start_practice`, `load_score` and
-  `analyze_recording`): the score with a cursor, a cents meter and a status per note while the
+- **Practice Coach** (`ui://pitch/practice-coach`, linked from `start_practice` and `load_score`): the score with a cursor, a cents meter and a status per note while the
   singer sings, Start and Stop, and a Report with a per-bar heat strip after Stop. "Ask Claude for
   tips" sends a fixed-template message built from the page's own numbers. The singer picks the server
   microphone or, where the host allows capture, the browser microphone (pushed audio); when the
@@ -164,10 +163,10 @@ The default run uses mocks and synthetic (in-memory) WAV data; none of it requir
 hardware or pre-recorded fixtures. The others are marked `integration` or `manual` and are excluded from a plain `pytest tests/` run by
 `tests/conftest.py`; select them explicitly with `-m integration` / `-m manual`:
 
-- `integration`: 4 offline-analysis tests against the committed `tests/fixtures/` pair, and 12
+- `integration`: offline-analysis tests against the committed `tests/fixtures/` pair, and
   synth-to-pitch round-trip tests that render each part with synth-mcp (they skip without
   `SYNTH_SOUNDFONT_PATH` and synth-mcp's own venv)
-- `manual`: 2 full real-microphone session tests
+- `manual`: full real-microphone session tests
 
 ## Dependencies
 
@@ -187,5 +186,5 @@ hardware or pre-recorded fixtures. The others are marked `integration` or `manua
 
 | Phase | Status |
 |-------|--------|
-| Phase A - offline analysis | Complete. Frames are assigned to notes in order and graded in warped time, so a lead-in, breaths, tempo drift or an early stop do not mark sung notes `no_signal`; `octave_shift` (default `auto`) grades a take sung an octave away. Covered by unit tests on synthesized takes plus 16 `-m integration` tests (fixture pair and the synth-to-pitch round trip) |
+| Phase A - offline analysis | Complete. Frames are assigned to notes in order and graded in warped time, so a lead-in, breaths, tempo drift or an early stop do not mark sung notes `no_signal`; `octave_shift` (default `auto`) grades a take sung an octave away. Covered by unit tests on synthesized takes plus `-m integration` tests (fixture pair and the synth-to-pitch round trip) |
 | Phase B - real-time monitoring | Complete. A pitch-driven note follower (repeated notes, ties, late starts, wrong notes, skipped notes); `tempo_bpm` override in quarter notes per minute (20-400). Covered by unit tests on synthesized audio with in-memory sources and a fake `sounddevice`; full-lifecycle `-m manual` tests exist for real-microphone verification but require real hardware to run |

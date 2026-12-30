@@ -1,6 +1,6 @@
 # Changelog
 
-**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 Notable changes per release. Publish `sheet-music-mcp-core` first, then the servers.
 
@@ -8,7 +8,19 @@ Notable changes per release. Publish `sheet-music-mcp-core` first, then the serv
 
 Versions: `sheet-music-mcp-core` 0.3.11; `musicxml-abc-mcp` 0.5.3; `omr-mcp` 0.5.3;
 `render-mcp` 0.5.4; `comparer-mcp` 0.5.3; `synth-mcp` 0.5.3; `pitch-mcp` 0.6.2. Every server
-requires core 0.3.11 or later, so publish the core first.
+requires core 0.3.11 or later. Core 0.3.11 is on PyPI (2026-12-21); the server versions are not
+published yet.
+
+### Fixed
+
+- **Documents checked against the code (2026-12-30).** Root, UI and server documents now say what
+  the code does: the Rehearsal Studio is served by no server and its local host carries import,
+  editing, comparing, starting pitches, `.mxl` uploads and a library; tool lists and app-only
+  tools match `list_tools()` (render `get_score_xml`, comparer `get_diff_changes`, the omr job
+  tools); only `compare_scores` opens the Diff Viewer and `analyze_recording` opens no page; test
+  counts are removed. The README states which versions and pages are on PyPI today.
+- comparer: the `get_diff_scores` contract fixture no longer holds the date it was recorded on, so
+  its test passes on any day.
 
 ### Added
 

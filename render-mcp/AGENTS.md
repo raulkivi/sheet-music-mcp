@@ -1,10 +1,10 @@
 # render-mcp — Agent Instructions
 
-**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## What This Server Does
 
-Renders MusicXML scores to PDF (for printing) or PNG (for display in web/mobile apps).
+Renders MusicXML scores to PDF (for printing) or PNG or SVG (for display in web/mobile apps).
 Backend: Verovio (in-process Python) + cairosvg + pypdf, the only backend (MuseScore removed, REN-12).
 
 **Status:** Phase 1 + UX Waves 1–3 complete. MCP Apps pages built: Score Viewer (`ui://render/score-viewer`; SVG and PDF download, part filter and highlight; app-only `render_page_svg`, `get_pdf`, `read_pdf_chunk`, `get_score_xml`) and Setup Doctor (`ui://render/setup-doctor`); the Rehearsal Studio page is not served here (STU-1). Remediation REN-1 to REN-13 done (`docs/remediation-plan.md`).
@@ -67,7 +67,8 @@ render-mcp/
 └── docs/
     ├── HANDOVER.md, PLAN.md # local, gitignored
     ├── requirements.md
-    └── architecture.md
+    ├── architecture.md
+    └── remediation-plan.md
 ```
 
 MXL fixtures: `../tests/fixtures/scores/` (12 SATB files, original, generated).
@@ -109,7 +110,7 @@ MXL fixtures: `../tests/fixtures/scores/` (12 SATB files, original, generated).
 ```bash
 # From this directory
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # default run (integration deselected)
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration  # 49 integration tests (3 skip without a UI build)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration  # integration tests (test_packaging.py skips without a UI build)
 
 uv sync --frozen --extra dev                            # install dependencies
 ```
@@ -166,4 +167,4 @@ Update these so the next session starts accurate:
 2. `docs/PLAN.md`, when present — check off phase items, note changed decisions
 3. `docs/requirements.md` — update if behavior or interfaces changed
 4. `docs/architecture.md` — update if implementation structure changed
-5. `AGENTS.md` (this file) — update status and counts
+5. `AGENTS.md` (this file) — update status
