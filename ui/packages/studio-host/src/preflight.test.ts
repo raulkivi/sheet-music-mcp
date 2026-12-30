@@ -89,6 +89,12 @@ describe("preflight (before the Studio host starts)", () => {
     expect(gone.notes).toEqual([expect.stringMatching(/SYNTH_SOUNDFONT_PATH names no file/)]);
   });
 
+  it("takes the home folder from USERPROFILE on Windows and from HOME elsewhere, as Python does", () => {
+    const env = { PATH: "/usr/bin", HOME: "/elsewhere", USERPROFILE: "/sf", SYNTH_SOUNDFONT_PATH: "~/TimGM6mb.sf2" };
+    expect(preflight(checkoutConfig(REPO), ready({ env, platform: "win32" })).notes).toEqual([]);
+    expect(preflight(checkoutConfig(REPO), ready({ env, platform: "linux" })).notes).toEqual([expect.stringMatching(/names no file/)]);
+  });
+
   it("does not mention the soundfont when synth-mcp is not configured", () => {
     const config: HostConfig = { servers: { "render-mcp": { kind: "checkout", directory: join(REPO, "render-mcp") } } };
     expect(preflight(config, ready({ env: { PATH: "/usr/bin" } }))).toEqual({ problems: [], notes: [] });
