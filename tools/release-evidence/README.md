@@ -29,7 +29,7 @@ server's `sheet-music-mcp-core>=X` minimum is not on PyPI, so the core is always
 entry point and one built page per name `ui/scripts/server-pages.mjs SERVER` lists, no Rehearsal Studio page and no
 tests. `--install` also installs it into a clean environment (core from PyPI), imports `<package>.server`, starts it
 over stdio and lists its tools and `ui://` resources. `wheels.yml` runs the contents check on every pull request;
-`publish.yml` builds the distributions once, in a job (`build`) that cannot publish; `wheel-install` runs the install check on those files, also without publishing rights; the `publish` job builds and installs nothing and uploads the same files. `tests/test_publish_workflow.py` holds the workflow to that shape.
+`publish.yml` builds the distributions once, in a job (`build`) that cannot publish; `wheel-install` runs the install check on those files, also without publishing rights; the `publish` job builds and installs nothing and uploads the same files. `build` records the files' checksums as a job output, which later jobs cannot change; `wheel-install` and `publish` run [`check-dist.sh`](check-dist.sh) on what they download, which passes only for exactly the wheel and the sdist of the tag with those checksums. `tests/test_publish_workflow.py` holds the workflow to that shape.
 
 ## How it works
 

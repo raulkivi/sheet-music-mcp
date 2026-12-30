@@ -19,6 +19,9 @@ published yet.
 - release: `publish.yml` built the wheel twice, once to test it and once, in the job that holds
   the publishing rights, to upload it. It now builds once in a job without those rights, tests
   that file and uploads the same file; the publishing job builds and installs nothing.
+- release: the publishing job now checks what it downloaded against checksums the build job
+  recorded, and refuses anything but the wheel and the sdist of the tag, so a file swapped or
+  added after the build cannot be uploaded.
 - release: a server that hangs on start during the clean-install check is reported as a failed
   check, not a traceback.
 - synth: `SYNTH_SOUNDFONT_PATH` may start with `~` (the home folder). Client configs are JSON,
