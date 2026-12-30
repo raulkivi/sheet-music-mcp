@@ -4,6 +4,11 @@
 # Tags of a server that serves MCP Apps pages (ui/apps.config.mjs) also build the ui/ workspace
 # first, so the wheel ships the pages (built in CI, never committed).
 #
+# JOBS: `evidence` and `core-bound` gate the release. `build` makes the distributions once and
+# `wheel-install` tests that wheel; neither can publish. `publish` uploads those same files and is
+# the only job with publishing rights, so it builds and installs nothing
+# (tools/release-evidence/tests/test_publish_workflow.py).
+#
 # ONE-TIME SETUP (per server, on PyPI):
 #   1. Create an account at https://pypi.org and log in.
 #   2. For each server package, go to:
@@ -112,12 +117,82 @@ jobs:
           package="${GITHUB_REF_NAME%%/v*}"
           uv run --project tools/release-evidence --frozen --no-dev release-evidence core-bound "$package"
 
-  # Q5: the wheel built from this tag installs in a clean environment with the core from PyPI
+  # Builds the distributions once. Building runs third-party code (the npm packages of ui/ and the
+  # Python build backend), so this job has no id-token and no pypi environment. The two jobs after it
+  # take the files from here: wheel-install tests them and publish uploads the same files.
+  build:
+    name: Build ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve server from tag
+        id: tag
+        run: |
+          echo "server=${GITHUB_REF_NAME%%/v*}" >> "$GITHUB_OUTPUT"
+          echo "version=${GITHUB_REF_NAME##*/v}" >> "$GITHUB_OUTPUT"
+      # Fails before anything is built if a version file was not bumped.
+      - name: Check tag matches package and server.json versions
+        working-directory: ${{ steps.tag.outputs.server }}
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          python3 -c 'import sys, tomllib; v = tomllib.load(open("pyproject.toml", "rb"))["project"]["version"]; sys.exit(v != sys.argv[1] and f"pyproject.toml has {v}")' "$VERSION"
+          # Only MCP servers have a server.json.
+          if [ -f server.json ]; then
+            jq -e --arg v "$VERSION" '.version == $v and all(.packages[]; .version == $v)' server.json
+          fi
+      # Which servers ship pages is read from the registry, ui/apps.config.mjs.
+      - name: Does the server ship UI pages?
+        id: ui
+        env:
+          SERVER: ${{ steps.tag.outputs.server }}
+        run: node ui/scripts/has-pages.mjs "$SERVER" >> "$GITHUB_OUTPUT"
+      # The wheel packages the built UI pages, which are not in git. No npm cache (poisoning) and
+      # no dependency install scripts.
+      - name: Set up Node
+        if: steps.ui.outputs.pages == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Build UI
+        if: steps.ui.outputs.pages == 'true'
+        working-directory: ui
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm run copy-assets
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Build
+        working-directory: ${{ steps.tag.outputs.server }}
+        run: uv build
+      # Q5: what is about to go to PyPI holds its pages. This reads the wheel's file list only.
+      - name: Check the wheel contents
+        env:
+          SERVER: ${{ steps.tag.outputs.server }}
+        run: |
+          pages=()
+          if [ "$SERVER" != "sheet-music-mcp-core" ]; then
+            for page in $(node ui/scripts/server-pages.mjs "$SERVER"); do pages+=(--page "$page"); done
+            uv run --project tools/release-evidence --frozen --no-dev release-evidence check-wheel "$SERVER"/dist/*.whl "$SERVER" "${pages[@]}"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: ${{ steps.tag.outputs.server }}/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Q5: the wheel that will be uploaded installs in a clean environment with the core from PyPI
   # (which core-bound has proven exists) and starts. Installing runs third-party code, so this is
   # its own job with no id-token and no pypi environment; the publish job never installs anything.
   wheel-install:
     name: Wheel installs and starts for ${{ github.ref_name }}
-    needs: core-bound
+    needs: [core-bound, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -129,27 +204,11 @@ jobs:
       - name: Resolve server from tag
         id: tag
         run: echo "server=${GITHUB_REF_NAME%%/v*}" >> "$GITHUB_OUTPUT"
-      - name: Does the server ship UI pages?
-        id: ui
-        env:
-          SERVER: ${{ steps.tag.outputs.server }}
-        run: node ui/scripts/has-pages.mjs "$SERVER" >> "$GITHUB_OUTPUT"
-      - name: Set up Node
-        if: steps.ui.outputs.pages == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          node-version: '24'
-      - name: Build UI
-        if: steps.ui.outputs.pages == 'true'
-        working-directory: ui
-        run: |
-          npm ci --ignore-scripts
-          npm run build
-          npm run copy-assets
+          name: dist
+          path: dist
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Build
-        working-directory: ${{ steps.tag.outputs.server }}
-        run: uv build
       - name: Check the wheel installs from a clean environment
         env:
           SERVER: ${{ steps.tag.outputs.server }}
@@ -157,13 +216,16 @@ jobs:
           pages=()
           if [ "$SERVER" != "sheet-music-mcp-core" ]; then
             for page in $(node ui/scripts/server-pages.mjs "$SERVER"); do pages+=(--page "$page"); done
-            uv run --project tools/release-evidence --frozen --no-dev release-evidence check-wheel "$SERVER"/dist/*.whl "$SERVER" "${pages[@]}" --install
+            uv run --project tools/release-evidence --frozen --no-dev release-evidence check-wheel dist/*.whl "$SERVER" "${pages[@]}" --install
           fi
 
+  # The only job that can mint publishing tokens. It builds and installs nothing: it uploads the
+  # files the build job made and wheel-install tested, then registers the server.
   publish:
     name: Publish ${{ github.ref_name }}
-    needs: [evidence, core-bound, wheel-install]
+    needs: [evidence, core-bound, build, wheel-install]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: pypi
     permissions:
       id-token: write
@@ -172,6 +234,7 @@ jobs:
       MCP_PUBLISHER_VERSION: 1.8.1
       MCP_PUBLISHER_SHA256: a06c9096dcb9727c13555b6be26c7effa707b01f06a4c561ba7a3635443cf2cc
     steps:
+      # For server.json only; the distributions come from the build job.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -179,63 +242,20 @@ jobs:
         id: tag
         run: |
           echo "server=${GITHUB_REF_NAME%%/v*}" >> "$GITHUB_OUTPUT"
-          echo "version=${GITHUB_REF_NAME##*/v}" >> "$GITHUB_OUTPUT"
           # Only MCP servers have a server.json and go to the MCP Registry.
           if [ "${GITHUB_REF_NAME%%/v*}" = "sheet-music-mcp-core" ]; then
             echo "mcp_server=false" >> "$GITHUB_OUTPUT"
           else
             echo "mcp_server=true" >> "$GITHUB_OUTPUT"
           fi
-      # Fails before anything is uploaded if a version file was not bumped.
-      - name: Check tag matches package and server.json versions
-        working-directory: ${{ steps.tag.outputs.server }}
-        env:
-          VERSION: ${{ steps.tag.outputs.version }}
-          MCP_SERVER: ${{ steps.tag.outputs.mcp_server }}
-        run: |
-          python3 -c 'import sys, tomllib; v = tomllib.load(open("pyproject.toml", "rb"))["project"]["version"]; sys.exit(v != sys.argv[1] and f"pyproject.toml has {v}")' "$VERSION"
-          if [ "$MCP_SERVER" = "true" ]; then
-            jq -e --arg v "$VERSION" '.version == $v and all(.packages[]; .version == $v)' server.json
-          fi
-      # Which servers ship pages is read from the registry, ui/apps.config.mjs.
-      - name: Does the server ship UI pages?
-        id: ui
-        env:
-          SERVER: ${{ steps.tag.outputs.server }}
-        run: node ui/scripts/has-pages.mjs "$SERVER" >> "$GITHUB_OUTPUT"
-      # The wheel packages the built UI pages, which are not in git. This job can mint
-      # publishing tokens, so no npm cache (poisoning) and no dependency install scripts.
-      - name: Set up Node
-        if: steps.ui.outputs.pages == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          node-version: '24'
-      - name: Build UI
-        if: steps.ui.outputs.pages == 'true'
-        working-directory: ui
-        run: |
-          npm ci --ignore-scripts
-          npm run build
-          npm run copy-assets
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Build
-        working-directory: ${{ steps.tag.outputs.server }}
-        run: uv build
-      # Q5: what is about to go to PyPI holds its pages. This reads the wheel's file list only;
-      # nothing from the wheel or from PyPI is installed or run in this job (see wheel-install).
-      - name: Check the wheel contents
-        env:
-          SERVER: ${{ steps.tag.outputs.server }}
-        run: |
-          pages=()
-          if [ "$SERVER" != "sheet-music-mcp-core" ]; then
-            for page in $(node ui/scripts/server-pages.mjs "$SERVER"); do pages+=(--page "$page"); done
-            uv run --project tools/release-evidence --frozen --no-dev release-evidence check-wheel "$SERVER"/dist/*.whl "$SERVER" "${pages[@]}"
-          fi
+          name: dist
+          path: dist
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
-          packages-dir: ${{ steps.tag.outputs.server }}/dist/
+          packages-dir: dist/
       - name: Install mcp-publisher
         if: steps.tag.outputs.mcp_server == 'true'
         run: |

@@ -151,3 +151,14 @@ def test_a_relative_wheel_path_is_installed_from_where_the_command_ran(monkeypat
     assert str(tmp_path / "dist" / "x.whl") in command
     assert str(tmp_path / "dist" / "core.whl") in command
     assert "dist/x.whl" not in command and cwd != str(tmp_path)
+
+
+def test_a_server_that_hangs_on_start_is_reported_not_raised(monkeypatch, tmp_path):
+    def run(command, **kwargs):
+        if "-c" in command and command[command.index("-c") + 1] == wheel_check._LIST:
+            raise subprocess.TimeoutExpired(command, kwargs.get("timeout"))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(wheel_check.subprocess, "run", run)
+    problems = wheel_check.smoke_installed(tmp_path / "x.whl", "render-mcp", [], [])
+    assert problems == ["listing tools over stdio did not finish within 120 s"]

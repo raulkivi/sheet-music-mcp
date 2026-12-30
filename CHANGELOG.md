@@ -16,6 +16,11 @@ published yet.
 - release: the clean-install check of a server wheel (`release-evidence check-wheel --install`,
   job `wheel-install` in `publish.yml`) failed for a relative wheel path, which is what the
   workflow passes, so no server tag could have been published. The path is now made absolute.
+- release: `publish.yml` built the wheel twice, once to test it and once, in the job that holds
+  the publishing rights, to upload it. It now builds once in a job without those rights, tests
+  that file and uploads the same file; the publishing job builds and installs nothing.
+- release: a server that hangs on start during the clean-install check is reported as a failed
+  check, not a traceback.
 - synth: `SYNTH_SOUNDFONT_PATH` may start with `~` (the home folder). Client configs are JSON,
   where no shell expands it, so the example config's `~/.local/share/...` path was not found. The
   Studio host's start check reads the path the same way.
