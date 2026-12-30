@@ -1,6 +1,6 @@
 # omr-mcp
 
-**Last changed:** 2026-12-03 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 <!-- mcp-name: io.github.raulkivi/omr-mcp -->
 
@@ -24,6 +24,9 @@ Two selectable OMR backends, via an optional `engine` argument on the recognitio
 | `recognize_sheet` | Convert a single image (file path or base64) to MusicXML; large scores come back as a `musicxml_path` plus a `score_summary` (`return`: `auto`, `path` or `inline`) |
 | `recognize_sheet_to_file` | Convert a single image and write MusicXML to a file; returns the path and a `score_summary` |
 | `recognize_sheets` | Process multiple pages and merge them into one MusicXML document (same `return` modes as `recognize_sheet`) |
+| `start_recognition` | Start a lasting, cancellable recognition job and return a `job_id` |
+| `get_recognition_job` | Progress and final summary of a job |
+| `cancel_recognition` | Cancel a queued or running job |
 | `list_capabilities` | Return server metadata: backend version, input/output formats, available tools |
 | `list_supported_formats` | (Deprecated — use `list_capabilities`) List supported input and output formats |
 | `health_check` | Check that all runtime dependencies are available and return a human-readable status summary; useful on first run |
@@ -65,6 +68,7 @@ uv run omr-mcp
 |----------|----------|-------------|
 | `SHEET_MUSIC_INPUT_ROOTS` | For images outside the output root | Folders that image and PDF paths may be read from (`:`-separated; `;` on Windows). Paths are read only inside these, the client's MCP roots and the output root |
 | `SHEET_MUSIC_OUTPUT_ROOT` | No | Folder for written scores and previews; also readable (default: a per-user data folder such as `~/.local/share/sheet-music-mcp`) |
+| `OMR_AUDIVERIS_HOME` | No | Folder the Audiveris engine is downloaded to (default: `~/.cache/omr-mcp/audiveris`) |
 
 Since 0.5.0 an image path outside those folders is refused with `INVALID_PARAMETER` ("image must be
 inside one of the allowed folders"); add the folder of your scans to `SHEET_MUSIC_INPUT_ROOTS`.
@@ -138,7 +142,7 @@ Source: [PDMX dataset](https://zenodo.org/records/14648209) — 250K+ public dom
 
 - [oemer](https://github.com/BreezeWhite/oemer) — default deep learning OMR engine (UNet + SVM, ONNX Runtime)
 - `onnxruntime>=1.30` — releases after 1.19 reject the negative ConvTranspose pads baked into oemer's `unet_big` checkpoint; `onnx_compat.py` rewrites them into the equivalent `output_padding` before each recognition (needs `onnx`). This allows Python 3.11–3.14 (see `docs/HANDOVER.md` gotchas)
-- `opencv-python-headless==4.10.0.84` — pinned; 5.x changed `cv2.HoughLinesP()`'s return shape, which crashes oemer's staffline extraction (see `pyproject.toml` comments / `docs/HANDOVER.md` gotchas)
+- `opencv-python-headless==4.14.0.94` — pinned; 5.x changed `cv2.HoughLinesP()`'s return shape, which crashes oemer's staffline extraction (see `pyproject.toml` comments / `docs/HANDOVER.md` gotchas)
 - [Pillow](https://python-pillow.org/) — image loading and validation
 - [defusedxml](https://github.com/tiran/defusedxml) — safe XML parsing
 - [mcp](https://github.com/modelcontextprotocol/python-sdk) — MCP protocol

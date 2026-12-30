@@ -1,6 +1,6 @@
 # MCP servers, tools and app pages
 
-**Last changed:** 2026-12-21
+**Last changed:** 2026-12-30
 
 A reference of every tool the six MCP servers expose, and the MCP Apps page each one opens.
 The source of truth is each server's `list_tools()` in `<server>/src/<pkg>/server.py`;
@@ -27,11 +27,13 @@ Legend:
 All six servers also serve:
 
 - **Setup Doctor**: that server's own `health_check` report.
-- **Rehearsal Studio**: one shell page for the library, score, practice, coaching, recognition,
-  editing, comparison, export and setup workflows. No tool opens it directly, and its
-  production cross-server host is unfinished, so it runs in a reduced mode.
 
-Page sources are in `ui/apps/<name>/`. The built pages are copied into each server's package
+No server serves the **Rehearsal Studio** (STU-1): one page for the library, score, practice,
+coaching, recognition, editing, comparison, export and setup workflows. It needs tools of several
+servers at once, so the local Studio host serves it
+([ui/docs/run-rehearsal-studio.md](../ui/docs/run-rehearsal-studio.md)); it is not released yet.
+
+Page sources are in `ui/apps/<name>/`. The built pages, except the Rehearsal Studio, are copied into each server's package
 under `src/<pkg>/ui/assets/`.
 
 ## Tools by server
@@ -43,11 +45,12 @@ under `src/<pkg>/ui/assets/`.
 | `render_to_pdf` | Renders a MusicXML score to a PDF file | Score Viewer |
 | `render_to_image` | Renders one page of a score to PNG or SVG | Score Viewer |
 | `describe_score` | Quick score summary: title, key, time, tempo, parts, measures, duration | - |
-| `list_capabilities` | Supported formats and available backends | - |
+| `list_capabilities` | Supported formats and the backend | - |
 | `health_check` | Checks that all dependencies are ready | Setup Doctor |
 | `render_page_svg` *(app-only)* | One page as SVG, sized to the viewer's width and zoom | Score Viewer |
 | `get_pdf` *(app-only)* | Renders a PDF for download and returns a `pdf_id` | Score Viewer |
 | `read_pdf_chunk` *(app-only)* | One base64 slice of that PDF, looked up by `pdf_id` | Score Viewer |
+| `get_score_xml` *(app-only)* | The MusicXML a render drew, looked up by `score_id` | Score Viewer |
 
 ### synth-mcp
 
@@ -59,7 +62,7 @@ under `src/<pkg>/ui/assets/`.
 | `describe_score` | Quick score summary | - |
 | `list_capabilities` | Supported formats and tools | - |
 | `health_check` | Checks that dependencies, such as the soundfont, are ready | Setup Doctor |
-| `read_audio_chunk` *(app-only)* | One base64 slice of a synthesized WAV | Practice Player |
+| `read_audio_chunk` *(app-only)* | One base64 slice of a synthesized WAV or starting-pitches clip, looked up by `audio_id` | Practice Player |
 | `get_score_xml` *(app-only)* | The MusicXML a track was made from | Practice Player |
 
 ### omr-mcp
@@ -95,7 +98,7 @@ under `src/<pkg>/ui/assets/`.
 
 | Tool | Description | App |
 |---|---|---|
-| `analyze_recording` | Compares a WAV file with a score: pitch accuracy per note, a histogram, and the worst stretches | Practice Coach |
+| `analyze_recording` | Compares a WAV file with a score: pitch accuracy per note, a histogram, and the worst stretches | - |
 | `load_score` | Loads a score into a practice session and returns a `session_id` | Practice Coach |
 | `start_practice` | `load_score` plus `start_monitoring` in one call | Practice Coach |
 | `start_monitoring` | Opens the microphone and starts pitch detection | - |
@@ -114,15 +117,16 @@ under `src/<pkg>/ui/assets/`.
 |---|---|---|
 | `compare_scores` | Compares two scores; `detail` sets how much comes back (summary, changes, report or full diff), and it can be narrowed to some parts or measures | Diff Viewer |
 | `export_annotated_musicxml` | Exports both scores with the differences colored | - |
-| `compare_musicxml` | *Deprecated*: full diff of two inline scores; use `compare_scores` | Diff Viewer |
-| `compare_musicxml_files` | *Deprecated*: full diff of two score files; use `compare_scores` | Diff Viewer |
+| `compare_musicxml` | *Deprecated*: full diff of two scores (inline or by path); use `compare_scores` | - |
+| `compare_musicxml_files` | *Deprecated*: full diff of two score files; use `compare_scores` | - |
 | `quick_similarity` | *Deprecated*: similarity score only; use `compare_scores` | - |
 | `list_changes` | *Deprecated*: note-level changes only; use `compare_scores` | - |
-| `generate_comparison_report` | *Deprecated*: human-readable report; use `compare_scores` | Diff Viewer |
+| `generate_comparison_report` | *Deprecated*: human-readable report; use `compare_scores` | - |
 | `describe_score` | Quick score summary | - |
 | `list_capabilities` | Supported formats and tools | - |
 | `health_check` | Runs a test that compares a score with itself | Setup Doctor |
 | `get_diff_scores` *(app-only)* | Both scores of a comparison with differences colored, looked up by `diff_id` | Diff Viewer |
+| `get_diff_changes` *(app-only)* | The change list of a comparison, looked up by `diff_id` | Diff Viewer |
 | `export_diff_scores` *(app-only)* | Saves those colored scores to files | Diff Viewer |
 
 ## Notes

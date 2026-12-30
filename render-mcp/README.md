@@ -1,14 +1,14 @@
 # render-mcp
 
-**Last changed:** 2026-11-29 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 <!-- mcp-name: io.github.raulkivi/render-mcp -->
 
-MCP server that renders MusicXML scores to PDF or PNG images.
+MCP server that renders MusicXML scores to PDF, PNG or SVG.
 
 ## What it does
 
-Takes a MusicXML document and produces print-ready PDFs or screen-ready PNG images. Uses Verovio for layout and engraving — no external tools or GUI required.
+Takes a MusicXML document and produces print-ready PDFs or screen-ready PNG or SVG images. Uses Verovio for layout and engraving — no external tools or GUI required.
 
 ## Tools
 
@@ -16,7 +16,7 @@ Takes a MusicXML document and produces print-ready PDFs or screen-ready PNG imag
 |------|-------------|
 | `render_to_pdf` | Render the full score to a multi-page PDF file |
 | `render_to_image` | Render a single page to PNG or SVG |
-| `list_capabilities` | Return server metadata: backend version, supported formats, available renderers |
+| `list_capabilities` | Return server metadata: backend and its version, supported formats, tools, render parameters, paper sizes |
 | `health_check` | Check whether all runtime dependencies are available and the server is ready to render scores |
 | `describe_score` | Shared tool: parts (IDs `P1` ...), key, time, tempo and length of a score, without rendering it |
 
@@ -32,9 +32,10 @@ UI build the tools carry no `_meta.ui`):
 - **Setup Doctor** (`ui://render/setup-doctor`, linked from `health_check`): shows the health report
   with a copyable fix for each problem.
 
-Three app-only tools serve the Score Viewer and are hidden from clients without MCP Apps:
+Four app-only tools serve the Score Viewer and are hidden from clients without MCP Apps:
 `render_page_svg` (one page as SVG), `get_pdf` (renders an inline score to a PDF and returns an
-opaque `pdf_id`) and `read_pdf_chunk` (reads that PDF in base64 chunks). None takes or returns a path.
+opaque `pdf_id`), `read_pdf_chunk` (reads that PDF in base64 chunks) and `get_score_xml` (the
+MusicXML a render drew, by its opaque `score_id`). None takes or returns a path.
 
 ## Installation
 
@@ -49,7 +50,7 @@ cd render-mcp
 uv sync
 ```
 
-`libcairo` is required for PNG output:
+`libcairo` is required for PNG and PDF output:
 
 ```bash
 # Ubuntu / Debian (usually pre-installed on desktop systems)

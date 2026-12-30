@@ -1,6 +1,6 @@
 # comparer-mcp — Troubleshooting
 
-**Last changed:** 2026-11-26 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
@@ -14,4 +14,4 @@
 | `export_annotated_musicxml` returns `*_path` fields instead of MusicXML | Large results are written to files (`return: "auto"`) | Pass the paths to render-mcp as `musicxml_path`, or call with `return: "inline"` to get the text |
 | `similarity_score` lower than expected | Parts matched positionally instead of by name, or measure numbers don't line up | Check `part_diffs[].measures_missing` / `measures_extra` first — a structural mismatch skews the score more than any single wrong note |
 | `compare_scores` with `detail: "changes"` returns nothing but you expect differences | `parts` matches IDs, names or voices, and `measures` covers only the bars you list | Call with `detail: "full"` first and inspect `part_diffs[].part_name` |
-| Comparison is slow on a large orchestral score | No hard timeout is enforced (see `docs/requirements.md` NFR-3) | Expected for large scores; consider `detail: "summary"` first if you don't need note-level detail |
+| Comparison is slow on a large orchestral score | A comparison is stopped after `COMPARER_MAX_SECONDS` (default 300) with `PROCESSING_FAILED` | Compare one part at a time with `options.parts`, or raise the limit |

@@ -1,6 +1,6 @@
 # sheet-music-mcp
 
-**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 [![Tests](https://github.com/raulkivi/sheet-music-mcp/actions/workflows/tests.yml/badge.svg)](https://github.com/raulkivi/sheet-music-mcp/actions/workflows/tests.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/raulkivi/sheet-music-mcp/badge)](https://scorecard.dev/viewer/?uri=github.com/raulkivi/sheet-music-mcp)
@@ -74,15 +74,21 @@ The pages live in [ui/](ui/README.md); `ui/apps.config.mjs` lists them.
 The Rehearsal Studio, one page for library, score, practice, coaching, recognition, editing,
 comparison, export and setup workflows, is built and tested in `ui/` but shipped in no server
 wheel: it needs tools of several servers at once, which one MCP App cannot call. A local Studio
-host is being built ([design](ui/docs/rehearsal-studio-host-design.md)): from a checkout,
+host serves it instead ([design](ui/docs/rehearsal-studio-host-design.md)): from a checkout,
 `npm run studio-host` in `ui/` starts the servers and serves the page on `http://127.0.0.1` only,
-and its Setup tab shows each server's health. View, PDF export, Practice and the Coach (with the
-browser microphone) work through it; import, editing, comparing and the assistant do not yet. It
-is not released: the release waits on one complete run in a real browser recorded as release
-evidence. To try it from a checkout, follow
+and its Setup tab shows each server's health. View, PDF export, Practice (with starting pitches),
+the Coach (with the browser microphone), import from scans, editing and comparing work through
+it, and a library keeps scores between runs; the assistant does not yet. It is not released: the
+release waits on one complete run in a real browser recorded as release evidence. To try it from
+a checkout, follow
 [Run the Rehearsal Studio on this computer](ui/docs/run-rehearsal-studio.md).
 
 ## Security
+
+The file and path rules below describe this repository. The server versions on PyPI today predate
+the security hardening release (see [CHANGELOG.md](CHANGELOG.md)): with no `SHEET_MUSIC_OUTPUT_ROOT`
+they use the working directory as the output and read root, so set that variable until the next
+release.
 
 - PyPI releases use [Trusted Publishing](https://docs.pypi.org/trusted-publishers/) from GitHub Actions and carry PEP 740 attestations; no API tokens are stored.
 - Workflow actions are pinned to commit SHAs; Dependabot keeps them and the Python dependencies current.
@@ -112,9 +118,9 @@ The project started as a choir assistant: help singers digitize, practice with, 
 
 | Phase | Description | Status |
 |-------|-------------|--------|
-| **Phase 1 — MCP servers** | Six independent MCP servers, each covering one capability | ✅ All six released on PyPI; see known limitation below |
-| **Phase 1.5 — MCP Apps** | Seven host-rendered pages served by the six MCP servers | ✅ Shipped: Score Viewer, Setup Doctor, Diff Viewer, Practice Coach, ABC Workbench, Practice Player, Recognition Review |
-| **Phase 2 — Web PoC** | A separate web application orchestrating the MCP servers for full end-to-end UX validation | Studio shell, workflows and validation implemented; production cross-server host remains unfinished, so the production page stays degraded |
+| **Phase 1 — MCP servers** | Six independent MCP servers, each covering one capability | ✅ All six are on PyPI, but the published versions are older than this repository: omr, synth, musicxml-abc and comparer 0.3.0, pitch 0.3.1, render 0.2.2. The versions in [CHANGELOG.md](CHANGELOG.md) under "Unreleased" are not published yet; see known limitation below |
+| **Phase 1.5 — MCP Apps** | Seven host-rendered pages served by the six MCP servers | ✅ All seven built and tested here. Published on PyPI so far: Recognition Review, Practice Player, Diff Viewer, ABC Workbench, and Setup Doctor in those four servers. Score Viewer (render-mcp) and Practice Coach (pitch-mcp) ship with the next release of their servers |
+| **Phase 2 — Web PoC** | A separate web application orchestrating the MCP servers for full end-to-end UX validation | Rehearsal Studio page and local host built (setup, view, export, practice, coach, import, edit, compare, library); not released: the assistant is not connected and the release waits on a recorded run in a real browser |
 | **Phase 3 — Android app** | Native Kotlin app for rehearsal use on phones | Planned |
 
 Known limitation: `omr-mcp`'s default engine (oemer) flattens multi-staff SATB scores into one part. Pass `engine="audiveris"` for choir scores; it needs 300+ DPI images.

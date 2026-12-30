@@ -1,6 +1,6 @@
 # musicxml-abc-mcp
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 <!-- mcp-name: io.github.raulkivi/musicxml-abc-mcp -->
 
@@ -26,7 +26,7 @@ ABC is ideal for LLM editing because it is concise enough to fit in a context wi
 
 In clients that support MCP Apps, `musicxml_to_abc` and `abc_to_musicxml` open the ABC Workbench page
 (`ui://abc/workbench`): the changes as hunks to keep or drop, live `validate_abc` on the text that would be
-written, and Accept via `abc_to_musicxml`. The page reads the original ABC through the app-only `get_abc`
+written, and Accept via `apply_abc_edit` (an export of one part and a bar range) or `abc_to_musicxml`. The page reads the original ABC through the app-only `get_abc`
 tool, which models do not see.
 
 The shared Rehearsal Studio reuses that hunk and validation behavior without nesting the
@@ -72,7 +72,7 @@ pass `"return": "inline"` to always get the text.
   "tool": "musicxml_to_abc",
   "arguments": {"musicxml": "<score-partwise>...</score-partwise>"}
 }
-// → {"abc": "X:1\nT:...\n...", "parts_included": ["P1", "P2", "P3", "P4"], "warnings": []}
+// → {"abc_id": "...", "abc": "X:1\nT:...\n...", "parts_included": ["P1", "P2", "P3", "P4"], "warnings": []}
 
 // Extract just the Soprano part
 {
@@ -114,13 +114,16 @@ This server uses ABC standard v2.1:
 - Apostrophe raises an octave: `c'` = C6
 - Comma lowers an octave: `C,` = C3
 
-Round-trips preserve notes within ±2%. Dynamics and complex articulations are not preserved.
+Round-trips preserve the notes. Dynamics and complex articulations are not preserved.
 
 ## Testing
 
 ```bash
-# All tests including integration (round-trip SATB conversion)
+# Default run (integration tests deselected)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v
+
+# Integration tests (round-trip SATB conversion)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration
 ```
 
 ## Dependencies

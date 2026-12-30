@@ -1,6 +1,6 @@
 # comparer-mcp — Agent Instructions
 
-**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 Shared rules for all servers: [../AGENTS.md](../AGENTS.md).
 
@@ -13,10 +13,10 @@ version/arrangement comparison, OMR quality evaluation, round-trip fidelity test
 **Status:** Phase 4 (Advanced features) complete — all originally-scoped phases done.
 - UX Wave 2 (score references) complete.
 - UX Wave 3: `options.measure_range` renamed to `options.measures` (and `list_changes`'s `measure_range` to `measures`); old names kept as deprecated aliases.
-- `compare_scores` (C24) consolidates the five compare tools (`detail`: summary, changes, report, full); the old names are deprecated aliases for one minor release.
-- MCP Apps Diff Viewer done (`ui://comparer/diff-viewer`, `structuredContent`, output schemas, `diff_id`, two app-only tools; page in `ui/apps/diff-viewer/`); the Rehearsal Studio page is not served here (STU-1).
+- `compare_scores` (C24) consolidates the five compare tools (`detail`: summary, changes, report, full); the old names remain as deprecated aliases (still served).
+- MCP Apps Diff Viewer done (`ui://comparer/diff-viewer`, `structuredContent`, output schemas, `diff_id`, three app-only tools: `get_diff_scores`, `get_diff_changes`, `export_diff_scores`; page in `ui/apps/diff-viewer/`); the Rehearsal Studio page is not served here (STU-1).
 - Remediation CMP-1 and CMP-3 to CMP-14 and the P3 improvements done (`docs/remediation-plan.md`, Outcome).
-- The default run excludes the integration tests (`-m integration`). `server.py` exposes all 12 tools (two app-only).
+- The default run excludes the integration tests (`-m integration`). `server.py` exposes `compare_scores`, the five deprecated aliases, `export_annotated_musicxml`, the three app-only Diff Viewer tools, `describe_score`, `health_check` and `list_capabilities`.
 - `engine.py`, `models.py`, `part_matcher.py`, `measure_aligner.py`, `measure_selection.py`, `measure_comparator.py`, `events.py`, `pitches.py`, `beats.py`, `note_aligner.py`, `note_attributes.py`, `report.py`, `annotator.py` and `utils.py` are implemented and independently usable.
 
 ---
@@ -52,6 +52,7 @@ comparer-mcp/
 │   ├── server.py            # MCP tool definitions, dispatches to engine
 │   ├── score_inputs.py      # Reference/target pair: schema and loading (inline or path)
 │   ├── engine.py            # Comparison orchestration — NO mcp imports
+│   ├── health.py            # health_check raw dict -> Setup Doctor report
 │   ├── models.py            # Dataclasses: ComparisonResult, NoteDiff, etc.
 │   ├── comparison_view.py   # compare_scores detail levels, filter folding — NO mcp imports
 │   ├── presenter.py         # content + structuredContent + output schemas (Diff Viewer)
@@ -160,7 +161,7 @@ numbering runs is `INVALID_PARAMETER`) (schema `sheet_music_mcp_core.measures.ME
 `parse_range`). Unlike the other servers they **filter** the differences, they do not cut the
 scores. `measure_range` is a deprecated alias in both places (`params.aliased`): equal values are
 accepted, different values are `INVALID_PARAMETER`, the old name alone logs one warning per process.
-Remove the aliases in the release after 0.3.0.
+The aliases are still served; their removal is not scheduled.
 
 Gotchas (remediation, 2026-12):
 - Never key measures by `measure.number`: use positions and `MeasureIndex` (CMP-1); compared pairs

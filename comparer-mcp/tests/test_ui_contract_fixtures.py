@@ -22,8 +22,8 @@ PAIR = {"reference_xml": REFERENCE_XML, "target_xml": TARGET_XML}
 
 
 def _stable(payload):
-    """music21 numbers its parts at random and the diff id is random; both get stable names."""
-    patterns = [r"P[0-9a-f]{32}"]
+    """music21 numbers its parts at random, stamps today's date and the diff id is random; all get stable names."""
+    patterns = [r"P[0-9a-f]{32}", r"(?<=<encoding-date>)\d{4}-\d{2}-\d{2}(?=</encoding-date>)"]
     diff_id = payload["structuredContent"].get("diff_id")
     if diff_id:
         patterns.append(re.escape(diff_id))

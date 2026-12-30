@@ -1,6 +1,6 @@
 # comparer-mcp
 
-**Last changed:** 2026-11-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 <!-- mcp-name: io.github.raulkivi/comparer-mcp -->
 
@@ -32,16 +32,16 @@ and [TROUBLESHOOTING.md](TROUBLESHOOTING.md) if something doesn't work.
 | `compare_musicxml` | Deprecated: use `compare_scores(detail="full")`. Full diff of two scores, inline or by path → structured `ComparisonResult` JSON |
 | `compare_musicxml_files` | Deprecated: use `compare_scores(detail="full")`. Full diff of two MusicXML file paths (`.musicxml`, `.xml`, or `.mxl`) inside the allowed folders → structured `ComparisonResult` JSON |
 | `quick_similarity` | Deprecated: use `compare_scores(detail="summary")`. Similarity score (0.0–1.0) + summary statistics only, no per-note detail; takes `options` |
-| `list_changes` | Deprecated: use `compare_scores(detail="changes")`. Note-level diffs (operation != `MATCH`), optionally filtered by part name and/or measure range; takes `options` |
+| `list_changes` | Deprecated: use `compare_scores(detail="changes")`. Note-level diffs (operation != `MATCH`), optionally filtered by part (ID, name or voice) and/or measure range; takes `options` |
 | `generate_comparison_report` | Deprecated: use `compare_scores(detail="report")`. Human-readable version comparison report — similarity headline, missing/extra parts and measures, key/time signature changes, note-level differences grouped by measure range (e.g. "transposed up 3 semitones in measures 17-24") |
 | `export_annotated_musicxml` | MusicXML with per-note color annotations marking the diff. Small results come back inline (`reference_annotated_musicxml` + `target_annotated_musicxml`); large ones are written to files and returned as `*_path` fields plus a `score_summary` (`return`: `auto`/`path`/`inline`). Pass the paths to render-mcp's `render_to_pdf`/`render_to_image` as `musicxml_path` |
 | `describe_score` | Title, key, time, tempo, parts (IDs, names, clefs, ranges), measures and duration of a score, without returning the score |
 | `health_check` | Server status — verifies music21 is importable and runs a self-comparison smoke test |
 | `list_capabilities` | Server metadata per project conventions |
 
-In clients that support MCP Apps, `compare_scores` and the other compare tools open the Diff Viewer page
+In clients that support MCP Apps, `compare_scores` opens the Diff Viewer page (the deprecated compare tools do not)
 (`ui://comparer/diff-viewer`): both scores side by side with the differences colored. `compare_scores` adds a
-`diff_id`; the page reads the scores through the app-only `get_diff_scores` and `export_diff_scores` tools,
+`diff_id`; the page reads the scores through the app-only `get_diff_scores`, `get_diff_changes` and `export_diff_scores` tools,
 which models do not see.
 
 The shared Rehearsal Studio reuses the Diff Viewer's change model and two-pane score primitive
@@ -182,13 +182,13 @@ VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m "not integration"
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration
 
 # Install dependencies
-uv sync
+uv sync --frozen --extra dev
 ```
 
 ## Dependencies
 
 - [music21](https://web.mit.edu/music21/) — MusicXML parsing, score object model, stream alignment
-- [numpy](https://numpy.org/) — distance matrix for note alignment (transitive via music21)
+- `sheet-music-mcp-core` — shared helpers (errors, score references, part selection)
 - [mcp](https://github.com/modelcontextprotocol/python-sdk) — MCP protocol
 
 ## System requirements
@@ -202,7 +202,7 @@ uv sync
 |-------|--------|
 | Phase 1 — Core comparison (MVP) | **Complete** |
 | Phase 2 — Rich detail (key/time signature diffs, voice-aware alignment, articulations) | **Complete** |
-| Phase 3 — MCP server & integration (`server.py`, all 6 tools, `install.sh`, `SETUP.md`, client config examples) | **Complete** |
+| Phase 3 — MCP server & integration (`server.py`, the MCP tools, `install.sh`, `SETUP.md`, client config examples) | **Complete** |
 | Phase 4 — Advanced features (`options` wiring, `generate_comparison_report`, `export_annotated_musicxml`) | **Complete** |
 | UX Wave 2 — Score references (`reference_path`/`target_path`, `return` for the annotated export, `describe_score`) | **Complete** |
 | UX Wave 3 and MCP Apps — `measures`, `compare_scores`, Diff Viewer page (`diff_id`, app-only tools) | **Complete** |
