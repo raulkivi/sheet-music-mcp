@@ -84,6 +84,9 @@ def smoke_installed(wheel: Path, server: str, pages: list[str], extra: list[Path
     import json
 
     package = package_dir(server)
+    # The steps below run in a temp folder, so a path relative to the caller would not be found there.
+    wheel = wheel.resolve()
+    extra = [path.resolve() for path in extra]
     with tempfile.TemporaryDirectory(prefix="wheel-smoke-") as tmp:
         env = Path(tmp) / "venv"
         scripts = env / ("Scripts" if sys.platform == "win32" else "bin")
@@ -104,9 +107,12 @@ def smoke_installed(wheel: Path, server: str, pages: list[str], extra: list[Path
             return [f"import {package}.server did not finish within 120 s"]
         if imported.returncode != 0:
             return [f"import {package}.server failed: {imported.stderr.strip()[-600:]}"]
-        listed = subprocess.run(
-            [str(python), "-I", "-c", _LIST, str(scripts / server)], cwd=tmp, capture_output=True, text=True, timeout=120
-        )
+        try:
+            listed = subprocess.run(
+                [str(python), "-I", "-c", _LIST, str(scripts / server)], cwd=tmp, capture_output=True, text=True, timeout=120
+            )
+        except subprocess.TimeoutExpired:
+            return ["listing tools over stdio did not finish within 120 s"]
         if listed.returncode != 0:
             return [f"listing tools over stdio failed: {listed.stderr.strip()[-600:]}"]
     found = json.loads(listed.stdout.strip().splitlines()[-1])
