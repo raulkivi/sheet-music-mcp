@@ -129,3 +129,25 @@ def test_a_hung_install_step_is_reported_not_waited_for(monkeypatch, tmp_path):
     problems = wheel_check.smoke_installed(tmp_path / "x.whl", "render-mcp", [], [])
     assert problems and "did not finish" in problems[0]
     assert calls == [wheel_check._STEP_TIMEOUT_S]
+
+
+def test_a_relative_wheel_path_is_installed_from_where_the_command_ran(monkeypatch, tmp_path):
+    """The install runs in an empty temp folder, so a relative path (as publish.yml gives) must be made absolute."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist" / "x.whl").write_bytes(b"")
+    (tmp_path / "dist" / "core.whl").write_bytes(b"")
+    installs = []
+
+    def record(command, **kwargs):
+        if command[:3] == ["uv", "pip", "install"]:
+            installs.append((command, kwargs.get("cwd")))
+            return subprocess.CompletedProcess(command, 1, "", "stop here")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(wheel_check.subprocess, "run", record)
+    wheel_check.smoke_installed(Path("dist/x.whl"), "render-mcp", [], [Path("dist/core.whl")])
+    (command, cwd), = installs
+    assert str(tmp_path / "dist" / "x.whl") in command
+    assert str(tmp_path / "dist" / "core.whl") in command
+    assert "dist/x.whl" not in command and cwd != str(tmp_path)

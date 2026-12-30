@@ -84,6 +84,9 @@ def smoke_installed(wheel: Path, server: str, pages: list[str], extra: list[Path
     import json
 
     package = package_dir(server)
+    # The steps below run in a temp folder, so a path relative to the caller would not be found there.
+    wheel = wheel.resolve()
+    extra = [path.resolve() for path in extra]
     with tempfile.TemporaryDirectory(prefix="wheel-smoke-") as tmp:
         env = Path(tmp) / "venv"
         scripts = env / ("Scripts" if sys.platform == "win32" else "bin")

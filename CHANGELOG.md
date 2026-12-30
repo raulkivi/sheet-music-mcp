@@ -13,6 +13,9 @@ published yet.
 
 ### Fixed
 
+- release: the clean-install check of a server wheel (`release-evidence check-wheel --install`,
+  job `wheel-install` in `publish.yml`) failed for a relative wheel path, which is what the
+  workflow passes, so no server tag could have been published. The path is now made absolute.
 - synth: `SYNTH_SOUNDFONT_PATH` may start with `~` (the home folder). Client configs are JSON,
   where no shell expands it, so the example config's `~/.local/share/...` path was not found. The
   Studio host's start check reads the path the same way.
