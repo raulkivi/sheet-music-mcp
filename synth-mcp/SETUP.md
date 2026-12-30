@@ -46,7 +46,7 @@ If you want higher-quality audio or a different set of sounds, see [docs/soundfo
 
 After running `install.sh`, paste the config snippet it printed into the correct file for your client, then restart the client.
 
-> **Note:** Replace `~/.local/share/sounds/sf2/TimGM6mb.sf2` in the snippets below with the soundfont path that `install.sh` printed for you, if it differs. A leading `~` means your home folder.
+> **Note:** Replace `~/.local/share/sounds/sf2/TimGM6mb.sf2` in the snippets below with the soundfont path that `install.sh` printed for you, if it differs. A leading `~` means your home folder from synth-mcp 0.5.3 on; with an older version, write the full path.
 
 ---
 
