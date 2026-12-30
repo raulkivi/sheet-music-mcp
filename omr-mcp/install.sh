@@ -57,7 +57,7 @@ echo -e "${BOLD}╚════════════════════�
 echo
 echo -e "${BOLD}IMPORTANT — first-run note:${RESET}"
 echo "  The first time a tool is called, omr-mcp downloads ~100 MB of"
-echo "  ONNX model checkpoints. This happens once and takes ~5 minutes."
+echo "  ONNX model checkpoints. This happens once and takes 5 to 10 minutes."
 echo "  Subsequent runs use the cached models."
 echo "  If you use engine=\"audiveris\" (better for multi-staff SATB choir scores),"
 echo "  its first use downloads a separate ~80 MB self-contained engine."

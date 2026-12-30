@@ -11,7 +11,7 @@ MCP server for real-time pitch detection and score alignment. Listens to a singe
 Covers three goals:
 - **Goal 4** — Show the current measure/beat position while singing
 - **Goal 5** — Report pitch accuracy (too high / too low / on pitch)
-- **Goal 6** — Identify where in the score a singer is based on a hummed or sung phrase
+- **Goal 6** — Identify where in the score a singer is based on a hummed or sung phrase. In part: the singer is followed from the start of the part or of the chosen `measures`; finding the place of an arbitrary phrase is not implemented
 
 Supports both offline analysis of pre-recorded audio and real-time microphone input.
 

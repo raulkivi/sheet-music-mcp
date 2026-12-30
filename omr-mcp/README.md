@@ -121,7 +121,7 @@ that path to the other servers' tools as `musicxml_path` instead of copying the 
 # Unit tests (fast, no model required)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v
 
-# Integration tests (~10 min one-time model-checkpoint download, then ~90-100s per page on CPU)
+# Integration tests (5 to 10 min one-time model-checkpoint download, then ~90-100s per page on CPU)
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration
 ```
 

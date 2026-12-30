@@ -100,7 +100,7 @@ omr-mcp/
 ```bash
 # From this directory
 VIRTUAL_ENV= .venv/bin/pytest tests/ -v                 # unit tests (fast; subprocess/network mocked)
-VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration  # real oemer (~3–5 min/page; first run downloads ~100 MB)
+VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration  # real oemer (about 90 to 100 s a page as measured, minutes on a slow machine; first run downloads ~100 MB)
 ```
 
 Install dependencies: `uv sync --frozen --extra dev` (the `dev` extra carries pytest and also pypdfium2, so the PDF tests run; the no-extra path is tested by blocking the import). A non-dev install that reads PDFs needs `--extra pdf`.
@@ -110,7 +110,7 @@ Install dependencies: `uv sync --frozen --extra dev` (the `dev` extra carries py
 ## Known Gotchas
 
 - **PDF input is an optional extra (`pdf` = pypdfium2, bundled pdfium, no poppler).** Pages are rasterized at 300 DPI: an A4 page is about 2480 x 3508 px and takes about 2 s, so a 10-page handout adds ~20 s and ~35 MB of PNG files before recognition starts. The files live in an `omr-pdf-*` temp folder owned by the request or job. Limits in `utils.py` (`MAX_PDF_PAGES` 50, 50 MB, `MAX_PAGE_LONG_SIDE_PX` 6000) guard against hostile PDFs; a module lock serializes pdfium. `page_sources` appears only when an input was a PDF. Tests build PDFs with the `make_pdf` fixture (`tests/conftest.py`); `test_samples/` is gitignored, so do not keep PDF fixtures there.
-- **oemer downloads ~100 MB on first run** and takes ~10 min. Later runs use the cache.
+- **oemer downloads ~100 MB on first run** and takes 5 to 10 minutes, depending on the connection. Later runs use the cache.
 - **oemer output varies slightly between runs** — never assert byte-identical XML; parse and compare structure.
 - **oemer MusicXML may not pass strict schema validation** — check for parseable content with parts and measures.
 - **Never load or iterate `test_samples/pdmx_full/`** (14 GB PDMX dataset) in tests — use `pdmx_satb_samples/` only.

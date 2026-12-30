@@ -6,7 +6,7 @@
 
 Detect a singer's pitch from microphone audio and compare it against a reference MusicXML score. Report the singer's current position in the score and their pitch accuracy in real time.
 
-Covers **Goal 4** (show current score position while singing), **Goal 5** (show pitch accuracy), and **Goal 6** (identify position from hummed/sung melody).
+Covers **Goal 4** (show current score position while singing), **Goal 5** (show pitch accuracy), and **Goal 6** (identify position from hummed/sung melody; in part: the singer is followed from the start of the part or of the chosen `measures`, and finding the place of an arbitrary phrase is not implemented).
 
 ---
 
