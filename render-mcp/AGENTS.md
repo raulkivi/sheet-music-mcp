@@ -122,7 +122,7 @@ uv sync --frozen --extra dev                            # install dependencies
 ## Known Gotchas
 
 - **Print units are 0.1 mm.** Print pages are laid out in Verovio units (254 per inch) on the paper size; PDF passes `dpi=254` to cairosvg, PNG uses `scale=dpi/254`. Do not go back to `/96`.
-- **cairosvg cannot use Verovio's text font.** Text-font glyphs (tempo notes) must go through `smufl_outlines.outline_text_glyphs` before cairosvg, or they print as boxes. The outlines come from `verovio/data/fonts/Leipzig.woff2` (fontTools with brotli), a layout Verovio ships from 6.5.0, hence the `verovio>=6.5.0` bound. cairosvg copies attributes into child nodes, so `cairo_output._PenAnchored` guards against re-entry with `_in_pen_group`.
+- **cairosvg cannot use Verovio's text font.** Text-font glyphs (tempo notes) must go through `smufl_outlines.outline_text_glyphs` before cairosvg, or they print as boxes. The outlines come from `verovio/data/fonts/Leipzig.woff2` (fontTools with brotli), a layout Verovio ships from 6.5.0, hence the `verovio>=6.5.0,<6.6` bound: the file layout is Verovio's own and changed in a minor release, so raise the cap only with a passing suite. cairosvg copies attributes into child nodes, so `cairo_output._PenAnchored` guards against re-entry with `_in_pen_group`.
 - **Verovio's auto header shows only the title.** Composer and lyricist appear only via `<credit>`; `score_header.with_header_credits` adds them when the score has none.
 - **Multi-page PDF:** each SVG page becomes a single-page PDF via cairosvg, then pypdf merges them. Single-page scores skip the merge.
 - **Renders take turns.** `server._run_render` runs every render through the core's `run_blocking` (Core C6) behind one lock; route new render calls through it.

@@ -369,7 +369,7 @@ Render-tool errors are `isError` results; their `content` is the error JSON and 
 
 | Package | Role |
 |---------|------|
-| `verovio` ≥6.5 | MusicXML engraving → SVG (pure Python C++ binding, in-process) |
+| `verovio` ≥6.5, <6.6 | MusicXML engraving → SVG (pure Python C++ binding, in-process) |
 | `cairosvg` ≥2.7 | SVG → PNG / SVG → PDF conversion |
 | `pypdf` ≥4.0 | PDF page count reading, multi-page PDF assembly |
 | `fonttools[woff]` | Glyph outlines and advances from Verovio's `Leipzig.woff2` |
