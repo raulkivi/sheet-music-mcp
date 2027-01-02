@@ -135,7 +135,7 @@ describe("sanitizeSvg on every recorded score SVG", () => {
         expectNothingLost(`${score.name} page ${page}`, svg);
         if (!svg.includes("@font-face")) continue;
         fontFaces++;
-        expect(sanitizeSvg(svg)).toContain("@font-face{font-family:'Leipzig';src:url(data:application/font-woff2;");
+        expect(sanitizeSvg(svg)).toContain("@font-face{font-family:'Leipzig';src:url(data:font/woff2;");
       }
     }
     expect(fontFaces).toBeGreaterThan(0);

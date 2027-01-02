@@ -32,16 +32,16 @@ describe("size-budget.json", () => {
   });
 
   it("keeps the limits close to the built sizes: no more than 15 % headroom", () => {
-    // Measured 2026-12-21. A limit far above the page would let it grow unnoticed.
+    // Measured 2027-01-02, with Verovio 6.5.0. A limit far above the page would let it grow unnoticed.
     const measured: Record<string, number> = {
-      "abc-workbench": 245_000,
-      "diff-viewer": 8_592_000,
-      "practice-coach": 8_619_000,
-      "practice-player": 8_608_000,
-      "recognition-review": 8_591_000,
-      "rehearsal-studio": 8_930_000,
-      "score-viewer": 8_593_000,
-      "setup-doctor": 231_000,
+      "abc-workbench": 248_000,
+      "diff-viewer": 9_784_000,
+      "practice-coach": 9_810_000,
+      "practice-player": 9_798_000,
+      "recognition-review": 9_783_000,
+      "rehearsal-studio": 10_143_000,
+      "score-viewer": 9_784_000,
+      "setup-doctor": 233_000,
     };
     for (const [name, limit] of Object.entries(budget.limits)) {
       expect(limit, name).toBeGreaterThanOrEqual(measured[name]!);

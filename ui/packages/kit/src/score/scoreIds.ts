@@ -4,8 +4,9 @@
 // Verovio copies the `id` of a measure, note, accidental or tie end into the SVG `id` of what it
 // draws, and a tie end's id into a `class` token (`id-<id>`), as written: quotes, markup, spaces
 // (extra class names such as `measure`, which the pages count), page ids such as `score`, hidden
-// Unicode or thousands of characters. It also builds XPath queries from part and tie ids, so a `'`
-// in a part id or a `"` in a tied id makes loadData throw. `withSafeIds` rewrites the ids first:
+// Unicode or thousands of characters. It also builds XPath queries from tie ids, so a `"` in a
+// tied id makes Verovio throw (before 6.5.0 a `'` in a part id did too). `withSafeIds` rewrites
+// the ids first:
 //
 // - a drawn id (every `id` except those that name a part or an instrument) becomes `ID_PREFIX`
 //   plus its characters from [A-Za-z0-9_-], at most `MAX_KEPT` of them, made unique with -2, -3,

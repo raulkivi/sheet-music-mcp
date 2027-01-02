@@ -209,10 +209,15 @@ describe("ScoreView with hostile score ids", () => {
 });
 
 describe("Verovio itself (why ScoreView rewrites ids)", () => {
-  it("throws on a quote in a part id and still reads the next score on the same toolkit", async () => {
+  it("throws on a double quote in a tied id and still reads the next score on the same toolkit", async () => {
     const toolkit = new VerovioToolkit(await createVerovioModule());
 
-    expect(() => toolkit.loadData(withPartIds(RICH, "'"))).toThrow();
+    // Verovio 6.5.0 reads an apostrophe in a part id; a double quote in a tied id still throws,
+    // now when the page is drawn.
+    expect(() => {
+      toolkit.loadData(withDrawnIds(RICH, 'tie"'));
+      toolkit.renderToSVG(1);
+    }).toThrow();
     expect(toolkit.loadData(RICH)).toBeTruthy();
     expect(measureCount(toolkit.renderToSVG(1))).toBeGreaterThan(0);
   });
