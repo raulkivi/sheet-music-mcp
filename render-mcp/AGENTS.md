@@ -1,6 +1,6 @@
 # render-mcp — Agent Instructions
 
-**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2027-01-02 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## What This Server Does
 
@@ -38,7 +38,7 @@ render-mcp/
 │   ├── score_ids.py         # pure: safe score ids before Verovio (`mx-` prefix; FR-3d)
 │   ├── score_header.py      # pure: <credit> for title, lyricist, composer, arranger
 │   ├── paper.py             # fit a Verovio page to the paper (A4, Letter)
-│   ├── smufl_outlines.py    # text-font glyphs -> outline paths from Verovio's Leipzig data
+│   ├── smufl_outlines.py    # text-font glyphs -> outline paths from Verovio's Leipzig.woff2
 │   ├── cairo_output.py      # cairosvg PDF/PNG with the pen hook that places outlined glyphs
 │   ├── pdf_reuse.py         # get_pdf: same score, same pdf_id while the file is unchanged
 │   ├── rendered_scores.py   # score_id -> the score a render read, for get_score_xml (APP-1)
@@ -122,7 +122,7 @@ uv sync --frozen --extra dev                            # install dependencies
 ## Known Gotchas
 
 - **Print units are 0.1 mm.** Print pages are laid out in Verovio units (254 per inch) on the paper size; PDF passes `dpi=254` to cairosvg, PNG uses `scale=dpi/254`. Do not go back to `/96`.
-- **cairosvg cannot use Verovio's text font.** Text-font glyphs (tempo notes) must go through `smufl_outlines.outline_text_glyphs` before cairosvg, or they print as boxes. cairosvg copies attributes into child nodes, so `cairo_output._PenAnchored` guards against re-entry with `_in_pen_group`.
+- **cairosvg cannot use Verovio's text font.** Text-font glyphs (tempo notes) must go through `smufl_outlines.outline_text_glyphs` before cairosvg, or they print as boxes. The outlines come from `verovio/data/fonts/Leipzig.woff2` (fontTools with brotli), a layout Verovio ships from 6.5.0, hence the `verovio>=6.5.0,<6.6` bound: the file layout is Verovio's own and changed in a minor release, so raise the cap only with a passing suite. cairosvg copies attributes into child nodes, so `cairo_output._PenAnchored` guards against re-entry with `_in_pen_group`.
 - **Verovio's auto header shows only the title.** Composer and lyricist appear only via `<credit>`; `score_header.with_header_credits` adds them when the score has none.
 - **Multi-page PDF:** each SVG page becomes a single-page PDF via cairosvg, then pypdf merges them. Single-page scores skip the merge.
 - **Renders take turns.** `server._run_render` runs every render through the core's `run_blocking` (Core C6) behind one lock; route new render calls through it.
@@ -134,8 +134,8 @@ uv sync --frozen --extra dev                            # install dependencies
 - **Layout parity.** `engine.page_layout()` mirrors `ui/packages/kit/src/score/paging.ts` `layoutFor()` (JS rounding). Both are checked against `ui/packages/kit/src/score/layout-cases.json`.
 - **Verovio reads almost anything.** Scores reach the engine only through the core: `load_score()` for `render_to_*`, `check_score_text()` (via `_checked_inline`, which also returns the text without a leading BOM or blank lines) for the app-only tools. Then `score_check.renderable_score()` rejects what Verovio would draw blank. Both apply `SHEET_MUSIC_MAX_SCORE_BYTES` and the defusedxml parser to inline text.
 - **Verovio copies score ids and aborts on quotes in them.** A note, measure, accidental or tie
-  end id lands in the SVG `id` (a tie end's also in `class`); a `'` in a part id or a `"` in a
-  tied id aborts the process (SIGABRT, not an exception). Every score reaches `loadData` through
+  end id lands in the SVG `id` (a tie end's also in `class`); a `"` in a tied id aborts the
+  process (SIGABRT, not an exception; before Verovio 6.5.0 a `'` in a part id did too). Every score reaches `loadData` through
   `score_ids.with_safe_ids` (in `prepared_score` and `SvgPageRenderer`); keep it so for new
   Verovio calls. Tests that could abort Verovio run it in a child process (`test_score_ids.py`).
 - **Verovio's resource path is per thread.** `render_page_svg` renders in a worker thread (the core's `run_blocking`, one at a time behind a lock). `engine._verovio_toolkit()` sets the resource path itself, or a toolkit made off the importing thread finds no fonts.

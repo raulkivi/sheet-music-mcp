@@ -1,6 +1,6 @@
 # render-mcp — Technical Architecture
 
-**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2027-01-02 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Overview
 
@@ -132,7 +132,7 @@ The helpers below are pure (no `mcp`; Verovio only where named):
 | `score_ids.py` | `with_safe_ids(text)`, `rewrite_ids(root)` | Drawn ids become `mx-` plus `[A-Za-z0-9_-]` (bounded, unique); unsafe part and instrument ids are rewritten alike wherever named, safe ones kept; returns the text unchanged when nothing changes. `rewrite_ids` returns `{score id: new id}`. Verovio copies drawn ids into SVG `id` and `class`, and aborts on quotes in part or tie ids (FR-3d) |
 | `score_header.py` | `with_header_credits(text)` | Adds `<credit>` elements for title, lyricist, composer and arranger when the score has none, so Verovio's header shows them (REN-6) |
 | `paper.py` | `fit_to_paper(svg, w, h)` | Wraps a page in a paper-sized SVG, centered, scaled down when a system is taller than the paper (REN-6, REN-10) |
-| `smufl_outlines.py` | `outline_text_glyphs(svg)` | Replaces each Leipzig text-font glyph with its outline path from Verovio's `data/Leipzig/` (REN-1); `MissingGlyphError` (`PROCESSING_FAILED`) for a glyph without one |
+| `smufl_outlines.py` | `outline_text_glyphs(svg)` | Replaces each Leipzig text-font glyph with its outline path from Verovio's `data/fonts/Leipzig.woff2` (REN-1); `MissingGlyphError` (`PROCESSING_FAILED`) for a glyph without one |
 | `cairo_output.py` | `svg_to_pdf(svg, units_per_inch)`, `svg_to_png(svg, scale, background)` | cairosvg with a hook that draws each outlined glyph at the text cursor and advances it |
 | `smufl_text.py` | `to_system_text(svg)` | Strips the `@font-face` rule and maps SMuFL text glyphs to Unicode musical symbols from `smufl-text-map.json` (viewer `text_font="system"`) |
 | `pdf_reuse.py` | `ReusedPdfs.lookup(store, musicxml)`, `remember(...)` | The `get_pdf` id of a score (SHA-256, 32 entries), handed out again only while the store serves the file unchanged (REN-9) |
@@ -295,8 +295,8 @@ voice highlighting needs.
 
 **Text font in PDF and PNG.** cairosvg cannot load Verovio's embedded font, so the tempo-mark note
 printed as a missing-glyph box (REN-1). `smufl_outlines.outline_text_glyphs` replaces each Leipzig
-`<tspan>` with a group holding the glyph's outline (from `verovio/data/Leipzig/<code>.xml`, scaled
-from 1000 units per em to the font size) and its advance. cairosvg lays text out itself, so
+`<tspan>` with a group holding the glyph's outline (read with fontTools from
+`verovio/data/fonts/Leipzig.woff2`, scaled from the font's units per em to the font size) and its advance. cairosvg lays text out itself, so
 `cairo_output._PenAnchored` draws that group at the current text cursor and moves the cursor by the
 advance; the rest of the line ("= 90") follows as before.
 
@@ -369,9 +369,10 @@ Render-tool errors are `isError` results; their `content` is the error JSON and 
 
 | Package | Role |
 |---------|------|
-| `verovio` ≥3.0 | MusicXML engraving → SVG (pure Python C++ binding, in-process) |
+| `verovio` ≥6.5, <6.6 | MusicXML engraving → SVG (pure Python C++ binding, in-process) |
 | `cairosvg` ≥2.7 | SVG → PNG / SVG → PDF conversion |
 | `pypdf` ≥4.0 | PDF page count reading, multi-page PDF assembly |
+| `fonttools[woff]` | Glyph outlines and advances from Verovio's `Leipzig.woff2` |
 | `Pillow` | PNG dimension reading |
 | `mcp` | MCP protocol SDK |
 | `sheet-music-mcp-core>=0.3.3,<0.4.0` | Shared error envelope, `ProcessingError`, handler wiring, MCP Apps UI resources, score references (`load_score`, `describe_score`) and output path confinement; see [docs/conventions.md](../../docs/conventions.md#shared-core-library) |

@@ -1,6 +1,6 @@
 # render-mcp Requirements
 
-**Last changed:** 2026-12-21 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2027-01-02 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 ## Purpose
 
@@ -26,7 +26,7 @@ The server MUST render a complete MusicXML score to a multi-page PDF file.
   own (`score_header.py`; Verovio's automatic header shows only the title)
 - Text drawn in Verovio's SMuFL text font (the tempo-mark note, e.g. "(note) = 90") MUST print
   as the glyph, not as a missing-glyph box (REN-1): the glyphs are drawn as outlines from
-  Verovio's own Leipzig data (`smufl_outlines.py`). A glyph with no outline is
+  Verovio's own Leipzig font file (`smufl_outlines.py`). A glyph with no outline is
   `PROCESSING_FAILED`, never a silent box
 
 ### FR-2 — Single-page image rendering
@@ -66,8 +66,9 @@ every render tool (`render_to_pdf`, `render_to_image`, `render_page_svg`, `get_p
 ### FR-3d — Safe ids
 
 Verovio copies the `id` of a measure, note, accidental or tie end into the SVG as written (a tie
-end's also into a `class` token, `id-<id>`), and builds XPath queries from part and tie ids: a `'`
-in a part id or a `"` in a tied id aborts the server process. Before Verovio reads a score, every
+end's also into a `class` token, `id-<id>`), and builds XPath queries from tie ids: a `"` in a
+tied id aborts the server process (before Verovio 6.5.0 a `'` in a part id did too). Before
+Verovio reads a score, every
 render tool rewrites its ids (`score_ids.with_safe_ids()`, after the `parts` and `measures` cut):
 
 - A drawn id (any `id` except one naming a part or an instrument) becomes `mx-` plus its

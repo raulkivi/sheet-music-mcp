@@ -4,7 +4,7 @@ Verovio draws tempo-mark notes with its Leipzig text font, embedded as a ``data:
 cairosvg cannot load, so cairo printed a missing-glyph box (REN-1). Mapping the glyphs to Unicode
 symbols is not enough there: cairo uses only the first font a family resolves to, and common
 system fonts lack the musical symbols. So each glyph run becomes the glyph paths Verovio ships
-(``verovio/data/Leipzig/<code>.xml``), grouped in a ``<g>`` that carries the run's width in
+(``verovio/data/fonts/Leipzig.woff2``), grouped in a ``<g>`` that carries the run's width in
 ``PEN_ADVANCE``. ``cairo_output`` draws that group at the text cursor and moves the cursor on, so
 the words around the note keep their places. Pure: no cairo, no Verovio import, no MCP.
 """
@@ -12,11 +12,12 @@ the words around the note keep their places. Pure: no cairo, no Verovio import, 
 from __future__ import annotations
 
 import re
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from fontTools.pens.svgPathPen import SVGPathPen
+from fontTools.ttLib import TTFont
 from sheet_music_mcp_core.errors import ProcessingError
 
 TEXT_FONT = "Leipzig"
@@ -47,16 +48,14 @@ class Glyph:
 
 
 class GlyphTable:
-    """Outlines and advances of one SMuFL font, read lazily from Verovio's data folder."""
+    """Outlines and advances of one SMuFL font, read lazily from its font file."""
 
-    def __init__(self, font_dir: Path, family: str = TEXT_FONT):
-        self._glyph_dir = font_dir / family
-        root = ET.parse(font_dir / f"{family}.xml").getroot()
-        self.units_per_em = float(root.get("units-per-em", "1000"))
-        self._advances = {
-            g.get("c"): float(g.get("h-a-x", "0")) for g in root.iter("g") if g.get("c")
-        }
-        self._paths: dict[str, str] = {}
+    def __init__(self, font_file: Path):
+        font = TTFont(font_file, lazy=True)
+        self.units_per_em = float(font["head"].unitsPerEm)
+        self._names = font.getBestCmap()
+        self._glyphs = font.getGlyphSet()
+        self._cache: dict[str, Glyph] = {}
 
     @classmethod
     @lru_cache(maxsize=1)
@@ -64,21 +63,18 @@ class GlyphTable:
         """The Leipzig table of the installed Verovio wheel."""
         from importlib.resources import files
 
-        return cls(Path(str(files("verovio") / "data")))
+        return cls(Path(str(files("verovio") / "data" / "fonts" / f"{TEXT_FONT}.woff2")))
 
     def glyph(self, char: str) -> Glyph | None:
-        code = f"{ord(char):04X}"
-        advance = self._advances.get(code)
-        if advance is None:
+        name = self._names.get(ord(char))
+        if name is None:
             return None
-        return Glyph(self._path(code), advance)
-
-    def _path(self, code: str) -> str:
-        if code not in self._paths:
-            file = self._glyph_dir / f"{code}.xml"
-            root = ET.parse(file).getroot() if file.is_file() else ET.Element("g")
-            self._paths[code] = " ".join(p.get("d", "") for p in root.iter("path")).strip()
-        return self._paths[code]
+        if name not in self._cache:
+            pen = SVGPathPen(self._glyphs, ntos=_num)
+            outline = self._glyphs[name]
+            outline.draw(pen)
+            self._cache[name] = Glyph(pen.getCommands(), float(outline.width))
+        return self._cache[name]
 
 
 def outline_text_glyphs(svg: str, table: GlyphTable | None = None) -> str:

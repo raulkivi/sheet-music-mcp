@@ -1,6 +1,6 @@
 # Changelog
 
-**Last changed:** 2026-12-30 · **Source:** https://github.com/raulkivi/sheet-music-mcp
+**Last changed:** 2027-01-02 · **Source:** https://github.com/raulkivi/sheet-music-mcp
 
 Notable changes per release. Publish `sheet-music-mcp-core` first, then the servers.
 
@@ -13,6 +13,14 @@ published yet.
 
 ### Fixed
 
+- render: works with Verovio 6.5.0, which no longer ships the glyph tables the PDF and PNG output
+  read (every such render failed with a missing `Leipzig.xml`). The tempo-mark glyphs are now read
+  from Verovio's `Leipzig.woff2` with the new dependency `fonttools[woff]`; Verovio is bound to
+  `>=6.5.0,<6.6`.
+- comparer: the `get_diff_scores` contract fixture no longer holds the music21 version.
+- Dependencies: `mcp` 2.4.1, music21 10.5.3, pypdf 7.4.2, onnx 1.24.0, pypdfium2 5.16.0; in the UI
+  Verovio 6.5.0 and the MCP client packages 2.6.0. The pages with Verovio inline are about 0.8 MB
+  larger; their size limits are raised to match.
 - release: the clean-install check of a server wheel (`release-evidence check-wheel --install`,
   job `wheel-install` in `publish.yml`) failed for a relative wheel path, which is what the
   workflow passes, so no server tag could have been published. The path is now made absolute.
