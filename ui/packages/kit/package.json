@@ -33,10 +33,10 @@
     "./studio/StudioLibrary": "./src/studio/StudioLibrary.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/client": "2.5.0",
-    "@modelcontextprotocol/core": "2.5.0",
-    "@modelcontextprotocol/ext-apps": "2.1.0",
-    "verovio": "6.4.1",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/core": "2.6.0",
+    "@modelcontextprotocol/ext-apps": "2.2.0",
+    "verovio": "6.5.0",
     "zod": "4.6.7"
   }
 }
