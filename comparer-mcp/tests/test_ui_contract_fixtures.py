@@ -6,10 +6,11 @@ intended change to a result: ``UPDATE_UI_CONTRACTS=1 pytest tests/test_ui_contra
 and commit the fixtures. The viewer is packaged in these tests, so results carry ``diff_id``.
 """
 
+import json
+import re
 from pathlib import Path
 
 import pytest
-import re
 
 from sheet_music_mcp_core.testing import check_ui_contract, volatile_ids
 
@@ -21,8 +22,14 @@ FIXTURES = Path(__file__).resolve().parents[2] / "ui" / "test" / "fixtures" / "c
 PAIR = {"reference_xml": REFERENCE_XML, "target_xml": TARGET_XML}
 
 
+# The version music21 stamps into the MusicXML it writes; it changes with every music21 release.
+MUSIC21_VERSION = re.compile(r"music21 v\.[\d.]+")
+
+
 def _stable(payload):
-    """music21 numbers its parts at random, stamps today's date and the diff id is random; all get stable names."""
+    """music21 numbers its parts at random, stamps today's date and its own version, and the diff
+    id is random; all get stable names."""
+    payload = json.loads(MUSIC21_VERSION.sub("music21 v.<VERSION>", json.dumps(payload)))
     patterns = [r"P[0-9a-f]{32}", r"(?<=<encoding-date>)\d{4}-\d{2}-\d{2}(?=</encoding-date>)"]
     diff_id = payload["structuredContent"].get("diff_id")
     if diff_id:
