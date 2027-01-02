@@ -3,8 +3,8 @@
 Verovio copies the ``id`` of a measure, note, accidental or tie end into the SVG ``id`` of what it
 draws, and a tie end's id into a ``class`` token (``id-<id>``), as written: quotes, markup, spaces
 (extra class names such as ``measure``), page ids such as ``score``, hidden Unicode or thousands
-of characters. It also builds XPath queries from part and tie ids, so a ``'`` in a part id or a
-``"`` in a tied id aborts the whole process.
+of characters. It also builds XPath queries from tie ids, so a ``"`` in a tied id aborts the whole
+process (before Verovio 6.5.0 a ``'`` in a part id did too).
 
 ``with_safe_ids`` rewrites the ids before Verovio reads the score:
 

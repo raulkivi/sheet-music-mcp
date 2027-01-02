@@ -126,6 +126,7 @@ VIRTUAL_ENV= .venv/bin/pytest tests/ -v -m integration
 - [verovio](https://www.verovio.org/) — MusicXML engraving to SVG (pure Python, in-process)
 - [cairosvg](https://cairosvg.org/) — SVG to PNG/PDF conversion
 - [pypdf](https://pypdf.readthedocs.io/) — multi-page PDF assembly
+- [fontTools](https://fonttools.readthedocs.io/) — tempo-mark glyph outlines from Verovio's Leipzig font
 - [Pillow](https://python-pillow.org/) — image utilities
 - [mcp](https://github.com/modelcontextprotocol/python-sdk) — MCP protocol
 
